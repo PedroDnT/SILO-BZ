@@ -75,7 +75,7 @@ _API_RELATION = re.compile(r"\bapi\.(?P<name>[a-z_][a-z0-9_]*)\b", re.IGNORECASE
 _API_FUNCTION = re.compile(r"\bapi\.(?P<name>[a-z_][a-z0-9_]*)\s*\(", re.IGNORECASE)
 _ASSERT_ROW_CAP = re.compile(r"\bapi\.assert_row_cap\s*\(", re.IGNORECASE)
 _CALLER_TIER = re.compile(r"\bapi\.caller_tier\s*\(\s*\)", re.IGNORECASE)
-_ASSERT_TIER_CAP = re.compile(r"\bapi\.assert_tier_cap\s*\(", re.IGNORECASE)
+_ASSERT_TIER_CAP = re.compile(r"\bapi\.assert_(?:tier|chain)_cap\s*\(", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -89,7 +89,7 @@ class Endpoint:
     granted: bool = False  # EXECUTE / SELECT granted to anon or authenticated
     refuses: bool = False  # calls api.assert_row_cap: 22023 above one page
     calls_caller_tier: bool = False  # branches on api.caller_tier()
-    tier_refuses: bool = False  # calls api.assert_tier_cap: 22023 above the tier ceiling (v81)
+    tier_refuses: bool = False  # calls api.assert_tier_cap (v81) or assert_chain_cap (v90): 22023 above the tier ceiling
 
     @property
     def pages(self) -> bool:

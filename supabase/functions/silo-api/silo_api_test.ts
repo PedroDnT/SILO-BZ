@@ -794,11 +794,11 @@ const M3 = minusMonths(todayUtcMinus3(), 3);
 const rowsOf = (n: number, f: (i: number) => Record<string, unknown> = (i) => ({ codneg: `PETRK${i}` })) =>
   JSON.stringify(Array.from({ length: n }, (_, i) => f(i)));
 
-Deno.test("derivatives chain: option_chain with the prefix upper case, asked for 1,001 rows, served in pages", async () => {
+Deno.test("derivatives chain: option_chain with the prefix upper case, no p_limit (the whole chain), served in pages (#1119)", async () => {
   const { res, json, calls } = await get("/v2/derivatives?id=petr", 200, rowsOf(40));
   assertEquals(res.status, 200);
   assert(calls[0].url.endsWith("/rpc/option_chain"));
-  assertEquals(body(calls[0]), { p_prefix: "PETR", p_limit: 1001 }, "no date: the SQL's latest session; expiry_from: today");
+  assertEquals(body(calls[0]), { p_prefix: "PETR" }, "no date: the SQL's latest session; expiry_from: today; no p_limit: the whole chain or a refusal");
   assertEquals(json.data.length, 10, "the anonymous page of a 40-series chain");
   assert(json.next_page_url);
   assertEquals(json.meta.request, { kind: "chain", date: null, expiry_from: null, rank: null, id: "PETR", from: null, to: null, limit: 10 });
@@ -806,30 +806,40 @@ Deno.test("derivatives chain: option_chain with the prefix upper case, asked for
   assertEquals(next.json.data[0].codneg, "PETRK10", "the next slice of the same chain");
 
   const dated = await get("/v2/derivatives?id=PETR&date=2026-10-30&expiry_from=2026-11-01&limit=50", 200, rowsOf(10));
-  assertEquals(body(dated.calls[0]), { p_prefix: "PETR", p_trade_date: "2026-10-30", p_expiry_from: "2026-11-01", p_limit: 1001 });
+  assertEquals(body(dated.calls[0]), { p_prefix: "PETR", p_trade_date: "2026-10-30", p_expiry_from: "2026-11-01" });
+  const exact = await get("/v2/derivatives?id=PETR", 200, rowsOf(200));
+  assertEquals(exact.res.status, 200, "a chain of exactly the ceiling is whole now: the SQL refuses above it");
 });
 
-Deno.test("derivatives chain refuses a chain the SQL may have cut, whatever limit asks", async () => {
-  for (const n of [200, 1000, 1001]) {
-    const r = await get("/v2/derivatives?id=PETR&limit=5", 200, rowsOf(n));
-    assertEquals(r.res.status, 400, String(n));
-    assertEquals(r.json.error.code, "over_limit");
-    assert(!("data" in r.json));
-  }
-  const ok = await get("/v2/derivatives?id=PETR", 200, rowsOf(199));
-  assertEquals(ok.res.status, 200, "199 is no ceiling: the whole chain, in pages");
+const CHAIN_CAP = {
+  code: "22023",
+  message: "option_chain: more than 200 rows match, above the anonymous tier ceiling of 200. SILO never returns a silently cut result, so it refuses.",
+  details: "More than 200 rows match; the anonymous ceiling is 200.",
+  hint: "Narrow with a longer p_prefix",
+};
+const EXERCISE_CAP = { ...CHAIN_CAP, message: CHAIN_CAP.message.replace("option_chain", "option_exercises").replaceAll("200", "500") };
+
+Deno.test("derivatives chain: the SQL's tier-ceiling refusal is over_limit, tier_cap, with no data", async () => {
+  const r = await get("/v2/derivatives?id=PETR&limit=5", 400, JSON.stringify(CHAIN_CAP));
+  assertEquals(r.res.status, 400);
+  assertEquals(r.json.error.code, "over_limit");
+  assertEquals(r.json.error.reason, "tier_cap");
+  assertEquals(r.calls.length, 1, "a chain is one call: no halving");
+  assert(!("data" in r.json));
 });
 
-Deno.test("derivatives exercises: asks 1,001; a count the SQL may have cut halves the window, and one day still cut is refused", async () => {
+Deno.test("derivatives exercises: no p_limit; a tier-ceiling refusal halves the window, and one day still over it is refused", async () => {
   const ok = await get("/v2/derivatives?kind=exercises&id=VALE&from=2026-01-01", 200, rowsOf(3), SIGNED);
   assert(ok.calls[0].url.endsWith("/rpc/option_exercises"));
-  assertEquals(body(ok.calls[0]), { p_prefix: "VALE", p_from: "2026-01-01", p_limit: 1001 });
+  assertEquals(body(ok.calls[0]), { p_prefix: "VALE", p_from: "2026-01-01" });
   assertEquals(ok.json.data.length, 3);
-  const day = await get("/v2/derivatives?kind=exercises&id=VALE&from=2026-10-01&to=2026-10-01", 200, rowsOf(500));
+  const full = await get("/v2/derivatives?kind=exercises&id=VALE&from=2026-10-01&to=2026-10-01", 200, rowsOf(500));
+  assertEquals(full.res.status, 200, "500 exercises fit the anonymous ceiling now");
+  const day = await get("/v2/derivatives?kind=exercises&id=VALE&from=2026-10-01&to=2026-10-01", 400, JSON.stringify(EXERCISE_CAP));
   assertEquals(day.json.error.code, "over_limit");
   assertEquals(day.calls.length, 1);
-  // The stub cuts every window at 500 (the anonymous ceiling): halved down to one day, then refused.
-  const halved = await get("/v2/derivatives?kind=exercises&id=VALE&from=2026-09-01&to=2026-10-30", 200, rowsOf(500));
+  // The stub refuses every window: halved down to one day, then refused.
+  const halved = await get("/v2/derivatives?kind=exercises&id=VALE&from=2026-09-01&to=2026-10-30", 400, JSON.stringify(EXERCISE_CAP));
   assertEquals(body(halved.calls[1]).p_to, "2026-09-30", "60 days, halved to 30");
   assertEquals(halved.json.error.code, "over_limit");
   assert(!("data" in halved.json), "never served cut");
@@ -1763,7 +1773,7 @@ const CITED: { path: string; method?: "POST"; body?: string; endpoint: string; d
   { path: "/v2/statements?id=PETR4&kind=income", endpoint: "api.income_statements", dataset: "financials" },
   { path: "/v2/funds?id=33000167000101&kind=nav", endpoint: "api.fund_nav", dataset: null },
   { path: "/v2/fidc?id=33000167000101&kind=tranches", endpoint: "api.fidc_tranches", dataset: "fidc_tranches" },
-  { path: "/v2/derivatives?id=PETR&kind=chain", endpoint: "api.option_chain", dataset: "derivatives" },
+  { path: "/v2/derivatives?id=PETRL&kind=chain", endpoint: "api.option_chain", dataset: "derivatives" },
   { path: "/v2/curves?curve=PRE", endpoint: "api.curve", dataset: "reference_curves" },
   { path: "/v2/macro?kind=inflation", endpoint: "api.inflation", dataset: "inflation" },
   { path: "/v2/positioning?id=PETR4", endpoint: "api.short_interest", dataset: "short_interest" },

@@ -1789,6 +1789,53 @@ GRANT EXECUTE ON FUNCTION api.quote_latest(TEXT, TEXT) TO anon, authenticated;
 
 -- Signature changes below (new OUT columns): CREATE OR REPLACE cannot change
 -- a RETURNS TABLE shape, so the old signatures are dropped first.
+-- #1119: the two refusals the option functions share. A head above the tier
+-- ceiling, and a whole match above it, both raise 22023 with a why and a how;
+-- the text says "tier ceiling", which the v2 gateway reads as tier_cap.
+CREATE OR REPLACE FUNCTION api.assert_head_limit(p_limit INT, p_cap INT, p_fn TEXT)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+    IF p_limit IS NOT NULL AND (p_limit < 1 OR p_limit > p_cap) THEN
+        RAISE EXCEPTION
+            '%: p_limit % is outside 1..%, the % tier ceiling. SILO never returns a silently cut result, so it refuses. Send p_limit between 1 and %, or NULL for the whole match.',
+            p_fn, p_limit, p_cap, api.caller_tier(), p_cap
+            USING ERRCODE = '22023',
+                  DETAIL = format('p_limit must be 1..%s for the %s tier.', p_cap, api.caller_tier()),
+                  HINT = format('Pass p_limit between 1 and %s, or sign in for a higher ceiling.', p_cap);
+    END IF;
+    RETURN TRUE;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION api.assert_head_limit(INT, INT, TEXT) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION api.assert_chain_cap(p_n BIGINT, p_cap INT, p_fn TEXT, p_narrow TEXT)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+    IF p_n > p_cap THEN
+        RAISE EXCEPTION
+            '%: more than % rows match, above the % tier ceiling of %. SILO never returns a silently cut result, so it refuses. Narrow with %, sign in for a higher ceiling, or take an explicit head with p_limit (1..%).',
+            p_fn, p_cap, api.caller_tier(), p_cap, p_narrow, p_cap
+            USING ERRCODE = '22023',
+                  DETAIL = format('More than %s rows match; the %s ceiling is %s.', p_cap, api.caller_tier(), p_cap),
+                  HINT = format('Narrow with %s, or pass p_limit between 1 and %s.', p_narrow, p_cap);
+    END IF;
+    RETURN TRUE;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION api.assert_chain_cap(BIGINT, INT, TEXT, TEXT) FROM PUBLIC;
+
 DROP FUNCTION IF EXISTS api.option_chain(TEXT, DATE, DATE, INT);
 DROP FUNCTION IF EXISTS api.option_history(TEXT, DATE, DATE);
 
@@ -1796,18 +1843,12 @@ CREATE OR REPLACE FUNCTION api.option_chain(
     p_prefix      TEXT,
     p_expiry_from DATE DEFAULT CURRENT_DATE,
     p_trade_date  DATE DEFAULT NULL,
-    -- 100, not 500. Measured against production on 2026-08-29 for PETR, the
-    -- busiest chain on the tape: 100 rows in 899 ms, 200 rows exceeded the
-    -- anon role's 3 s statement_timeout and came back 57014. The old default
-    -- of 500 therefore returned a 500 for PETR and BOVA while VALE and ITUB
-    -- happened to squeak through — a documented default that fails on the
-    -- most-requested underlyings is not a default.
-    --
-    -- The 1..2000 clamp below is unchanged, so a caller who wants a deeper
-    -- page can still ask for one; overreaching on a busy prefix is then their
-    -- explicit choice rather than what the docs told them to do. Raising this
-    -- back to 500 wants an index or a narrower query shape first, measured.
-    p_limit       INT  DEFAULT 100
+    -- #1119: NULL = the whole chain, refused (22023) above the tier ceiling,
+    -- never cut. 1..ceiling = an explicit head, as asked. Above the ceiling,
+    -- or below 1 = 22023. The old default of 100 (2026-08-29: 200 rows hit the
+    -- anon 3 s timeout) cut silently; on the partitioned table the whole BOVA
+    -- chain (770 rows, 2026-11-25) plans in 15 ms, so counting it is cheap.
+    p_limit       INT  DEFAULT NULL
 )
 RETURNS TABLE (
     codneg     TEXT,
@@ -1848,7 +1889,11 @@ AS $$
 DECLARE
     v_prefix     TEXT := upper(btrim(COALESCE(p_prefix, '')));
     v_trade_date DATE;
+    -- Signed in: 1000, one PostgREST page (was 2000, which no response could carry).
+    v_cap        INT  := CASE api.caller_tier() WHEN 'authenticated' THEN 1000 ELSE 200 END;
+    v_n          BIGINT;
 BEGIN
+    PERFORM api.assert_head_limit(p_limit, v_cap, 'option_chain');
     -- The prefix is REQUIRED (INSTRUMENTS.md): a whole-market chain is tens of
     -- thousands of rows — exactly the query the caps exist to stop. RAISE is
     -- the honest analogue of serve/'s 400: PostgREST surfaces it as an error
@@ -1929,23 +1974,20 @@ BEGIN
       AND b.codneg LIKE v_prefix || '%'
       AND (p_expiry_from IS NULL OR b.data_vencimento >= p_expiry_from)
     ORDER BY b.data_vencimento, b.preco_exercicio, b.tpmerc, b.codneg
-    -- Clamp 1..2000. This is a chain-page cap, not the series page: one
-    -- underlying's chain on one session is hundreds of series (strike ×
-    -- expiry × side), so 2000 comfortably holds any honest single-prefix
-    -- chain while an over-broad prefix is cut deterministically (ORDER BY
-    -- expiry, strike, side, codneg) at a bounded page.
-    -- Ceiling by tier. The default stays 100 for everyone (it is a timeout
-    -- budget question, not a permission one); signing in raises only how deep
-    -- a caller may deliberately ask.
-    LIMIT LEAST(
-        GREATEST(COALESCE(p_limit, 100), 1),
-        CASE api.caller_tier() WHEN 'authenticated' THEN 2000 ELSE 200 END
-    );
+    -- One row past the ceiling, so a whole chain that does not fit is seen
+    -- and refused below (#1119); an explicit head takes exactly p_limit.
+    LIMIT COALESCE(p_limit, v_cap + 1);
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    -- The rows already queued are discarded by the RAISE: nothing cut is served.
+    IF p_limit IS NULL THEN
+        PERFORM api.assert_chain_cap(v_n, v_cap, 'option_chain',
+            'a longer p_prefix (one expiry month, e.g. PETRL), p_expiry_from or p_trade_date');
+    END IF;
 END;
 $$;
 
 COMMENT ON FUNCTION api.option_chain(TEXT, DATE, DATE, INT) IS
-    'One session''s option chain for a REQUIRED codneg prefix (>= 3 chars; else it raises). side = call/put from tpmerc 070/080. p_trade_date NULL = latest option-segment session. underlying_ticker resolves the option row''s ISIN (published: CODISI carries the underlying''s ISIN) to the same session''s cash codneg; NULL when the underlying had no cash print that day. Rows clamped to 1..2000. Original market, board, term and remaining quote/contract fields are preserved; contract_points_raw retains PTOEXE before six-decimal decoding. fetched_at is warehouse time, not a source-publication vintage.';
+    'One session''s option chain for a REQUIRED codneg prefix (>= 3 chars; else it raises). side = call/put from tpmerc 070/080. p_trade_date NULL = latest option-segment session. underlying_ticker resolves the option row''s ISIN (published: CODISI carries the underlying''s ISIN) to the same session''s cash codneg; NULL when the underlying had no cash print that day. p_limit NULL = the whole chain, refused (22023) above the tier ceiling (200 anonymous, 1000 signed in); p_limit 1..ceiling = an explicit head. Nothing is cut silently (#1119). Original market, board, term and remaining quote/contract fields are preserved; contract_points_raw retains PTOEXE before six-decimal decoding. fetched_at is warehouse time, not a source-publication vintage.';
 
 CREATE OR REPLACE FUNCTION api.option_history(
     p_codneg TEXT,
@@ -2112,9 +2154,12 @@ SET search_path = ''
 AS $$
 DECLARE
     v_prefix TEXT := upper(btrim(COALESCE(p_prefix, '')));
+    -- Signed in: 1000, one PostgREST page (was 5000, which no response could carry).
     v_cap    INT  := CASE api.caller_tier()
-                          WHEN 'authenticated' THEN 5000 ELSE 500 END;
+                          WHEN 'authenticated' THEN 1000 ELSE 500 END;
+    v_n      BIGINT;
 BEGIN
+    PERFORM api.assert_head_limit(p_limit, v_cap, 'option_exercises');
     -- Same required-prefix contract as option_chain, same reason.
     IF length(v_prefix) < 3 THEN
         RAISE EXCEPTION
@@ -2167,21 +2212,19 @@ BEGIN
       AND b.codneg LIKE v_prefix || '%'
       AND b.trade_date BETWEEN p_from AND p_to
     ORDER BY b.trade_date, b.codneg
-    -- Ceiling by tier, like every other row-capped function here. The old
-    -- hardcoded LIMIT 5001 was a truncation sentinel that no caller could ever
-    -- observe: PostgREST caps a response at 1000 rows regardless, so an
-    -- anonymous caller silently received 1000 and had no way to learn the
-    -- other 4001 existed. A tier ceiling makes the cut deterministic and the
-    -- documented number true.
-    LIMIT LEAST(
-        GREATEST(COALESCE(p_limit, v_cap), 1),
-        v_cap
-    );
+    -- #1119: NULL = every exercise in the window, refused (22023) above the
+    -- tier ceiling; 1..ceiling = an explicit head. One row past the ceiling
+    -- shows a window that does not fit; the RAISE discards the queued rows.
+    LIMIT COALESCE(p_limit, v_cap + 1);
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    IF p_limit IS NULL THEN
+        PERFORM api.assert_chain_cap(v_n, v_cap, 'option_exercises', 'a longer p_prefix or a shorter p_from..p_to');
+    END IF;
 END;
 $$;
 
 COMMENT ON FUNCTION api.option_exercises(TEXT, DATE, DATE, INT) IS
-    'Option exercise EVENTS (tpmerc 012 call / 013 put) for a REQUIRED codneg prefix (>= 3 chars). One row per exercise print — these are not quotes and carry no return semantics. underlying_ticker per the published ISIN mapping. Rows clamped to 1..500 anonymous, 1..5000 signed in. Original market, board, term and remaining quote/contract fields are preserved; contract_points_raw retains PTOEXE before six-decimal decoding. fetched_at is warehouse time, not a source-publication vintage.';
+    'Option exercise EVENTS (tpmerc 012 call / 013 put) for a REQUIRED codneg prefix (>= 3 chars). One row per exercise print — these are not quotes and carry no return semantics. underlying_ticker per the published ISIN mapping. p_limit NULL = every exercise in the window, refused (22023) above the tier ceiling (500 anonymous, 1000 signed in); p_limit 1..ceiling = an explicit head. Nothing is cut silently (#1119). Original market, board, term and remaining quote/contract fields are preserved; contract_points_raw retains PTOEXE before six-decimal decoding. fetched_at is warehouse time, not a source-publication vintage.';
 
 REVOKE ALL ON FUNCTION api.option_exercises(TEXT, DATE, DATE, INT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.option_exercises(TEXT, DATE, DATE, INT) TO anon, authenticated, silo_api;
@@ -6470,7 +6513,7 @@ STABLE
 AS $fn$
 SELECT $json${
   "kind": "catalog",
-  "version": 90,
+  "version": 91,
   "primitive": "panel",
   "agent": "You are querying Silo, a Brazilian public-markets warehouse (CVM funds, B3 COTAHIST cash quotes, options and termo, the B3 securities-lending and investor-flow group, B3's DI1 and dollar futures and reference-rate curves, and Brazilian inflation — BACEN's IPCA series and IBGE's item tree with weights). Call catalog once and cache it. Resolve names with lookup, then fetch a panel. The primitive is a panel (id, date, metric, value). Correlation, ranking, spreads, regressions and other relations are reductions of that panel — compute them in the notebook. Do not fabricate ids, fills, or ticker-CNPJ matches. TWO SURFACES, AND THEY DIFFER: the DEPLOYED api is Supabase PostgREST — POST /rest/v1/rpc/<function> with a JSON body of p_-prefixed named arguments (arrays stay arrays), views at GET /rest/v1/<view>, header `apikey`. The /v1/* routes in `endpoints` are an optional local Flask adapter (serve/app.py) that is not necessarily deployed; its query-string form and its `format=wide` envelope exist ONLY there. Prefer the postgrest section unless you know the /v1 adapter is running. Read the row-cap constraint: EVERY function REFUSES (SQLSTATE 22023) a window over 1000 rows instead of trimming it — page panel, quote_history and fund_nav with p_after, narrow the rest. fund_nav also needs p_entity_type to page. The GET views still cut at 1000 and keep the OLDEST rows, so READ THE Content-Range RESPONSE HEADER on those: `0-999/*` is the only thing that tells you. BEFORE READING A NULL AS A GAP, call coverage() and metric_coverage(): a null outside a family's column set is not applicable, and a metric absent from metric_coverage() is one that family never files. coverage().as_of is the newest ELAPSED period; newest_period can sit in the future when a family files forward-dated (FIP is keyed 31-December), so never read it as freshness. PRICE IS THE DEFAULT, everything else is opt-in: panel with no p_metrics returns `close_adj` (split-, grouping- and bonus-adjusted) for share and unit tickers, `close` for other tickers and `nav` for CNPJs, and quote_history with no p_fields returns ticker, trade_date and close_adj; that is the call to make unless you actually need another measure — name metrics or fields explicitly only when you will use them (p_fields=['close'] for the raw close). A close_adj window SILO cannot adjust is refused with the cause, never served raw. The wide endpoints are the exception and behave the other way round: quote_latest and the views return their full OHLCV/identity row every time, so trim them with PostgREST `?select=` (e.g. `?select=ticker,trade_date,close`) rather than pulling 22 columns to read one. See `defaults`.",
   "defaults": {
@@ -7456,7 +7499,7 @@ SELECT $json${
     "Row caps — getting this wrong means silently analysing a TRUNCATED series, the exact fabrication this API exists to prevent. THE PAGE IS 1000 ROWS, imposed by PostgREST (db-max-rows) on every response. EVERY set-returning function now REFUSES rather than trims: a window that would produce more than 1000 rows raises SQLSTATE 22023 naming the function, so a short result can no longer look complete. The error says WHY (the response is one 1000-row page and SILO never returns a silently truncated result) and HOW to fix it for that function, in the message and again as PostgREST's `details` / `hint`. That is all sixty-six — panel, quote_history, fund_nav, option_history, termo_history, financials, financial_statement_history, company_financials, income_statements, balance_sheets, cash_flow_statements, anbima_classes, inflation, inflation_items, fii_property_history, focus_expectations, fidc_cedentes, fidc_sacados, fidc_portfolio, fidc_tranches, fidc_aging, fund_holdings, fund_debentures, fund_documents, fund_restatements, fund_restatement_diff, company_events, macro_series, ptax, future_curve, future_series, future_nth_series, curve, curve_history, research_universe, index_history, trade_consolidated_history, portfolio_resolve, portfolio_fees, portfolio_lookthrough, portfolio_movement, portfolio_instruments, portfolio_fund_terms, portfolio_fee_peers, class_return_distribution, portfolio_equivalents, portfolio_credit_returns, portfolio_debenture_returns, credit_market_history, credit_implied_rate, rj_listed_documents, dividends, share_counts, free_float, treasury_direct, debt_issues and the ten screen_* functions (`limits.page.all`). FIVE OF THEM PAGE with p_after: panel, quote_history, fund_nav, index_history and trade_consolidated_history. Send p_after='' for the first page, then the key from the last row — for the panel 'date|id|metric|asset_class', for quote_history, fund_nav, index_history and trade_consolidated_history just that row's date as 'YYYY-MM-DD'; every page is exactly 1000 rows until the last, which is shorter. fund_nav ALSO REQUIRES p_entity_type when paging, because its cursor is a bare period and one CNPJ can file under two families in the same month. The rest do not page: narrow p_from/p_to instead (inflation and inflation_items default to the last 36 months for that reason), for fidc_cedentes / fidc_sacados / fidc_portfolio narrow the months (a p_cedente lookup spans many funds), for fund_holdings / fund_debentures narrow the months (a p_ticker or p_issuer lookup spans many funds), pin one p_kind on fidc_portfolio, or ask for the newest N rows with an explicit p_limit (1..1000 — until v34 the FIDC three, and until v41 fund_holdings and fund_debentures, trimmed SILENTLY at 500 anonymous / 5,000 signed in; they no longer do), or for a screen raise its thresholds or pin its output filter (p_dormancy / p_min_nav, p_driver, p_family, p_modalidade). The old sentinels (5001 on the series functions, 100001 on the panel) are GONE and were never observable anyway — PostgREST cut the response at 1000 first (measured 2026-08-28: quote_history from 2019 returned exactly 1000 rows, 200, OLDEST rows kept). On GET views the Content-Range RESPONSE HEADER is still the signal: `0-999/*` means cut; send `Prefer: count=exact` to read the true total. The RPC functions no longer need it — they raise instead. RANGE PAGING DOES NOT WORK ON RPC (a Range header on /rest/v1/rpc/panel returns the same first page again); p_after is the RPC cursor, Range/limit/offset are the view cursor. The local /v1 Flask adapter pages the SQL itself and answers 400 above its own total; do not carry its rules over.",
     "An unrecognised metric name is IGNORED, not rejected: the panel comes back smaller and perfectly plausible. Take metric names from this catalog's `metrics` map, never from memory.",
     "Option chains require a codneg prefix of at least 3 characters (api.option_chain); an unfiltered whole-market chain is refused.",
-    "CALLER TIERS. Anonymous access is free but deliberately small: panel accepts at most 3 ids per call, search_funds refuses (22023) when more than 25 funds match, and option_chain pages at most 200. Signing in (GitHub) raises those to 50 ids, 200 rows and 2000 respectively, and the query timeout from 3s to 8s, and unlocks panel universe mode (p_ids empty + p_entity_type: a whole family, paged with p_after). Exceeding the id ceiling raises SQLSTATE 22023 naming the limit — the panel is never silently truncated to fit.",
+    "CALLER TIERS. Anonymous access is free but deliberately small: panel accepts at most 3 ids per call, search_funds refuses (22023) when more than 25 funds match, and option_chain refuses (22023) a chain of more than 200 series and option_exercises more than 500 exercises. Signing in (GitHub) raises those to 50 ids, 200 rows, 1000 and 1000 respectively, and the query timeout from 3s to 8s, and unlocks panel universe mode (p_ids empty + p_entity_type: a whole family, paged with p_after). Exceeding a ceiling raises SQLSTATE 22023 naming the limit — nothing is ever silently truncated to fit. An option chain narrows by a longer prefix (one expiry month, e.g. PETRL), p_expiry_from or p_trade_date; an explicit p_limit (1..ceiling) takes a head.",
     "Signing in does NOT raise rows-per-response: the 1000-row cap is a server-wide PostgREST setting applied identically to every caller. Page views, and narrow the window on functions, whatever tier you are.",
     "Option rows carry underlying_ticker resolved from the PUBLISHED ISIN mapping (an option row's ISIN is its underlying's ISIN), never from the codneg root; it is null when the underlying had no cash print that session. Termo rows still carry no underlying column.",
     "tpmerc 012/013 are option exercise EVENTS served by option_exercises, and 017 auction prints by auctions — neither is a quote series; do not compute returns over them.",
@@ -7634,8 +7677,8 @@ SELECT $json${
         "panel_ids": 50,
         "panel_universe": true,
         "search_funds_rows": 200,
-        "option_chain_rows": 2000,
-        "option_exercises_rows": 5000,
+        "option_chain_rows": 1000,
+        "option_exercises_rows": 1000,
         "statement_timeout_seconds": 8
       },
       "exceeding_an_id_ceiling": "SQLSTATE 22023 naming the limit — a panel is never silently trimmed to fit",

@@ -833,12 +833,12 @@ export const REGISTRY: Registry = {
       "name": "derivatives",
       "status": "built",
       "summary": "Options, termo and futures: chains, histories, exercises, the DI1 settlement.",
-      "example": "/v2/derivatives?id=PETR&kind=chain",
+      "example": "/v2/derivatives?id=PETRL&kind=chain",
       "shared": ["id", "from", "to", "limit"],
       "window_months": 12,
       "notes": [
         "id per kind: chain and exercises take an option prefix (at least 3 characters, e.g. PETR); history and termo one B3 code (codneg); futures one outright contract (DI1F27, DOLF27); futures_nth a root (DI1, DOL or WDO), with rank; futures_curve a root (DI1, DOL or WDO; none: DI1); di_settlement one DI1 contract (none: every contract).",
-        "chain and exercises are cut by the SQL at a tier ceiling without saying so, so the gateway asks for 1,001 rows: a count equal to a tier ceiling (chain 200 or 2000, exercises 500 or 5000, or PostgREST's 1000) or above 1,000 cannot be told from a cut. chain refuses it (over_limit); exercises halves its date window and tries again, and refuses only a single day that is still cut.",
+        "chain and exercises refuse above a tier ceiling (chain 200 anonymous, exercises 500, both 1,000 signed in); nothing is cut. chain refuses (over_limit, tier_cap); exercises halves its date window and tries again, and refuses only a single day that is still over the ceiling.",
         "Exercises are exercise events, not quotes. DI1 rates are % a.a. on 252 business days, as B3 settles them; nothing is derived."
       ],
       "parameters": [
@@ -877,9 +877,9 @@ export const REGISTRY: Registry = {
       ],
       "kinds": {
         "chain": {
-          "doc": "api.option_chain: calls and puts of one prefix on one session, by expiry, strike, side. One call holds the chain, served in pages; a chain the SQL may have cut (199 anonymous, 1,000 rows) is refused.",
+          "doc": "api.option_chain: calls and puts of one prefix on one session, by expiry, strike, side. One call holds the chain, served in pages; a chain above the SQL tier ceiling (200 anonymous, 1,000 signed in) is refused: narrow with a longer id (one expiry month, e.g. PETRL), date or expiry_from.",
           "endpoint": "option_chain",
-          "paging": { "method": "single_page", "reason": "api.option_chain is one session's chain, with no cursor or window; a chain it cuts is refused" },
+          "paging": { "method": "single_page", "reason": "api.option_chain is one session's chain, with no cursor or window; a chain above its tier ceiling is refused" },
           "args": { "id": "p_prefix", "date": "p_trade_date", "expiry_from": "p_expiry_from" },
           "require_one_of": ["id"]
         },
@@ -891,7 +891,7 @@ export const REGISTRY: Registry = {
           "require_one_of": ["id"]
         },
         "exercises": {
-          "doc": "api.option_exercises: exercise prints for a prefix, oldest first. Paged by date windows; a window the SQL may have cut is halved.",
+          "doc": "api.option_exercises: exercise prints for a prefix, oldest first. Paged by date windows; a window above the SQL tier ceiling (500 anonymous, 1,000 signed in) is halved.",
           "endpoint": "option_exercises",
           "paging": { "method": "date_window", "order": "asc" }, "daily": true,
           "args": { "id": "p_prefix", "from": "p_from", "to": "p_to" },

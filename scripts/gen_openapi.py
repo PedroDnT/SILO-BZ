@@ -884,11 +884,10 @@ Reading one for the other is the most expensive mistake on this API.
   additionally REQUIRES `p_entity_type` — its cursor is a bare period, which
   is unique only within one family, and CNPJs that file under both `fi` and
   `fidc` in the same month would otherwise be ambiguous.
-* **The tier ceiling.** `search_funds` refuses (`22023`) when more rows
-  match than its per-tier maximum (since v81). Two other functions
-  (`option_chain`, `option_exercises`) still silently lower `p_limit` to a
-  per-tier maximum. No error is raised there, so the only way to know the
-  result was cut is to know the ceiling. Signing in raises it.
+* **The tier ceiling.** `search_funds` (since v81), `option_chain` and
+  `option_exercises` (since v91) refuse (`22023`) when more rows match than
+  their per-tier maximum. Zero other functions silently lower `p_limit` to a
+  per-tier maximum: nothing is cut to fit. Signing in raises the ceiling.
 
 Separately from both, PostgREST's server-wide `db-max-rows = 1000` cuts every
 response, on every endpoint, for every tier. On the GET views `Content-Range`

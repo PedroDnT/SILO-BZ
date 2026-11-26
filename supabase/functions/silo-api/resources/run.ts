@@ -72,6 +72,12 @@ export interface KindHooks {
    * date-window walk halve the window.
    */
   check?: (plan: Plan, values: Values, rows: Row[]) => void;
+  /**
+   * An rpc call refused: return the error to throw (the same one, or one
+   * with its reason changed). A row_cap reason lets a date-window walk halve
+   * the window (derivatives exercises, #1119).
+   */
+  error?: (plan: Plan, e: unknown) => unknown;
   /** After the declared selections: a projection, or a column the kind always carries. Never a fill. */
   rows?: (plan: Plan, values: Values, rows: Row[]) => Row[];
 }
@@ -183,7 +189,12 @@ export async function runKind(
   const rpcRows = async (v: Values, extra: Record<string, unknown> = {}): Promise<Row[]> => {
     let args = buildArgs(resource, plan, v);
     if (hooks.args) args = hooks.args(plan, v, args);
-    const result = await callRpc(ctx, plan.endpoint, { ...args, ...extra });
+    let result: unknown;
+    try {
+      result = await callRpc(ctx, plan.endpoint, { ...args, ...extra });
+    } catch (e) {
+      throw hooks.error ? hooks.error(plan, e) : e;
+    }
     let rows: Row[];
     if (plan.single) rows = result === null ? [] : [result as Row];
     else if (Array.isArray(result)) rows = result as Row[];

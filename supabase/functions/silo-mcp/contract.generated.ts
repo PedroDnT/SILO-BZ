@@ -11,7 +11,7 @@ export interface ContractEntry {
   inputSchema: Record<string, unknown>;
 }
 
-export const CONTRACT_VERSION = "90";
+export const CONTRACT_VERSION = "91";
 
 // The MCP tool names: every api.* function and view granted to anon /
 // authenticated in src/store/analytical/NN_*.sql (serve/endpoint_manifest.py).
@@ -3719,7 +3719,7 @@ export const CONTRACT: Record<string, ContractEntry> = {
   "option_chain": {
     "kind": "rpc",
     "path": "/rpc/option_chain",
-    "description": "One session's option chain for a REQUIRED codneg prefix (>= 3 chars; else it raises). side = call/put from tpmerc 070/080. p_trade_date NULL = latest option-segment session. underlying_ticker resolves the option row's ISIN (published: CODISI carries the underlying's ISIN) to the same session's cash codneg; NULL when the underlying had no cash print that day. Rows clamped to 1..2000. Original market, board, term and remaining quote/contract fields are preserved; contract_points_raw retains PTOEXE before six-decimal decoding. fetched_at is warehouse time, not a source-publication vintage.",
+    "description": "One session's option chain for a REQUIRED codneg prefix (>= 3 chars; else it raises). side = call/put from tpmerc 070/080. p_trade_date NULL = latest option-segment session. underlying_ticker resolves the option row's ISIN (published: CODISI carries the underlying's ISIN) to the same session's cash codneg; NULL when the underlying had no cash print that day. p_limit NULL = the whole chain, refused (22023) above the tier ceiling (200 anonymous, 1000 signed in); p_limit 1..ceiling = an explicit head. Nothing is cut silently (#1119). Original market, board, term and remaining quote/contract fields are preserved; contract_points_raw retains PTOEXE before six-decimal decoding. fetched_at is warehouse time, not a source-publication vintage.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3752,8 +3752,8 @@ export const CONTRACT: Record<string, ContractEntry> = {
             "null"
           ],
           "format": "int32",
-          "description": "Defaults to `100`.",
-          "default": 100
+          "description": "Defaults to `NULL::integer`.",
+          "default": null
         }
       },
       "required": [
@@ -3765,7 +3765,7 @@ export const CONTRACT: Record<string, ContractEntry> = {
   "option_exercises": {
     "kind": "rpc",
     "path": "/rpc/option_exercises",
-    "description": "Option exercise EVENTS (tpmerc 012 call / 013 put) for a REQUIRED codneg prefix (>= 3 chars). One row per exercise print — these are not quotes and carry no return semantics. underlying_ticker per the published ISIN mapping. Rows clamped to 1..500 anonymous, 1..5000 signed in. Original market, board, term and remaining quote/contract fields are preserved; contract_points_raw retains PTOEXE before six-decimal decoding. fetched_at is warehouse time, not a source-publication vintage.",
+    "description": "Option exercise EVENTS (tpmerc 012 call / 013 put) for a REQUIRED codneg prefix (>= 3 chars). One row per exercise print — these are not quotes and carry no return semantics. underlying_ticker per the published ISIN mapping. p_limit NULL = every exercise in the window, refused (22023) above the tier ceiling (500 anonymous, 1000 signed in); p_limit 1..ceiling = an explicit head. Nothing is cut silently (#1119). Original market, board, term and remaining quote/contract fields are preserved; contract_points_raw retains PTOEXE before six-decimal decoding. fetched_at is warehouse time, not a source-publication vintage.",
     "inputSchema": {
       "type": "object",
       "properties": {

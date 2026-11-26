@@ -40,7 +40,7 @@ DEFAULT_ANON_KEY = "sb_publishable__yfFQsykAglrvc9GS6_PYw_B24ex437"
 #: differ the client warns once — a newer server has endpoints, metrics or
 #: limits this client does not know, an older one lacks some this client
 #: wraps. Neither is an error, both are worth knowing before a long run.
-KNOWN_CATALOG_VERSION = 90  # v90: api.risk_decompose; history in serve.catalog.py.
+KNOWN_CATALOG_VERSION = 91  # v91: option_chain / option_exercises refuse above the tier ceiling (#1119); history in serve.catalog.py.
 
 #: How many times prices() / quote_history_all() restart a retrieval whose
 #: pages came back with different data revisions before giving up.
@@ -279,7 +279,7 @@ class SiloClient:
             # The publishable key identifies the PROJECT; the bearer token
             # identifies the CALLER. Sending it moves the request from the anon
             # role to authenticated, which raises the panel id ceiling from 3 to
-            # 50, search_funds from 25 to 200, option_chain from 200 to 2000 and
+            # 50, search_funds from 25 to 200, option_chain from 200 to 1000 and
             # the statement timeout from 3s to 8s. It does NOT raise the
             # server-wide 1000-row cap.
             headers["Authorization"] = f"Bearer {self._token}"
@@ -840,10 +840,11 @@ class SiloClient:
                      limit: Optional[int] = None) -> List[Dict[str, Any]]:
         """One underlying's option chain.
 
-        `limit=None` uses the server's own default (100). The server clamps
-        `limit` to the caller's tier ceiling (`limits()["tiers"]`), so a larger
-        value is reduced rather than refused; no response exceeds the
-        1,000-row page either way.
+        `limit=None` asks for the whole chain; the server refuses (22023)
+        a chain above the caller's tier ceiling (`limits()["tiers"]`): narrow
+        with a longer prefix (one expiry month, e.g. "PETRL"), `expiry_from`
+        or `trade_date`. An explicit `limit` (1..ceiling) takes a head; a
+        larger one is refused, never reduced (catalog v91, #1119).
         """
         return self.rpc(
             "option_chain", p_prefix=prefix, p_trade_date=_iso(trade_date),
@@ -873,8 +874,10 @@ class SiloClient:
         error.
 
         These are events, not quotes: one print per series, with no return
-        semantics. The server clamps `limit` to the caller's tier ceiling
-        (`limits()["tiers"]`); no response exceeds the 1,000-row page.
+        semantics. `limit=None` asks for every exercise in the window; the
+        server refuses (22023) above the caller's tier ceiling
+        (`limits()["tiers"]`): narrow the window or the prefix. An explicit
+        `limit` (1..ceiling) takes a head (catalog v91, #1119).
         """
         if len((prefix or "").strip()) < 3:
             raise ValueError(

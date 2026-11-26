@@ -661,7 +661,12 @@ __all__ = [
 # variance into IBOV, a B3 sector index orthogonal to IBOV, and the residual,
 # with betas, hedge ratios and an ex-shock rerun. One row, so not capped. An
 # owner-approved exception to "no reducers over HTTP" (DECISIONS.md).
-CATALOG_VERSION = 90
+# v91: #1119. api.option_chain and api.option_exercises refuse (22023) instead
+# of cutting at their tier ceilings: p_limit NULL (option_chain's new default,
+# was 100) is the whole match, refused above the ceiling; 1..ceiling is an
+# explicit head; above it, or below 1, refuses. The signed-in ceilings drop to
+# 1000 (were 2000 and 5000), the most one PostgREST response carries.
+CATALOG_VERSION = 91
 
 B3_CASH_ASSET_CLASSES = [
     "equity",
@@ -1236,12 +1241,15 @@ CONSTRAINTS = [
     "(api.option_chain); an unfiltered whole-market chain is refused.",
     "CALLER TIERS. Anonymous access is free but deliberately small: panel "
     "accepts at most 3 ids per call, search_funds refuses (22023) when more than 25 funds match, "
-    "and option_chain pages at most 200. Signing in (GitHub) raises "
-    "those to 50 ids, 200 rows and 2000 respectively, and the query timeout "
+    "and option_chain refuses (22023) a chain of more than 200 series and "
+    "option_exercises more than 500 exercises. Signing in (GitHub) raises "
+    "those to 50 ids, 200 rows, 1000 and 1000 respectively, and the query timeout "
     "from 3s to 8s, and unlocks panel universe mode (p_ids empty + "
-    "p_entity_type: a whole family, paged with p_after). Exceeding the id "
-    "ceiling raises SQLSTATE 22023 naming the limit — the panel is never "
-    "silently truncated to fit.",
+    "p_entity_type: a whole family, paged with p_after). Exceeding a "
+    "ceiling raises SQLSTATE 22023 naming the limit — nothing is ever "
+    "silently truncated to fit. An option chain narrows by a longer prefix "
+    "(one expiry month, e.g. PETRL), p_expiry_from or p_trade_date; an "
+    "explicit p_limit (1..ceiling) takes a head.",
     "Signing in does NOT raise rows-per-response: the 1000-row cap is a "
     "server-wide PostgREST setting applied identically to every caller. Page "
     "views, and narrow the window on functions, whatever tier you are.",
@@ -1699,8 +1707,8 @@ LIMITS = {
             "panel_ids": 50,
             "panel_universe": True,
             "search_funds_rows": 200,
-            "option_chain_rows": 2000,
-            "option_exercises_rows": 5000,
+            "option_chain_rows": 1000,
+            "option_exercises_rows": 1000,
             "statement_timeout_seconds": 8,
         },
         "exceeding_an_id_ceiling": (
