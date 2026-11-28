@@ -354,7 +354,12 @@ uses a secret key.
   gateway (`provenance.ts`), `null` where no coverage row applies or the read
   failed (`meta.data_through_error` says why). `meta.data_version` is not built.
 - `meta.id_known` says whether an id is one SILO holds, so an empty `data` says
-  why; it is `null` for a call that names no id.
+  why; it is `null` for a call that names no id. Built (#1118): `true` when rows
+  came back for the id. On an empty answer from `prices`, `statements`, `events`,
+  `funds` or `fidc`, one `api.lookup` call decides `true` or `false` (the row type
+  must match: a company CNPJ is not a fund). Elsewhere (series, option and curve
+  codes) an empty answer leaves it `null`, and so does a failed lookup, with
+  `meta.id_known_error`. An id the SQL refuses is 404 `unknown_id`.
 - `limit` is the page size: default the tier's page maximum, coerced down to
   it (section 6).
 - `next_page_url` is present only when more rows remain. The cursor is opaque

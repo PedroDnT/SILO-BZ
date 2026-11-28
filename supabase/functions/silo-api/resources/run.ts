@@ -237,6 +237,7 @@ export async function runKind(
   const total = served + walked.rows.length;
   meta.page_size = pageSize;
   meta.rows_served = total;
+  await setIdKnown(resource, values, total, ctx, meta);
   const env = envelope(walked.rows, meta);
   if (!walked.more) return env;
   if (cap !== null && total >= cap) return capped(env, tier, total);
@@ -246,6 +247,60 @@ export async function runKind(
   if (p.body !== undefined) state.b = p.body;
   env.next_page_url = `${p.base}?cursor=${await sealCursor(state, p.key)}`;
   return env;
+}
+
+// -- meta.id_known (#1118) ----------------------------------------------------
+
+/**
+ * Which api.lookup row type stands for each resource's id. Only these ids are
+ * ones lookup can answer for; elsewhere (series codes, option codes, curves)
+ * an empty answer leaves id_known null rather than guess.
+ */
+export const ID_LOOKUP_TYPE: Record<string, string> = {
+  prices: "ticker",
+  statements: "cd_cvm",
+  events: "cd_cvm",
+  funds: "cnpj",
+  fidc: "cnpj",
+};
+
+/** True when one lookup row is the id itself, of the type the resource reads. */
+export function lookupHolds(id: string, idType: string, rows: Row[]): boolean {
+  const raw = id.trim();
+  const upper = raw.toUpperCase();
+  const digits = raw.replace(/[^0-9]/g, "");
+  return rows.some((r) => {
+    if (r.id_type !== idType) return false;
+    if (idType === "ticker") return r.id === upper || r.isin === upper;
+    if (idType === "cnpj") return digits.length > 0 && r.cnpj === digits;
+    const tickers = Array.isArray(r.tickers) ? r.tickers : [];
+    return r.id === raw || (digits.length > 0 && r.cnpj === digits) || tickers.includes(upper);
+  });
+}
+
+/**
+ * meta.id_known: null when the call names no id. True when rows came back for
+ * it (this page or an earlier one of the walk). On an empty answer, one
+ * api.lookup call says whether SILO holds the id at all, so an agent can tell
+ * "no rows in this window" from "not an id SILO holds". A failed lookup leaves
+ * it null and says why in meta.id_known_error; the rows are served unchanged.
+ * An id that the SQL itself refuses is 404 unknown_id before this point.
+ */
+async function setIdKnown(resource: ResourceSpec, values: Values, total: number, ctx: CallContext, meta: Meta): Promise<void> {
+  const id = typeof values.id === "string" && values.id.trim() !== "" ? values.id : null;
+  if (id === null) return;
+  if (total > 0) {
+    meta.id_known = true;
+    return;
+  }
+  const idType = ID_LOOKUP_TYPE[resource.name];
+  if (!idType) return;
+  try {
+    const rows = await callRpc(ctx, "lookup", { p_query: id });
+    meta.id_known = lookupHolds(id, idType, Array.isArray(rows) ? rows as Row[] : []);
+  } catch (e) {
+    meta.id_known_error = `api.lookup could not be read, so id_known is unknown: ${e instanceof Error ? e.message : String(e)}`;
+  }
 }
 
 /** The tier's rows-per-call cap is met: no next_page_url, and the envelope says so. */
