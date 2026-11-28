@@ -25,7 +25,10 @@ Each open issue has **exactly one status** label. A `ready-for-agent` issue also
 
 **Order of work.** An agent takes `ready-for-agent` issues by priority: `P0-critical`,
 then `P1-next`, then `P2-later`, then issues with no priority. Within one priority it
-takes the oldest first. It never takes `P3-parked`. The owner sets the priority.
+takes the oldest first. It never takes `P3-parked`. Step 0 of `/orchestrate` sets
+the status, priority and type of new issues (owner decision, 2026-11-28, #1213; the
+rules are in that skill). The owner can change any label it sets, and only the
+owner sets `wontfix` or `P3-parked`.
 
 A question for the reporter goes in a comment, and the issue keeps `needs-triage`.
 A child ticket links to its `epic` with `Part of #<n>`. The tech-debt phase is the
@@ -77,7 +80,7 @@ three-open-agent-PR budget still applies. Tickets: #1077 (responder), #1078
 ```mermaid
 flowchart TD
     A["New issue (owner, Sentinel, or a failing workflow)"] --> B["conventions.yml adds needs-triage (no AI)"]
-    B --> C{"Owner triages: one status label"}
+    B --> C{"/orchestrate step 0 or the owner: one status label"}
     C -->|ready-for-human| E["Owner does it or decides"]
     C -->|wontfix| F["Close"]
     C -->|ready-for-agent| G["Eligible only; nothing runs"]
@@ -88,7 +91,7 @@ flowchart TD
     S1 --> P1["One PR per issue"]
     S2 -.-> P2["Draft PR; owner marks it ready"]
     S3 --> P3["claude/ branch + link; owner opens the PR"]
-    P1 --> CI["CI"]
+    P1 --> CI["CI, plus a Codex review on risky paths (codex_review.yml)"]
     P2 -.-> CI
     P3 --> CI
     CI --> M{"Gate file touched?"}

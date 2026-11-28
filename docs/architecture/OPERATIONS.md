@@ -62,9 +62,9 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 
 ## Manual checks and agents
 
-- `scripts/verify_pipeline.py`: manual; ✗ exits 1.
+- `verify_pipeline.py`: manual; ✗ exits 1.
 - All issuers' B3 events once: `mode=b3-corporate-events-full`.
 - DB Health checks lag on `fact_fund_monthly`. Other views share its apply.
-- `codex.yml`: issue replies; Builder gated (#1079). [Registry](../planning/AGENTS.md).
+- Codex: `codex.yml` (Builder gated), `codex_review.yml` (PRs). [Registry](../planning/AGENTS.md).
 
 [Maintenance](../reference/DATABASE_MAINTENANCE.md) · [Supabase](../reference/supabase_operations.md) · [V2 keys](../reference/SILO_V2_INTEGRATION.md)

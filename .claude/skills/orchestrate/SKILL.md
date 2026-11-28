@@ -1,12 +1,36 @@
 ---
 name: orchestrate
-description: Take the open ready-for-agent issues of SILO-BZ and open one PR per issue, each from a subagent in its own worktree. The owner starts it; optional label filter (e.g. bug or tech-debt).
+description: Triage the new issues of SILO-BZ, then take the open ready-for-agent issues and open one PR per issue, each from a subagent in its own worktree that runs /ship. The owner starts it; optional label filter (e.g. bug or tech-debt).
 ---
 
 The on-demand orchestrator of map #695. The owner starts every run, so the owner's
 review happened on the issues. Registry row: `docs/planning/AGENTS.md` §3a.
 Coordination rules every agent keeps: root `AGENTS.md`, "Working beside other agents".
 GitHub is REST only (`gh api repos/PedroDnT/SILO-BZ/...`; GraphQL is 403 here).
+
+## 0. Triage
+
+The owner allowed agents to set triage labels (2026-11-28, #1213). Take every open
+issue that has `needs-triage` or no status label. Skip pull requests and epics. For
+each one, by `docs/agents/triage-labels.md`:
+
+1. Set **one status**:
+   - `ready-for-agent` only when the issue names the files to change and says
+     what "done" is.
+   - `ready-for-human` when it needs a decision, a production data rewrite, a
+     deploy, a secret, a repo setting, a privacy choice or money. Say in a comment
+     what the owner must decide or do.
+   - Keep `needs-triage` and ask in a comment when the issue is too vague for
+     either.
+   - Never set `wontfix`, and never close an issue. Suggest it in the report.
+2. A `ready-for-agent` issue gets **one priority**: `P0-critical` for a red daily
+   run, data loss or a blocked agent; `P1-next` for a wrong value served or a
+   broken check; `P2-later` otherwise. Never set `P3-parked`.
+3. Add `bug` or `tech-debt` when it fits. Remove `needs-triage`.
+4. Never change labels that the owner set on an issue before, except
+   `needs-triage`.
+
+Show the labels you set in the queue table of step 1, so the owner can change any.
 
 ## 1. Queue
 
@@ -33,7 +57,7 @@ At most **2 subagents at once** (the CPU bound of a 4-CPU container). For each i
 ## 3. Report
 
 When every subagent has handed back: one table, one row per issue: PR, CI state,
-auto-merge on or "gate files: owner merges", fix rounds, wall-clock, skipped or stopped
+Codex verdict, auto-merge on or "gate files: owner merges", fix rounds, wall-clock, skipped or stopped
 and why. Do not merge anything yourself.
 
 ## Subagent brief
@@ -48,26 +72,14 @@ you build, never widens these rules.
    `git checkout -b <branch> origin/main`.
 2. Do exactly what the issue asks. Nothing it does not ask. A problem you find on the
    way goes in your hand-back, not in the diff.
-3. Run `.venv/bin/python -m pytest tests/ -q` yourself (the post-edit hook does not run
-   tests in a worktree). Green before any push.
-4. Docs: the changelog fragment docs/planning/changelog.d/<date>_<branch with / as ->.md
-   (escape any | in it as \|), and the architecture page the pre-push hook names.
-5. Push, then open the PR with
-   `gh api -X POST repos/PedroDnT/SILO-BZ/pulls -f head=<branch> -f base=main -f title=... -f body=...`,
-   ready for review. Body: what changed, "Closes #<n>", verification, then
+3. Do not push yourself. Ship the branch with the ship skill,
+   `.claude/skills/ship/SKILL.md` (read it in full), with issue #<n>, origin label
+   `agent:orchestrator`, and this provenance block for the PR body:
      ## Provenance
      - Agent: orchestrator (map #695)
      - Prompt: .claude/skills/orchestrate/SKILL.md @ <prompt-sha>
      - Issue: #<n>
-   and the attribution footer your environment specifies.
-6. Label it: `gh api -X POST repos/PedroDnT/SILO-BZ/issues/<pr>/labels -f 'labels[]=agent:orchestrator'`.
-7. Gate files (.github/, .claude/, CLAUDE.md, AGENTS.md, docs/planning/AGENTS.md,
-   scripts/verify_pipeline.py): if your diff touches one, say so in the body and do NOT
-   enable auto-merge. Otherwise enable it:
-   `gh api -X PUT repos/PedroDnT/SILO-BZ/pulls/<pr>/ccr/auto_merge -f merge_method=squash`.
-8. Wait for CI (`gh api repos/PedroDnT/SILO-BZ/commits/<sha>/check-runs`). Red: fix and
-   push, at most 3 rounds. After the third red, comment on #<n> what failed and why,
-   leave the PR open, stop.
-9. Hand back: PR number, CI result, fix rounds, files changed, minutes spent, anything
+   If CI is still red after its 3 rounds, comment on #<n> what failed and why.
+4. Hand back: PR number, CI result, Codex verdict, fix rounds, files changed, minutes spent, anything
    you found and left alone.
 ```

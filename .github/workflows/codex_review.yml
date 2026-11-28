@@ -1,0 +1,132 @@
+name: Codex review
+
+# A read-only Codex review on pull requests that touch risky paths (#1213). It
+# posts one comment that starts with `<!-- codex-review -->` and a verdict line.
+# The ship skill (.claude/skills/ship/SKILL.md) waits for the check
+# `codex review` and reads that comment before it turns on auto-merge.
+#
+# The model job has no GitHub write token and a read-only sandbox. A second job
+# posts the comment. It uses the OPENAI_API_KEY Actions secret (API billing).
+# It runs once when a pull request opens or becomes ready, not on every push:
+# ask for a new review with a dispatch (input pr).
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+    paths:
+      - 'src/store/**'
+      - 'src/fetchers/**'
+      - 'src/pipeline/**'
+      - 'src/parsers/validation.py'
+      - 'serve/**'
+      - 'supabase/functions/**'
+      - 'scripts/verify_pipeline.py'
+      - '.github/**'
+      - '.claude/**'
+      - 'AGENTS.md'
+      - 'CLAUDE.md'
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number to review again
+        required: true
+        type: number
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codex-review-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  model:
+    name: codex review (model)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.pull_request.draft &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.user.login != 'dependabot[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      number: ${{ steps.pr.outputs.number }}
+    steps:
+      - name: Resolve the pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq \
+            '"number=\(.number)\nhead=\(.head.sha)\nbase=\(.base.sha)\nsame=\(.head.repo.full_name == .base.repo.full_name)"' >> "$GITHUB_OUTPUT"
+      - name: Refuse a fork
+        if: steps.pr.outputs.same != 'true'
+        run: |
+          echo "::error::Codex review runs only on branches of this repository"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.pr.outputs.head }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Write the prompt
+        env:
+          BASE_SHA: ${{ steps.pr.outputs.base }}
+          HEAD_SHA: ${{ steps.pr.outputs.head }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/codex-result" "$RUNNER_TEMP/codex-home"
+          git cat-file -e "$BASE_SHA" 2>/dev/null || git fetch --no-tags origin "$BASE_SHA"
+          # The prompt comes from the default branch, so a pull request cannot rewrite its own review.
+          git fetch --no-tags --depth=1 origin "$DEFAULT_BRANCH"
+          git show FETCH_HEAD:.github/codex/review.md > "$RUNNER_TEMP/review.md"
+          sed -i "s/BASE_SHA/$BASE_SHA/; s/HEAD_SHA/$HEAD_SHA/" "$RUNNER_TEMP/review.md"
+      - name: Run Codex read-only
+        uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          codex-home: ${{ runner.temp }}/codex-home
+          prompt-file: ${{ runner.temp }}/review.md
+          output-file: ${{ runner.temp }}/codex-result/review.md
+          sandbox: read-only
+          safety-strategy: drop-sudo
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: codex-review
+          path: ${{ runner.temp }}/codex-result/review.md
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: codex review
+    needs: model
+    if: always() && needs.model.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.model.result == 'success'
+        with:
+          name: codex-review
+          path: result
+      - name: Post the review comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ needs.model.outputs.number || github.event.pull_request.number || inputs.pr }}
+          MODEL_RESULT: ${{ needs.model.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$MODEL_RESULT" = success ] && [ -s result/review.md ]; then
+            body="$(head -c 55000 result/review.md)"
+          else
+            body="Verdict: FAILED (the review did not run: $MODEL_RESULT). See $RUN_URL"
+          fi
+          printf '<!-- codex-review -->\n**Codex review**\n\n%s\n\n---\n_Run: %s_\n' "$body" "$RUN_URL" > comment.md
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" -F body=@comment.md --jq .html_url
+          [ "$MODEL_RESULT" = success ]
