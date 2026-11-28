@@ -45,6 +45,8 @@ const OPEN: Gate = {
 };
 /** A next_page_url as a path for get(). */
 const pathOf = (url: string) => url.slice(BASE.length);
+/** The calls a resource made, without the api.lookup call an empty answer adds for meta.id_known (#1118). */
+const upstream = (calls: Captured[]) => calls.filter((c) => !c.url.endsWith("/rpc/lookup"));
 
 interface Captured {
   url: string;
@@ -365,7 +367,8 @@ Deno.test("windows: minusMonths clamps the day, and today is counted in UTC-3", 
 Deno.test("funds kind=nav: id, the 3-year window back from to, family -> p_entity_type", async () => {
   const { res, json, calls } = await get(`/v2/funds?id=33.000.167/0001-01&kind=nav&to=2026-09-30&family=fi`);
   assertEquals(res.status, 200);
-  assertEquals(calls.length, 1);
+  assertEquals(calls.length, 2, "no rows: one api.lookup call sets meta.id_known (#1118)");
+  assert(calls[1].url.endsWith("/rpc/lookup"));
   assert(calls[0].url.endsWith("/rpc/fund_nav"));
   assertEquals(body(calls[0]), { p_cnpj: CNPJ, p_from: "2023-09-30", p_to: "2026-09-30", p_entity_type: "fi", p_after: "" }, "a family: fund_nav's own cursor");
   assertEquals(json.meta.request, { kind: "nav", family: "fi", holding: null, status: "all", id: CNPJ, from: "2023-09-30", to: "2026-09-30", limit: 10 });
@@ -500,7 +503,7 @@ Deno.test("fidc maps one kind per fidc_* function with a 2-year window, and hidd
   ];
   for (const [qs, fn, args] of cases) {
     const { calls, json } = await get(`/v2/fidc?id=${CNPJ}&to=2026-09-30&${qs}`);
-    assertEquals(calls.length, 1, qs);
+    assertEquals(upstream(calls).length, 1, qs);
     assert(calls[0].url.endsWith(`/rpc/${fn}`), qs);
     assertEquals(body(calls[0]), args, qs);
     assertEquals(json.meta.endpoint, `api.${fn}`);
@@ -555,7 +558,7 @@ Deno.test("events maps each kind, with a 12-month window and category to the sou
   ];
   for (const [qs, fn, args] of cases) {
     const { calls } = await get(`/v2/events?to=2026-09-30&${qs}`);
-    assertEquals(calls.length, 1, qs);
+    assertEquals(upstream(calls).length, 1, qs);
     assert(calls[0].url.endsWith(`/rpc/${fn}`), qs);
     assertEquals(body(calls[0]), args, qs);
   }
@@ -695,7 +698,7 @@ Deno.test("prices kind=session: the newest session found, pinned, and read a pag
   assertEquals(json.meta.session, "2026-10-30");
 
   const eq = await get("/v2/prices?kind=session&asset_class=auction&date=2026-10-01&id=petr4&board=02", 200, "[]");
-  assertEquals(eq.calls.length, 1, "a date asked needs no probe");
+  assertEquals(upstream(eq.calls).length, 1, "a date asked needs no probe");
   const u = new URL(eq.calls[0].url);
   assertEquals(u.pathname, "/rest/v1/auctions");
   assertEquals(u.searchParams.get("trade_date"), "eq.2026-10-01");
@@ -1864,4 +1867,70 @@ Deno.test("data_through reads api.coverage once per TTL, anonymously; a failed r
   assertEquals(coverageCalls, 3);
   assertEquals(again.data_through, "2026-11-13");
   assertEquals("data_through_error" in again, false);
+});
+
+// ------------------------------------------------------- meta.id_known --
+
+/** A stub that answers api.lookup with `lookup` and every other call with `rows`. */
+async function getWithLookup(path: string, rows: unknown[], lookup: { status: number; body: string }) {
+  const calls: Captured[] = [];
+  const impl = (input: string, init: RequestInit): Promise<Response> => {
+    const url = String(input);
+    calls.push({ url, init });
+    const isLookup = url.endsWith("/rpc/lookup");
+    return Promise.resolve(
+      new Response(isLookup ? lookup.body : JSON.stringify(rows), {
+        status: isLookup ? lookup.status : 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+  };
+  const handler = makeHandler({ freshness: FRESH, fetchImpl: impl, env, gate: OPEN });
+  const res = await handler(new Request(`${BASE}${path}`));
+  return { res, json: await res.json(), calls };
+}
+
+Deno.test("meta.id_known is true when rows come back for the id, with no extra call (#1118)", async () => {
+  const { json, calls } = await getWithLookup(`/v2/funds?id=${CNPJ}&kind=nav&to=2026-09-30&family=fi`, [{ cnpj: CNPJ, dt_comptc: "2026-09-30" }], { status: 200, body: "[]" });
+  assertEquals(json.meta.id_known, true);
+  assertEquals(upstream(calls).length, calls.length, "no lookup when rows came back");
+});
+
+Deno.test("meta.id_known on an empty answer: one api.lookup call tells a held id from one SILO does not hold (#1118)", async () => {
+  const fund = [{ id: CNPJ, id_type: "cnpj", asset_class: "fi", name: "A FUND", isin: null, cnpj: CNPJ, tickers: null, truncated: false }];
+  const held = await getWithLookup(`/v2/funds?id=${CNPJ}&kind=nav&to=2026-09-30&family=fi`, [], { status: 200, body: JSON.stringify(fund) });
+  assertEquals(held.res.status, 200);
+  assertEquals(held.json.data, []);
+  assertEquals(held.json.meta.id_known, true, "the fund is held: the window is empty, not the id");
+  const look = held.calls.find((c) => c.url.endsWith("/rpc/lookup"))!;
+  assertEquals(JSON.parse(String(look.init.body)), { p_query: CNPJ });
+
+  const none = await getWithLookup(`/v2/funds?id=${CNPJ}&kind=nav&to=2026-09-30&family=fi`, [], { status: 200, body: "[]" });
+  assertEquals(none.json.meta.id_known, false);
+
+  // A company with that CNPJ is not a fund: funds reads only lookup's cnpj (fund) rows.
+  const company = [{ id: "9512", id_type: "cd_cvm", asset_class: "cia", name: "PETROBRAS", isin: null, cnpj: CNPJ, tickers: ["PETR4"], truncated: false }];
+  const other = await getWithLookup(`/v2/funds?id=${CNPJ}&kind=nav&to=2026-09-30&family=fi`, [], { status: 200, body: JSON.stringify(company) });
+  assertEquals(other.json.meta.id_known, false);
+
+  // statements and events read the company row: by CVM code, CNPJ or one of its tickers.
+  const byTicker = await getWithLookup(`/v2/events?id=petr4&to=2026-09-30`, [], { status: 200, body: JSON.stringify(company) });
+  assertEquals(byTicker.json.meta.id_known, true);
+});
+
+Deno.test("meta.id_known stays null where lookup cannot answer, with no id, and when lookup fails (#1118)", async () => {
+  const macro = await getWithLookup(`/v2/macro?id=433`, [], { status: 200, body: "[]" });
+  assertEquals(macro.json.meta.id_known, null, "a series code is not one api.lookup resolves");
+  assertEquals(macro.calls.filter((c) => c.url.endsWith("/rpc/lookup")).length, 0);
+
+  const list = await getWithLookup(`/v2/funds`, [], { status: 200, body: "[]" });
+  assertEquals(list.json.meta.id_known, null, "no id named");
+
+  const down = await getWithLookup(`/v2/funds?id=${CNPJ}&kind=nav&to=2026-09-30&family=fi`, [], {
+    status: 500,
+    body: JSON.stringify({ code: "XX000", message: "boom", details: null, hint: null }),
+  });
+  assertEquals(down.res.status, 200, "the rows are served unchanged");
+  assertEquals(down.json.meta.id_known, null);
+  assertStringIncludes(down.json.meta.id_known_error, "api.lookup could not be read");
 });
