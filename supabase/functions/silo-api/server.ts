@@ -193,6 +193,8 @@ async function handle(
   const pageBase = !("error" in cfg)
     ? `${cfg.restUrl.replace(/\/rest\/v1$/, "")}/functions/v1/silo-api/v2${operation?.path ?? "/" + resource.name}`
     : `${url.origin}${url.pathname}`;
+  // x402's resource.url is the public URL too, so a buyer signs for the address it called.
+  const publicUrl = `${pageBase}${url.search}`;
   parsed.paging = { cursor, q: Object.fromEntries(query.entries()), base: pageBase, body: digest, key: cursorKey };
   if ("error" in cfg) throw new ApiError(503, "unavailable", `silo-api is misconfigured: ${cfg.error}`);
   const presented = callerBearer(req.headers.get("authorization"), cfg);
@@ -210,8 +212,8 @@ async function handle(
   const signature = tier === "anonymous" ? req.headers.get("payment-signature") : null;
   if (signature && broken) throw broken;
   if (pays && signature) {
-    payment = readPayment(pays, signature, req.url);
-    await verifyPayment(pays, fetchImpl, payment, req.url);
+    payment = readPayment(pays, signature, publicUrl);
+    await verifyPayment(pays, fetchImpl, payment, publicUrl);
     tier = "pro";
   }
   let body: Envelope;
@@ -225,14 +227,14 @@ async function handle(
     body = applyProvenance(await HANDLERS[resource.name](parsed, ctx), method, await fresh);
   } catch (e) {
     // An unpaid keyless call that meets a tier limit is offered the payment that lifts it.
-    if (pays && !payment && liftable(e)) throw paymentRequired(pays, req.url, e.message, e.target);
+    if (pays && !payment && liftable(e)) throw paymentRequired(pays, publicUrl, e.message, e.target);
     throw e; // a paid call that fails is not settled: an error is never charged
   }
   if (operation && details && body.next_page_url) body.next_page_url += "&details=true";
   const headers: Record<string, string> = { "RateLimit-Limit": String(rate.limit), "RateLimit-Remaining": String(rate.remaining) };
   if (pays && payment) {
     body.meta.payment = "x402";
-    headers["PAYMENT-RESPONSE"] = await settlePayment(pays, fetchImpl, payment, req.url);
+    headers["PAYMENT-RESPONSE"] = await settlePayment(pays, fetchImpl, payment, publicUrl);
   }
   return json(200, operation ? operationResponse(body, details) : body, headers);
 }
