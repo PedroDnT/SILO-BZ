@@ -107,7 +107,7 @@ schedule or a permission, and retiring an agent are all PRs to this file.
 | Scout    | `.claude/agents/scout.md`    | Mondays 10:00            | TBD        | web read; COMPETITIVE_GAPS.md only        | 1 draft PR | disable the routine |
 | Builder  | `.claude/agents/builder.md`  | Wednesdays 10:00         | TBD        | own branch; no schema apply, deploy or DB | 1 draft PR | disable the routine |
 | Sentinel | `.claude/agents/sentinel.md` | daily 08:51              | `trig_012S452r8KbfeRNkua8DVwzr` | read-only                            | 1 issue    | disable the routine |
-| Orchestrator | `.claude/skills/orchestrate/SKILL.md` | on demand (the owner starts a session) | none, not a Routine | own branch per issue; gate files allowed, then the owner merges | 1 PR per issue, ready for review | do not start it |
+| Orchestrator | `.claude/skills/orchestrate/SKILL.md` (triage, then each subagent runs `.claude/skills/ship/SKILL.md`) | on demand (the owner starts a session) | none, not a Routine | sets triage labels on new issues; own branch per issue; gate files allowed, then the owner merges | 1 PR per issue, ready for review | do not start it |
 
 The Orchestrator (map #695, 2026-10-07) is not a Routine: the owner starts each run, so its PRs open ready for review with auto-merge on green, except a PR that touches a gate file, which the owner merges by hand, and it may edit gate files (§1's rule binds the Routines). Its PRs carry `agent:orchestrator` and the §3c provenance block. All three prompt files exist (written 2026-09-25). A routine id is filled in
 by the owner's session when that routine is created, one at a time, after
@@ -123,6 +123,7 @@ settled.
 | --- | --- | --- | --- | --- |
 | Codex responder | `.github/codex/respond.md`, `codex.yml` | trusted human issue mention; live validation pending #1079 | one read-only issue comment | disable `codex.yml` |
 | Codex Builder | `.github/codex/builder.md`, `codex.yml` | manual dispatch; Wednesday 10:00 UTC-3 (13:00 UTC) only with `CODEX_BUILDER_ENABLED=true` | one draft `agent:builder` PR | unset `CODEX_BUILDER_ENABLED`; disable workflow to stop manual runs too |
+| Codex review | `.github/codex/review.md`, `codex_review.yml` | a ready pull request that touches a risky path opens; dispatch with `pr` for a new review | one read-only PR comment with a verdict, read by the ship skill | disable `codex_review.yml` |
 
 The responder does not implement changes. The Codex Builder follows the existing
 dataset/API scope through a wrapper prompt; its queue uses
