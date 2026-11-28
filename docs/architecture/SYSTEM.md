@@ -52,10 +52,10 @@ it read-only. Four infrastructures, four products.
 8. **v2 tiers.** `silo-api` asks `api.my_tier()` for the caller's tier (pro
    is a row in the private `api_user_tier`) and counts each request with
    `api.rate_hit()` in `api_rate_counter`, the one table an API caller writes.
-   The tier picks the bucket: anonymous, token or not, is `ip:`; else `u:`.
-   v1 paths skip the gateway, so they are not counted. A cursor is HMAC-signed
-   (`SILO_CURSOR_KEY`) and keeps its walk's first day;
-   a POST cursor (MCP too) needs the first page's body.
+   Anonymous or keyless is `ip:`, else `u:`; v1 is not counted. A cursor is
+   HMAC-signed (`SILO_CURSOR_KEY`); a POST cursor needs the first body.
+   x402 (`X402_PAY_TO`): a keyless call past a tier limit gets 402 and may
+   pay for one call at pro limits (`x402.ts`).
 
 `webapp/` is not deployed. The v2 REST/MCP preview is live.
 Shared operation definitions drive routes, playgrounds and the Python v2 client.

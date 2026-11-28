@@ -148,7 +148,8 @@ export async function enforceRate(
   const limit = TIERS[tier].requests_per_minute;
   // The tier decides the bucket, not the Bearer: an anonymous sign-in has a
   // token and still needs its ip bucket (#1101).
-  const hits = await gate.hit(ctx, tier === "anonymous" ? `ip:${clientIp(headers)}` : null);
+  // A paid x402 call (x402.ts) is the pro tier with no Bearer: it is counted by ip too.
+  const hits = await gate.hit(ctx, tier === "anonymous" || !ctx.bearer ? `ip:${clientIp(headers)}` : null);
   if (hits > limit) {
     const wait = retryAfter(now());
     const e = new ApiError(

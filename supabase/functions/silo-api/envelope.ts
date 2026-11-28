@@ -44,9 +44,9 @@ export function envelope(data: unknown[], meta: Meta, nextPageUrl?: string): Env
 export const CORS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS", // POST: portfolio only (#1058)
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, accept",
-  // #1064: a browser caller may read the rate limit and when to retry.
-  "Access-Control-Expose-Headers": "Retry-After, RateLimit-Limit, RateLimit-Remaining",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, accept, payment-signature",
+  // #1064: a browser caller may read the rate limit and when to retry; x402 (x402.ts) its two headers.
+  "Access-Control-Expose-Headers": "Retry-After, RateLimit-Limit, RateLimit-Remaining, PAYMENT-REQUIRED, PAYMENT-RESPONSE",
 };
 
 export function json(status: number, body: unknown, extra: Record<string, string> = {}): Response {

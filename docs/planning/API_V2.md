@@ -429,9 +429,10 @@ uses a secret key.
 - `meta.page_size`, `meta.rows_served` (all pages so far), `meta.tier`, and
   `meta.limit_coerced_from` when `limit` was above the tier maximum.
 
-Top-level codes (10): `bad_request`, `unknown_parameter`, `unknown_id`,
-`unauthorized`, `forbidden_for_tier`, `over_limit`, `rate_limited`, `timeout`,
-`unavailable`, `internal`. A PostgREST `22023` maps to `over_limit` and keeps
+Top-level codes (11): `bad_request`, `unknown_parameter`, `unknown_id`,
+`unauthorized`, `payment_required`, `forbidden_for_tier`, `over_limit`,
+`rate_limited`, `timeout`, `unavailable`, `internal`. `payment_required` (402)
+comes only from x402 (below). A PostgREST `22023` maps to `over_limit` and keeps
 its message, details and hint verbatim; `57014` maps to `timeout`. A `22023`
 whose details start `reason=unknown_` (quote_history's unknown ticker) is HTTP
 404 `unknown_id`, target `id`, with the same verbatim text.
@@ -443,6 +444,22 @@ narrow or sign in); an `over_limit` that is neither, and every other code, has
 `reason: null`. The gateway reads the reason from phrases the SQL's own messages
 fix (`errors.ts`, `overLimitReason`). `rate_limited` (429) sends `Retry-After`
 in seconds; MCP v2 has no headers, so it repeats it on the provenance line.
+
+**x402, pay per call (owner decision 2026-11-28; testnet first).** Off unless
+the `X402_PAY_TO` secret is set. The free tiers stay. A keyless call to a paid
+resource (`X402_RESOURCES`, default `prices,statements,macro`) that meets a tier
+limit (`forbidden_for_tier`, or `over_limit` `tier_cap`) is HTTP 402
+`payment_required`, with the tier's own text and a `PAYMENT-REQUIRED` header
+(base64 x402 v2 `PaymentRequired`: scheme `exact`, `X402_NETWORK` default
+`eip155:84532` Base Sepolia, `X402_ASSET` default Base Sepolia USDC,
+`X402_AMOUNT` default `20000`, US$0.02). The caller sends the same request with
+`PAYMENT-SIGNATURE`; the gateway checks it asks for these terms, verifies it at
+`X402_FACILITATOR` (default the public test facilitator), serves that one call
+at the pro tier's gateway limits, and settles only after a 200, so an error is
+never charged. The answer carries `PAYMENT-RESPONSE` and `meta.payment: "x402"`.
+A failed settle is 402 and the rows are withheld. PostgREST still sees the call
+as anonymous, so SQL-side ceilings still apply. MCP v2 does not take payments
+(`x402.ts`). A wrong setting refuses only a call that sends a payment.
 
 ## 6. Tiers
 

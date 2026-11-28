@@ -256,6 +256,7 @@
                   "unknown_parameter",
                   "unknown_id",
                   "unauthorized",
+                  "payment_required",
                   "forbidden_for_tier",
                   "over_limit",
                   "rate_limited",

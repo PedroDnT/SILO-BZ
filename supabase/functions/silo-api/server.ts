@@ -40,6 +40,7 @@ import { enforceRate, type Gate, postgresGate } from "./tier.ts";
 import { applyProvenance, cachedCoverage, type Freshness } from "./provenance.ts";
 import { coverage } from "./resources/coverage.ts";
 import { integrationKey, integrationSession } from "./integration.ts";
+import { liftable, paymentRequired, type PaymentPayload, readPayment, settlePayment, verifyPayment, type X402Config, x402FromEnv } from "./x402.ts";
 import { events } from "./resources/events.ts";
 import { fidc } from "./resources/fidc.ts";
 import { funds } from "./resources/funds.ts";
@@ -133,6 +134,7 @@ async function handle(
   resolveIntegration: ReturnType<typeof integrationSession>,
   freshness: Freshness,
   cursorKey: string | undefined,
+  x402: X402Config | null | { error: string } = null,
 ): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (req.method !== "GET" && req.method !== "POST") throw new ApiError(405, "bad_request", `${req.method} is not served; v2 is GET, and POST for portfolio.`);
@@ -196,18 +198,43 @@ async function handle(
   const presented = callerBearer(req.headers.get("authorization"), cfg);
   const integration = integrationKey(presented);
   const bearer = integration ? await resolveIntegration(presented, cfg) : presented;
-  const tier: Tier = await gate.tier({ cfg, fetchImpl, bearer });
+  let tier: Tier = await gate.tier({ cfg, fetchImpl, bearer });
   if (integration && tier !== "pro") {
     throw new ApiError(403, "forbidden_for_tier", "The integration identity does not have Pro access.", "Authorization");
   }
-  gateTier(resource, tier);
-  const ctx: CallContext = { cfg, fetchImpl, bearer, tier, now };
-  const rate = await enforceRate(gate, ctx, tier, req.headers, now);
-  // #1176: the coverage read runs beside the data call (cached, so usually no round trip).
-  const fresh = freshness(ctx).then((map) => ({ map }), (e) => ({ error: e instanceof Error ? e.message : String(e) }));
-  const body = applyProvenance(await HANDLERS[resource.name](parsed, ctx), method, await fresh);
+  // x402 (x402.ts): only a keyless call to a paid resource can pay; a payment lifts it to pro for this call.
+  // A wrong x402 setting leaves the free tiers served; only a call that would pay is refused (unavailable).
+  const broken = x402 && "error" in x402 ? new ApiError(503, "unavailable", `silo-api's x402 setting is wrong, so no payment is taken: ${x402.error}`) : null;
+  const pays = x402 && !("error" in x402) && tier === "anonymous" && x402.resources.has(resource.name) ? x402 : null;
+  let payment: PaymentPayload | null = null;
+  const signature = tier === "anonymous" ? req.headers.get("payment-signature") : null;
+  if (signature && broken) throw broken;
+  if (pays && signature) {
+    payment = readPayment(pays, signature, req.url);
+    await verifyPayment(pays, fetchImpl, payment, req.url);
+    tier = "pro";
+  }
+  let body: Envelope;
+  let rate: { limit: number; remaining: number };
+  try {
+    gateTier(resource, tier);
+    const ctx: CallContext = { cfg, fetchImpl, bearer, tier, now };
+    rate = await enforceRate(gate, ctx, tier, req.headers, now);
+    // #1176: the coverage read runs beside the data call (cached, so usually no round trip).
+    const fresh = freshness(ctx).then((map) => ({ map }), (e) => ({ error: e instanceof Error ? e.message : String(e) }));
+    body = applyProvenance(await HANDLERS[resource.name](parsed, ctx), method, await fresh);
+  } catch (e) {
+    // An unpaid keyless call that meets a tier limit is offered the payment that lifts it.
+    if (pays && !payment && liftable(e)) throw paymentRequired(pays, req.url, e.message, e.target);
+    throw e; // a paid call that fails is not settled: an error is never charged
+  }
   if (operation && details && body.next_page_url) body.next_page_url += "&details=true";
-  return json(200, operation ? operationResponse(body, details) : body, { "RateLimit-Limit": String(rate.limit), "RateLimit-Remaining": String(rate.remaining) });
+  const headers: Record<string, string> = { "RateLimit-Limit": String(rate.limit), "RateLimit-Remaining": String(rate.remaining) };
+  if (pays && payment) {
+    body.meta.payment = "x402";
+    headers["PAYMENT-RESPONSE"] = await settlePayment(pays, fetchImpl, payment, req.url);
+  }
+  return json(200, operation ? operationResponse(body, details) : body, headers);
 }
 
 /** screens and portfolio by tier (config.ts). ?help stays open to every tier. */
@@ -232,9 +259,15 @@ export function makeHandler(deps: ServerDeps = {}): (req: Request) => Promise<Re
   const resolveIntegration = integrationSession(env, fetchImpl, now);
   const freshness = deps.freshness ?? cachedCoverage(now);
   const cursorKey = env(CURSOR_KEY_ENV)?.trim() || undefined;
+  let x402: X402Config | null | { error: string };
+  try {
+    x402 = x402FromEnv(env);
+  } catch (e) {
+    x402 = { error: e instanceof Error ? e.message : String(e) };
+  }
   return async (req: Request) => {
     try {
-      return await handle(req, cfg, fetchImpl, gate, now, resolveIntegration, freshness, cursorKey);
+      return await handle(req, cfg, fetchImpl, gate, now, resolveIntegration, freshness, cursorKey, x402);
     } catch (e) {
       if (e instanceof ApiError) return errorResponse(e);
       return errorResponse(new ApiError(500, "internal", `Unexpected gateway error: ${e instanceof Error ? e.message : String(e)}`));
