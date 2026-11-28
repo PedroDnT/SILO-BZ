@@ -72,6 +72,15 @@ class TesouroFetchError(RuntimeError):
     """The download failed or the file is not the documented CSV."""
 
 
+class TesouroUnreachable(TesouroFetchError):
+    """Every attempt failed to connect: the host refused or dropped the connection.
+
+    Only this case may be tolerated for a few days by the pipeline (#1201):
+    since 2026-11-22 the host refuses GitHub's runners on most mornings. An HTTP
+    error status or a malformed file is not this class and always fails.
+    """
+
+
 def _retry_config() -> Tuple[int, float]:
     # 6 attempts, linear 30 s: the waits are 30+60+90+120+150 s, about 7.5 min.
     # The old budget (4 attempts, 5 s) gave up in about 30 s, and the host
@@ -112,9 +121,9 @@ async def fetch_csv() -> bytes:
             attempt,
             attempts=attempts,
             backoff=linear(delay),
-            exhausted=lambda last, n: TesouroFetchError(
-                f"Tesouro Direto: failed after {n} attempts: {_describe(last)}"
-            ),
+            exhausted=lambda last, n: (
+                TesouroUnreachable if isinstance(last, httpx.TransportError) else TesouroFetchError
+            )(f"Tesouro Direto: failed after {n} attempts: {_describe(last)}"),
         )
 
 
