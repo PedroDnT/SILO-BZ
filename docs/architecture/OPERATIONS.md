@@ -20,7 +20,7 @@ Sat 09:00 (12:00) anbima_capture priced codes; private
 Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 ```
 
-`rj_collect` (RJ, #877) is dispatch-only.
+`rj_collect` (#877), `fre_debt_terms` (`OPENAI_API_KEY`): dispatch-only.
 
 ## A red day
 
@@ -32,7 +32,7 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 - Plain views (quotes, short interest) show new data at once, not their
   matview-fed columns: `days_to_cover` joins `mv_b3_adtv_21`;
   `fund_type` in `api.fund_quotas` falls back to `mv_b3_isin_subtype`.
-- Issue "Daily ingest is failing" or "DB Health is failing" opens or updates.
+- A "Daily ingest is failing" / "DB Health is failing" issue opens or updates.
 - Watchdog heals data only: no analytical apply, no deploy hook. It and health
   count errors only in slices the daily run re-reads (`src/pipeline/daily_window.py`).
 
@@ -46,9 +46,8 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 - A merge deploys nothing to the DB. Migrations apply on the next
   workflow run, analytical SQL on the next scheduled run or `analytics-only`.
   MCP and v2 need `deploy_mcp.yml`; the Cloudflare demo
-  `deploy_cloudflare.yml`, ending in a paid end-to-end report.
-- Dashboard merges do not publish (`vercel.json`: no production Git
-  deploys); the deploy hook does, after a weekday scheduled apply or
+  `deploy_cloudflare.yml`, with a paid end-to-end report.
+- Dashboard merges do not publish (`vercel.json`); the deploy hook does, after a weekday scheduled apply or
   `rebuild_dashboard=true`.
 - Writers share the `supabase-ingest` group, one pending run: dispatch one at
   a time, a waiting one is replaced. Watchdog skips a cancelled daily.

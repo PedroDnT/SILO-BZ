@@ -258,3 +258,23 @@ history is still `run_backfill`'s job, not the daily window's.
 **IPCA group codes.** BACEN's IPCA group codes 1640–1643 are Comunicação / Saúde / Despesas
 pessoais / Educação — measured against SIDRA, not IBGE's order; never reorder them
 by intuition.
+
+## FRE debt terms (model-read, #1212)
+
+`cvm_fre_debt_terms_extracted` holds the debenture rate and indexer that a
+language model (LangExtract, default `gpt-6-luna`) read from
+`cvm_fre_outro_valor_mobiliario.caracteristicas_divida`, newest FRE version per
+company. They are readings of company text, not CVM fields:
+
+- A row exists only when `src/parsers/fre_debt_terms.gate` accepted the span:
+  grounded offsets, the rate value printed in its span, the indexer named in its
+  span, no cap / swap / late-payment clause nearby. `span_text` is the source
+  slice, never the model's copy.
+- `conflict = true`: two indexers in one series. Do not pick one.
+- `rate_kind` is the model's label and is not checked. `indexer` is null when the
+  text names none; never infer it from "Valor Nominal Atualizado".
+- `cvm_fre_debt_terms_run` lists every row read (also with zero accepted spans).
+  A new `PROMPT_VERSION` writes new rows beside the old ones.
+- Coverage (2026-11-26 sample): about 61% of FRE debenture rows state a rate;
+  FRE issuers hold about 46% of active series. No ISIN: the link to B3 codes is
+  by issuer CNPJ and issue, also free text.

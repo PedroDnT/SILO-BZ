@@ -36,13 +36,13 @@ schema api               1,000-row cap that refuses (22023), NULL never 0, label
   or re-filed position goes (`cvm_ingest_log.rows_deleted`); absent funds keep theirs.
 - B3 BDI (lending, investor flow): a ratchet, no backfill ([SYSTEM](SYSTEM.md)).
 - OTC DEB (74): raw CSV + knowledge time; missing sessions fail it.
-- ANBIMA debentures, CRI/CRA (80, 82, Playwright): terms, agenda, 5-session
-  rates; raw text only on a parse failure. CVM offerings (81): backfill. B3 DEB
-  implied rates (83): calculated, private.
+- ANBIMA debentures, CRI/CRA (80, 82): terms, agenda, 5-session rates. CVM
+  offerings (81): backfill. B3 DEB implied rates (83): calculated, private. FRE
+  rate/indexer (88): model-read spans, gated, private.
 
 ## Analytical
 
-- Views change as rows land; no pg_cron.
+- Views change as rows land.
 - Matviews (`dim_fund`, `fact_fund_monthly`, `mv_period_completeness`, …) change
   only when `scripts/apply_analytical.sh` recreates them.
 - `mv_b3_isin_subtype` and `mv_b3_monthly_activity` are in `schema.sql`

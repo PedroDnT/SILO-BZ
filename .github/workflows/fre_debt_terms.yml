@@ -1,0 +1,77 @@
+name: FRE Debt Terms
+
+# Debenture rate and indexer read by a language model from the FRE free text
+# into cvm_fre_debt_terms_extracted (#1212). One cvm_ingest_log row
+# (cia_aberta/fre_debt_terms); its note counts the dropped spans by reason.
+# Manual only. Rows already read under the current prompt version are skipped,
+# so a rerun pays only for new or changed FRE rows.
+# Needs the repo secrets POSTGRES_URL and OPENAI_API_KEY.
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "At most this many FRE rows (blank: all pending)"
+        required: false
+        default: ""
+      cnpj:
+        description: "One company, 14 digits (blank: all)"
+        required: false
+        default: ""
+      model:
+        description: "OpenAI model id"
+        required: false
+        default: "gpt-6-luna"
+      force:
+        description: "Re-read rows already done under this prompt version"
+        type: boolean
+        default: false
+      dry_run:
+        description: "Print what would be stored; write nothing"
+        type: boolean
+        default: false
+
+# Same writer group as daily_ingest.yml and backfill.yml: one writer at a time.
+concurrency:
+  group: supabase-ingest
+  cancel-in-progress: false
+
+jobs:
+  apply-schema:
+    name: "Apply schema"
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Apply schema + migrations
+        uses: ./.github/actions/apply-schema
+        with:
+          postgres-url: ${{ secrets.POSTGRES_URL }}
+
+  extract:
+    name: "Extract rate and indexer"
+    needs: [apply-schema]
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt -r requirements-extract.txt
+      - name: Extract
+        env:
+          POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          LIMIT: ${{ inputs.limit }}
+          CNPJ: ${{ inputs.cnpj }}
+          MODEL: ${{ inputs.model }}
+          FORCE: ${{ inputs.force }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=(--model "$MODEL")
+          if [ -n "$LIMIT" ]; then args+=(--limit "$LIMIT"); fi
+          if [ -n "$CNPJ" ]; then args+=(--cnpj "$CNPJ"); fi
+          if [ "$FORCE" = "true" ]; then args+=(--force); fi
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          python -m src.pipeline.fre_debt_terms_pipeline "${args[@]}"
