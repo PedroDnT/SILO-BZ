@@ -6,12 +6,13 @@
 // keeps its message, details and hint VERBATIM: a SILO refusal is information.
 // An unknown id (DETAIL reason=unknown_...) maps to unknown_id instead.
 
-/** The top-level codes. Ten, and only ten. */
+/** The top-level codes. Eleven, and only eleven: payment_required is x402's 402 (x402.ts). */
 export const ERROR_CODES = [
   "bad_request",
   "unknown_parameter",
   "unknown_id",
   "unauthorized",
+  "payment_required",
   "forbidden_for_tier",
   "over_limit",
   "rate_limited",

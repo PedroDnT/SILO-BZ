@@ -236,7 +236,7 @@ Deno.test("an unknown id (DETAIL reason=unknown_...) is 404 unknown_id, not over
   assertEquals(json.error.innererror.details, "reason=unknown_ticker");
 });
 
-Deno.test("PostgREST errors map to the ten codes", () => {
+Deno.test("PostgREST errors map to the codes (payment_required is the gateway's own)", () => {
   assertEquals(fromPostgrest(500, '{"code":"57014","message":"canceling statement"}', "x").code, "timeout");
   assertEquals(fromPostgrest(401, '{"code":"PGRST301","message":"JWT expired"}', "x").code, "unauthorized");
   assertEquals(fromPostgrest(403, '{"code":"42501","message":"permission denied"}', "x").code, "forbidden_for_tier");
@@ -244,7 +244,7 @@ Deno.test("PostgREST errors map to the ten codes", () => {
   assertEquals(fromPostgrest(503, "", "x").code, "unavailable");
   assertEquals(fromPostgrest(404, '{"code":"PGRST202","message":"no function"}', "x").code, "internal");
   assertEquals(fromPostgrest(400, '{"code":"22P02","message":"invalid input"}', "x").code, "bad_request");
-  assertEquals(ERROR_CODES.length, 10);
+  assertEquals(ERROR_CODES.length, 11);
 });
 
 Deno.test("a network failure is unavailable, never an empty answer", async () => {

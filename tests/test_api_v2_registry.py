@@ -40,7 +40,7 @@ RESOURCES = [
 ]
 SHARED = ["id", "from", "to", "limit", "cursor"]
 ERROR_CODES = [
-    "bad_request", "unknown_parameter", "unknown_id", "unauthorized", "forbidden_for_tier",
+    "bad_request", "unknown_parameter", "unknown_id", "unauthorized", "payment_required", "forbidden_for_tier",
     "over_limit", "rate_limited", "timeout", "unavailable", "internal",
 ]
 # Built in this child; the others arrive with #1052's later children.
