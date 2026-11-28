@@ -33,7 +33,7 @@ Design rules (mirroring the API's own contract):
     it was written against.
 
 Signing in (a `token=`, or SILO_TOKEN) raises the panel id ceiling from 3 to
-50, search_funds from 25 to 200, option_chain from 200 to 2,000 and the query
+50, search_funds from 25 to 200, option_chain from 200 to 1,000 and the query
 budget from 3s to 8s. It does NOT raise the 1,000-row cap: that one is
 server-wide and identical for every caller.
 """

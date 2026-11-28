@@ -21,7 +21,7 @@ Option rows carry **`underlying_ticker`**, and it is *published*, not the codneg
 Also on every row: `strike_points` (PTOEXE, USD-referenced options; null when not points-referenced), `strike_correction` (INDOPC) and `distribution_number` (DISMES — it changes on corporate events, a useful split signal). See the [COTAHIST dictionary](/api-docs/cotahist-dictionary).
 
 <Warning>
-  **Exercises are not quotes.** `tpmerc` 012/013 rows are exercise *events* (~one print per series) and live on `POST /rpc/option_exercises` (same required prefix, capped at 500 rows anonymous / 5,000 signed in), not on the chain or history endpoints. Auction prints (`tpmerc` 017) live on `GET /auctions`. Computing returns over either is meaningless.
+  **Exercises are not quotes.** `tpmerc` 012/013 rows are exercise *events* (~one print per series) and live on `POST /rpc/option_exercises` (same required prefix; more than 500 exercises anonymous / 1,000 signed in refuse with `22023`), not on the chain or history endpoints. Auction prints (`tpmerc` 017) live on `GET /auctions`. Computing returns over either is meaningless.
 </Warning>
 
 ### `POST /rpc/option_chain`
@@ -32,7 +32,7 @@ One session's chain for a codneg prefix: every strike, expiry and side that prin
 api.option_chain(p_prefix      TEXT,
                  p_expiry_from DATE DEFAULT CURRENT_DATE,
                  p_trade_date  DATE DEFAULT NULL,
-                 p_limit       INT  DEFAULT 100)
+                 p_limit       INT  DEFAULT NULL)
 ```
 
 | Parameter | What to know |
@@ -40,7 +40,7 @@ api.option_chain(p_prefix      TEXT,
 | `p_prefix` | **At least 3 characters.** Upper-cased and trimmed server-side, so `petr` works. Matched as `codneg LIKE '<prefix>%'`. |
 | `p_expiry_from` | Keep only series expiring on or after this date — by default, live contracts. Pass `null` explicitly to include expired series in the session's chain. |
 | `p_trade_date` | Null means **the latest session present in the option segment** — not the cash tape's latest, so a day where only cash quotes landed never gets served back as today's chain. |
-| `p_limit` | Clamped into `1..2000`; null is treated as 100. The modest default is deliberate: `anon` has a 3-second statement timeout, and on the busiest chains (PETR, BOVA) a 200-row page already exceeds it and comes back as `57014`. Ask for a bigger page when you need one — just expect a timeout rather than a truncation on a heavily traded name. |
+| `p_limit` | NULL (the default) is the whole chain, and a chain above the tier ceiling (200 anonymous, 1,000 signed in) **refuses** with `22023`: narrow with a longer prefix (one expiry month, e.g. `PETRL`), `p_expiry_from` or `p_trade_date`. `1..ceiling` takes an explicit head, ordered by expiry, strike, side; above the ceiling, or below 1, refuses. Nothing is cut silently (since catalog v91). |
 
 <Warning>
   **A prefix is required, and a bad one is an error, not an empty array.** Fewer than 3 characters — including `null` or `""` — raises `22023`, surfacing as a `400` with the message *"option_chain requires p_prefix…"*. This is the only endpoint in the API that refuses to run rather than returning `[]`: an unfiltered whole-market chain is tens of thousands of rows, exactly the query the row caps exist to prevent.
@@ -53,7 +53,7 @@ api.option_chain(p_prefix      TEXT,
 | `trade_date` | Constant across the response — the session these prints are from. |
 | `quantity` | Exactly as COTAHIST publishes it. |
 
-Rows are ordered by `expiry`, then `strike`, then side, then `codneg` — so if an over-broad prefix hits the 2,000-row clamp, the cut is deterministic and you get whole near expiries rather than a random slice. Exactly 2,000 rows back means your prefix was broad enough to be cut; narrow it, or pin `p_expiry_from`.
+Rows are ordered by `expiry`, then `strike`, then side, then `codneg`. A chain over the tier ceiling is refused, never cut; an explicit `p_limit` head takes the nearest expiries first.
 
 <CodeGroup>
 

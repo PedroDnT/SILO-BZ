@@ -580,16 +580,17 @@ def test_positioning_help_carries_the_bdi_ratchet_notes():
         assert must in notes, must
 
 
-def test_derivatives_clamped_functions_take_limit_and_cut_silently():
-    """option_chain and option_exercises cut at a tier ceiling (LIMIT LEAST), so derivatives.ts probes N+1."""
+def test_derivatives_option_functions_refuse_and_the_gateway_sends_no_limit():
+    """#1119 (v90): option_chain and option_exercises refuse above the tier
+    ceiling instead of cutting, so derivatives.ts no longer probes N+1."""
     sql = _sql()
     for fn in ("option_chain", "option_exercises"):
         body = re.search(rf"FUNCTION api\.{fn}\(.*?\$\$;", sql, re.S)
-        assert body and "LIMIT LEAST(" in body.group(0), fn
+        assert body and "LIMIT LEAST(" not in body.group(0), fn
+        assert f"api.assert_chain_cap(v_n, v_cap, '{fn}'" in body.group(0), fn
     ts = (FN_DIR / "resources" / "derivatives.ts").read_text(encoding="utf-8")
-    assert "option_chain:" in ts and "option_exercises:" in ts
-    # #1059: limit is the page size, so the gateway itself asks for one SQL page and one row more.
-    assert "export const ASK = 1001;" in ts and "p_limit: ASK" in ts
+    assert "p_limit:" not in ts and "CLAMPED" not in ts and "ASK =" not in ts
+    assert 'HALVES_ON_TIER_CAP = new Set(["option_exercises"])' in ts
     for fn in ("option_chain", "option_exercises"):
         assert "p_limit" in manifest()[fn].params, fn
 

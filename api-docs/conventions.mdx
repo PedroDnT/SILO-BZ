@@ -39,8 +39,8 @@ Sign in with GitHub at [silo-bz-deloslabs.vercel.app/signin.html](https://silo-b
 | `panel` ids per call | 3 | 50 |
 | `panel` universe mode (no ids + a family) | no | yes |
 | `search_funds` rows | 25 | 200 |
-| `option_chain` rows | 200 | 2,000 |
-| `option_exercises` rows | 500 | 5,000 |
+| `option_chain` rows | 200 | 1,000 |
+| `option_exercises` rows | 500 | 1,000 |
 | statement timeout | 3s | 8s |
 | **rows per response** | **1,000** | **1,000** |
 
@@ -134,8 +134,8 @@ The refusal says **why and how**: `<function>: refused, this request would retur
 | [`quote_latest`](/api-docs/quotes) | 1 |
 | [`coverage`](/api-docs/coverage) | one per dataset, plus one `funds_<family>` row per family (~9) |
 | [`metric_coverage`](/api-docs/coverage) | one per filed `(family, metric)` pair |
-| [`option_chain`](/api-docs/options) | **200** anonymous, 2,000 signed in (default 100) |
-| [`option_exercises`](/api-docs/options) | **500** anonymous, 5,000 signed in (clamped) |
+| [`option_chain`](/api-docs/options) | **200** anonymous, 1,000 signed in; a bigger chain **refuses** (`22023`), or ask for a head with `p_limit` |
+| [`option_exercises`](/api-docs/options) | **500** anonymous, 1,000 signed in; more exercises **refuse** (`22023`), or ask for a head with `p_limit` |
 | [`panel` ids](/api-docs/panel) | **3 ids** anonymous / 50 signed in; universe mode signed in only |
 
 #### The cursor protocol

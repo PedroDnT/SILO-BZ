@@ -93,6 +93,9 @@ INTERNAL_FUNCTIONS = {
     "api.caller_tier",
     "api.assert_panel_ids",
     "api.assert_row_cap",
+    # #1119: the option functions' head-limit and whole-match refusals.
+    "api.assert_head_limit",
+    "api.assert_chain_cap",
     "api.parse_panel_cursor",
     "api.parse_date_cursor",
     "api.assert_fund_nav_cursor",
@@ -626,19 +629,20 @@ def test_discovery_functions_stay_bounded():
     assert re.search(r"\bLIMIT\s+1\b", _strip_comments(FUNCS["api.quote_latest"]))
 
 
-def test_option_chain_clamps_its_page_limit():
-    # 1..2000 — a chain-page cap, deliberately distinct from the 5001 series
-    # cap (one prefix's chain on one session, not a time series).
+def test_option_chain_refuses_above_its_tier_ceiling_and_never_cuts():
+    # #1119 (v90): no LIMIT LEAST clamp. p_limit NULL is the whole chain,
+    # refused above the tier ceiling (200 anonymous, 1000 signed in); an
+    # explicit head above the ceiling is refused too.
     body = _strip_comments(FUNCS["api.option_chain"])
-    # The ceiling is now per tier: 2000 signed in, 200 anonymous. The default
-    # (100) is unchanged for both — that is a timeout budget, not a permission.
-    assert re.search(r"GREATEST\(COALESCE\(p_limit,\s*100\),\s*1\)", body), (
-        "api.option_chain lost its lower clamp / default of 100"
-    )
+    assert "LIMIT LEAST" not in body, "api.option_chain cuts at a ceiling again"
+    assert re.search(r"p_limit\s+INT\s+DEFAULT\s+NULL", FUNCS["api.option_chain"]), "p_limit default must be NULL"
     assert re.search(
-        r"CASE\s+api\.caller_tier\(\)\s+WHEN\s+'authenticated'\s+THEN\s+2000\s+ELSE\s+200\s+END",
+        r"CASE\s+api\.caller_tier\(\)\s+WHEN\s+'authenticated'\s+THEN\s+1000\s+ELSE\s+200\s+END",
         body,
-    ), "api.option_chain lost its per-tier page ceiling"
+    ), "api.option_chain lost its per-tier ceiling"
+    assert "api.assert_head_limit(p_limit, v_cap, 'option_chain')" in body
+    assert "LIMIT COALESCE(p_limit, v_cap + 1)" in body
+    assert "api.assert_chain_cap(v_n, v_cap, 'option_chain'" in body
 
 
 def test_option_chain_refuses_a_missing_or_short_prefix():
@@ -1196,7 +1200,9 @@ class TestExerciseAndAuctionEvents:
         body = FUNCS["api.option_exercises"]
         assert "length(v_prefix) < 3" in body
         assert "RAISE EXCEPTION" in body
-        assert "LIMIT 5001" in body
+        assert "LIMIT LEAST" not in body, "#1119: refuse above the ceiling, never cut"
+        assert "api.assert_head_limit(p_limit, v_cap, 'option_exercises')" in body
+        assert "api.assert_chain_cap(v_n, v_cap, 'option_exercises'" in body
         assert "IN ('012', '013')" in body
 
     def test_exercises_and_auctions_never_reach_the_quote_labels(self):
