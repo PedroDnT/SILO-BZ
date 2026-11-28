@@ -114,6 +114,13 @@ Deno.test("x402: a keyless call over a tier limit is 402 with PAYMENT-REQUIRED, 
   assertEquals(calls.length, 0, "the window is refused before any call");
 });
 
+Deno.test("x402: resource.url is the public URL when the Edge runtime sees an internal one", async () => {
+  const handler = makeHandler({ freshness: FRESH, env: (n) => BASE_ENV[n], gate: OPEN, fetchImpl: () => Promise.reject(new Error("no call")) });
+  const res = await handler(new Request(`http://example-ref.supabase.co/silo-api${WIDE}`));
+  assertEquals(res.status, 402);
+  assertEquals((unb64(res.headers.get("PAYMENT-REQUIRED")!).resource as Record<string, unknown>).url, `${BASE}${WIDE}`);
+});
+
 Deno.test("x402: a resource not on the paid list keeps forbidden_for_tier", async () => {
   const { res, json } = await call("/v2/derivatives?kind=di_settlement&from=2026-01-01&to=2026-06-30");
   assertEquals(res.status, 403);
