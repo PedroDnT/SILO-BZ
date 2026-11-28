@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 from src.fetchers.tesouro_direto_fetcher import (
-    CSV_URL, TesouroFetchError, fetch_csv, parse_csv,
+    CSV_URL, TesouroFetchError, TesouroUnreachable, fetch_csv, parse_csv,
 )
 from src.pipeline.tesouro_pipeline import (
     CONFLICT_COLUMNS, LOG_DOC_TYPE, LOG_ENTITY, TABLE, TesouroIngestor,
@@ -130,8 +130,17 @@ async def test_a_refused_connection_names_the_error_class(one_attempt):
         raise httpx.ConnectError("")
 
     with patch("httpx.AsyncClient", _client_factory(handler)):
-        with pytest.raises(TesouroFetchError, match="failed after 1 attempts: ConnectError"):
+        with pytest.raises(TesouroUnreachable, match="failed after 1 attempts: ConnectError"):
             await fetch_csv()
+
+
+@pytest.mark.asyncio
+async def test_only_a_connection_failure_is_unreachable(one_attempt):
+    # A 503 after every attempt is the host answering: it is not the tolerated class.
+    with patch("httpx.AsyncClient", _client_factory(lambda r: httpx.Response(503))):
+        with pytest.raises(TesouroFetchError) as info:
+            await fetch_csv()
+    assert not isinstance(info.value, TesouroUnreachable)
 
 
 def test_the_default_retry_budget_waits_minutes_not_seconds(monkeypatch):
@@ -211,3 +220,62 @@ async def test_a_fetch_failure_lands_an_error_row_and_raises():
         with pytest.raises(TesouroFetchError):
             await TesouroIngestor().daily_update()
     assert logged and logged[-1]["status"] == "error"
+
+
+def _run_daily_unreachable(last_ok, today=date(2026, 11, 28), env=None):
+    """daily_update with a refused connection; returns (outcome or exception, audit rows)."""
+    async def fake_fetch():
+        raise TesouroUnreachable("Tesouro Direto: failed after 6 attempts: ConnectError")
+
+    logged = []
+
+    def fake_upsert(client, table, rows, conflict_columns=None):
+        logged.extend(rows)
+        return len(rows)
+
+    import asyncio
+    import os
+    with patch("src.pipeline.tesouro_pipeline.get_pg_client", return_value=MagicMock()), \
+         patch("src.pipeline.tesouro_pipeline.fetch_csv", fake_fetch), \
+         patch("src.pipeline.tesouro_pipeline.upsert_rows", fake_upsert), \
+         patch("src.pipeline.ingest_log.upsert_rows", fake_upsert), \
+         patch.object(TesouroIngestor, "_last_ok_load", return_value=last_ok), \
+         patch.dict(os.environ, env or {}, clear=False), \
+         patch("src.pipeline.tesouro_pipeline.date") as fake_date:
+        fake_date.today.return_value = today
+        try:
+            result = asyncio.run(TesouroIngestor().daily_update())
+        except Exception as exc:  # the test asserts on it
+            result = exc
+    return result, logged
+
+
+def test_a_refused_connection_is_skipped_while_the_last_good_load_is_recent():
+    result, logged = _run_daily_unreachable(last_ok=date(2026, 11, 25))
+    assert result == {TABLE: 0}
+    assert logged[-1]["status"] == "skipped"
+    assert "last good load 2026-11-25" in logged[-1]["error_msg"]
+    assert "ConnectError" in logged[-1]["error_msg"]
+
+
+def test_a_refused_connection_raises_once_the_tolerance_has_passed():
+    result, logged = _run_daily_unreachable(last_ok=date(2026, 11, 24))
+    assert isinstance(result, TesouroUnreachable)
+    assert logged[-1]["status"] == "error"
+    never, _ = _run_daily_unreachable(last_ok=None)
+    assert isinstance(never, TesouroUnreachable), "no good load on record: nothing to tolerate"
+    off, _ = _run_daily_unreachable(last_ok=date(2026, 11, 28), env={"TESOURO_TOLERATE_DAYS": "0"})
+    assert isinstance(off, TesouroUnreachable), "0 turns the tolerance off"
+
+
+def test_the_backfill_never_tolerates_a_refused_connection():
+    async def fake_fetch():
+        raise TesouroUnreachable("Tesouro Direto: failed after 6 attempts: ConnectError")
+
+    import asyncio
+    with patch("src.pipeline.tesouro_pipeline.get_pg_client", return_value=MagicMock()), \
+         patch("src.pipeline.tesouro_pipeline.fetch_csv", fake_fetch), \
+         patch("src.pipeline.ingest_log.upsert_rows", lambda *a, **k: 1), \
+         patch.object(TesouroIngestor, "_last_ok_load", return_value=date.today()):
+        with pytest.raises(TesouroUnreachable):
+            asyncio.run(TesouroIngestor().backfill())
