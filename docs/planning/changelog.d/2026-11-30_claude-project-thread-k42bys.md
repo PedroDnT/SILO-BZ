@@ -1,0 +1,1 @@
+| 2026-11-30 | claude/project-thread-k42bys | **Docs: a pay-per-call (x402) page for agents.** `api-docs/v2/payments.mdx` gives the 402 flow, the price, what is never charged, and a Python example that signs one payment. It is in the v2 "Get started" nav and in `llms.txt`. The page says the network is the test network (Base Sepolia) until mainnet goes live. |
