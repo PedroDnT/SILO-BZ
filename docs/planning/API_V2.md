@@ -460,6 +460,14 @@ never charged. The answer carries `PAYMENT-RESPONSE` and `meta.payment: "x402"`.
 A failed settle is 402 and the rows are withheld. PostgREST still sees the call
 as anonymous, so SQL-side ceilings still apply. MCP v2 does not take payments
 (`x402.ts`). A wrong setting refuses only a call that sends a payment.
+For mainnet (owner decision 2026-11-30) the production facilitator takes a key:
+with `X402_CDP_KEY_ID` and `X402_CDP_KEY_SECRET` (an Ed25519 secret API key) set,
+the default facilitator becomes `https://api.cdp.coinbase.com/platform/v2/x402`
+and each verify and settle sends a 2-minute EdDSA Bearer JWT bound to its path.
+A refused key is 503, never read as an invalid payment. Every 402 also carries
+`extensions.bazaar` (a GET with the call's own query, plus a plain description
+and tags on `resource`), so a settled payment lists the resource in the
+facilitator's discovery catalog.
 
 ## 6. Tiers
 

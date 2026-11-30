@@ -29,6 +29,7 @@ const ROWS = [{ ticker: "PETR4", trade_date: "2026-06-30", close: 30 }];
 interface Call {
   url: string;
   body: string;
+  auth: string | null;
 }
 
 function b64(value: unknown): string {
@@ -53,16 +54,18 @@ async function call(
     verify?: Record<string, unknown>;
     settle?: Record<string, unknown>;
     data?: { status: number; body: string };
+    refuse?: boolean;
   } = {},
 ) {
   const calls: Call[] = [];
   const fetchImpl = (input: string, init: RequestInit): Promise<Response> => {
     const url = String(input);
-    calls.push({ url, body: String(init.body ?? "") });
+    calls.push({ url, body: String(init.body ?? ""), auth: new Headers(init.headers).get("authorization") });
     const reply = (status: number, body: unknown) =>
       Promise.resolve(new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
-    if (url.endsWith("/facilitator/verify")) return reply(200, opts.verify ?? { isValid: true, payer: "0xbuyer" });
-    if (url.endsWith("/facilitator/settle")) {
+    if (opts.refuse && url.includes("/x402/")) return reply(401, { errorType: "unauthorized", errorMessage: "bad key" });
+    if (url.endsWith("/facilitator/verify") || url.endsWith("/x402/verify")) return reply(200, opts.verify ?? { isValid: true, payer: "0xbuyer" });
+    if (url.endsWith("/facilitator/settle") || url.endsWith("/x402/settle")) {
       return reply(200, opts.settle ?? { success: true, transaction: "0xtx", network: BASE_SEPOLIA, payer: "0xbuyer" });
     }
     const data = opts.data ?? { status: 200, body: JSON.stringify(ROWS) };
@@ -215,4 +218,74 @@ Deno.test("x402: CORS lets a browser send PAYMENT-SIGNATURE and read the two pay
   assertStringIncludes(res.headers.get("Access-Control-Allow-Headers")!, "payment-signature");
   assertStringIncludes(res.headers.get("Access-Control-Expose-Headers")!, "PAYMENT-REQUIRED");
   assertStringIncludes(res.headers.get("Access-Control-Expose-Headers")!, "PAYMENT-RESPONSE");
+});
+
+/** A CDP-style Ed25519 key: base64 of seed (32 bytes) + public key (32 bytes), and the public key to check with. */
+async function cdpKey(): Promise<{ secret: string; pub: CryptoKey }> {
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]) as CryptoKeyPair;
+  const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const both = new Uint8Array(64);
+  both.set(pkcs8.slice(16, 48));
+  both.set(raw, 32);
+  return { secret: btoa(String.fromCharCode(...both)), pub: pair.publicKey };
+}
+
+function unb64url(part: string): Uint8Array<ArrayBuffer> {
+  const bin = atob(part.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (part.length % 4)) % 4));
+  const out = new Uint8Array(new ArrayBuffer(bin.length));
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+Deno.test("x402 with a CDP key: verify and settle go to CDP with a signed EdDSA JWT bound to each path", async () => {
+  const { secret, pub } = await cdpKey();
+  const env = { X402_CDP_KEY_ID: "key-id-1", X402_CDP_KEY_SECRET: secret };
+  const { res, calls } = await call(WIDE, { env, headers: { "PAYMENT-SIGNATURE": payment() } });
+  assertEquals(res.status, 200);
+  const paid = calls.filter((c) => c.url.includes("/x402/"));
+  assertEquals(paid.map((c) => c.url), [
+    "https://api.cdp.coinbase.com/platform/v2/x402/verify",
+    "https://api.cdp.coinbase.com/platform/v2/x402/settle",
+  ]);
+  for (const c of paid) {
+    const [h, b, sig] = c.auth!.replace(/^Bearer /, "").split(".");
+    const head = JSON.parse(new TextDecoder().decode(unb64url(h)));
+    const claims = JSON.parse(new TextDecoder().decode(unb64url(b)));
+    assertEquals([head.alg, head.kid], ["EdDSA", "key-id-1"]);
+    assertEquals([claims.iss, claims.sub, claims.aud[0]], ["cdp", "key-id-1", "cdp_service"]);
+    assertEquals(claims.uri, `POST api.cdp.coinbase.com/platform/v2/x402/${c.url.split("/").pop()}`);
+    assertEquals(claims.exp - claims.nbf, 120);
+    assert(await crypto.subtle.verify({ name: "Ed25519" }, pub, unb64url(sig), new TextEncoder().encode(`${h}.${b}`)), "signature checks");
+  }
+});
+
+Deno.test("x402 with a CDP key: a refused key is 503 with the reason, and nothing is served", async () => {
+  const { secret } = await cdpKey();
+  const env = { X402_CDP_KEY_ID: "key-id-1", X402_CDP_KEY_SECRET: secret };
+  const { res, json, calls } = await call(WIDE, { env, headers: { "PAYMENT-SIGNATURE": payment() }, refuse: true });
+  assertEquals(res.status, 503);
+  assertStringIncludes(json.error.message, "HTTP 401");
+  assertStringIncludes(json.error.message, "unauthorized");
+  assertEquals(calls.filter((c) => !c.url.includes("/x402/")).length, 0, "no data call");
+});
+
+Deno.test("x402: a half-set or wrong CDP key refuses only a paid call", async () => {
+  const envs: Record<string, string>[] = [{ X402_CDP_KEY_ID: "key-id-1" }, { X402_CDP_KEY_ID: "k", X402_CDP_KEY_SECRET: btoa("short") }];
+  for (const env of envs) {
+    const paid = await call(WIDE, { env, headers: { "PAYMENT-SIGNATURE": payment() } });
+    assertEquals(paid.res.status, 503);
+    assertStringIncludes(paid.json.error.message, "X402_CDP_KEY");
+  }
+});
+
+Deno.test("x402: the 402 carries Bazaar discovery: a GET with the call's own query, and a plain description", async () => {
+  const { res } = await call(WIDE);
+  const req = unb64(res.headers.get("PAYMENT-REQUIRED")!);
+  const bazaar = (req.extensions as Record<string, Record<string, Record<string, Record<string, unknown>>>>).bazaar;
+  assertEquals(bazaar.info.input, { type: "http", method: "GET", queryParams: { id: "PETR4", from: "2026-01-01", to: "2026-06-30" } });
+  assertEquals(bazaar.schema.$schema as unknown, "https://json-schema.org/draft/2020-12/schema");
+  const resource = req.resource as Record<string, unknown>;
+  assertStringIncludes(String(resource.description), "B3");
+  assertEquals(resource.serviceName, "SILO");
 });
