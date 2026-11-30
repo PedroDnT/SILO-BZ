@@ -1,6 +1,6 @@
 ---
 title: "How the risk decomposition is computed"
-description: "The exact method behind /v2/prices?kind=risk and the dashboard's /risk page: the data, the join, every formula, the shock and liquidity checks, and a worked ITUB4 example you can check by hand."
+description: "The exact method behind /v2/prices?kind=risk: the data, the join, every formula, the shock and liquidity checks, and a worked ITUB4 example you can check by hand."
 icon: "chart-pie"
 ---
 
@@ -220,7 +220,3 @@ The example response on the [operation page](/api-docs/v2/operations/prices/risk
 | `null_sessions_dropped` | Some sessions had no total return and were dropped (10% or less). |
 | `illiquid` | No-trade sessions or zero returns are above 5% of the window. Read `beta_dimson`. |
 | `shock_sensitive` | A share changes by more than 0.10 without the shock sessions. |
-
-### 12. The dashboard page
-
-The dashboard's `/risk` page runs this endpoint with its defaults for every member of the Ibovespa theoretical portfolio on the newest reference date. It is rebuilt once a day. A member that the endpoint refuses (for example, a price series that cannot be adjusted) is a row with its refusal text and no split.

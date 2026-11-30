@@ -1,7 +1,7 @@
 ---
 title: ETF Market
 hide_title: true
-sidebar_position: 13
+sidebar_position: 12
 ---
 
 <!--

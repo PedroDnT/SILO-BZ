@@ -1,7 +1,7 @@
 ---
 title: Fund Explorer
 hide_title: true
-sidebar_position: 15
+sidebar_position: 14
 ---
 
 <!--

@@ -149,27 +149,4 @@ BEGIN
 END
 $$;
 
--- The dashboard view: one row per IBOV member; a refused member keeps its
--- message and no split.
-INSERT INTO b3_index_portfolio (reference_date, index_code, codneg, asset_name, participacao_pct, raw)
-VALUES ('2024-12-30', 'IBOV', 'RSKA3', 'RISK', 1.5, '{}'),
-       ('2024-12-30', 'IBOV', 'NOPE3', 'NOPE', 0.5, '{}'),
-       ('2024-12-27', 'IBOV', 'OLDM3', 'OLD',  0.5, '{}');
-REFRESH MATERIALIZED VIEW mv_risk_decompose_ibov;
-
-DO $$
-DECLARE
-    r RECORD;
-BEGIN
-    ASSERT (SELECT count(*) FROM mv_risk_decompose_ibov) = 2, 'only the newest portfolio date';
-    SELECT * INTO r FROM mv_risk_decompose_ibov WHERE ticker = 'RSKA3';
-    ASSERT r.refusal IS NULL AND r.status = 'ok' AND r.sector_leg = 'IFNC'
-           AND abs(r.market_share + r.sector_share + r.residual_share - 1) < 0.00001,
-        format('RSKA3 row: %s', to_jsonb(r));
-    SELECT * INTO r FROM mv_risk_decompose_ibov WHERE ticker = 'NOPE3';
-    ASSERT r.refusal IS NOT NULL AND r.market_share IS NULL, format('NOPE3 row: %s', to_jsonb(r));
-    RAISE NOTICE 'mv_risk_decompose_ibov behaviour: all checks passed';
-END
-$$;
-
 ROLLBACK;
