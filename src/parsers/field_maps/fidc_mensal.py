@@ -3,9 +3,12 @@
 Source CSV: inf_mensal_fidc_{year}{month:02d}.csv (monthly ZIP, tab_IV CSV).
 Target table: cvm_fidc_mensal.
 
-Historical data (pre-2025) uses tab_II (assets) / tab_III (liabilities) which
-are joined by the ingest_fidc module; this map covers the current (2025+) format
-only.  The inadimplencia field has multiple historical candidates.
+Both eras read tab_IV through this map: the monthly ZIPs from 2025 and the
+HIST/ yearly ZIPs for 2013-2024, which carry tab_IV in every month with the
+same header (key column CNPJ_FUNDO through 2020, hence the fallback). Before
+#1120 the HIST path computed PL as tab_II carteira minus tab_III passivo
+instead of reading the filed TAB_IV_A_VL_PL. The inadimplencia field has
+multiple historical candidates.
 
 Header audit (real inf_mensal_fidc_tab_IV_202607.csv) — tab_IV ships exactly
 six columns: TP_FUNDO_CLASSE, CNPJ_FUNDO_CLASSE, DENOM_SOCIAL, DT_COMPTC,
