@@ -118,12 +118,14 @@ async function webhook(req: Request, env: (n: string) => string | undefined, fet
   const [secret, url, service] = need(env, "STRIPE_WEBHOOK_SECRET", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY");
   const raw = await req.text();
   await verifyStripe(raw, req.headers.get("stripe-signature"), secret, now);
-  const event = JSON.parse(raw) as { type?: string; data?: { object?: Record<string, unknown> } };
+  const event = JSON.parse(raw) as { type?: string; created?: number; data?: { object?: Record<string, unknown> } };
   if (!event.type || !HANDLED.has(event.type)) return json(200, { ignored: event.type ?? null });
   const sub = event.data?.object ?? {};
   const userId = (sub.metadata as Record<string, string> | undefined)?.user_id;
   // A subscription made outside /checkout has no user: acknowledge it, grant nothing.
   if (!userId) return json(200, { ignored: "no metadata.user_id" });
+  // Stripe sends events out of order: billing_apply keeps the newest per subscription by this time.
+  if (typeof event.created !== "number") throw new HttpError(400, "The event has no created time.");
   const items = (sub.items as { data?: { current_period_end?: number }[] } | undefined)?.data ?? [];
   const end = (sub.current_period_end as number | undefined) ?? items[0]?.current_period_end;
   const res = await fetchImpl(`${url.replace(/\/+$/, "")}/rest/v1/rpc/billing_apply`, {
@@ -134,15 +136,24 @@ async function webhook(req: Request, env: (n: string) => string | undefined, fet
       p_customer_id: sub.customer,
       p_subscription_id: sub.id,
       p_status: event.type === "customer.subscription.deleted" ? "canceled" : sub.status,
+      p_event_at: new Date(event.created * 1000).toISOString(),
       p_period_end: typeof end === "number" ? new Date(end * 1000).toISOString() : null,
     }),
   });
   const text = await res.text();
-  // A 5xx makes Stripe retry the event; a refusal (4xx) would never succeed, so it is acknowledged and logged.
-  if (res.status >= 500) throw new HttpError(503, `billing_apply failed (HTTP ${res.status}); Stripe will retry.`);
+  // Only billing_apply's own refusal (SQLSTATE 22023) can never succeed, so only it is acknowledged.
+  // Any other failure (a 5xx, or a 4xx such as a function missing from the schema cache) is 503,
+  // so Stripe retries the event instead of losing it.
   if (!res.ok) {
-    console.error(`billing_apply refused ${sub.id}: HTTP ${res.status} ${text}`);
-    return json(200, { refused: text });
+    let code: unknown = null;
+    try {
+      code = (JSON.parse(text) as { code?: unknown }).code;
+    } catch { /* not JSON: not a refusal */ }
+    if (res.status === 400 && code === "22023") {
+      console.error(`billing_apply refused ${sub.id}: ${text}`);
+      return json(200, { refused: text });
+    }
+    throw new HttpError(503, `billing_apply failed (HTTP ${res.status}); Stripe will retry.`);
   }
   return json(200, { tier: JSON.parse(text) });
 }

@@ -50,6 +50,7 @@ async function signed(body: string, secret = ENV.STRIPE_WEBHOOK_SECRET, t = NOW 
 function event(type: string, status: string, metadata: Record<string, string> = { user_id: USER }): string {
   return JSON.stringify({
     type,
+    created: 1_801_000_000,
     data: { object: { id: "sub_1", customer: "cus_1", status, metadata, items: { data: [{ current_period_end: 1_802_000_000 }] } } },
   });
 }
@@ -97,6 +98,7 @@ Deno.test("webhook: a signed subscription event calls billing_apply with the ser
     p_customer_id: "cus_1",
     p_subscription_id: "sub_1",
     p_status: "active",
+    p_event_at: new Date(1_801_000_000 * 1000).toISOString(),
     p_period_end: new Date(1_802_000_000 * 1000).toISOString(),
   });
 });
@@ -133,10 +135,18 @@ Deno.test("webhook: other events, and a subscription with no user, are acknowled
   }
 });
 
-Deno.test("webhook: a database error is 503 so Stripe retries; a refusal is acknowledged", async () => {
+Deno.test("webhook: any failure but a 22023 refusal is 503 so Stripe retries; the refusal is acknowledged", async () => {
   const body = event("customer.subscription.updated", "active");
-  const down = run({ rpc: { status: 503, body: "{}" } });
-  assertEquals((await post(down.handler, "webhook", body, { "Stripe-Signature": await signed(body) })).res.status, 503);
+  for (const rpc of [
+    { status: 503, body: "{}" },
+    // PostgREST before its schema cache knows the function: a 4xx that must still retry.
+    { status: 404, body: '{"code":"PGRST202","message":"Could not find the function api.billing_apply"}' },
+    { status: 400, body: "not json" },
+    { status: 401, body: '{"code":"42501"}' },
+  ]) {
+    const down = run({ rpc });
+    assertEquals((await post(down.handler, "webhook", body, { "Stripe-Signature": await signed(body) })).res.status, 503, rpc.body);
+  }
   const refused = run({ rpc: { status: 400, body: '{"code":"22023","message":"belongs to another user"}' } });
   const r = await post(refused.handler, "webhook", body, { "Stripe-Signature": await signed(body) });
   assertEquals(r.res.status, 200);
@@ -155,4 +165,12 @@ Deno.test("verifyStripe accepts any one matching v1 among several", async () => 
   const body = "{}";
   const good = (await signed(body)).split(",")[1];
   await verifyStripe(body, `t=${NOW / 1000},v1=${"0".repeat(64)},${good}`, ENV.STRIPE_WEBHOOK_SECRET, NOW);
+});
+
+Deno.test("webhook: an event with no created time is 400 and nothing is applied", async () => {
+  const body = JSON.stringify({ ...JSON.parse(event("customer.subscription.updated", "active")), created: undefined });
+  const { handler, calls } = run();
+  const { res } = await post(handler, "webhook", body, { "Stripe-Signature": await signed(body) });
+  assertEquals(res.status, 400);
+  assertEquals(calls.length, 0);
 });

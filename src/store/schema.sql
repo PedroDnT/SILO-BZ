@@ -3490,12 +3490,14 @@ CREATE TABLE IF NOT EXISTS api_billing_subscription (
     stripe_subscription_id TEXT        NOT NULL CHECK (stripe_subscription_id ~ '^sub_'),
     status                 TEXT        NOT NULL,
     current_period_end     TIMESTAMPTZ,
+    event_at               TIMESTAMPTZ NOT NULL,
     updated_at             TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT uq_api_billing_subscription_user UNIQUE (user_id),
     CONSTRAINT uq_api_billing_subscription_sub UNIQUE (stripe_subscription_id)
 );
+CREATE INDEX IF NOT EXISTS ix_api_billing_subscription_user
+    ON api_billing_subscription (user_id);
 COMMENT ON TABLE api_billing_subscription IS
-    'Stripe subscriptions (migration 90): one row per Supabase Auth user, written only by api.billing_apply() from the silo-billing webhook. Private: no client grant.';
+    'Stripe subscriptions (migration 90): one row per Stripe subscription (a user may hold several), written only by api.billing_apply() from the silo-billing webhook. Private: no client grant.';
 
 DO $fk$
 BEGIN

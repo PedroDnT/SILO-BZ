@@ -7,8 +7,10 @@
 -- api_user_tier.source: 'manual' for the rows the owner inserts by hand (every
 -- existing row), 'stripe' for rows a subscription made. A cancelled or unpaid
 -- subscription deletes only its own 'stripe' row, never a 'manual' one.
--- api_billing_subscription: one row per Supabase Auth user with a subscription,
--- its Stripe ids and last status. Private like api_user_tier: RLS on, no
+-- api_billing_subscription: one row per Stripe subscription (a user may hold
+-- several), its Stripe ids, last status and the Stripe time of the event that
+-- set it (event_at). Stripe does not deliver events in order, so an older
+-- event never overwrites a newer one. Private like api_user_tier: RLS on, no
 -- policy, no client grant.
 -- Idempotent: IF NOT EXISTS throughout.
 
@@ -24,12 +26,14 @@ CREATE TABLE IF NOT EXISTS api_billing_subscription (
     stripe_subscription_id TEXT        NOT NULL CHECK (stripe_subscription_id ~ '^sub_'),
     status                 TEXT        NOT NULL,
     current_period_end     TIMESTAMPTZ,
+    event_at               TIMESTAMPTZ NOT NULL,
     updated_at             TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT uq_api_billing_subscription_user UNIQUE (user_id),
     CONSTRAINT uq_api_billing_subscription_sub UNIQUE (stripe_subscription_id)
 );
+CREATE INDEX IF NOT EXISTS ix_api_billing_subscription_user
+    ON api_billing_subscription (user_id);
 COMMENT ON TABLE api_billing_subscription IS
-    'Stripe subscriptions (migration 90): one row per Supabase Auth user, written only by api.billing_apply() from the silo-billing webhook. Private: no client grant.';
+    'Stripe subscriptions (migration 90): one row per Stripe subscription (a user may hold several), written only by api.billing_apply() from the silo-billing webhook. Private: no client grant.';
 
 DO $fk$
 BEGIN
