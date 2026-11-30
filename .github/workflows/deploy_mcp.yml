@@ -23,12 +23,13 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: "silo-mcp: the v1 MCP. v2: the v2 gateway (silo-api) and MCP v2 (silo-mcp-v2). Apply analytics first."
+        description: "silo-mcp: the v1 MCP. v2: the v2 gateway (silo-api) and MCP v2 (silo-mcp-v2). billing: silo-billing (Stripe subscriptions). Apply analytics first."
         type: choice
         default: silo-mcp
         options:
           - silo-mcp
           - v2
+          - billing
 
 permissions:
   contents: read
@@ -90,6 +91,27 @@ jobs:
         run: |
           supabase functions deploy silo-api --project-ref "$PROJECT_REF" --no-verify-jwt --yes
           supabase functions deploy silo-mcp-v2 --project-ref "$PROJECT_REF" --no-verify-jwt --yes
+
+      # silo-billing (migration 90, analytical 45): Stripe checkout and webhook.
+      # It answers 503 for a route whose secret is not set, so deploying before
+      # the Stripe setup breaks nothing. A GET is 405 once the bundle serves.
+      - name: Deploy silo-billing
+        if: ${{ inputs.target == 'billing' }}
+        run: |
+          set -euo pipefail
+          supabase functions deploy silo-billing --project-ref "$PROJECT_REF" --no-verify-jwt --yes
+          url="https://$PROJECT_REF.supabase.co/functions/v1/silo-billing/checkout"
+          for attempt in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$url" || true)
+            if [ "$code" = "405" ]; then
+              echo "ok    GET /silo-billing/checkout answered 405"
+              exit 0
+            fi
+            echo "attempt $attempt: answered $code; retrying"
+            sleep 10
+          done
+          echo "::error::silo-billing did not answer at $url"
+          exit 1
 
       # The deploy succeeding says the bundle uploaded. Ask the gateway: an
       # anonymous GET /v2/ answers 200 once the new bundle serves.
