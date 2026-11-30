@@ -262,10 +262,12 @@ company. They are readings of company text, not CVM fields:
   slice, never the model's copy.
 - `conflict = true`: two indexers in one series. Do not pick one.
 - `rate_kind` is the model's label and is not checked. Since prompt v2 it is null
-  when the text names no indexer for the same series. `indexer` is null when the
+  when the text names no indexer for the same series, or when its base is a bond
+  yield (NTN-B). `indexer` is null when the
   text names none; never infer it from "Valor Nominal Atualizado".
 - `cvm_fre_debt_terms_run` lists every row read (also with zero accepted spans).
-  A new `PROMPT_VERSION` writes new rows beside the old ones.
+  A new `PROMPT_VERSION` writes new rows beside the old ones. `--force` replaces a
+  row's reading under the same version.
 - Coverage (2026-11-26 sample): about 61% of FRE debenture rows state a rate;
   FRE issuers hold about 46% of active series. No ISIN: the link to B3 codes is
   by issuer CNPJ and issue, also free text.

@@ -26,7 +26,9 @@ precision 1.00, recall 1.00 (51 tuning rows: 1.00 and 0.97). The model's ``rate_
 index, fixed) is kept only when the text names an indexer for the same series
 (prompt version 2): "Remuneração: 6,8770% a.a." alone (ELET16, an IPCA bond whose
 FRE row never names IPCA) stores the value with ``rate_kind`` null. Even then the
-label is the model's reading, not checked against the text.
+label is the model's reading, not checked against the text. A rate whose base is a
+bond yield (NTN-B, "taxa interna de retorno") also stores ``rate_kind`` null (added
+2026-11-30 under version 2; the affected companies were read again with ``--force``).
 """
 
 from __future__ import annotations
@@ -99,6 +101,11 @@ _CAP_WINDOW = 600
 _CAP_WORDS = ("limitad", "teto", "taxa maxima", "que for maior", "swap")
 _PENALTY_WINDOW = 80
 _PENALTY_WORDS = ("mora", "multa", "moratori")
+#: Text before a rate span that makes its base a bond yield, not the index itself:
+#: "taxa interna de retorno do Tesouro IPCA+ (NTN-B) ... acrescida de spread de 6,1385%"
+#: is NTN-B yield + spread, not IPCA + spread. The value stays; the type is not stored.
+_BASE_WINDOW = 300
+_BASE_WORDS = ("ntn-b", "ntnb", "ntn b", "tesouro ipca", "taxa interna de retorno")
 
 _NUM = re.compile(r"-?\d+(?:[.,]\d+)*")
 
@@ -255,6 +262,8 @@ def gate(text: str, proposals: Iterable[Proposal]) -> Gated:
                 continue
             row["rate_value"] = value
             row["rate_kind"] = KINDS.get(str(a.get("tipo") or ""))
+            if any(w in folded[max(0, p.start - _BASE_WINDOW):p.start] for w in _BASE_WORDS):
+                row["rate_kind"] = None
             row["rate_unit"] = None if row["rate_kind"] == "percent_of_index" else unit_of(span)
         seen.add(key)
         rows.append(row)

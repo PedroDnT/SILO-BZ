@@ -2,7 +2,7 @@
 
     python -m src.pipeline.fre_debt_terms_pipeline                 # every pending row
     python -m src.pipeline.fre_debt_terms_pipeline --limit 20 --dry-run
-    python -m src.pipeline.fre_debt_terms_pipeline --cnpj 02558115000121 --force
+    python -m src.pipeline.fre_debt_terms_pipeline --cnpj 02558115000121,61695227000193 --force
 
 Reads ``cvm_fre_outro_valor_mobiliario`` (debentures, the newest FRE version of
 each company), sends ``caracteristicas_divida`` to a language model through
@@ -41,6 +41,10 @@ TABLE = "cvm_fre_debt_terms_extracted"
 RUN_TABLE = "cvm_fre_debt_terms_run"
 CONFLICT = "id_documento,row_hash,prompt_version,extraction_class,char_start,char_end"
 RUN_CONFLICT = "id_documento,row_hash,prompt_version"
+#: A forced reread replaces the row's earlier reading under the same prompt version,
+#: so a span the model no longer proposes does not stay behind.
+REPLACE_SQL = (f"DELETE FROM {TABLE} WHERE id_documento = %s AND row_hash = %s "
+               "AND prompt_version = %s")
 MIN_TEXT = 10
 
 #: The newest FRE version of each company, debenture rows only, not yet read under
@@ -56,7 +60,7 @@ SELECT o.cnpj_cia, o.data_refer, o.versao, o.id_documento, o.row_hash, o.caracte
   JOIN latest l USING (cnpj_cia, data_refer, versao)
  WHERE o.valor_mobiliario ILIKE 'deb%%'
    AND length(btrim(coalesce(o.caracteristicas_divida, ''))) >= %(min_text)s
-   AND (%(cnpj)s::text IS NULL OR o.cnpj_cia = %(cnpj)s)
+   AND (%(cnpjs)s::text[] IS NULL OR o.cnpj_cia = ANY(%(cnpjs)s::text[]))
    AND (%(force)s OR NOT EXISTS (
         SELECT 1 FROM cvm_fre_debt_terms_run r
          WHERE r.id_documento = o.id_documento AND r.row_hash = o.row_hash
@@ -107,7 +111,8 @@ class FreDebtTermsExtractor:
 
     def _rows(self, limit: Optional[int], cnpj: Optional[str], force: bool) -> list[tuple]:
         with self.conn.cursor() as cur:
-            cur.execute(PENDING_SQL, {"min_text": MIN_TEXT, "cnpj": cnpj, "force": force,
+            cnpjs = [c.strip() for c in cnpj.split(",") if c.strip()] if cnpj else None
+            cur.execute(PENDING_SQL, {"min_text": MIN_TEXT, "cnpjs": cnpjs, "force": force,
                                       "pv": T.PROMPT_VERSION, "limit": limit})
             return cur.fetchall()
 
@@ -116,6 +121,7 @@ class FreDebtTermsExtractor:
         extractor = self._extractor or langextract_extractor(self.model_id)
         rows = self._rows(limit, cnpj, force)
         stored = 0
+        replaced = 0
         failed: list[str] = []
         dropped: dict[str, int] = {}
         for cnpj_cia, data_refer, versao, id_doc, row_hash, text in rows:
@@ -140,11 +146,15 @@ class FreDebtTermsExtractor:
                 print(json.dumps({"row": id_doc, "cnpj": cnpj_cia, "accepted": g.rows,
                                   "dropped": g.dropped}, default=str, ensure_ascii=False))
                 continue
+            if force:
+                with self.conn.cursor() as cur:
+                    cur.execute(REPLACE_SQL, (id_doc, row_hash, T.PROMPT_VERSION))
+                    replaced += max(cur.rowcount or 0, 0)
             if out:
                 stored += upsert_rows(self.conn, TABLE, out, conflict_columns=CONFLICT)
             upsert_rows(self.conn, RUN_TABLE, [run_row], conflict_columns=RUN_CONFLICT)
         note = (f"read {len(rows)} rows, stored {stored} extractions, model {self.model_id}, "
-                f"prompt v{T.PROMPT_VERSION}, dropped {json.dumps(dropped, sort_keys=True)}")
+                f"prompt v{T.PROMPT_VERSION}, replaced {replaced}, dropped {json.dumps(dropped, sort_keys=True)}")
         if failed:
             return ingest_log.Outcome(stored, "error",
                                       f"{note}; {len(failed)} model calls failed: {'; '.join(failed[:10])}")
@@ -161,7 +171,7 @@ class FreDebtTermsExtractor:
 def main(argv: Optional[list[str]] = None) -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--limit", type=int, default=None, help="At most this many source rows")
-    p.add_argument("--cnpj", default=None, help="One company (14 digits)")
+    p.add_argument("--cnpj", default=None, help="One company or a comma-separated list (14 digits each)")
     p.add_argument("--force", action="store_true", help="Re-read rows already done under this prompt version")
     p.add_argument("--dry-run", action="store_true", help="Print what would be stored; write nothing")
     p.add_argument("--model", default=os.environ.get("FRE_TERMS_MODEL", T.DEFAULT_MODEL))

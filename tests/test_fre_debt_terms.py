@@ -189,3 +189,39 @@ def test_pipeline_dry_run_writes_nothing():
 def test_pending_sql_reads_latest_debentures_only():
     sql = P.PENDING_SQL
     assert "DISTINCT ON (cnpj_cia)" in sql and "ILIKE 'deb%%'" in sql and "cvm_fre_debt_terms_run" in sql
+
+
+def test_rate_over_bond_yield_keeps_value_without_type():
+    text = ("Remuneração: atualizado pelo IPCA. Juros: taxa interna de retorno do Tesouro IPCA+ "
+            "(NTN-B) com vencimento em 2030, acrescida de spread de 6,1385% ao ano.")
+    g = T.gate(text, [prop("indexador", text, "IPCA", indexador_norm="IPCA"),
+                      prop("taxa", text, "6,1385% ao ano", tipo="spread_sobre_indice", valor="6.1385")])
+    rate = [r for r in g.rows if r["extraction_class"] == "taxa"][0]
+    assert rate["rate_value"] == Decimal("6.1385") and rate["rate_kind"] is None
+
+
+def test_force_with_cnpj_list_replaces_earlier_reading():
+    calls = []
+
+    def up(conn, table, rows, conflict_columns=None):
+        calls.append(table)
+        return len(rows)
+
+    executed = []
+
+    class Cur(FakeCursor):
+        rowcount = 3
+
+        def execute(self, sql, params=None):
+            executed.append((sql, params))
+            super().execute(sql, params)
+
+    conn = FakeConn(SRC[:1])
+    conn.cur = Cur(SRC[:1])
+    with patch.object(P, "upsert_rows", up):
+        out = P.FreDebtTermsExtractor(conn=conn, extractor=fake_extractor).run(
+            cnpj="02558115000121, 61695227000193", force=True)
+    assert executed[0][1]["cnpjs"] == ["02558115000121", "61695227000193"]
+    deletes = [e for e in executed if e[0] == P.REPLACE_SQL]
+    assert deletes == [(P.REPLACE_SQL, ("DOC1", "h1", T.PROMPT_VERSION))]
+    assert "replaced 3" in out.error and out.status == "ok"
