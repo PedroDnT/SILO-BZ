@@ -146,6 +146,7 @@ BEGIN
                 -- API v2 tiers (migration 84, #1064): no client grant, ever.
                 OR c.relname = 'api_user_tier'
                 OR c.relname = 'api_rate_counter'
+                OR c.relname = 'api_billing_subscription'
               )
     LOOP
         EXECUTE format('REVOKE ALL ON %s FROM anon, authenticated', t.obj);

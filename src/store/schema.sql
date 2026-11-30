@@ -3479,6 +3479,50 @@ BEGIN
 END
 $grants$;
 
+-- Subscriptions for people; in sync with migrations/90_api_billing.sql.
+ALTER TABLE api_user_tier
+    ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'manual'
+        CHECK (source IN ('manual', 'stripe'));
+
+CREATE TABLE IF NOT EXISTS api_billing_subscription (
+    user_id                UUID        NOT NULL,
+    stripe_customer_id     TEXT        NOT NULL CHECK (stripe_customer_id ~ '^cus_'),
+    stripe_subscription_id TEXT        NOT NULL CHECK (stripe_subscription_id ~ '^sub_'),
+    status                 TEXT        NOT NULL,
+    current_period_end     TIMESTAMPTZ,
+    updated_at             TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_api_billing_subscription_user UNIQUE (user_id),
+    CONSTRAINT uq_api_billing_subscription_sub UNIQUE (stripe_subscription_id)
+);
+COMMENT ON TABLE api_billing_subscription IS
+    'Stripe subscriptions (migration 90): one row per Supabase Auth user, written only by api.billing_apply() from the silo-billing webhook. Private: no client grant.';
+
+DO $fk$
+BEGIN
+    IF to_regclass('auth.users') IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM pg_constraint
+                        WHERE conname = 'fk_api_billing_subscription_user'
+                          AND conrelid = 'public.api_billing_subscription'::regclass) THEN
+        ALTER TABLE api_billing_subscription
+            ADD CONSTRAINT fk_api_billing_subscription_user
+            FOREIGN KEY (user_id) REFERENCES auth.users (id) ON DELETE CASCADE;
+    END IF;
+END
+$fk$;
+
+ALTER TABLE api_billing_subscription ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON api_billing_subscription FROM PUBLIC;
+DO $grants$
+DECLARE role_name TEXT;
+BEGIN
+    FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'silo_api'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+            EXECUTE format('REVOKE ALL ON api_billing_subscription FROM %I', role_name);
+        END IF;
+    END LOOP;
+END
+$grants$;
+
 -- api.coverage()'s company_events dates are two index probes on this index
 -- (migration 85, #1100). cia_event is created by migration 04, which runs after
 -- this file, so on a fresh database the table does not exist yet here and the
