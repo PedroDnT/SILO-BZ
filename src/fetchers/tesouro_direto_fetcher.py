@@ -34,6 +34,7 @@ from __future__ import annotations
 import csv
 import io
 import logging
+import os
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
@@ -49,6 +50,8 @@ CSV_URL = (
     "df56aa42-484a-4a59-8184-7676580c81e3/resource/"
     "796d2059-14e9-44e3-80c9-2d9e30b405c1/download/precotaxatesourodireto.csv"
 )
+# The relay runs in Supabase's São Paulo region (supabase/functions/tesouro-relay).
+RELAY_REGION = "sa-east-1"
 
 # CSV header → column in tesouro_direto_daily, in the file's order.
 FIELD_MAP: Dict[str, str] = {
@@ -95,8 +98,38 @@ def _describe(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
 
 
+def _relay_config() -> Tuple[str, str]:
+    """``(url, token)`` of the São Paulo relay, or empty strings when it is not set."""
+    return (
+        (os.getenv("TESOURO_RELAY_URL") or "").strip(),
+        (os.getenv("DJEN_RELAY_TOKEN") or "").strip(),
+    )
+
+
 async def fetch_csv() -> bytes:
-    """GET the whole file. Persistent HTTP errors raise ``TesouroFetchError``."""
+    """GET the whole file. Persistent HTTP errors raise ``TesouroFetchError``.
+
+    The direct fetch goes first. When every direct attempt fails to connect
+    and ``TESOURO_RELAY_URL`` + ``DJEN_RELAY_TOKEN`` are set, the same file is
+    fetched once more through the ``tesouro-relay`` Edge Function in São Paulo
+    (#1201): since 2026-11-22 the host refuses GitHub's runners. The relay
+    returns the host's bytes unchanged, so the caller parses and validates
+    them the same way.
+    """
+    try:
+        return await _fetch_direct()
+    except TesouroUnreachable as direct_exc:
+        relay_url, token = _relay_config()
+        if not (relay_url and token):
+            raise
+        logger.warning("Tesouro Direto direct fetch unreachable (%s); trying the relay", direct_exc)
+        try:
+            return await _fetch_relay(relay_url, token)
+        except TesouroUnreachable as relay_exc:
+            raise TesouroUnreachable(f"{direct_exc}; relay: {relay_exc}") from relay_exc
+
+
+async def _fetch_direct() -> bytes:
     attempts, delay = _retry_config()
     async with httpx.AsyncClient(timeout=180.0, follow_redirects=True) as client:
 
@@ -124,6 +157,62 @@ async def fetch_csv() -> bytes:
             exhausted=lambda last, n: (
                 TesouroUnreachable if isinstance(last, httpx.TransportError) else TesouroFetchError
             )(f"Tesouro Direto: failed after {n} attempts: {_describe(last)}"),
+        )
+
+
+# The relay sets this header on its own 502 only (it could not connect to the
+# host). An upstream 502 passes through without it and is the host answering.
+RELAY_UNREACHABLE_HEADER = "x-relay-unreachable"
+
+
+class _RelayUnreachable(Exception):
+    """The relay could not connect to the host either."""
+
+
+async def _fetch_relay(relay_url: str, token: str) -> bytes:
+    """GET the file through ``tesouro-relay``. The token goes to the relay only.
+
+    The relay's own 502 (header ``x-relay-unreachable``) means the host refused
+    São Paulo too, and a transport error means the relay itself was not
+    reached: both stay ``TesouroUnreachable``,
+    so the daily tolerance still applies. Any other non-200 (a 401 for a wrong
+    token, the host's own 404 or 502) is ``TesouroFetchError`` and fails.
+    """
+    attempts, delay = env_retry_config("TESOURO_RELAY", attempts="3", delay="30")
+    headers = {"x-relay-token": token, "x-region": RELAY_REGION}
+    async with httpx.AsyncClient(timeout=180.0) as client:
+
+        async def attempt(n: int) -> bytes:
+            try:
+                resp = await client.get(relay_url, headers=headers)
+            except httpx.HTTPError as exc:
+                logger.warning(
+                    "Tesouro relay request error attempt=%d/%d: %s", n, attempts, _describe(exc)
+                )
+                raise Retry(exc) from exc
+            if resp.status_code == 502 and resp.headers.get(RELAY_UNREACHABLE_HEADER) == "1":
+                logger.warning("Tesouro relay HTTP 502 attempt=%d/%d: %s", n, attempts, resp.text[:200])
+                raise Retry(_RelayUnreachable(f"relay HTTP 502: {resp.text[:200]}"))
+            if resp.status_code in _RETRY_STATUSES:
+                logger.warning("Tesouro relay HTTP %s attempt=%d/%d", resp.status_code, n, attempts)
+                raise Retry(TesouroFetchError(f"Tesouro relay: HTTP {resp.status_code}"))
+            if resp.status_code != 200:
+                raise TesouroFetchError(
+                    f"Tesouro relay: HTTP {resp.status_code}: {resp.text[:200]}"
+                )
+            logger.info("Tesouro Direto fetched through the relay (%s)",
+                        resp.headers.get("x-relay-region", "unknown region"))
+            return resp.content
+
+        return await retry_async(
+            attempt,
+            attempts=attempts,
+            backoff=linear(delay),
+            exhausted=lambda last, n: (
+                TesouroUnreachable
+                if isinstance(last, (httpx.TransportError, _RelayUnreachable))
+                else TesouroFetchError
+            )(f"failed after {n} attempts: {_describe(last)}"),
         )
 
 

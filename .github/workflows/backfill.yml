@@ -510,6 +510,9 @@ jobs:
         env:
           POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
           LOG_LEVEL: INFO
+          # Fallback route when the host refuses GitHub's runners (#1201).
+          TESOURO_RELAY_URL: https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/tesouro-relay
+          DJEN_RELAY_TOKEN: ${{ secrets.DJEN_RELAY_TOKEN }}
         run: |
           python -m src.pipeline.tesouro_pipeline --backfill
 
