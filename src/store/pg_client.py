@@ -78,6 +78,46 @@ def _norm_key(k: str) -> str:
     return k.lower().replace("_", "")
 
 
+# The typed CNPJ columns whose sibling source headers are dropped from `raw`.
+_TYPED_CNPJ_COLUMNS = ("cnpj", "cnpj_securit")
+_cnpj_source_keys_cache: Optional[Dict[str, frozenset]] = None
+
+
+def _typed_cnpj_source_keys() -> Dict[str, frozenset]:
+    """{typed column: normalised CSV headers that feed it}, from every field map.
+
+    apply_map consumes only the candidate it chose, so a file that ships both
+    CNPJ_FUNDO_CLASSE and the legacy CNPJ_FUNDO leaves the unchosen one in the
+    residual. Those candidates are copies of the typed key and are dropped.
+    Any other header that merely contains "cnpj" (CPF_CNPJ_EMISSOR_1,
+    CPF_CNPJ_COMITENTE_1, ...) is source data the typed columns do not hold,
+    and stays in `raw` exactly as the source gave it (#1122).
+    """
+    global _cnpj_source_keys_cache
+    if _cnpj_source_keys_cache is None:
+        import importlib
+        import pkgutil
+
+        from src.parsers import field_maps
+
+        found: Dict[str, set] = {c: set() for c in _TYPED_CNPJ_COLUMNS}
+        for info in pkgutil.iter_modules(field_maps.__path__):
+            module = importlib.import_module(f"{field_maps.__name__}.{info.name}")
+            for value in vars(module).values():
+                if not isinstance(value, dict):
+                    continue
+                for col in _TYPED_CNPJ_COLUMNS:
+                    spec = value.get(col)
+                    if (
+                        isinstance(spec, tuple)
+                        and spec
+                        and isinstance(spec[0], (list, tuple))
+                    ):
+                        found[col].update(_norm_key(str(c)) for c in spec[0])
+        _cnpj_source_keys_cache = {c: frozenset(v) for c, v in found.items()}
+    return _cnpj_source_keys_cache
+
+
 def _strip_raw_duplicates(rows: List[Dict[str, Any]]) -> None:
     """Mutate `rows` in place: for each row that has a `raw` JSONB dict, drop
     any key whose case- and underscore-normalised form matches a sibling typed
@@ -86,27 +126,26 @@ def _strip_raw_duplicates(rows: List[Dict[str, Any]]) -> None:
     typed and `VL_TOTAL` in raw). Source-specific keys that don't collide
     (e.g. `TAB_IV_A_VL_PL`) are preserved for audit/re-mapping.
 
-    Also drops common CNPJ-bearing keys when a `cnpj` / `cnpj_securit` typed
-    column exists, since those are normalised at the typed level."""
+    When a `cnpj` / `cnpj_securit` typed column exists, also drops the raw keys
+    that are that column's source candidates in the field maps (for example
+    CNPJ_FUNDO beside CNPJ_FUNDO_CLASSE). No other key is dropped for
+    containing "cnpj" (#1122)."""
     if not rows:
         return
     sample = rows[0]
     if "raw" not in sample:
         return
     typed_norm = {_norm_key(c) for c in sample.keys() if c != "raw"}
-    has_cnpj_col = any(c in sample for c in ("cnpj", "cnpj_securit"))
+    source_keys = _typed_cnpj_source_keys()
+    drop_norm = set(typed_norm)
+    for col in _TYPED_CNPJ_COLUMNS:
+        if col in sample:
+            drop_norm |= source_keys[col]
     for row in rows:
         raw = row.get("raw")
         if not isinstance(raw, dict):
             continue
-        kept: Dict[str, Any] = {}
-        for k, v in raw.items():
-            n = _norm_key(k)
-            if n in typed_norm:
-                continue
-            if has_cnpj_col and "cnpj" in n:
-                continue
-            kept[k] = v
+        kept = {k: v for k, v in raw.items() if _norm_key(k) not in drop_norm}
         # Keep as empty dict (not None) — several tables declare `raw JSONB NOT NULL`.
         row["raw"] = kept
 
