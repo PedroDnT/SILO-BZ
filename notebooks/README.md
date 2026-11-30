@@ -28,6 +28,12 @@ Start at `00_start_here`.
 | 10 | [`10_dustin_br_model`](10_dustin_br_model.ipynb) | Can that data call the curve's next month better than knowing the base rates? |
 | 11 | [`11_debentures_internal`](11_debentures_internal.ipynb) | Internal only: what does ANBIMA say about a debenture, CRI or CRA (indexer, spread, schedule, indicative rate), and which CVM offering issued it? |
 
+The folder [`fund_performance/`](fund_performance/README.md) holds three more
+notebooks that do not use the API for fund data: they read CVM's public files
+directly, back to 2005, and ask whether Brazilian active funds beat their
+benchmarks (a SPIVA-style scorecard) and whether any show alpha beyond known
+risk factors. Start with its `METHODOLOGY.md`.
+
 ## Running them
 
 ```bash
