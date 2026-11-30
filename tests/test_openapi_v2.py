@@ -53,7 +53,7 @@ def test_main_parameters_are_enums_with_defaults_and_hidden_ones_are_marked():
                 assert got["schema"]["default"] == p["default"], (r["name"], p["name"])
             hidden = got["description"].startswith("Hidden parameter")
             assert hidden == (p["visibility"] == "hidden"), (r["name"], p["name"])
-        assert "Deployed preview" in op["description"]
+        assert "preview" not in op["description"].lower()
 
 
 def test_id_is_described_per_resource_not_with_the_generic_sentence():
@@ -97,9 +97,9 @@ def test_cheatsheet_names_every_resource_and_main_default():
             assert f"`{p['name']}` (`{default}`" in row or f"`{p['name']}` ({default})" in row, (r["name"], p["name"], default)
 
 
-def test_every_v2_page_says_deployed_preview():
+def test_no_v2_page_calls_v2_a_preview():
     for page in sorted((ROOT / "api-docs" / "v2").glob("*.mdx")):
-        assert "Deployed preview" in page.read_text(encoding="utf-8"), page.name
+        assert "deployed preview" not in page.read_text(encoding="utf-8").lower(), page.name
 
 
 def test_mintlify_navigation_covers_all_v2_operations():

@@ -22,7 +22,7 @@ The [reference comparison](API_DOCS_REFERENCE_MAP.md) distinguishes existing v2 
 | Surface              | State                                                                                                                                           |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | Data API (PostgREST) | catalog **v75** live (`api.catalog()` read 2026-10-13)                                                                                          |
-| Docs site            | Scalar, from `scalar/` and `scalar.config.json`, synced from GitHub on merge (item 7); Mintlify is no longer the host                           |
+| Docs site            | Mintlify, from `docs.json` and `api-docs/`, at `octo-98895abd.mintlify.site` (checked 2026-11-30; Scalar retired, item 7)                     |
 | Dashboard            | `silo-bz-deloslabs.vercel.app` and `silo-bz.vercel.app`, both 200 on 2026-10-06                                                                 |
 | MCP                  | `silo-mcp` Edge Function answers at its public URL (405 to a bare GET, as a POST-only endpoint should)                                          |
 | Test suite           | 3850 passed, 20 skipped on `main` with `requirements-dev.txt` installed (the suite needs it; `requirements.txt` alone collects 23 errors, #680) |

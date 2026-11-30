@@ -14,7 +14,7 @@ The file feeds the Mintlify API playground of the REST reference
 group in ``docs.json`` (#1060). Main parameters are enums with their defaults;
 hidden parameters are marked in their description. The server is the
 ``silo-api`` function base, and anonymous requests need no credentials. The
-gateway is a deployed preview; v1 remains available.
+original v1 API stays available until it is retired (#1065).
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ ID_DOCS_TS = ROOT / "supabase" / "functions" / "silo-mcp-v2" / "id_docs.ts"
 OUT = ROOT / "api-docs" / "v2" / "openapi.json"
 
 SERVER = "https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2"
-PREVIEW = "Deployed preview. The v2 gateway is live; v1 remains available."
+V1_NOTE = "The original v1 API stays available until it is retired."
 
 
 def load_registry() -> dict:
@@ -166,7 +166,7 @@ def _parameter(p: dict, examples: dict[str, str]) -> dict:
 
 
 def _description(resource: dict) -> str:
-    parts = [f"<Warning>{PREVIEW}</Warning>", resource["summary"], f"Example: `{resource['example']}`"]
+    parts = [resource["summary"], f"Example: `{resource['example']}`"]
     kinds = resource.get("kinds") or {}
     if len(kinds) > 1:
         parts.append("Kinds:\n\n" + "\n".join(f"- `{n}`: {k['doc']}" for n, k in kinds.items()))
@@ -231,7 +231,7 @@ def build(registry: dict, error_codes: list[str]) -> dict:
                 "operationId": "v2_index",
                 "summary": "Resource index",
                 "tags": [tags["index"]],
-                "description": f"{PREVIEW} Browse {len(registry['resources'])} resources with an example call for each.",
+                "description": f"Browse {len(registry['resources'])} resources with an example call for each.",
                 "security": [],
                 "x-mint": {"href": "/api-docs/v2/reference/index"},
                 "responses": _responses(),
@@ -264,15 +264,15 @@ def build(registry: dict, error_codes: list[str]) -> dict:
     return {
         "openapi": "3.1.0",
         "info": {
-            "title": "SILO API v2 (deployed preview)",
+            "title": "SILO API v2",
             "version": registry["version"],
             "description": (
                 "The v2 gateway over SILO's schema `api`: 14 resources, five shared parameters, one envelope and one "
                 "error object. Generated from supabase/functions/silo-api/registry.ts by scripts/gen_openapi_v2.py; "
-                "do not edit by hand. " + PREVIEW
+                "do not edit by hand. " + V1_NOTE
             ),
         },
-        "servers": [{"url": SERVER, "description": "The silo-api Edge Function (deployed preview)."}],
+        "servers": [{"url": SERVER, "description": "The silo-api Edge Function."}],
         "security": [{}, {"bearerAuth": []}],
         "tags": [{"name": group} for group in RESOURCE_GROUPS],
         "paths": paths,
