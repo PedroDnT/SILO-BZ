@@ -42,9 +42,11 @@ RUN_TABLE = "cvm_fre_debt_terms_run"
 CONFLICT = "id_documento,row_hash,prompt_version,extraction_class,char_start,char_end"
 RUN_CONFLICT = "id_documento,row_hash,prompt_version"
 #: A forced reread replaces the row's earlier reading under the same prompt version,
-#: so a span the model no longer proposes does not stay behind.
+#: so a span the model no longer proposes does not stay behind. It runs AFTER the new
+#: rows are stored (each statement commits on its own): it removes only rows the
+#: reread did not write, so a failed upsert leaves the earlier reading in place.
 REPLACE_SQL = (f"DELETE FROM {TABLE} WHERE id_documento = %s AND row_hash = %s "
-               "AND prompt_version = %s")
+               "AND prompt_version = %s AND extracted_at < %s")
 MIN_TEXT = 10
 
 #: The newest FRE version of each company, debenture rows only, not yet read under
@@ -146,12 +148,12 @@ class FreDebtTermsExtractor:
                 print(json.dumps({"row": id_doc, "cnpj": cnpj_cia, "accepted": g.rows,
                                   "dropped": g.dropped}, default=str, ensure_ascii=False))
                 continue
-            if force:
-                with self.conn.cursor() as cur:
-                    cur.execute(REPLACE_SQL, (id_doc, row_hash, T.PROMPT_VERSION))
-                    replaced += max(cur.rowcount or 0, 0)
             if out:
                 stored += upsert_rows(self.conn, TABLE, out, conflict_columns=CONFLICT)
+            if force:
+                with self.conn.cursor() as cur:
+                    cur.execute(REPLACE_SQL, (id_doc, row_hash, T.PROMPT_VERSION, now))
+                    replaced += max(cur.rowcount or 0, 0)
             upsert_rows(self.conn, RUN_TABLE, [run_row], conflict_columns=RUN_CONFLICT)
         note = (f"read {len(rows)} rows, stored {stored} extractions, model {self.model_id}, "
                 f"prompt v{T.PROMPT_VERSION}, replaced {replaced}, dropped {json.dumps(dropped, sort_keys=True)}")

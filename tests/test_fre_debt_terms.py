@@ -223,5 +223,38 @@ def test_force_with_cnpj_list_replaces_earlier_reading():
             cnpj="02558115000121, 61695227000193", force=True)
     assert executed[0][1]["cnpjs"] == ["02558115000121", "61695227000193"]
     deletes = [e for e in executed if e[0] == P.REPLACE_SQL]
-    assert deletes == [(P.REPLACE_SQL, ("DOC1", "h1", T.PROMPT_VERSION))]
+    assert len(deletes) == 1 and deletes[0][1][:3] == ("DOC1", "h1", T.PROMPT_VERSION)
+    # the delete comes after the new rows are stored, and spares them by time
+    assert calls.index(P.TABLE) == 0 and deletes[0][1][3] is not None
     assert "replaced 3" in out.error and out.status == "ok"
+
+
+def test_force_keeps_earlier_reading_when_the_store_fails():
+    executed = []
+
+    class Cur(FakeCursor):
+        def execute(self, sql, params=None):
+            executed.append(sql)
+            super().execute(sql, params)
+
+    def up(conn, table, rows, conflict_columns=None):
+        raise RuntimeError("db down")
+
+    conn = FakeConn(SRC[:1])
+    conn.cur = Cur(SRC[:1])
+    with patch.object(P, "upsert_rows", up):
+        try:
+            P.FreDebtTermsExtractor(conn=conn, extractor=fake_extractor).run(force=True)
+        except RuntimeError:
+            pass
+    assert P.REPLACE_SQL not in executed
+
+
+def test_bond_yield_clause_of_another_series_keeps_this_type():
+    text = ("1ª Série: taxa interna de retorno da NTN-B 2030 acrescida de 1,10% ao ano. "
+            "2ª Série: 100% da Taxa DI acrescida de 1,25% ao ano.")
+    g = T.gate(text, [prop("indexador", text, "Taxa DI", serie="2", indexador_norm="DI"),
+                      prop("taxa", text, "1,25% ao ano", serie="2", tipo="spread_sobre_indice", valor="1.25"),
+                      prop("taxa", text, "1,10% ao ano", serie="1", tipo="spread_sobre_indice", valor="1.10")])
+    kinds = {r["serie"]: r["rate_kind"] for r in g.rows if r["extraction_class"] == "taxa"}
+    assert kinds == {"2": "spread", "1": None}

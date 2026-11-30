@@ -262,7 +262,10 @@ def gate(text: str, proposals: Iterable[Proposal]) -> Gated:
                 continue
             row["rate_value"] = value
             row["rate_kind"] = KINDS.get(str(a.get("tipo") or ""))
-            if any(w in folded[max(0, p.start - _BASE_WINDOW):p.start] for w in _BASE_WORDS):
+            # Only the text after the last "serie" counts: a bond-yield clause of
+            # another series does not clear this one's type.
+            base = folded[max(0, p.start - _BASE_WINDOW):p.start].rsplit("serie", 1)[-1]
+            if any(w in base for w in _BASE_WORDS):
                 row["rate_kind"] = None
             row["rate_unit"] = None if row["rate_kind"] == "percent_of_index" else unit_of(span)
         seen.add(key)
