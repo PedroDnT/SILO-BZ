@@ -35,3 +35,10 @@ verify_jwt = false
 [functions.djen-relay]
 enabled = true
 verify_jwt = false
+
+# Tesouro Direto relay (#1201): runs in sa-east-1 because the Tesouro
+# Transparente host refuses GitHub's runners. One fixed file, no parameters;
+# the shared token DJEN_RELAY_TOKEN replaces the JWT check.
+[functions.tesouro-relay]
+enabled = true
+verify_jwt = false

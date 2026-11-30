@@ -21,7 +21,7 @@ it read-only. Four infrastructures, four products.
 
 | Part | Owns |
 | --- | --- |
-| `src/fetchers` | Talking to sources, with one retry policy and session holder (`http.py`). A 404 means "not published yet". DJEN goes out via the `djen-relay` Edge Function (sa-east-1). |
+| `src/fetchers` | Talking to sources, with one retry policy and session holder (`http.py`). A 404 is "not published yet". DJEN, Tesouro use sa-east-1 relays `djen-relay`, `tesouro-relay`. |
 | `src/parsers` | Bytes to typed rows. Invalid rows are dropped. CNPJ text is stripped and padded in `src/cnpj.py` only. |
 | `src/pipeline` | Slices, the `cvm_ingest_log` audit, the entrypoints. |
 | `src/store` | The one writer and pool factory (`pg_client`, also `serve/`'s pool and the scripts' connections), schema, migrations. |

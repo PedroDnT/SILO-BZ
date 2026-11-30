@@ -94,6 +94,19 @@ def test_a_header_only_file_raises():
 def one_attempt(monkeypatch):
     monkeypatch.setenv("TESOURO_MAX_RETRIES", "1")
     monkeypatch.setenv("TESOURO_RETRY_DELAY", "0")
+    monkeypatch.setenv("TESOURO_RELAY_MAX_RETRIES", "1")
+    monkeypatch.setenv("TESOURO_RELAY_RETRY_DELAY", "0")
+    monkeypatch.delenv("TESOURO_RELAY_URL", raising=False)
+    monkeypatch.delenv("DJEN_RELAY_TOKEN", raising=False)
+
+
+RELAY = "https://relay.example/functions/v1/tesouro-relay"
+
+
+@pytest.fixture
+def relay(one_attempt, monkeypatch):
+    monkeypatch.setenv("TESOURO_RELAY_URL", RELAY)
+    monkeypatch.setenv("DJEN_RELAY_TOKEN", "secret")
 
 
 def _client_factory(handler):
@@ -279,3 +292,82 @@ def test_the_backfill_never_tolerates_a_refused_connection():
          patch.object(TesouroIngestor, "_last_ok_load", return_value=date.today()):
         with pytest.raises(TesouroUnreachable):
             asyncio.run(TesouroIngestor().backfill())
+
+
+# --- the São Paulo relay (#1201) ---------------------------------------------
+
+
+def _direct_refused_then(relay_answer):
+    """Direct host refuses the connection; the relay answers ``relay_answer``."""
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        if str(request.url) == CSV_URL:
+            raise httpx.ConnectError("")
+        return relay_answer(request)
+
+    return handler, seen
+
+
+@pytest.mark.asyncio
+async def test_a_refused_direct_fetch_falls_back_to_the_relay(relay):
+    handler, seen = _direct_refused_then(lambda r: httpx.Response(200, content=CSV))
+    with patch("httpx.AsyncClient", _client_factory(handler)):
+        assert await fetch_csv() == CSV
+    assert [str(r.url) for r in seen] == [CSV_URL, RELAY]
+    assert seen[1].headers["x-relay-token"] == "secret"
+    assert seen[1].headers["x-region"] == "sa-east-1"
+    assert "x-relay-token" not in seen[0].headers, "the token never goes to the Tesouro host"
+
+
+@pytest.mark.asyncio
+async def test_no_relay_configured_keeps_the_direct_error(one_attempt):
+    handler, seen = _direct_refused_then(lambda r: httpx.Response(200, content=CSV))
+    with patch("httpx.AsyncClient", _client_factory(handler)):
+        with pytest.raises(TesouroUnreachable):
+            await fetch_csv()
+    assert len(seen) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_relay_is_not_used_when_the_host_answers_an_error(relay):
+    # A 404 from the host is the host speaking: no relay, fail at once.
+    seen = []
+
+    def handler(request):
+        seen.append(str(request.url))
+        return httpx.Response(404, text="gone")
+
+    with patch("httpx.AsyncClient", _client_factory(handler)):
+        with pytest.raises(TesouroFetchError, match="HTTP 404"):
+            await fetch_csv()
+    assert seen == [CSV_URL]
+
+
+@pytest.mark.asyncio
+async def test_a_relay_502_stays_unreachable_so_the_tolerance_applies(relay):
+    handler, _ = _direct_refused_then(lambda r: httpx.Response(502, text="host unreachable"))
+    with patch("httpx.AsyncClient", _client_factory(handler)):
+        with pytest.raises(TesouroUnreachable, match="ConnectError; relay: .*502"):
+            await fetch_csv()
+
+
+@pytest.mark.asyncio
+async def test_a_relay_that_cannot_be_reached_stays_unreachable(relay):
+    def answer(request):
+        raise httpx.ConnectError("")
+
+    handler, _ = _direct_refused_then(answer)
+    with patch("httpx.AsyncClient", _client_factory(handler)):
+        with pytest.raises(TesouroUnreachable, match="relay: failed after 1 attempts: ConnectError"):
+            await fetch_csv()
+
+
+@pytest.mark.asyncio
+async def test_a_wrong_relay_token_fails_loudly(relay):
+    handler, _ = _direct_refused_then(lambda r: httpx.Response(401, text="bad token"))
+    with patch("httpx.AsyncClient", _client_factory(handler)):
+        with pytest.raises(TesouroFetchError, match="relay: HTTP 401") as info:
+            await fetch_csv()
+    assert not isinstance(info.value, TesouroUnreachable), "a misconfigured relay is never tolerated"

@@ -153,6 +153,10 @@ jobs:
         if: ${{ !cancelled() && steps.schema.outcome == 'success' && (github.event_name == 'schedule' || (github.event.inputs && github.event.inputs.mode == 'daily')) }}
         env:
           CVM_REACHABLE: ${{ steps.cvm_probe.outputs.cvm_ok }}
+          # The Tesouro host refuses GitHub's runners (#1201): after the direct
+          # fetch fails to connect, the file comes through the São Paulo relay.
+          TESOURO_RELAY_URL: https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/tesouro-relay
+          DJEN_RELAY_TOKEN: ${{ secrets.DJEN_RELAY_TOKEN }}
         run: python -m src.pipeline.run_daily
 
       - name: Run B3 COTAHIST yearly backfill
