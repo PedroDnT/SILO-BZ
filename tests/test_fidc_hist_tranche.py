@@ -309,6 +309,9 @@ async def test_hist_mensal_pl_is_tab_iv_as_filed(monkeypatch, year, header):
     ({"CNPJ_FUNDO": CNPJ, "DT_COMPTC": "2019-06-30", "TAB_IV_A_VL_PL": ""}, None),
     ({"CNPJ_FUNDO": CNPJ, "DT_COMPTC": "2019-06-30", "TAB_IV_A_VL_PL": "-1.00"}, "vl_patrim_liq"),
     ({"CNPJ_FUNDO": CNPJ, "DT_COMPTC": "2019-06-30", "TAB_IV_A_VL_PL": "abc"}, "vl_patrim_liq"),
+    ({"CNPJ_FUNDO": CNPJ, "DT_COMPTC": "2019-06-30", "TAB_IV_A_VL_PL": "NaN"}, "vl_patrim_liq"),
+    ({"CNPJ_FUNDO": CNPJ, "DT_COMPTC": "2019-06-30", "TAB_IV_A_VL_PL": "inf"}, "vl_patrim_liq"),
+    ({"CNPJ_FUNDO": CNPJ, "DT_COMPTC": "", "TAB_IV_A_VL_PL": "1"}, "period"),
     ({"CNPJ_FUNDO": "11.222.333/0001-82", "DT_COMPTC": "2019-06-30", "TAB_IV_A_VL_PL": "1"}, "cnpj"),
     ({"CNPJ_FUNDO": CNPJ, "DT_COMPTC": "2019-13-45", "TAB_IV_A_VL_PL": "1"}, "period"),
 ])

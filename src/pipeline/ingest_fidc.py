@@ -16,6 +16,7 @@ Handles:
 from __future__ import annotations
 
 import logging
+import math
 from collections import Counter
 from typing import Any, Dict, List
 
@@ -110,7 +111,7 @@ def mensal_row_error(row: Dict[str, Any]) -> str | None:
         # map would store as a number (a decimal comma included) is judged
         # as that number, and one it cannot parse is dropped, not NULLed.
         value = coerce(cell, "numeric")
-        if value is None:
+        if value is None or not math.isfinite(value):
             return f"vl_patrim_liq: not a number ({cell})"
         if value < 0:
             return f"vl_patrim_liq: negative ({cell})"
@@ -162,14 +163,16 @@ def ingest_fidc_mensal(
     )
     dropped: Counter = Counter()
     for row in raw_rows:
+        # Validated first, so a row with a blank or bad key is counted too.
+        error = mensal_row_error(row)
+        if error is not None:
+            dropped[error.split(":", 1)[0]] += 1
+            continue
         typed, residual = apply_map(row, _mensal.FIELD_MAP)
         typed["raw"] = residual
 
         if not typed.get("cnpj") or not typed.get("period"):
-            continue
-        error = mensal_row_error(row)
-        if error is not None:
-            dropped[error.split(":", 1)[0]] += 1
+            dropped["key"] += 1
             continue
 
         if typed.get("vl_inadimpl") is None:
