@@ -298,20 +298,23 @@ class DatasetConfig:
         # ---------------------------------------------------------------------------
         # Historical format (2013–2024): yearly ZIP in HIST/, monthly CSVs inside.
         # URL uses {year} only; {month} selects the CSV inside the ZIP.
-        # tab_II = asset/portfolio composition; tab_III = liabilities.
-        # PL = TAB_II_VL_CARTEIRA - TAB_III_VL_PASSIVO.
+        # tab_IV = PL as filed (TAB_IV_A_VL_PL), the same member the 2025+
+        # "mensal" key reads; tab_II = asset/portfolio composition (vl_total).
+        # tab_IV is in every HIST month 2013-01..2024-12 with the 2025+ header,
+        # except that the key column is CNPJ_FUNDO through 2020 (map fallback).
+        # `tab_IV_` cannot match tab_I/tab_II/tab_III/tab_IX members.
         # ---------------------------------------------------------------------------
+        "hist_mensal_tab_iv": {
+            "url_pattern": "{base_url}/FIDC/DOC/INF_MENSAL/DADOS/HIST/inf_mensal_fidc_{year}.zip",
+            "is_zip": True,
+            "csv_name_pattern": "inf_mensal_fidc_tab_IV_{year}{month:02d}.csv",
+            "description": "FIDC historical PL (tab IV, 2013-2024) — yearly HIST/ ZIP, monthly CSV inside",
+        },
         "hist_mensal_tab_ii": {
             "url_pattern": "{base_url}/FIDC/DOC/INF_MENSAL/DADOS/HIST/inf_mensal_fidc_{year}.zip",
             "is_zip": True,
             "csv_name_pattern": "inf_mensal_fidc_tab_II_{year}{month:02d}.csv",
             "description": "FIDC historical assets (tab II, 2013-2024) — yearly HIST/ ZIP, monthly CSV inside",
-        },
-        "hist_mensal_tab_iii": {
-            "url_pattern": "{base_url}/FIDC/DOC/INF_MENSAL/DADOS/HIST/inf_mensal_fidc_{year}.zip",
-            "is_zip": True,
-            "csv_name_pattern": "inf_mensal_fidc_tab_III_{year}{month:02d}.csv",
-            "description": "FIDC historical liabilities (tab III, 2013-2024) — yearly HIST/ ZIP, monthly CSV inside",
         },
         # Tabs I, II, VIII and X ship with the same header in both eras (HIST
         # 2013-2024 and monthly 2025+; verified column-for-column on the

@@ -16,6 +16,7 @@ Handles:
 from __future__ import annotations
 
 import logging
+import math
 from collections import Counter
 from typing import Any, Dict, List
 
@@ -88,6 +89,35 @@ def inadimpl_by_key(rows_vi: List[Dict[str, Any]] | None) -> Dict[tuple, Any]:
     return out
 
 
+def mensal_row_error(row: Dict[str, Any]) -> str | None:
+    """Why a tab_IV row fails validation, or None when it passes.
+
+    DataValidator on the source cells: the fund CNPJ must be 14 digits with
+    valid check digits, the competence date must parse, and the filed PL
+    (TAB_IV_A_VL_PL) must be blank (stored NULL) or a non-negative number.
+    Measured on every HIST tab_IV 2013-2024: 605 of 160,241 rows fail, all
+    on a negative PL; 36 have a blank PL and are kept with PL NULL (#1120).
+    """
+    fmap = _mensal.FIELD_MAP
+    ok, msg = _validator._validate_cnpj(_source_cell(row, fmap["cnpj"][0]))
+    if not ok:
+        return f"cnpj: {msg}"
+    ok, msg = _validator._validate_date(_source_cell(row, fmap["period"][0]))
+    if not ok:
+        return f"period: {msg}"
+    cell = _source_cell(row, fmap["vl_patrim_liq"][0])
+    if cell is not None:
+        # The same coercion the stored column goes through, so a value the
+        # map would store as a number (a decimal comma included) is judged
+        # as that number, and one it cannot parse is dropped, not NULLed.
+        value = coerce(cell, "numeric")
+        if value is None or not math.isfinite(value):
+            return f"vl_patrim_liq: not a number ({cell})"
+        if value < 0:
+            return f"vl_patrim_liq: negative ({cell})"
+    return None
+
+
 def ingest_fidc_mensal(
     conn: Any,
     raw_rows: List[Dict[str, Any]],
@@ -103,7 +133,8 @@ def ingest_fidc_mensal(
     path reads for 2013-2024). A fund absent from a sibling keeps that column
     NULL — never a guess. A sibling that failed to load never reaches here:
     the caller raises, so a month is not upserted with NULLs over stored
-    values (#1104).
+    values (#1104). A tab_IV row that fails mensal_row_error (bad CNPJ or
+    date, negative PL) is dropped and counted, never coerced.
 
     Args:
         raw_rows -- tab_IV rows
@@ -130,11 +161,18 @@ def ingest_fidc_mensal(
         raw_rows, _mensal.FIELD_MAP, dataset="fidc/mensal",
         required=("cnpj", "period"),
     )
+    dropped: Counter = Counter()
     for row in raw_rows:
+        # Validated first, so a row with a blank or bad key is counted too.
+        error = mensal_row_error(row)
+        if error is not None:
+            dropped[error.split(":", 1)[0]] += 1
+            continue
         typed, residual = apply_map(row, _mensal.FIELD_MAP)
         typed["raw"] = residual
 
         if not typed.get("cnpj") or not typed.get("period"):
+            dropped["key"] += 1
             continue
 
         if typed.get("vl_inadimpl") is None:
@@ -147,6 +185,12 @@ def ingest_fidc_mensal(
             )
 
         records.append(typed)
+
+    if dropped:
+        logger.info(
+            "fidc/mensal: %d row(s) dropped by validation %s",
+            sum(dropped.values()), dict(dropped),
+        )
 
     if not records:
         return 0

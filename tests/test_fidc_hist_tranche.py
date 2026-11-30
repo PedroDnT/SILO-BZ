@@ -202,7 +202,10 @@ def test_blank_inadimpl_total_is_absent_not_zero():
 # ---------------------------------------------------------------------------
 
 _II_OLD = "CNPJ_FUNDO;DENOM_SOCIAL;DT_COMPTC;TAB_II_VL_CARTEIRA"
-_III_OLD = "CNPJ_FUNDO;DENOM_SOCIAL;DT_COMPTC;TAB_III_VL_PASSIVO"
+# tab_IV header as the HIST archives ship it (CNPJ_FUNDO through 2020, then
+# TP_FUNDO_CLASSE + CNPJ_FUNDO_CLASSE, the 2025+ header), read 2026-11-30.
+_IV_OLD = "CNPJ_FUNDO;DENOM_SOCIAL;DT_COMPTC;TAB_IV_A_VL_PL;TAB_IV_B_VL_PL_MEDIO"
+_IV_NEW = "TP_FUNDO_CLASSE;CNPJ_FUNDO_CLASSE;DENOM_SOCIAL;DT_COMPTC;TAB_IV_A_VL_PL;TAB_IV_B_VL_PL_MEDIO"
 
 
 def _csv_rows(header: str, line: str) -> list:
@@ -226,7 +229,7 @@ def _hist_ingestor(monkeypatch, pages):
     ing._fetch_all_pages = fake_fetch
     stored = []
     monkeypatch.setattr(
-        "src.pipeline.cvm_pipeline.upsert_rows",
+        "src.pipeline.ingest_fidc.upsert_rows",
         lambda conn, table, rows, conflict_columns=None: stored.extend(rows) or len(rows),
     )
     monkeypatch.setattr("src.pipeline.cvm_pipeline.seed_fund_registry_from_hist", lambda c, r: 0)
@@ -235,14 +238,15 @@ def _hist_ingestor(monkeypatch, pages):
 
 @pytest.mark.asyncio
 async def test_hist_mensal_reads_vl_inadimpl_from_tab_vi(monkeypatch):
-    # 2020-11: tab_II still keys on CNPJ_FUNDO in this fixture while tab_VI
-    # already uses CNPJ_FUNDO_CLASSE, so the join must match on the coerced CNPJ.
+    # 2020-11: tab_II and tab_IV still key on CNPJ_FUNDO in this fixture while
+    # tab_VI already uses CNPJ_FUNDO_CLASSE, so the join must match on the
+    # coerced CNPJ.
     def pages(doc_type, year, month):
         period = f"{year}-{month:02d}-01"
+        if doc_type == "hist_mensal_tab_iv":
+            return _csv_rows(_IV_OLD, f"{CNPJ};FIDC TESTE;{period};1700.00;1650.00")
         if doc_type == "hist_mensal_tab_ii":
             return _csv_rows(_II_OLD, f"{CNPJ};FIDC TESTE;{period};2000.00")
-        if doc_type == "hist_mensal_tab_iii":
-            return _csv_rows(_III_OLD, f"{CNPJ};FIDC TESTE;{period};300.00")
         if doc_type == "hist_mensal_tab_vi":
             return _rows("VI", "new", year, month, [_vi_values("500.00", ("100.00",) * 10)])
         raise AssertionError(doc_type)
@@ -254,7 +258,89 @@ async def test_hist_mensal_reads_vl_inadimpl_from_tab_vi(monkeypatch):
     for r in stored:
         assert r["cnpj"] == CNPJ_DIGITS
         assert float(r["vl_inadimpl"]) == 500.0
-        assert r["vl_total"] == 2000.0
+        assert float(r["vl_total"]) == 2000.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("year,header", [(2019, _IV_OLD), (2024, _IV_NEW)])
+async def test_hist_mensal_pl_is_tab_iv_as_filed(monkeypatch, year, header):
+    # #1120: PL is TAB_IV_A_VL_PL as filed, never tab_II carteira minus a
+    # tab_III passivo (tab_III is not read at all). A fund in tab_IV with no
+    # tab_II row is stored, with vl_total NULL rather than a guess. A negative
+    # filed PL fails DataValidator and the row is dropped, never coerced.
+    other = "11.222.333/0001-44"
+    negative = "11.444.777/0001-61"
+    fetched = set()
+
+    def pages(doc_type, y, month):
+        fetched.add(doc_type)
+        period = f"{y}-{month:02d}-01"
+        lead = "Classe;" if header == _IV_NEW else ""
+        if doc_type == "hist_mensal_tab_iv":
+            return _csv_rows(header, f"{lead}{CNPJ};FIDC TESTE;{period};1222654050.87;939657751.76") + \
+                _csv_rows(header, f"{lead}{other};FIDC SEM TAB II;{period};15.50;10.00") + \
+                _csv_rows(header, f"{lead}{negative};FIDC PL NEGATIVO;{period};-15.50;10.00")
+        if doc_type == "hist_mensal_tab_ii":
+            return _csv_rows(_II_OLD, f"{CNPJ};FIDC TESTE;{period};1300000000.00")
+        if doc_type == "hist_mensal_tab_vi":
+            return []
+        raise AssertionError(doc_type)
+
+    ing, stored = _hist_ingestor(monkeypatch, pages)
+    await ing.ingest_fidc_hist_mensal(year)
+
+    assert fetched == {"hist_mensal_tab_iv", "hist_mensal_tab_ii", "hist_mensal_tab_vi"}
+    assert len(stored) == 24
+    by_cnpj = {}
+    for r in stored:
+        by_cnpj.setdefault(r["cnpj"], []).append(r)
+    for r in by_cnpj[CNPJ_DIGITS]:
+        assert float(r["vl_patrim_liq"]) == 1222654050.87
+        assert float(r["vl_total"]) == 1300000000.0
+        assert r["vl_inadimpl"] is None
+    for r in by_cnpj["11222333000144"]:
+        assert float(r["vl_patrim_liq"]) == 15.5
+        assert r["vl_total"] is None
+    assert "11444777000161" not in by_cnpj
+
+
+@pytest.mark.parametrize("cells,error", [
+    ({"CNPJ_FUNDO": CNPJ, "DT_COMPTC": "2019-06-30", "TAB_IV_A_VL_PL": "10.00"}, None),
+    ({"CNPJ_FUNDO": CNPJ, "DT_COMPTC": "2019-06-30", "TAB_IV_A_VL_PL": ""}, None),
+    ({"CNPJ_FUNDO": CNPJ, "DT_COMPTC": "2019-06-30", "TAB_IV_A_VL_PL": "-1.00"}, "vl_patrim_liq"),
+    ({"CNPJ_FUNDO": CNPJ, "DT_COMPTC": "2019-06-30", "TAB_IV_A_VL_PL": "abc"}, "vl_patrim_liq"),
+    ({"CNPJ_FUNDO": CNPJ, "DT_COMPTC": "2019-06-30", "TAB_IV_A_VL_PL": "NaN"}, "vl_patrim_liq"),
+    ({"CNPJ_FUNDO": CNPJ, "DT_COMPTC": "2019-06-30", "TAB_IV_A_VL_PL": "inf"}, "vl_patrim_liq"),
+    ({"CNPJ_FUNDO": CNPJ, "DT_COMPTC": "", "TAB_IV_A_VL_PL": "1"}, "period"),
+    ({"CNPJ_FUNDO": "11.222.333/0001-82", "DT_COMPTC": "2019-06-30", "TAB_IV_A_VL_PL": "1"}, "cnpj"),
+    ({"CNPJ_FUNDO": CNPJ, "DT_COMPTC": "2019-13-45", "TAB_IV_A_VL_PL": "1"}, "period"),
+])
+def test_mensal_row_error(cells, error):
+    from src.pipeline.ingest_fidc import mensal_row_error
+
+    got = mensal_row_error(cells)
+    assert (got.split(":", 1)[0] if got else None) == error
+
+
+@pytest.mark.asyncio
+async def test_hist_mensal_tab_iv_failure_is_an_error_not_a_partial_month(monkeypatch):
+    # tab_IV is the row source now: a month whose tab_IV fails to load is
+    # logged 'error' and nothing is upserted.
+    from src.pipeline.cvm_pipeline import CVMSliceError
+
+    def pages(doc_type, year, month):
+        if doc_type == "hist_mensal_tab_iv":
+            return RuntimeError("tab_IV member not found")
+        return []
+
+    ing, stored = _hist_ingestor(monkeypatch, pages)
+    finished = _error_logging(ing)
+    with pytest.raises(CVMSliceError):
+        await ing.ingest_fidc_hist_mensal(2015)
+
+    assert stored == []
+    assert len(finished) == 12
+    assert all("tab_IV member not found" in (e or "") for e in finished)
 
 
 def _error_logging(ing):
@@ -283,10 +369,10 @@ async def test_hist_mensal_tab_vi_failure_is_an_error_not_a_null_overwrite(monke
 
     def pages(doc_type, year, month):
         period = f"{year}-{month:02d}-01"
+        if doc_type == "hist_mensal_tab_iv":
+            return _csv_rows(_IV_OLD, f"{CNPJ};FIDC TESTE;{period};1700.00;1650.00")
         if doc_type == "hist_mensal_tab_ii":
             return _csv_rows(_II_OLD, f"{CNPJ};FIDC TESTE;{period};2000.00")
-        if doc_type == "hist_mensal_tab_iii":
-            return _csv_rows(_III_OLD, f"{CNPJ};FIDC TESTE;{period};300.00")
         return RuntimeError("member not found in archive")
 
     ing, stored = _hist_ingestor(monkeypatch, pages)

@@ -64,7 +64,6 @@ from src.pipeline.ingest_fidc import (
     ingest_fidc_sacado,
     ingest_fidc_cedente,
     ingest_fidc_garantia,
-    inadimpl_by_key,
     seed_fund_registry_from_hist,
 )
 from src.pipeline.ingest_fii import (
@@ -1502,72 +1501,29 @@ class CVMIngestor:
         total = 0
         failed: List[SliceFailure] = []
         for month in range(1, 13):
-            async def work(month: int = month) -> int:
-                rows_ii, rows_iii = await asyncio.gather(
+            async def work(month: int = month):
+                # PL as filed in tab_IV (TAB_IV_A_VL_PL), through the same
+                # ingest_fidc_mensal path as 2025+: the HIST archive carries
+                # tab_IV in every month 2013-2024, with the 2025+ header
+                # (key column CNPJ_FUNDO through 2020, map fallback). It used
+                # to be computed as tab_II carteira minus tab_III passivo, so
+                # a missing passivo stored PL = carteira, and funds that file
+                # tab_IV but not tab_II were never stored (#1120).
+                rows_iv, rows_ii, rows_vi = await asyncio.gather(
+                    self._fetch_all_pages("fidc", "hist_mensal_tab_iv", year, month),
                     self._fetch_all_pages("fidc", "hist_mensal_tab_ii", year, month),
-                    self._fetch_all_pages("fidc", "hist_mensal_tab_iii", year, month),
+                    self._fetch_all_pages("fidc", "hist_mensal_tab_vi", year, month),
                 )
 
                 # Seed fund registry from tab_II DENOM_SOCIAL
                 seed_fund_registry_from_hist(self._supabase, rows_ii)
 
-                # Delinquency as filed in tab_VI (TAB_VI_B_VL_DIRCRED_INAD),
-                # the same column and helper as the 2025+ path. A tab_VI
-                # failure raises, so the month is logged 'error' and retried
-                # rather than upserted with vl_inadimpl NULL over the stored
-                # value (#1104).
-                rows_vi = await self._fetch_all_pages(
-                    "fidc", "hist_mensal_tab_vi", year, month,
-                )
-                inadimpl = inadimpl_by_key(rows_vi)
-
-                # Build liabilities index from tab_III for PL approximation
-                from src.parsers.mapping import apply_map
-                from src.parsers.field_maps import fidc_mensal as _fm_mensal
-                liab: Dict[tuple, float] = {}
-                for row in rows_iii:
-                    from src.parsers.mapping import apply_map as _am
-                    typed_iii, _ = _am(row, _fm_mensal.FIELD_MAP)
-                    cnpj = typed_iii.get("cnpj") or ""
-                    period = typed_iii.get("period")
-                    try:
-                        liab[(cnpj, period)] = float(row.get("TAB_III_VL_PASSIVO") or 0)
-                    except (ValueError, TypeError):
-                        liab[(cnpj, period)] = 0.0
-
-                # Build mensal records from tab_II
-                records: List[Dict[str, Any]] = []
-                for row in rows_ii:
-                    typed_ii, residual = apply_map(row, _fm_mensal.FIELD_MAP)
-                    cnpj = typed_ii.get("cnpj") or ""
-                    period = typed_ii.get("period")
-                    # Drop rows missing either natural-key part — a single NULL
-                    # period (blank DT_COMPTC in the HIST CSV) would otherwise
-                    # fail the NOT NULL constraint and roll back the whole
-                    # month's upsert. Same guard as ingest_fidc_mensal.
-                    if not cnpj or not period:
-                        continue
-                    try:
-                        vl_carteira = float(row.get("TAB_II_VL_CARTEIRA") or 0)
-                    except (ValueError, TypeError):
-                        vl_carteira = 0.0
-                    vl_passivo = liab.get((cnpj, period), 0.0)
-                    vl_pl = vl_carteira - vl_passivo if vl_carteira else None
-                    records.append({
-                        "cnpj":          cnpj,
-                        "period":        period,
-                        "vl_total":      vl_carteira if vl_carteira else None,
-                        "vl_quota":      None,
-                        "vl_patrim_liq": vl_pl,
-                        "vl_inadimpl":   inadimpl.get((cnpj, period)),
-                        "nr_cotst":      None,
-                        "raw":           residual,
-                    })
-
-                return upsert_rows(
-                    self._supabase, "cvm_fidc_mensal", records,
-                    conflict_columns="cnpj,period",
-                )
+                # vl_inadimpl from tab_VI and vl_total from tab_II, merged on
+                # (cnpj, period) as in 2025+. A sibling that fails to load
+                # raises, so the month is logged 'error' and retried rather
+                # than upserted with NULLs over stored values (#1104).
+                rows_inserted = ingest_fidc_mensal(self._supabase, rows_iv, rows_vi, rows_ii)
+                return rows_inserted, len(rows_iv)
             try:
                 total += await self._audited("fidc", "mensal", year, month, work)
             except CVMSliceError as exc:
