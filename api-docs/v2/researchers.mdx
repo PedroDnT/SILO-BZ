@@ -1,11 +1,11 @@
 ---
 title: "v2 for researchers"
-description: "Deployed preview. Point in time, survivorship, price adjustment, reproducibility and a citation line, in the v2 gateway."
+description: "Point in time, survivorship, price adjustment, reproducibility and a citation line, in the v2 gateway."
 icon: "graduation-cap"
 ---
 
 <Warning>
-  **Deployed preview.** The v2 gateway is live. Agent evaluation and v1 retirement are pending.
+  The v2 gateway is live. The original v1 API stays available until it is retired.
 </Warning>
 
 Five things decide whether a result from SILO can be trusted in a paper or a backtest. Each one below names the parameter that controls it and its default. The calls use the base URL from the [v2 quickstart](/api-docs/v2/quickstart):
@@ -91,7 +91,7 @@ curl "$SILO_V2/statements?kind=debt_issues&id=PETR4"
 Cite the request and the data version, not only the site. A template (fill in the angle brackets):
 
 ```text
-SILO, Brazilian public financial data, API v2 (preview). <request URL>. Retrieved <date, UTC-3>. Data landed <landed_at> (pipeline <landed_git_sha>), from coverage. https://github.com/PedroDnT/SILO-BZ
+SILO, Brazilian public financial data, API v2. <request URL>. Retrieved <date, UTC-3>. Data landed <landed_at> (pipeline <landed_git_sha>), from coverage. https://github.com/PedroDnT/SILO-BZ
 ```
 
 The underlying sources are public: CVM, B3, BACEN and IBGE. Name the source of the rows you used as well.
