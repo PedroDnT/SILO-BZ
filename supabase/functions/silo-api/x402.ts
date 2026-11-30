@@ -33,6 +33,8 @@ export interface X402Config {
   asset: string;
   /** Atomic units of the asset; USDC has 6 decimals, so 20000 is US$0.02. */
   amount: string;
+  /** EIP-712 domain name of the asset: "USDC" on Base Sepolia, "USD Coin" on Base mainnet. */
+  assetName: string;
   facilitator: string;
   resources: Set<string>;
   maxTimeoutSeconds: number;
@@ -61,12 +63,14 @@ export function x402FromEnv(env: (name: string) => string | undefined): X402Conf
   const keySecret = env("X402_CDP_KEY_SECRET")?.trim() || "";
   if (!keyId !== !keySecret) throw new Error("Set both X402_CDP_KEY_ID and X402_CDP_KEY_SECRET, or neither.");
   const cdp = keyId ? { keyId, seed: ed25519Seed(keySecret) } : null;
+  const network = env("X402_NETWORK")?.trim() || BASE_SEPOLIA;
   const resources = (env("X402_RESOURCES")?.trim() || "prices,statements,macro").split(",").map((s) => s.trim()).filter(Boolean);
   return {
     payTo,
-    network: env("X402_NETWORK")?.trim() || BASE_SEPOLIA,
+    network,
     asset: env("X402_ASSET")?.trim() || BASE_SEPOLIA_USDC,
     amount,
+    assetName: env("X402_ASSET_NAME")?.trim() || (network === BASE_SEPOLIA ? "USDC" : "USD Coin"),
     facilitator: (env("X402_FACILITATOR")?.trim() || (cdp ? CDP_FACILITATOR : TEST_FACILITATOR)).replace(/\/+$/, ""),
     resources: new Set(resources),
     maxTimeoutSeconds: 60,
@@ -119,7 +123,7 @@ export function requirements(c: X402Config): PaymentRequirements {
     asset: c.asset,
     payTo: c.payTo,
     maxTimeoutSeconds: c.maxTimeoutSeconds,
-    extra: { name: "USDC", version: "2" },
+    extra: { name: c.assetName, version: "2" },
   };
 }
 

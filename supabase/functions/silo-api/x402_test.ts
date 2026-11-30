@@ -289,3 +289,10 @@ Deno.test("x402: the 402 carries Bazaar discovery: a GET with the call's own que
   assertStringIncludes(String(resource.description), "B3");
   assertEquals(resource.serviceName, "SILO");
 });
+
+Deno.test("x402 on Base mainnet: the asset's EIP-712 name is USD Coin, which the buyer signs with", async () => {
+  const { res } = await call(WIDE, { env: { X402_NETWORK: "eip155:8453", X402_ASSET: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" } });
+  const accepts = unb64(res.headers.get("PAYMENT-REQUIRED")!).accepts as Record<string, unknown>[];
+  assertEquals(accepts[0].network, "eip155:8453");
+  assertEquals(accepts[0].extra, { name: "USD Coin", version: "2" });
+});
