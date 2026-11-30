@@ -1,7 +1,7 @@
 ---
 title: Follow the Money
 hide_title: true
-sidebar_position: 8
+sidebar_position: 7
 ---
 
 <!--

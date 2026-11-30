@@ -1,9 +1,9 @@
 """api.risk_decompose (44_api_risk_decompose.sql, catalog v90).
 
-Offline: the SQL text, the catalog, the v2 registry and the dashboard source
+Offline: the SQL text, the catalog, the v2 registry and the retired dashboard objects
 are pinned to each other. The executed behaviour (the split adds to 1, the
 beta is the OLS slope on joined levels, the price-only fallback, the shock
-rerun, the window clamp, the refusals, the dashboard view) is in
+rerun, the window clamp, the refusals) is in
 tests/sql/risk_decompose_behaviour.sql, which CI's sql-compile job runs.
 """
 
@@ -57,7 +57,6 @@ def test_function_is_granted_and_the_helpers_are_not():
         assert f"REVOKE ALL ON FUNCTION {helper} FROM PUBLIC;" in body
         name = helper.split("(")[0]
         assert not re.search(rf"GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+{re.escape(name)}\(", body)
-    assert "REVOKE ALL ON public.mv_risk_decompose_ibov FROM PUBLIC, anon, authenticated;" in body
     assert not re.search(r"GRANT\s+\w+\s+ON\s+(TABLE\s+)?public\.", body)
 
 
@@ -79,10 +78,16 @@ def test_returns_join_levels_before_returns():
     assert "lv.im / lag(lv.im) OVER w - 1" in body
 
 
-def test_only_the_contract_refusal_is_caught_for_the_dashboard():
+def test_the_retired_dashboard_objects_are_dropped_and_not_rebuilt():
+    # Evidence /risk was removed (owner, 2026-11-29): a live database still
+    # holding the view and its feeder loses them on the next apply.
     body = _strip(SQL44)
-    handlers = re.findall(r"EXCEPTION\s+WHEN\s+([^\n]+?)\s+THEN", body)
-    assert handlers == ["SQLSTATE '22023'"], handlers
+    assert "DROP MATERIALIZED VIEW IF EXISTS public.mv_risk_decompose_ibov;" in body
+    assert "DROP FUNCTION IF EXISTS public.risk_decompose_ibov_members();" in body
+    assert "CREATE MATERIALIZED VIEW" not in body
+    assert not (ROOT / "dashboard/pages/risk.md").exists()
+    assert not (ROOT / "dashboard/sources/supabase/risk_decompose_ibov.sql").exists()
+    assert "mv_risk_decompose_ibov" not in (ROOT / "dashboard/scripts/preflight.js").read_text(encoding="utf-8")
 
 
 def test_catalog_publishes_it():
@@ -104,11 +109,3 @@ def test_v2_kind_maps_to_the_sql_arguments():
     assert plan["paging"]["method"] == "single_page"
     sector = next(p for p in prices["parameters"] if p["name"] == "sector")
     assert sector["visibility"] == "hidden" and sector["default"] is None
-
-
-def test_dashboard_source_reads_the_view_with_a_zero_row_guard():
-    src = (ROOT / "dashboard/sources/supabase/risk_decompose_ibov.sql").read_text(encoding="utf-8")
-    assert "from mv_risk_decompose_ibov" in src
-    assert "where not exists (select 1 from r)" in src
-    preflight = (ROOT / "dashboard/scripts/preflight.js").read_text(encoding="utf-8")
-    assert "relation: 'mv_risk_decompose_ibov'" in preflight

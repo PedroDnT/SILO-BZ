@@ -82,8 +82,6 @@
 -- =============================================================================
 
 BEGIN;
--- The dashboard view below runs the function once per IBOV member (~0.2 s each).
-SET statement_timeout = '5min';
 
 DO $guard$
 BEGIN
@@ -533,102 +531,12 @@ GRANT EXECUTE ON FUNCTION api.risk_decompose(TEXT, DATE, DATE, TEXT) TO anon, au
 GRANT EXECUTE ON FUNCTION api.risk_decompose(TEXT, DATE, DATE, TEXT) TO silo_api;
 
 -- -----------------------------------------------------------------------------
--- The dashboard's /risk page: api.risk_decompose with its defaults for every
--- member of B3's IBOV theoretical portfolio on the newest reference date held
--- (b3_index_portfolio). Rebuilt on every analytical apply, so it moves with
--- the tape once a day. Not served by the API.
---
--- A REFUSAL IS A ROW, NOT A GAP. One member api.risk_decompose refuses
--- (22023: adjustment_unavailable, outside_coverage, ...) would otherwise fail
--- the whole build. Only 22023, the contract's refusal code, is caught; its
--- message is kept in `refusal` and the page lists it. Every other error
--- propagates and fails the apply.
+-- The Evidence /risk page and its view were removed on 2026-11-29 (owner's
+-- decision: Evidence is being retired). These drops clean the objects a
+-- database built before that still holds; they do nothing on a fresh one.
 -- -----------------------------------------------------------------------------
 
-CREATE OR REPLACE FUNCTION public.risk_decompose_ibov_members()
-RETURNS TABLE (
-    ticker         TEXT,
-    asset_name     TEXT,
-    ibov_weight    NUMERIC,
-    portfolio_date DATE,
-    refusal        TEXT,
-    result         JSONB
-)
-LANGUAGE plpgsql
-STABLE
-SET search_path = ''
-AS $$
-#variable_conflict use_column
-DECLARE
-    m RECORD;
-BEGIN
-    FOR m IN
-        SELECT DISTINCT ON (p.codneg) p.codneg, p.asset_name, p.participacao_pct, p.reference_date
-        FROM public.b3_index_portfolio p
-        WHERE p.index_code = 'IBOV'
-          AND p.reference_date = (SELECT max(q.reference_date)
-                                  FROM public.b3_index_portfolio q
-                                  WHERE q.index_code = 'IBOV')
-        ORDER BY p.codneg, p.participacao_pct DESC
-    LOOP
-        ticker := m.codneg;
-        asset_name := m.asset_name;
-        ibov_weight := m.participacao_pct;
-        portfolio_date := m.reference_date;
-        refusal := NULL;
-        result := NULL;
-        BEGIN
-            SELECT to_jsonb(r) INTO result FROM api.risk_decompose(m.codneg) r;
-        EXCEPTION WHEN SQLSTATE '22023' THEN
-            refusal := SQLERRM;
-        END;
-        RETURN NEXT;
-    END LOOP;
-END;
-$$;
-
-COMMENT ON FUNCTION public.risk_decompose_ibov_members() IS
-    'Dashboard only. api.risk_decompose with its defaults for each IBOV member on the newest portfolio date; a 22023 refusal is kept as the row''s refusal text, any other error propagates.';
-
-REVOKE ALL ON FUNCTION public.risk_decompose_ibov_members() FROM PUBLIC;
-
 DROP MATERIALIZED VIEW IF EXISTS public.mv_risk_decompose_ibov;
-
-CREATE MATERIALIZED VIEW public.mv_risk_decompose_ibov AS
-SELECT
-    x.ticker,
-    x.asset_name,
-    x.ibov_weight,
-    x.portfolio_date,
-    x.refusal,
-    x.result->>'status'                                AS status,
-    x.result->>'setor_current'                         AS setor_current,
-    x.result->>'sector_leg'                            AS sector_leg,
-    (x.result->>'window_from')::date                   AS window_from,
-    (x.result->>'window_to')::date                     AS window_to,
-    (x.result->>'n_returns')::int                      AS n_returns,
-    x.result->>'stock_series'                          AS stock_series,
-    (x.result->>'market_share')::numeric               AS market_share,
-    (x.result->>'sector_share')::numeric               AS sector_share,
-    (x.result->>'residual_share')::numeric             AS residual_share,
-    (x.result->>'vol_total')::numeric                  AS vol_total,
-    (x.result->>'beta_market')::numeric                AS beta_market,
-    (x.result->>'beta_sector')::numeric                AS beta_sector,
-    (x.result->>'hedge_ibov')::numeric                 AS hedge_ibov,
-    (x.result->>'hedge_sector')::numeric               AS hedge_sector,
-    (x.result->>'ex_shock_market_share')::numeric      AS ex_shock_market_share,
-    (x.result->>'ex_shock_residual_share')::numeric    AS ex_shock_residual_share,
-    (x.result->>'shock_sensitive')::boolean            AS shock_sensitive,
-    (x.result->>'illiquid')::boolean                   AS illiquid,
-    (SELECT string_agg(f, ', ') FROM jsonb_array_elements_text(x.result->'flags') f) AS flags,
-    now()                                              AS built_at
-FROM public.risk_decompose_ibov_members() x;
-
-CREATE UNIQUE INDEX uq_mv_risk_decompose_ibov ON public.mv_risk_decompose_ibov (ticker);
-
-REVOKE ALL ON public.mv_risk_decompose_ibov FROM PUBLIC, anon, authenticated;
-
-COMMENT ON MATERIALIZED VIEW public.mv_risk_decompose_ibov IS
-    'Dashboard /risk: api.risk_decompose (defaults: 252 returns, setor map) for every IBOV member on the newest b3_index_portfolio date, rebuilt on each analytical apply. A member the function refuses keeps its refusal text and NULL split columns. Not served by the API.';
+DROP FUNCTION IF EXISTS public.risk_decompose_ibov_members();
 
 COMMIT;
