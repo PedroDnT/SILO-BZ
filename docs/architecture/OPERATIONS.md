@@ -38,15 +38,15 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 
 ## Changes
 
-- PR → `test.yml` (pytest, SQL compile, Deno) → auto-merge;
+- PR → `test.yml` (pytest, SQL compile if SQL, Deno) → auto-merge;
   `gate_files.yml`: red if on for a gate file.
   Hook and PR CI share a DB-password guard.
-  PRs on `src/portfolio/` or `deploy/cloudflare/engine/` run
+  PRs on `src/portfolio/`, `deploy/cloudflare/engine/` run
   `engine_image.yml` (build, smoke, no publish).
 - A merge deploys nothing to the DB. Migrations apply on the next
   workflow run, analytical SQL on the next scheduled run or `analytics-only`.
   MCP and v2 need `deploy_mcp.yml`; the Cloudflare demo
-  `deploy_cloudflare.yml`, with a paid end-to-end report.
+  `deploy_cloudflare.yml`, with a paid e2e report.
 - Dashboard merges do not publish (`vercel.json`); the deploy hook does, after a weekday scheduled apply or
   `rebuild_dashboard=true`.
 - Writers share the `supabase-ingest` group, one pending run: dispatch one at
