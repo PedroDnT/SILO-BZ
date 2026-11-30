@@ -180,8 +180,9 @@ function describe(url: string): string {
 /** x402 Bazaar discovery: the GET call this 402 answers, its query as the example. */
 function discovery(url: string): Record<string, unknown> {
   const queryParams = Object.fromEntries(new URL(url).searchParams.entries());
+  const method = "GET"; // every paid resource is a GET
   return {
-    info: { input: { type: "http", method: "GET", queryParams }, output: { type: "json" } },
+    info: { input: { type: "http", method, queryParams }, output: { type: "json" } },
     schema: {
       $schema: "https://json-schema.org/draft/2020-12/schema",
       type: "object",
