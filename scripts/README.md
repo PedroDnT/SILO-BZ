@@ -16,6 +16,7 @@ Grouped by when you would reach for them.
 
 | Script                        | What it does                                                                                                                                |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `smoke_api_v2.py`             | Calls every live API v2 operation once (the list comes from `supabase/functions/silo-api/operations.json`) and checks the status, the envelope, the tier and the `RateLimit-Limit` header. Anonymous by default; `SILO_TOKEN=<jwt>` runs it at your tier, `--expect-tier pro` checks which. `--only /fidc/` for one group, `--list` to print the calls. Read-only. |
 | `verify_pipeline.py`          | The quality gate. Runs verification queries against live Supabase. **If a change makes this fail, the change is wrong — not the verifier.** |
 | `check_staleness.py`          | Ingest-staleness check behind `watchdog.yml`; re-runs ingest when a dataset falls behind.                                                   |
 | `backfill_coverage_snapshot.py` | `backfill.yml`'s inspect-coverage job: marks audit rows still `running` after 24 h as `error` (its one write), then prints the ingest log and `data_coverage`. |
