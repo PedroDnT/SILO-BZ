@@ -109,6 +109,46 @@ _Avoid_: Using it as if it were the classification at a past date without saying
 A market index level series (Ibovespa) as published by its administrator. An ETF that tracks it, such as BOVA11, is a separate instrument and never substitutes for it.
 _Avoid_: Using an ETF's price as the index.
 
+**Reference date**:
+The period end that a filing describes. It does not say when the market could know the numbers.
+_Avoid_: Using it as the date a value became known.
+
+**Filing received date**:
+The day CVM received one version of a filing. A value in that version is known from this day.
+_Avoid_: A period end plus an assumed lag.
+
+**Newest version**:
+The latest version of a filing that SILO holds for a period. It is the default answer, and a restatement replaces the earlier numbers, so it is not point-in-time.
+_Avoid_: "As reported".
+
+**Point-in-time**:
+A value as it stood on a past date, from the filing versions received before that date. SILO does not hold most versions superseded before 2026, so a point-in-time answer can be stale but never early.
+_Avoid_: Calling a newest-version read point-in-time.
+
+**Share count**:
+The issued (paid-in) and treasury shares, per class, that a company filed for a reference date. It belongs to the company, so every ticker of the company has the same count.
+_Avoid_: Shares outstanding as a ticker attribute; deriving a count from earnings per share.
+
+**Free float**:
+The shares in circulation, per class, that a company filed in its reference form.
+_Avoid_: An index administrator's float, which weights an index and is a different number.
+
+**Cash distribution**:
+Cash that a company pays per share: a dividend, JCP (gross of withholding tax) or rendimento.
+_Avoid_: "Dividend" for all three when the tax treatment matters.
+
+**Last date with**:
+The last session on which a buyer of the share gets the right to a cash distribution. The ex date is the next session.
+_Avoid_: Using the approval date or the payment date as the ex date.
+
+**Risk decomposition**:
+The split of a share's daily return variance into the part the Ibovespa explains, the part a sector index made independent of the Ibovespa explains, and the residual. The three parts add to 1.
+_Avoid_: Reading the sector part as index membership, or any part as a cause.
+
+**Nth nearest contract**:
+On each session, the futures contract of a root that is Nth by maturity among the live contracts, not counting the contract that matures in that session's month. Its price jumps at each roll.
+_Avoid_: Continuous or back-adjusted futures series.
+
 ### Debenture secondary market
 
 **Traded rate**:
@@ -138,3 +178,35 @@ _Avoid_: Mapping a bond signal to a collateral provider's equity.
 **Liquid debenture**:
 In a month, a debenture with an issue value above R$300mm that traded at least R$10mm and on at least 40% of sessions in each of the two prior months (the eligibility rule of a BTG Pactual debenture index). It judges whether observed trades are enough for research; it does not bound what is stored.
 _Avoid_: Treating a debenture outside it as having no price.
+
+**Debt issue**:
+One debt security issue as a listed company describes it in its reference form. One issue often holds several series, and nothing in it identifies a traded debenture.
+_Avoid_: Matching it to a traded debenture by name, date or amount.
+
+### Government bonds
+
+**Posted rate**:
+The buy or sell rate that the Tesouro Direto platform posts each morning for a title, as published. It is a quote to retail investors, not a trade, and it can be negative.
+_Avoid_: Calling it a traded rate or a market yield.
+
+### Serving
+
+**Landed**:
+The state of a source whose newest ingest succeeded. It measures SILO's own health.
+_Avoid_: Reading a source's filing calendar as a SILO failure.
+
+**Complete through**:
+The newest period that a source has fully published. It follows the source's calendar, not SILO's health.
+_Avoid_: Calling a period that the source has not published yet a gap or an outage.
+
+**Refusal**:
+An error answer to a request that would cross a row cap or a tier cap. It says why and how to narrow the request.
+_Avoid_: Trimming the answer; a silent partial answer.
+
+**Tier**:
+A caller's access level (anonymous, signed in, pro). It sets the page size and the caps. A paid call gets pro limits for that call only.
+_Avoid_: Treating a tier cap as an empty answer.
+
+**Known id**:
+An id that SILO holds. For a known id, an empty answer means no data in the window.
+_Avoid_: Reading an empty answer for an unknown id as "no data".
