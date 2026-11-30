@@ -90,13 +90,13 @@ TAB_IV_HEADER = (
     "TP_FUNDO_CLASSE;CNPJ_FUNDO_CLASSE;DENOM_SOCIAL;DT_COMPTC;"
     "TAB_IV_A_VL_PL;TAB_IV_B_VL_PL_MEDIO"
 )
-TAB_IV_ROW = "Classe;12345678000199;FUNDO TESTE FIDC;2026-07-31;1000000,00;990000,00"
+TAB_IV_ROW = "Classe;12345678000190;FUNDO TESTE FIDC;2026-07-31;1000000,00;990000,00"
 
 TAB_VI_HEADER = (
     "TP_FUNDO_CLASSE;CNPJ_FUNDO_CLASSE;DENOM_SOCIAL;DT_COMPTC;"
     "TAB_VI_A_VL_DIRCRED_PRAZO;TAB_VI_B_VL_DIRCRED_INAD"
 )
-TAB_VI_ROW = "Classe;12345678000199;FUNDO TESTE FIDC;2026-07-31;800000,00;125000,00"
+TAB_VI_ROW = "Classe;12345678000190;FUNDO TESTE FIDC;2026-07-31;800000,00;125000,00"
 
 
 def test_tab_iv_alone_cannot_supply_delinquency():
@@ -126,7 +126,7 @@ def test_fidc_mensal_merges_delinquency_from_tab_vi(monkeypatch):
 
     assert n == 1
     rec = captured["records"][0]
-    assert rec["cnpj"] == "12345678000199"
+    assert rec["cnpj"] == "12345678000190"
     assert rec["vl_patrim_liq"] == 1000000.00
     assert rec["vl_inadimpl"] == 125000.00
 

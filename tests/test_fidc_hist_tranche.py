@@ -266,8 +266,10 @@ async def test_hist_mensal_reads_vl_inadimpl_from_tab_vi(monkeypatch):
 async def test_hist_mensal_pl_is_tab_iv_as_filed(monkeypatch, year, header):
     # #1120: PL is TAB_IV_A_VL_PL as filed, never tab_II carteira minus a
     # tab_III passivo (tab_III is not read at all). A fund in tab_IV with no
-    # tab_II row is stored, with vl_total NULL rather than a guess.
-    other = "11.222.333/0001-81"
+    # tab_II row is stored, with vl_total NULL rather than a guess. A negative
+    # filed PL fails DataValidator and the row is dropped, never coerced.
+    other = "11.222.333/0001-44"
+    negative = "11.444.777/0001-61"
     fetched = set()
 
     def pages(doc_type, y, month):
@@ -276,7 +278,8 @@ async def test_hist_mensal_pl_is_tab_iv_as_filed(monkeypatch, year, header):
         lead = "Classe;" if header == _IV_NEW else ""
         if doc_type == "hist_mensal_tab_iv":
             return _csv_rows(header, f"{lead}{CNPJ};FIDC TESTE;{period};1222654050.87;939657751.76") + \
-                _csv_rows(header, f"{lead}{other};FIDC SEM TAB II;{period};-15.50;10.00")
+                _csv_rows(header, f"{lead}{other};FIDC SEM TAB II;{period};15.50;10.00") + \
+                _csv_rows(header, f"{lead}{negative};FIDC PL NEGATIVO;{period};-15.50;10.00")
         if doc_type == "hist_mensal_tab_ii":
             return _csv_rows(_II_OLD, f"{CNPJ};FIDC TESTE;{period};1300000000.00")
         if doc_type == "hist_mensal_tab_vi":
@@ -295,9 +298,25 @@ async def test_hist_mensal_pl_is_tab_iv_as_filed(monkeypatch, year, header):
         assert float(r["vl_patrim_liq"]) == 1222654050.87
         assert float(r["vl_total"]) == 1300000000.0
         assert r["vl_inadimpl"] is None
-    for r in by_cnpj["11222333000181"]:
-        assert float(r["vl_patrim_liq"]) == -15.5
+    for r in by_cnpj["11222333000144"]:
+        assert float(r["vl_patrim_liq"]) == 15.5
         assert r["vl_total"] is None
+    assert "11444777000161" not in by_cnpj
+
+
+@pytest.mark.parametrize("cells,error", [
+    ({"CNPJ_FUNDO": CNPJ, "DT_COMPTC": "2019-06-30", "TAB_IV_A_VL_PL": "10.00"}, None),
+    ({"CNPJ_FUNDO": CNPJ, "DT_COMPTC": "2019-06-30", "TAB_IV_A_VL_PL": ""}, None),
+    ({"CNPJ_FUNDO": CNPJ, "DT_COMPTC": "2019-06-30", "TAB_IV_A_VL_PL": "-1.00"}, "vl_patrim_liq"),
+    ({"CNPJ_FUNDO": CNPJ, "DT_COMPTC": "2019-06-30", "TAB_IV_A_VL_PL": "abc"}, "vl_patrim_liq"),
+    ({"CNPJ_FUNDO": "11.222.333/0001-82", "DT_COMPTC": "2019-06-30", "TAB_IV_A_VL_PL": "1"}, "cnpj"),
+    ({"CNPJ_FUNDO": CNPJ, "DT_COMPTC": "2019-13-45", "TAB_IV_A_VL_PL": "1"}, "period"),
+])
+def test_mensal_row_error(cells, error):
+    from src.pipeline.ingest_fidc import mensal_row_error
+
+    got = mensal_row_error(cells)
+    assert (got.split(":", 1)[0] if got else None) == error
 
 
 @pytest.mark.asyncio
