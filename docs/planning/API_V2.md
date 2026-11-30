@@ -469,6 +469,24 @@ A refused key is 503, never read as an invalid payment. Every 402 also carries
 and tags on `resource`), so a settled payment lists the resource in the
 facilitator's discovery catalog.
 
+**Subscriptions for people (Stripe, test mode first).** The `silo-billing`
+Edge Function (migration 90, `45_api_billing.sql`) sells the Pro tier as a
+monthly subscription. `POST /checkout` takes a signed-in user's token and
+returns a Stripe Checkout URL for `STRIPE_PRICE_ID`; the user id rides on the
+subscription's `metadata.user_id`. `POST /webhook` checks the
+`Stripe-Signature` (HMAC-SHA256, 5-minute tolerance), then calls
+`api.billing_apply()` with the service role on each `customer.subscription.*`
+event. Stripe sends events out of order, so each subscription keeps the Stripe
+time of its newest event and an older event changes nothing. While any of the
+user's subscriptions is active or trialing, the user has an `api_user_tier` row
+with `source = 'stripe'`; when none is, only that row is deleted. A row the owner
+inserted by hand (`source = 'manual'`) is never added over or removed. Only the
+function's own refusal (22023) is acknowledged to Stripe; any other failure is
+503, so Stripe retries the event. `billing_apply` is granted
+to `service_role` only, so it publishes nothing. The page is
+`dashboard/static/pricing.html`. A missing secret refuses only the route that
+needs it (503).
+
 ## 6. Tiers
 
 PostgREST has one server-wide `db-max-rows`, so no tier can have its own page

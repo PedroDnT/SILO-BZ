@@ -32,6 +32,12 @@ verify_jwt = false
 
 # DJEN relay for the RJ collector (#846): runs in sa-east-1 because DJEN refuses
 # non-Brazilian egress. Its own shared-token check replaces the JWT check.
+# Stripe subscriptions (migration 90): verify_jwt off because Stripe's webhook
+# sends no Supabase token; /checkout checks the user's token itself.
+[functions.silo-billing]
+enabled = true
+verify_jwt = false
+
 [functions.djen-relay]
 enabled = true
 verify_jwt = false

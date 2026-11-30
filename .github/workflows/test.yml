@@ -821,6 +821,12 @@ jobs:
       - name: credit capture vintages behave (executed, not just compiled)
         run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/b3_credit_behaviour.sql
 
+      # Stripe billing (45_api_billing.sql, migration 90), executed: events out
+      # of order, two subscriptions for one user, a manual Pro row kept, another
+      # user's subscription refused, no client grant. Rolled back.
+      - name: billing_apply behaves (executed, not just compiled)
+        run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/billing_behaviour.sql
+
       - name: credit market serving behaves (executed, not just compiled)
         run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/credit_market_history_behaviour.sql
 

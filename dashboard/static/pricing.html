@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Pro · SILO</title>
+<style>
+  :root {
+    --paper:#ffffff; --card:#f7f8f7; --ink:#14181a; --ink-soft:#5b6663; --ink-faint:#8d9794;
+    --rule:#e2e6e3; --accent:#16A34A; --accent-dim:#e7f6ec;
+    --amber:#9a6512; --amber-dim:#fbf2e0;
+    --mono:"SFMono-Regular",Menlo,Consolas,"Liberation Mono",monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper:#0f1211; --card:#171b19; --ink:#e7ecea; --ink-soft:#a2adaa; --ink-faint:#6e7976;
+      --rule:#272d2a; --accent:#4ade80; --accent-dim:#14291d;
+      --amber:#d6a44f; --amber-dim:#2d2410;
+    }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);
+       font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:660px;margin:0 auto;padding:48px 22px 80px;
+        display:flex;flex-direction:column;gap:26px}
+  h1{font-size:1.7rem;line-height:1.2;letter-spacing:-.02em;margin:0}
+  h2{font-size:1rem;margin:0 0 2px;letter-spacing:-.01em}
+  p{margin:0;color:var(--ink-soft)}
+  p.lede{color:var(--ink)}
+  a{color:var(--accent)}
+  code,kbd{font-family:var(--mono);font-size:.86em}
+  .card{border:1px solid var(--rule);border-radius:8px;background:var(--card);padding:20px}
+  .row{display:flex;gap:10px;flex-wrap:wrap}
+  button{font:inherit;font-weight:550;cursor:pointer;border-radius:7px;padding:10px 16px;
+         border:1px solid var(--rule);background:var(--paper);color:var(--ink);
+         display:inline-flex;align-items:center;gap:9px}
+  button:hover{border-color:var(--accent)}
+  button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.primary:hover{filter:brightness(1.07)}
+  button.link{border:none;background:none;color:var(--ink-soft);padding:6px 0;text-decoration:underline}
+  svg{width:17px;height:17px;flex:0 0 auto}
+  pre{margin:0;background:var(--paper);border:1px solid var(--rule);border-radius:6px;
+      padding:12px 13px;overflow-x:auto;font-family:var(--mono);font-size:12.5px;line-height:1.55}
+  .token{word-break:break-all;white-space:pre-wrap}
+  table{border-collapse:collapse;width:100%;font-size:.9rem;margin-top:4px}
+  th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--rule)}
+  th{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-faint);font-weight:600}
+  td.n{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  tr:last-child td{border-bottom:none}
+  .note{border-left:3px solid var(--amber);background:var(--amber-dim);
+        border-radius:0 6px 6px 0;padding:12px 15px;font-size:.9rem}
+  .note strong{color:var(--ink)}
+  .pill{font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;
+        padding:3px 8px;border-radius:20px;background:var(--accent-dim);color:var(--accent);font-weight:600}
+  .muted{color:var(--ink-faint);font-size:.86rem}
+  [hidden]{display:none !important}
+  footer{border-top:1px solid var(--rule);padding-top:16px;color:var(--ink-faint);font-size:.84rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>SILO Pro</h1>
+    <p class="lede" style="margin-top:8px">
+      A monthly subscription for people who use the SILO API every day. It lifts your
+      account to the Pro tier. Cancel at any time.
+    </p>
+    <p class="muted" style="margin-top:6px"><span class="pill">Test mode</span> No real card is charged yet.</p>
+  </header>
+
+  <div class="card">
+    <h2>What Pro changes (API v2)</h2>
+    <table>
+      <thead><tr><th>Limit</th><th>Signed in</th><th>Pro</th></tr></thead>
+      <tbody>
+        <tr><td>Rows per page</td><td class="n">100</td><td class="n">1,000</td></tr>
+        <tr><td>Rows per call</td><td class="n">1,000</td><td class="n">no limit</td></tr>
+        <tr><td>Daily window per call</td><td class="n">24 months</td><td class="n">no limit</td></tr>
+        <tr><td>Ids per <code>panel</code> call</td><td class="n">3</td><td class="n">50</td></tr>
+        <tr><td>Requests per minute</td><td class="n">30</td><td class="n">300</td></tr>
+      </tbody>
+    </table>
+    <p class="muted" style="margin-top:12px">
+      The price shows on the checkout page. An agent with a wallet can also pay per call,
+      with no account: see <a href="https://octo-98895abd.mintlify.site/api-docs/v2/payments">Pay per call</a>.
+    </p>
+  </div>
+
+  <div class="card" id="out" hidden>
+    <h2>Sign in first</h2>
+    <p class="muted" style="margin-bottom:14px">A subscription belongs to a SILO account.</p>
+    <div class="row"><a href="signin.html"><button class="primary">Sign in</button></a></div>
+  </div>
+
+  <div class="card" id="in" hidden>
+    <h2>Subscribe</h2>
+    <p class="muted" id="who" style="margin-bottom:14px"></p>
+    <div class="row">
+      <button class="primary" id="subscribe">Subscribe to Pro</button>
+    </div>
+    <p class="muted" style="margin-top:12px">
+      Pro starts when the payment goes through, usually within a minute. Your access token
+      then reports <code>meta.tier: pro</code>. Get a fresh token on the
+      <a href="signin.html">sign-in page</a> if the old one does not.
+    </p>
+  </div>
+
+  <p id="done" class="note" hidden></p>
+  <p id="err" class="muted" style="color:var(--amber)" hidden></p>
+  <p id="loading" class="muted">Checking your session…</p>
+
+  <footer>
+    <a href="https://octo-98895abd.mintlify.site/">Docs</a> ·
+    <a href="signin.html">Sign in</a> ·
+    <a href="https://github.com/PedroDnT/SILO-BZ">Source</a>
+  </footer>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.4/dist/umd/supabase.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  // Public by design, the same values as signin.html.
+  var SUPABASE_URL = "https://zcjbtpxuhdekpwcxmepn.supabase.co";
+  var PUBLISHABLE_KEY = "sb_publishable__yfFQsykAglrvc9GS6_PYw_B24ex437";
+  var BILLING = SUPABASE_URL + "/functions/v1/silo-billing";
+
+  var $ = function (id) { return document.getElementById(id); };
+  function fail(msg) { var e = $("err"); e.textContent = msg; e.hidden = false; }
+
+  var params = new URLSearchParams(window.location.search);
+  if (params.get("checkout") === "success") {
+    $("done").innerHTML = "<strong>Thank you.</strong> Your subscription is active. Pro starts within a minute.";
+    $("done").hidden = false;
+  } else if (params.get("checkout") === "cancel") {
+    $("done").textContent = "Checkout was cancelled. Nothing was charged.";
+    $("done").hidden = false;
+  }
+
+  if (!window.supabase || !window.supabase.createClient) {
+    $("loading").textContent = "Could not load the auth library. Check your network or any content blocker, then reload.";
+    return;
+  }
+  var client = window.supabase.createClient(SUPABASE_URL, PUBLISHABLE_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+  });
+
+  var session = null;
+  function show(s) {
+    session = s;
+    $("loading").hidden = true;
+    $("out").hidden = !!s;
+    $("in").hidden = !s;
+    if (s) $("who").textContent = "Signed in as " + ((s.user && s.user.email) || "your account") + ".";
+  }
+
+  $("subscribe").addEventListener("click", function () {
+    if (!session) return show(null);
+    var btn = $("subscribe");
+    btn.disabled = true;
+    btn.textContent = "Opening checkout…";
+    fetch(BILLING + "/checkout", { method: "POST", headers: { Authorization: "Bearer " + session.access_token } })
+      .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, b: b }; }); })
+      .then(function (x) {
+        if (x.ok && x.b.url) { window.location.href = x.b.url; return; }
+        fail(x.b.error || "Checkout could not start.");
+        btn.disabled = false;
+        btn.textContent = "Subscribe to Pro";
+      })
+      .catch(function () {
+        fail("Checkout could not start. Check your network and try again.");
+        btn.disabled = false;
+        btn.textContent = "Subscribe to Pro";
+      });
+  });
+
+  client.auth.onAuthStateChange(function (_e, s) { show(s); });
+  client.auth.getSession()
+    .then(function (res) { show(res && res.data ? res.data.session : null); })
+    .catch(function () { show(null); });
+})();
+</script>
+</body>
+</html>
