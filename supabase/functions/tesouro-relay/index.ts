@@ -11,7 +11,8 @@
 //     everything;
 //   - it takes no URL, path or query: it GETs one fixed file, CSV_URL;
 //   - it returns the host's status, content type and body unchanged, so the
-//     caller sees exactly what the host said, a non-200 included.
+//     caller sees exactly what the host said, a non-200 included. Only its own
+//     connect failure carries the header x-relay-unreachable: 1.
 // The caller (src/fetchers/tesouro_direto_fetcher.py) uses it only after the
 // direct fetch fails to connect, and parses and validates the bytes itself.
 //
@@ -23,9 +24,13 @@ export const CSV_URL =
   "796d2059-14e9-44e3-80c9-2d9e30b405c1/download/precotaxatesourodireto.csv";
 const USER_AGENT = "SILO-BZ Tesouro Direto ingest (+https://github.com/PedroDnT/SILO-BZ)";
 
-function refuse(status: number, message: string): Response {
+// Set only on the relay's own 502, when it could not connect to the host. An
+// upstream 502 passes through without it, so the caller can tell them apart.
+export const UNREACHABLE_HEADER = "x-relay-unreachable";
+
+function refuse(status: number, message: string, extra: Record<string, string> = {}): Response {
   return new Response(JSON.stringify({ error: message }), {
-    status, headers: { "content-type": "application/json" },
+    status, headers: { "content-type": "application/json", ...extra },
   });
 }
 
@@ -54,7 +59,7 @@ export async function handle(
   try {
     upstream = await fetcher(CSV_URL, { headers: { "user-agent": USER_AGENT } });
   } catch (e) {
-    return refuse(502, `Tesouro host unreachable from the relay: ${e}`);
+    return refuse(502, `Tesouro host unreachable from the relay: ${e}`, { [UNREACHABLE_HEADER]: "1" });
   }
   return new Response(upstream.body, {
     status: upstream.status,

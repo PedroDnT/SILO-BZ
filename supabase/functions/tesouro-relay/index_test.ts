@@ -1,4 +1,4 @@
-import { CSV_URL, handle } from "./index.ts";
+import { CSV_URL, handle, UNREACHABLE_HEADER } from "./index.ts";
 
 function eq(a: unknown, b: unknown) {
   if (a !== b) throw new Error(`expected ${String(b)}, got ${String(a)}`);
@@ -53,8 +53,16 @@ Deno.test("an upstream status is passed through unchanged", async () => {
   eq(r.status, 404);
 });
 
+Deno.test("an upstream 502 passes through without the unreachable header", async () => {
+  const f = (() => Promise.resolve(new Response("bad gateway", { status: 502 }))) as typeof fetch;
+  const r = await handle(new Request(URL_, { headers: { "x-relay-token": "secret" } }), "secret", f);
+  eq(r.status, 502);
+  eq(r.headers.get(UNREACHABLE_HEADER), null);
+});
+
 Deno.test("a connect failure upstream is a 502", async () => {
   const f = (() => Promise.reject(new TypeError("connection refused"))) as typeof fetch;
   const r = await handle(new Request(URL_, { headers: { "x-relay-token": "secret" } }), "secret", f);
   eq(r.status, 502);
+  eq(r.headers.get(UNREACHABLE_HEADER), "1");
 });

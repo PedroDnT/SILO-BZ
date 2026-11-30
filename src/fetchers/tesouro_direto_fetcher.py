@@ -160,17 +160,23 @@ async def _fetch_direct() -> bytes:
         )
 
 
+# The relay sets this header on its own 502 only (it could not connect to the
+# host). An upstream 502 passes through without it and is the host answering.
+RELAY_UNREACHABLE_HEADER = "x-relay-unreachable"
+
+
 class _RelayUnreachable(Exception):
-    """The relay answered 502: it could not connect to the host either."""
+    """The relay could not connect to the host either."""
 
 
 async def _fetch_relay(relay_url: str, token: str) -> bytes:
     """GET the file through ``tesouro-relay``. The token goes to the relay only.
 
-    A 502 from the relay means the host refused São Paulo too, and a transport
-    error means the relay itself was not reached: both stay ``TesouroUnreachable``,
+    The relay's own 502 (header ``x-relay-unreachable``) means the host refused
+    São Paulo too, and a transport error means the relay itself was not
+    reached: both stay ``TesouroUnreachable``,
     so the daily tolerance still applies. Any other non-200 (a 401 for a wrong
-    token, the host's own 404) is ``TesouroFetchError`` and fails at once.
+    token, the host's own 404 or 502) is ``TesouroFetchError`` and fails.
     """
     attempts, delay = env_retry_config("TESOURO_RELAY", attempts="3", delay="30")
     headers = {"x-relay-token": token, "x-region": RELAY_REGION}
@@ -184,7 +190,7 @@ async def _fetch_relay(relay_url: str, token: str) -> bytes:
                     "Tesouro relay request error attempt=%d/%d: %s", n, attempts, _describe(exc)
                 )
                 raise Retry(exc) from exc
-            if resp.status_code == 502:
+            if resp.status_code == 502 and resp.headers.get(RELAY_UNREACHABLE_HEADER) == "1":
                 logger.warning("Tesouro relay HTTP 502 attempt=%d/%d: %s", n, attempts, resp.text[:200])
                 raise Retry(_RelayUnreachable(f"relay HTTP 502: {resp.text[:200]}"))
             if resp.status_code in _RETRY_STATUSES:

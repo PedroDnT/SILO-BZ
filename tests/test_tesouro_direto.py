@@ -347,10 +347,22 @@ async def test_the_relay_is_not_used_when_the_host_answers_an_error(relay):
 
 @pytest.mark.asyncio
 async def test_a_relay_502_stays_unreachable_so_the_tolerance_applies(relay):
-    handler, _ = _direct_refused_then(lambda r: httpx.Response(502, text="host unreachable"))
+    handler, _ = _direct_refused_then(
+        lambda r: httpx.Response(502, text="host unreachable", headers={"x-relay-unreachable": "1"})
+    )
     with patch("httpx.AsyncClient", _client_factory(handler)):
         with pytest.raises(TesouroUnreachable, match="ConnectError; relay: .*502"):
             await fetch_csv()
+
+
+@pytest.mark.asyncio
+async def test_an_upstream_502_through_the_relay_is_not_tolerated(relay):
+    # The host itself answered 502: it is the host speaking, never a skip.
+    handler, _ = _direct_refused_then(lambda r: httpx.Response(502, text="bad gateway"))
+    with patch("httpx.AsyncClient", _client_factory(handler)):
+        with pytest.raises(TesouroFetchError, match="relay: HTTP 502") as info:
+            await fetch_csv()
+    assert not isinstance(info.value, TesouroUnreachable)
 
 
 @pytest.mark.asyncio
