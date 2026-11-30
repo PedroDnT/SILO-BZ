@@ -261,7 +261,8 @@ company. They are readings of company text, not CVM fields:
   span, no cap / swap / late-payment clause nearby. `span_text` is the source
   slice, never the model's copy.
 - `conflict = true`: two indexers in one series. Do not pick one.
-- `rate_kind` is the model's label and is not checked. `indexer` is null when the
+- `rate_kind` is the model's label and is not checked. Since prompt v2 it is null
+  when the text names no indexer for the same series. `indexer` is null when the
   text names none; never infer it from "Valor Nominal Atualizado".
 - `cvm_fre_debt_terms_run` lists every row read (also with zero accepted spans).
   A new `PROMPT_VERSION` writes new rows beside the old ones.

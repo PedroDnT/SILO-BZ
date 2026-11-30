@@ -23,9 +23,10 @@ gives no rate row.
 
 Measured on 2026-11-28 (gpt-6-luna, 30 held-out rows, labels read by hand, after the gates): rate
 precision 1.00, recall 1.00 (51 tuning rows: 1.00 and 0.97). The model's ``rate_kind`` label (spread, percent of
-index, fixed) is NOT checked against the text: a "fixed" label on a value that
-accrues on an updated nominal value can be an IPCA spread whose index the text
-does not name. Readers must treat ``rate_kind`` as the model's reading.
+index, fixed) is kept only when the text names an indexer for the same series
+(prompt version 2): "Remuneração: 6,8770% a.a." alone (ELET16, an IPCA bond whose
+FRE row never names IPCA) stores the value with ``rate_kind`` null. Even then the
+label is the model's reading, not checked against the text.
 """
 
 from __future__ import annotations
@@ -38,7 +39,7 @@ from typing import Any, Iterable, Optional
 
 #: Bump when the prompt, the examples or a gate changes what a stored row means.
 #: Rows of an older version stay; a rerun under a new version writes new rows.
-PROMPT_VERSION = "1"
+PROMPT_VERSION = "2"
 
 DEFAULT_MODEL = "gpt-6-luna"
 
@@ -266,4 +267,8 @@ def gate(text: str, proposals: Iterable[Proposal]) -> Gated:
     for r in rows:
         if r["serie"] in bad:
             r["conflict"] = True
+        # A rate type is only as good as the index the text names for its series:
+        # "6,8770% a.a." with no index named may be IPCA + spread or prefixed.
+        if r["rate_kind"] and r["serie"] not in by_serie:
+            r["rate_kind"] = None
     return Gated(rows, dropped)
