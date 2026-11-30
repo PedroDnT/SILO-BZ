@@ -51,6 +51,8 @@ def test_sql_compile_runs_on_push_dispatch_and_when_the_check_fails():
     ("scripts/gen_openapi.py", True),
     ("tests/sql/dividends_behaviour.sql", True),
     ("tests/test_b3_credit.py", True),
+    ("tests/conftest.py", True),
+    ("pytest.ini", True),
     ("openapi.json", True),
     ("dashboard/sources/supabase/funds.sql", True),
     ("webapp/sources/supabase/x.sql", True),
@@ -68,3 +70,10 @@ def test_the_path_pattern(path, runs):
     # The step greps with `grep -E`, so test it with grep -E too.
     hit = subprocess.run(["grep", "-Eq", _pattern()], input=path + "\n", text=True).returncode == 0
     assert hit is runs
+
+
+def test_renamed_files_count_by_their_old_path_and_a_capped_list_runs_the_job():
+    run = _workflow()["jobs"]["sql-changes"]["steps"][0]["run"]
+    assert ".previous_filename // empty" in run
+    assert ".changed_files" in run
+    assert '[ "$listed" -lt "$total" ]' in run

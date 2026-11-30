@@ -161,16 +161,27 @@ jobs:
           # openapi.json, both Evidence source folders, the apply-schema action
           # and this file. When in doubt a path belongs here. If this job
           # fails, sql-compile runs anyway.
-          pattern='^(src/|scripts/|tests/sql/|tests/test_b3_credit\.py$|tests/test_guard_noop_ddl\.py$|openapi\.json$|dashboard/sources/|webapp/sources/|requirements[^/]*\.txt$|\.github/actions/|\.github/workflows/test\.yml$)'
+          pattern='^(src/|scripts/|tests/sql/|tests/test_b3_credit\.py$|tests/test_guard_noop_ddl\.py$|tests/conftest\.py$|pytest\.ini$|openapi\.json$|dashboard/sources/|webapp/sources/|requirements[^/]*\.txt$|\.github/actions/|\.github/workflows/test\.yml$)'
+          # A renamed file counts by its old path too: a migration moved out
+          # of src/ still changes what the replay applies.
           files=""
+          listed=0
           page=1
-          while :; do
-            batch=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100&page=$page" --jq '.[].filename')
-            [ -z "$batch" ] && break
-            files+="$batch"$'\n'
+          while [ "$page" -le 30 ]; do
+            json=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100&page=$page")
+            n=$(jq 'length' <<<"$json")
+            [ "$n" -eq 0 ] && break
+            listed=$((listed + n))
+            files+="$(jq -r '.[] | .filename, (.previous_filename // empty)' <<<"$json")"$'\n'
             page=$((page + 1))
           done
-          if grep -Eq "$pattern" <<<"$files"; then
+          # The files API stops at 3,000 files. A list shorter than the PR's
+          # changed_files is incomplete, so the job runs.
+          total=$(gh api "repos/$REPO/pulls/$PR" --jq '.changed_files')
+          if [ "$listed" -lt "$total" ]; then
+            echo "sql=true" >> "$GITHUB_OUTPUT"
+            echo "Listed $listed of $total changed files: the list is capped, so sql-compile runs."
+          elif grep -Eq "$pattern" <<<"$files"; then
             echo "sql=true" >> "$GITHUB_OUTPUT"
             grep -E "$pattern" <<<"$files" | head -20
           else
