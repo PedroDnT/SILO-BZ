@@ -83,8 +83,22 @@ def test_drops_caps_swaps_and_penalties():
 
 def test_monthly_unit():
     t = "juros remuneratórios pré-fixados de 2% ao mês, capitalizados mensalmente"
-    g = gate(t, [prop("taxa", t, "2% ao mês", tipo="taxa_fixa", valor="2")])
-    assert g.rows[0]["rate_unit"] == "a.m." and g.rows[0]["rate_kind"] == "fixed"
+    g = gate(t, [prop("indexador", t, "pré-fixados", indexador_norm="PRE"),
+                 prop("taxa", t, "2% ao mês", tipo="taxa_fixa", valor="2")])
+    rate = [r for r in g.rows if r["extraction_class"] == "taxa"][0]
+    assert rate["rate_unit"] == "a.m." and rate["rate_kind"] == "fixed"
+
+
+def test_rate_kind_null_when_no_indexer_named_for_the_series():
+    # ELET16's FRE row: an IPCA bond whose text names no index.
+    t = "Vencimento: 15/09/2034. Remuneração: 6,8770% a.a. calculada nos termos da Escritura de Emissão."
+    g = gate(t, [prop("taxa", t, "6,8770% a.a.", tipo="taxa_fixa", valor="6.8770")])
+    assert g.rows[0]["rate_value"] == Decimal("6.8770") and g.rows[0]["rate_kind"] is None
+    # an indexer of ANOTHER series does not lend its type
+    u = "1ª série: IPCA. 2ª série: juros de 9,10% a.a."
+    g = gate(u, [prop("indexador", u, "IPCA", serie="1", indexador_norm="IPCA"),
+                 prop("taxa", u, "9,10% a.a.", serie="2", tipo="taxa_fixa", valor="9.10")])
+    assert [r["rate_kind"] for r in g.rows if r["extraction_class"] == "taxa"] == [None]
 
 
 def test_two_indexers_in_one_series_flag_conflict():
