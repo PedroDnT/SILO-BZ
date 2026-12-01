@@ -90,6 +90,49 @@ def inadimpl_by_key(rows_vi: List[Dict[str, Any]] | None) -> Dict[tuple, Any]:
     return out
 
 
+# What ingest_fidc_mensal reads from each member of the monthly ZIP: the
+# natural key plus the one value column that tab supplies. The mensal map lists
+# candidates from all three tabs, so checking tab_IV against the whole map
+# always warned "matched only 3/7" (#1197). Each tab is checked against its own
+# columns instead. Measured on every month 2013-01..2024-12 and four 2025-2026
+# months (148 in all): every tab_IV, tab_VI and tab_II header matches its
+# contract in full, key column CNPJ_FUNDO through 2020 and CNPJ_FUNDO_CLASSE
+# after.
+MENSAL_TAB_CONTRACTS: Dict[str, Dict[str, Any]] = {
+    "tab_IV": {c: _mensal.FIELD_MAP[c] for c in ("cnpj", "period", "vl_patrim_liq")},
+    "tab_VI": {c: _aging.FIELD_MAP[c] for c in ("cnpj", "period", "vl_total_inad")},
+    "tab_II": {c: _setor.FIELD_MAP[c] for c in ("cnpj", "period", "vl_carteira")},
+}
+
+
+def check_mensal_headers(
+    rows_iv: List[Dict[str, Any]] | None,
+    rows_vi: List[Dict[str, Any]] | None,
+    rows_ii: List[Dict[str, Any]] | None,
+) -> None:
+    """Check each tab ingest_fidc_mensal reads against its own header contract.
+
+    A tab whose header lost a natural-key column raises FieldMapMismatch: for
+    tab_IV every row would be dropped, and for a sibling every fund's merged
+    value would be NULL, overwriting the stored one (#1104). A tab whose
+    header lost its value column warns, naming the tab and the column: the
+    month still loads, with that column NULL, never zero. A tab that is
+    absent (None) or empty is not drift and is not checked.
+    """
+    for tab, rows in (("tab_IV", rows_iv), ("tab_VI", rows_vi), ("tab_II", rows_ii)):
+        cov = assert_map_matches(
+            rows or [], MENSAL_TAB_CONTRACTS[tab],
+            dataset=f"fidc/mensal {tab}", required=("cnpj", "period"),
+            warn_below=0.0,
+        )
+        if cov.unmatched:
+            logger.warning(
+                "fidc/mensal %s: header has no candidate for %s, possible source "
+                "drift; the column stays NULL for this month",
+                tab, sorted(cov.unmatched),
+            )
+
+
 def mensal_row_error(row: Dict[str, Any]) -> str | None:
     """Why a tab_IV row fails validation, or None when it passes.
 
@@ -135,7 +178,8 @@ def ingest_fidc_mensal(
     NULL — never a guess. A sibling that failed to load never reaches here:
     the caller raises, so a month is not upserted with NULLs over stored
     values (#1104). A tab_IV row that fails mensal_row_error (bad CNPJ or
-    date, negative PL) is dropped and counted, never coerced.
+    date, negative PL) is dropped and counted, never coerced. Each tab's
+    header is checked against its own columns (check_mensal_headers).
 
     Args:
         raw_rows -- tab_IV rows
@@ -193,6 +237,7 @@ def ingest_fidc_mensal(
         conflict=_mensal.CONFLICT,
         dataset="fidc/mensal",
         required=("cnpj", "period"),
+        header_check=lambda rows: check_mensal_headers(rows, rows_vi, rows_ii),
         validate=_validate,
         transform=_prepare,
         on_complete=_log_drops,
