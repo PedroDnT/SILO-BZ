@@ -26,7 +26,7 @@ def harness(tmp_path_factory):
 import { existsSync } from "node:fs";
 export async function resolve(specifier, context, nextResolve) {
   if (specifier === "@cloudflare/containers") {
-    const source = "export class Container {} export class ContainerProxy {} export function getContainer() { return globalThis.testContainer; }";
+    const source = "export class Container {} export class ContainerProxy {} export function getContainer() { throw new Error('unexpected default getContainer'); }";
     return { url: "data:text/javascript," + encodeURIComponent(source), shortCircuit: true };
   }
   if (specifier.startsWith("./") && context.parentURL?.endsWith(".ts")) {
@@ -39,8 +39,7 @@ export async function resolve(specifier, context, nextResolve) {
     runner = folder / "run.mjs"
     runner.write_text('''
 import { timingSafeEqual } from "node:crypto";
-crypto.subtle.timingSafeEqual = (a, b) => timingSafeEqual(Buffer.from(a), Buffer.from(b));
-const x = await import(process.argv[2]);
+const { makeHandler } = await import(process.argv[2]);
 const scenario = process.argv[3];
 const secret = "synthetic-sensitive-portfolio-and-token";
 const id = "ab".repeat(16);
@@ -70,7 +69,7 @@ if (scenario === "pdf_ok") attributes.push({ key: "app.pdf.sha256", value: { str
 let stopped = 0, pending = [], puts = [], completedWrites = 0, writesAtStop = -1;
 let releaseFetch;
 const delayedFetch = new Promise(resolve => { releaseFetch = resolve; });
-globalThis.testContainer = {
+const container = {
   async fetch(request) {
     if (new URL(request.url).pathname === "/diagnose") {
       return new Response(scenario === "pdf_ok" ? "%PDF synthetic" : "diagnosis result", { status: 200,
@@ -95,7 +94,11 @@ const bucket = {
     completedWrites++;
   }
 };
-const response = await x.default.fetch(new Request("https://worker.invalid/diagnose", {
+const fetchHandler = makeHandler({
+  getContainer: () => container,
+  timingSafeEqual: (a, b) => timingSafeEqual(Buffer.from(a), Buffer.from(b)),
+});
+const response = await fetchHandler(new Request("https://worker.invalid/diagnose", {
   method: "POST", headers: { "x-demo-token": secret }, body: "synthetic upload"
 }), { ENGINE: {}, DIAGNOSE_LIMITER: { async limit() { return { success: true }; } }, TRACES: scenario === "no_bucket" ? undefined : bucket, DEMO_ACCESS_TOKEN: secret },
 { waitUntil(promise) { pending.push(promise); } });

@@ -20,6 +20,7 @@ from scripts import trace_view
 ROOT = Path(__file__).resolve().parent.parent
 EXPOSURE_TS = ROOT / "deploy" / "cloudflare" / "src" / "exposure.ts"
 INDEX_TS = ROOT / "deploy" / "cloudflare" / "src" / "index.ts"
+PAGES_TS = ROOT / "deploy" / "cloudflare" / "src" / "pages.ts"
 DEMO = ROOT / "tests" / "fixtures" / "portfolio" / "demo_engine_output.json"
 
 
@@ -75,6 +76,13 @@ process.stdout.write(JSON.stringify([x.traceRootAttribute(t, "app.engine_json.sh
     assert json.loads(out) == [trace.sha256_hex(b"{}"), trace.sha256_hex(b"%PDF"), None]
 
 
+def _pages() -> dict[str, str]:
+    return json.loads(_node(f"""
+import {{ PAGE, TRACES_PAGE }} from {json.dumps(PAGES_TS.as_uri())};
+process.stdout.write(JSON.stringify({{ PAGE, TRACES_PAGE }}));
+"""))
+
+
 def test_the_routes_are_owner_only_and_read_only_keys():
     src = INDEX_TS.read_text(encoding="utf-8")
     # every /api/traces route sits behind ownerOnly, which fails closed without the secret
@@ -85,9 +93,8 @@ def test_the_routes_are_owner_only_and_read_only_keys():
     assert "const SHA256 = /^[0-9a-f]{64}$/;" in src
     # the page shell carries no data; the token is never put in a URL, and it is stored only on the owner's
     # opt-in (2026-10-07): in this browser's localStorage, every access inside try/catch, with a way to forget it
-    for name in ("const PAGE = `", "const TRACES_PAGE = `"):
-        page = src[src.index(name):]
-        page = page[:page.index("</html>")]
+    pages = _pages()
+    for page in (pages["PAGE"], pages["TRACES_PAGE"]):
         assert "sessionStorage" not in page and "?token" not in page and "token=" not in page
         assert page.count("localStorage") == 3
         for line in page.splitlines():
@@ -95,8 +102,7 @@ def test_the_routes_are_owner_only_and_read_only_keys():
                 assert "try {" in line and "catch (_)" in line, line
         assert 'id="remember" type="checkbox"' in page and 'id="forget"' in page
         assert "Lembrar neste aparelho" in page and "não fica guardado" not in page
-    page = src[src.index("const TRACES_PAGE"):]
-    assert "textContent" in page and "innerHTML" not in page
+    assert "textContent" in pages["TRACES_PAGE"] and "innerHTML" not in pages["TRACES_PAGE"]
 
 
 def test_the_list_reaches_back_30_days_and_100_runs_and_a_run_has_its_own_link():
@@ -105,14 +111,15 @@ def test_the_list_reaches_back_30_days_and_100_runs_and_a_run_has_its_own_link()
     lister = src[src.index("async function listTraces"):src.index("async function readTrace")]
     assert ", 1), MAX_LIST_DAYS)" in lister and "found.slice(0, MAX_LIST_TRACES)" in lister
     assert "limit: 100" in lister  # one R2 list per UTC day, as before
-    page = src[src.index("const TRACES_PAGE"):]
+    pages = _pages()
+    traces_page = pages["TRACES_PAGE"]
     for days in ("3", "7", "14", "30"):
-        assert f'<option value="{days}"' in page
-    assert "location.hash" in page and '"hashchange"' in page
+        assert f'<option value="{days}"' in traces_page
+    assert "location.hash" in traces_page and '"hashchange"' in traces_page
     # the upload answer names the key the trace is written to, built as storeTrace builds it
     assert 'headers.set(TRACE_KEY_HEADER, `traces/${day}/${traceId}.json`)' in src
     assert 'await bucket.put(`traces/${day}/${traceId}.json`' in src
-    assert 'r.headers.get("x-silo-trace-key")' in src
+    assert 'r.headers.get("x-silo-trace-key")' in pages["PAGE"]
 
 
 def test_the_flow_lists_each_line_with_what_it_puts_in():
@@ -135,8 +142,8 @@ def test_the_flow_of_an_asset_in_one_line_is_empty():
 
 
 def test_the_page_script_draws_with_text_nodes_and_no_template_literals():
-    src = INDEX_TS.read_text(encoding="utf-8")
-    start = src.index("<script>", src.index("const TRACES_PAGE"))
+    src = PAGES_TS.read_text(encoding="utf-8")
+    start = src.index("<script>", src.index("export const TRACES_PAGE"))
     script = src[start:src.index("</script>", start)]
     # the page is a TS template literal: a backtick, ${ or backslash in it would be consumed by TypeScript
     assert "`" not in script and "${" not in script and "\\" not in script
