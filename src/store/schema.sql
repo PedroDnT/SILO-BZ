@@ -2553,6 +2553,12 @@ CREATE INDEX IF NOT EXISTS idx_b3_lending_open_position_date
 CREATE INDEX IF NOT EXISTS idx_b3_lending_open_position_total
     ON b3_lending_open_position (trade_date DESC, codneg)
     WHERE is_total;
+-- Covering copy for api.short_interest's position CTE (migration 100): the
+-- heap is mostly `raw`, which the view never reads.
+CREATE INDEX IF NOT EXISTS idx_b3_lending_open_position_total_cover
+    ON b3_lending_open_position (trade_date DESC, codneg, isin, empresa)
+    INCLUDE (tipo_emprestimo, saldo_quantidade, saldo_brl)
+    WHERE is_total;
 
 COMMENT ON TABLE b3_lending_open_position IS
     'Open securities-lending positions per ticker (B3 BTBLendingOpenPosition), i.e. the short balance. B3 retains ~21 business days, so this table can only ever be as deep as the daily job has been running — there is no backfill. Mercado = ''Total'' rows are B3''s own sum of the other markets: filter on is_total or you will double-count.';
@@ -2589,6 +2595,11 @@ CREATE INDEX IF NOT EXISTS idx_b3_lending_rate_codneg
     ON b3_lending_rate (codneg, trade_date DESC);
 CREATE INDEX IF NOT EXISTS idx_b3_lending_rate_date
     ON b3_lending_rate (trade_date DESC);
+-- Covering index for api.short_interest's rate CTE (migration 100).
+CREATE INDEX IF NOT EXISTS idx_b3_lending_rate_cover
+    ON b3_lending_rate (trade_date, codneg)
+    INCLUDE (quantidade, num_contratos, valor_brl,
+             taxa_doador_media, taxa_tomador_media, taxa_tomador_max);
 
 COMMENT ON TABLE b3_lending_rate IS
     'Registered securities-lending contracts and their annualized rates per ticker (B3 BTBLoanBalance). taxa_* are percentage points as published; media is B3''s trade-count-weighted average for the session. Same ~21-business-day retention as b3_lending_open_position.';
@@ -2706,6 +2717,10 @@ CREATE TABLE IF NOT EXISTS b3_instrument_registry (
 
 CREATE INDEX IF NOT EXISTS idx_b3_instrument_registry_instrumento
     ON b3_instrument_registry (instrumento, reference_date DESC);
+-- Covering copy for api.short_interest's per-ticker registry lookup (migration 100).
+CREATE INDEX IF NOT EXISTS idx_b3_instrument_registry_instrumento_cover
+    ON b3_instrument_registry (instrumento, reference_date DESC)
+    INCLUDE (capital_social, categoria, nome_instituicao);
 CREATE INDEX IF NOT EXISTS idx_b3_instrument_registry_isin
     ON b3_instrument_registry (isin, reference_date DESC);
 
