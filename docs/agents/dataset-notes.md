@@ -12,7 +12,8 @@ of truth, not the README's CSV table.
 Wired ingest datasets include `cvm_fidc_tranche`, `cvm_fidc_tranche_flows`, `cvm_fidc_aging`
 (tabs X_2/X_3/X_6, X_4, VI, from 2013-01: the HIST archives carry them, and
 `cvm_fidc_mensal.vl_inadimpl` is tab VI's filed total in both eras, issue #556; its
-`vl_patrim_liq` is tab IV's filed PL in both eras since #1120, never tab II minus tab III), `cvm_fidc_cedente` /
+`vl_patrim_liq` is tab IV's filed PL in both eras since #1120, never tab II minus tab III; a fund-month with no valid
+filed PL is set to NULL by #1266's one-shot, `scripts/null_fidc_unfiled_pl.py`; `fetched_at` is not refreshed on conflict, so never select rewritten rows by it), `cvm_fidc_cedente` /
 `cvm_fidc_sacado` / `cvm_fidc_setor` / `cvm_fidc_scr` (FIDC informe tabs I, VIII, II, X —
 named originators, anonymized top-25 debtors, sector, SCR ladder; migration 38, with
 per-tab first months in `_FIDC_TAB_FIRST_PERIOD`; served by `api.fidc_cedentes` /
