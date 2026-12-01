@@ -300,6 +300,31 @@ def test_a_failed_update_is_rolled_back(monkeypatch):
     assert client.log[-1] == "ROLLBACK"
 
 
+def test_a_row_restated_between_read_and_update_is_kept_and_the_month_rolled_back():
+    """Review finding on #1272: the targets are read before BEGIN, so another writer
+    can restate a row in between. The UPDATE re-checks the value it judged."""
+    client = _Client(SEED)
+    restated = 999
+
+    class _Racing(_Cur):
+        def execute(self, sql, params=None):
+            if sql == "BEGIN":      # a daily ingest restates MISSING just before the update
+                self.con.execute("UPDATE cvm_fidc_mensal SET vl_patrim_liq = ? "
+                                 "WHERE cnpj = ? AND period = ?", [restated, MISSING, JUN30])
+            super().execute(sql, params)
+
+    @contextmanager
+    def cursor():
+        yield _Racing(client.con, client.log)
+
+    client.cursor = cursor
+    with pytest.raises(RuntimeError, match="rolled back"):
+        s.process_month(client, JUN, s.load_year(_fetch(), 2019), apply=True)
+    assert client.pl(MISSING, JUN30) == restated         # the restated value survives
+    assert client.pl(NEGATIVE, JUN30) == 250             # the month is rolled back as a whole
+    assert client.log[-1] == "ROLLBACK"
+
+
 def test_the_year_is_fetched_once_for_its_months():
     calls = []
     s.run(_Client(SEED), _fetch(calls=calls), date(2019, 5, 1), date(2019, 7, 1), apply=False)

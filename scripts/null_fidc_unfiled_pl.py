@@ -96,11 +96,14 @@ WHERE period >= %(first)s AND period < %(next_first)s
 ORDER BY cnpj, period
 """
 
+# The value guard: a row changed by another writer (a daily ingest that restates
+# the month) between the read and this UPDATE is not nulled. The rowcount check in
+# process_month then rolls the whole month back.
 UPDATE_SQL = f"""
 UPDATE {TABLE} SET vl_patrim_liq = NULL
 WHERE cnpj = %(cnpj)s AND period = %(period)s
   AND period >= %(first)s AND period < %(next_first)s
-  AND vl_patrim_liq IS NOT NULL
+  AND vl_patrim_liq = %(value)s
 """
 
 
@@ -272,8 +275,9 @@ def process_month(client: Any, first: date, index: Optional[YearIndex], *, apply
         cur.execute("BEGIN")
         try:
             updated = 0
-            for cnpj, period, _value, _reason in rep.targets:
-                cur.execute(UPDATE_SQL, {**params, "cnpj": cnpj, "period": period})
+            for cnpj, period, value, _reason in rep.targets:
+                cur.execute(UPDATE_SQL, {**params, "cnpj": cnpj, "period": period,
+                                         "value": value})
                 updated += cur.rowcount
             if updated != n:
                 raise RuntimeError(
