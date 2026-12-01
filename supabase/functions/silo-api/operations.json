@@ -613,7 +613,7 @@
         },
         "required": false,
         "advanced": false,
-        "example": "PETR4"
+        "example": "IMAB11"
       },
       {
         "name": "from",
