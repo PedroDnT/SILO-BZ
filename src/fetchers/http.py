@@ -29,6 +29,7 @@ message. A failed fetch always raises; nothing here returns a fallback value
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import re
 import threading
@@ -297,15 +298,28 @@ class FreshnessMetadata:
         last_modified: Optional[str] = None,
         content_length: Optional[int] = None,
     ) -> bool:
-        """True when at least one baseline validator is supplied and all match."""
-        checks = []
+        """True only when the probe proves the resource has not changed.
+
+        Size alone proves nothing (a rewritten file can keep its length), so a
+        strong validator is required: at least one baseline ``etag`` or
+        ``last_modified`` must be supplied, present in this response and equal.
+        ``content_length``, when supplied, is an extra check that must also
+        match. A non-2xx probe (an error page, a 404, a block) is never
+        "unchanged": its headers describe the error, not the resource. Any
+        doubt answers False, so a caller refreshes rather than skips.
+        """
+        if not 200 <= self.status_code < 300:
+            return False
+        strong = []
         if etag is not None:
-            checks.append(self.etag == etag)
+            strong.append(self.etag is not None and self.etag == etag)
         if last_modified is not None:
-            checks.append(self.last_modified == last_modified)
-        if content_length is not None:
-            checks.append(self.content_length == content_length)
-        return bool(checks) and all(checks)
+            strong.append(self.last_modified is not None and self.last_modified == last_modified)
+        if not strong or not all(strong):
+            return False
+        if content_length is not None and self.content_length != content_length:
+            return False
+        return True
 
 
 def _header_get(headers: Mapping[str, str], name: str) -> Optional[str]:
@@ -376,28 +390,50 @@ def _merge_headers(
     return merged
 
 
+def _limited_async(limiter: Optional["AsyncHostLimiter"]) -> Any:
+    return limiter if limiter is not None else contextlib.nullcontext()
+
+
+def _limited_sync(limiter: Optional["SyncHostLimiter"]) -> Any:
+    return limiter if limiter is not None else contextlib.nullcontext()
+
+
 async def probe_freshness(
     client: Any,
     url: str,
     *,
     headers: Optional[Mapping[str, str]] = None,
     fallback_statuses: FrozenSet[int] = DEFAULT_FRESHNESS_FALLBACK_STATUSES,
+    limiter: Optional[AsyncHostLimiter] = None,
 ) -> FreshnessMetadata:
     """Probe remote validators with ``HEAD``, falling back to ``GET Range: bytes=0-0``.
 
     Falls back when ``HEAD`` returns a status in ``fallback_statuses`` (403/405/501
     by default) or a 2xx response with no ``ETag``, ``Last-Modified``, or
     ``Content-Length``. Transport errors propagate directly to the caller.
+
+    The fallback ``GET`` is streamed (``client.stream``, as ``httpx.AsyncClient``
+    has) and closed after the headers: a server that ignores ``Range`` and sends
+    the whole archive costs one header read, never the body. ``limiter``, when
+    given, is entered once per request, so the ``GET`` keeps the host's spacing
+    after the ``HEAD``.
     """
     head_kwargs: Dict[str, Any] = {"headers": dict(headers)} if headers else {}
-    head_resp = await client.head(url, **head_kwargs)
+    async with _limited_async(limiter):
+        head_resp = await client.head(url, **head_kwargs)
     head_meta = _extract_freshness(url, "HEAD", head_resp)
     if not _should_fallback(head_meta, fallback_statuses):
         return head_meta
 
+    if not hasattr(client, "stream"):
+        raise TypeError(
+            "probe_freshness needs a client with .stream() (httpx.AsyncClient) for "
+            "the Range fallback, so a server that ignores Range is never buffered"
+        )
     range_headers = _merge_headers(headers, {"Range": "bytes=0-0"})
-    get_resp = await client.get(url, headers=range_headers)
-    return _extract_freshness(url, "GET", get_resp)
+    async with _limited_async(limiter):
+        async with client.stream("GET", url, headers=range_headers) as get_resp:
+            return _extract_freshness(url, "GET", get_resp)
 
 
 def probe_freshness_sync(
@@ -406,17 +442,31 @@ def probe_freshness_sync(
     *,
     headers: Optional[Mapping[str, str]] = None,
     fallback_statuses: FrozenSet[int] = DEFAULT_FRESHNESS_FALLBACK_STATUSES,
+    limiter: Optional[SyncHostLimiter] = None,
 ) -> FreshnessMetadata:
-    """Blocking counterpart of ``probe_freshness`` for ``requests`` / ``httpx.Client``."""
+    """Blocking counterpart of ``probe_freshness`` for ``requests`` / ``httpx.Client``.
+
+    The fallback ``GET`` never reads the body: ``httpx.Client.stream`` when the
+    client has it, else ``requests``' ``get(..., stream=True)`` closed after the
+    headers.
+    """
     head_kwargs: Dict[str, Any] = {"headers": dict(headers)} if headers else {}
-    head_resp = client.head(url, **head_kwargs)
+    with _limited_sync(limiter):
+        head_resp = client.head(url, **head_kwargs)
     head_meta = _extract_freshness(url, "HEAD", head_resp)
     if not _should_fallback(head_meta, fallback_statuses):
         return head_meta
 
     range_headers = _merge_headers(headers, {"Range": "bytes=0-0"})
-    get_resp = client.get(url, headers=range_headers)
-    return _extract_freshness(url, "GET", get_resp)
+    with _limited_sync(limiter):
+        if hasattr(client, "stream"):
+            with client.stream("GET", url, headers=range_headers) as get_resp:
+                return _extract_freshness(url, "GET", get_resp)
+        get_resp = client.get(url, headers=range_headers, stream=True)
+        try:
+            return _extract_freshness(url, "GET", get_resp)
+        finally:
+            get_resp.close()
 
 
 class HttpFreshnessProbe:
@@ -443,19 +493,12 @@ class HttpFreshnessProbe:
         headers: Optional[Mapping[str, str]] = None,
     ) -> FreshnessMetadata:
         merged = _merge_headers(self._headers, headers) if (self._headers or headers) else None
-        if self._limiter is not None:
-            async with self._limiter:
-                return await probe_freshness(
-                    client,
-                    url,
-                    headers=merged,
-                    fallback_statuses=self._fallback_statuses,
-                )
         return await probe_freshness(
             client,
             url,
             headers=merged,
             fallback_statuses=self._fallback_statuses,
+            limiter=self._limiter,
         )
 
     def probe_sync(
@@ -466,17 +509,10 @@ class HttpFreshnessProbe:
         headers: Optional[Mapping[str, str]] = None,
     ) -> FreshnessMetadata:
         merged = _merge_headers(self._headers, headers) if (self._headers or headers) else None
-        if self._sync_limiter is not None:
-            with self._sync_limiter:
-                return probe_freshness_sync(
-                    client,
-                    url,
-                    headers=merged,
-                    fallback_statuses=self._fallback_statuses,
-                )
         return probe_freshness_sync(
             client,
             url,
             headers=merged,
             fallback_statuses=self._fallback_statuses,
+            limiter=self._sync_limiter,
         )

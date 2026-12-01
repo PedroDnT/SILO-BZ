@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import threading
 import time
 from types import SimpleNamespace
@@ -196,13 +197,60 @@ def test_freshness_metadata_validators_and_comparison():
     assert meta.has_validators is True
     assert meta.is_unchanged(etag='"abc"') is True
     assert meta.is_unchanged(etag='"abc"', content_length=4096) is True
+    assert meta.is_unchanged(last_modified="Mon, 01 Dec 2026 00:00:00 GMT") is True
     assert meta.is_unchanged(etag='"xyz"') is False
+    assert meta.is_unchanged(etag='"abc"', content_length=9999) is False
     assert meta.is_unchanged(content_length=9999) is False
     assert meta.is_unchanged() is False
 
     empty = FreshnessMetadata(url="https://example.test/x", status_code=200, method="HEAD")
     assert empty.has_validators is False
     assert empty.is_unchanged(etag='"abc"') is False
+
+
+def test_is_unchanged_refuses_size_only_evidence():
+    # A rewritten file can keep its size: length alone never proves "unchanged".
+    meta = FreshnessMetadata(
+        url="https://example.test/f.zip", status_code=200, method="HEAD", content_length=4096
+    )
+    assert meta.is_unchanged(content_length=4096) is False
+
+
+def test_is_unchanged_refuses_a_validator_the_response_lacks():
+    meta = FreshnessMetadata(
+        url="https://example.test/f.zip",
+        status_code=200,
+        method="HEAD",
+        last_modified="Mon, 01 Dec 2026 00:00:00 GMT",
+    )
+    # Baseline has an ETag, the response does not: not proof of anything.
+    assert meta.is_unchanged(etag='"abc"', last_modified="Mon, 01 Dec 2026 00:00:00 GMT") is False
+
+
+@pytest.mark.parametrize("status", [301, 304, 403, 404, 500, 503])
+def test_is_unchanged_is_false_for_non_2xx_even_when_headers_match(status):
+    meta = FreshnessMetadata(
+        url="https://example.test/f.zip",
+        status_code=status,
+        method="HEAD",
+        etag='"abc"',
+        last_modified="Mon, 01 Dec 2026 00:00:00 GMT",
+        content_length=4096,
+    )
+    assert meta.is_unchanged(
+        etag='"abc"', last_modified="Mon, 01 Dec 2026 00:00:00 GMT", content_length=4096
+    ) is False
+
+
+def test_is_unchanged_accepts_a_206_range_probe():
+    meta = FreshnessMetadata(
+        url="https://example.test/f.zip",
+        status_code=206,
+        method="GET",
+        etag='"abc"',
+        content_length=4096,
+    )
+    assert meta.is_unchanged(etag='"abc"', content_length=4096) is True
 
 
 # ── probe_freshness / probe_freshness_sync ────────────────────────────────
@@ -220,11 +268,16 @@ class _FakeAsyncClient:
             raise self._head_resp
         return self._head_resp
 
-    async def get(self, url: str, **kwargs: Any) -> Any:
-        self.calls.append({"method": "GET", "url": url, "kwargs": kwargs})
+    @contextlib.asynccontextmanager
+    async def stream(self, method: str, url: str, **kwargs: Any):
+        self.calls.append({"method": method, "url": url, "kwargs": kwargs})
         if isinstance(self._get_resp, Exception):
             raise self._get_resp
-        return self._get_resp
+        try:
+            yield self._get_resp
+        finally:
+            if hasattr(self._get_resp, "closed"):
+                self._get_resp.closed = True
 
 
 class _FakeSyncClient:
@@ -239,11 +292,61 @@ class _FakeSyncClient:
             raise self._head_resp
         return self._head_resp
 
-    def get(self, url: str, **kwargs: Any) -> Any:
-        self.calls.append({"method": "GET", "url": url, "kwargs": kwargs})
+    @contextlib.contextmanager
+    def stream(self, method: str, url: str, **kwargs: Any):
+        self.calls.append({"method": method, "url": url, "kwargs": kwargs})
         if isinstance(self._get_resp, Exception):
             raise self._get_resp
+        try:
+            yield self._get_resp
+        finally:
+            if hasattr(self._get_resp, "closed"):
+                self._get_resp.closed = True
+
+
+class _FakeRequestsSession:
+    """A ``requests.Session``-like client: no ``.stream()``, ``get(stream=True)``."""
+
+    def __init__(self, head_resp: Any, get_resp: Any) -> None:
+        self._head_resp = head_resp
+        self._get_resp = get_resp
+        self.calls: List[Dict[str, Any]] = []
+
+    def head(self, url: str, **kwargs: Any) -> Any:
+        self.calls.append({"method": "HEAD", "url": url, "kwargs": kwargs})
+        return self._head_resp
+
+    def get(self, url: str, **kwargs: Any) -> Any:
+        self.calls.append({"method": "GET", "url": url, "kwargs": kwargs})
         return self._get_resp
+
+
+class _HugeBodyResponse:
+    """A 200 that ignored Range: reading its body fails the test."""
+
+    def __init__(self, headers: Dict[str, str]) -> None:
+        self.status_code = 200
+        self.headers = headers
+        self.closed = False
+
+    @property
+    def content(self) -> bytes:
+        raise AssertionError("probe read the response body")
+
+    def read(self, *a: Any, **k: Any) -> bytes:
+        raise AssertionError("probe read the response body")
+
+    async def aread(self) -> bytes:
+        raise AssertionError("probe read the response body")
+
+    def iter_bytes(self, *a: Any, **k: Any):
+        raise AssertionError("probe read the response body")
+
+    def iter_content(self, *a: Any, **k: Any):
+        raise AssertionError("probe read the response body")
+
+    def close(self) -> None:
+        self.closed = True
 
 
 def _resp(status_code: int, headers: Optional[Dict[str, str]] = None) -> SimpleNamespace:
@@ -430,4 +533,108 @@ def test_http_freshness_probe_sync_applies_limiter():
 
     assert m1.content_length == 123
     assert m2.content_length == 123
+    assert sleeps == [pytest.approx(1.0)]
+
+
+# ── Codex review on #1256: no body buffering, per-request pacing ──────────
+
+
+@pytest.mark.asyncio
+async def test_probe_freshness_does_not_read_body_when_range_is_ignored():
+    big = _HugeBodyResponse({"Content-Length": str(5 * 1024**3), "ETag": '"big"'})
+    client = _FakeAsyncClient(head_resp=_resp(405), get_resp=big)
+    meta = await probe_freshness(client, "https://example.test/huge.zip")
+    assert meta.method == "GET"
+    assert meta.status_code == 200
+    assert meta.content_length == 5 * 1024**3
+    assert meta.etag == '"big"'
+    assert big.closed is True
+    assert client.calls[1]["method"] == "GET"
+
+
+def test_probe_freshness_sync_stream_does_not_read_body_when_range_is_ignored():
+    big = _HugeBodyResponse({"Content-Length": "123456789", "ETag": '"big"'})
+    client = _FakeSyncClient(head_resp=_resp(403), get_resp=big)
+    meta = probe_freshness_sync(client, "https://example.test/huge.zip")
+    assert meta.content_length == 123456789
+    assert big.closed is True
+
+
+def test_probe_freshness_sync_requests_session_streams_and_closes():
+    big = _HugeBodyResponse({"Content-Length": "123456789", "Last-Modified": "x"})
+    client = _FakeRequestsSession(head_resp=_resp(405), get_resp=big)
+    meta = probe_freshness_sync(client, "https://example.test/huge.zip")
+    assert meta.content_length == 123456789
+    assert client.calls[1]["kwargs"]["stream"] is True
+    assert big.closed is True
+
+
+@pytest.mark.asyncio
+async def test_probe_freshness_async_refuses_a_client_without_stream():
+    class _AsyncNoStream:
+        async def head(self, url: str, **kwargs: Any) -> Any:
+            return _resp(405)
+
+        async def get(self, url: str, **kwargs: Any) -> Any:  # pragma: no cover
+            raise AssertionError("buffered GET must not be used")
+
+    with pytest.raises(TypeError, match="stream"):
+        await probe_freshness(_AsyncNoStream(), "https://example.test/x.zip")
+
+
+@pytest.mark.asyncio
+async def test_http_freshness_probe_spaces_the_fallback_get_after_head():
+    now = 0.0
+    sleeps: List[float] = []
+
+    def fake_clock() -> float:
+        return now
+
+    async def fake_sleep(dt: float) -> None:
+        nonlocal now
+        sleeps.append(dt)
+        now += dt
+
+    probe = HttpFreshnessProbe(
+        limiter=AsyncHostLimiter(
+            HostPolicy(max_concurrency=1, min_interval_s=0.5),
+            clock=fake_clock,
+            sleep=fake_sleep,
+        ),
+    )
+    client = _FakeAsyncClient(
+        head_resp=_resp(405),
+        get_resp=_resp(206, {"Content-Range": "bytes 0-0/10", "ETag": '"g"'}),
+    )
+    meta = await probe.probe(client, "https://example.test/a.zip")
+    assert meta.method == "GET"
+    # HEAD starts at t=0; the GET waits the full interval instead of firing at once.
+    assert sleeps == [pytest.approx(0.5)]
+
+
+def test_http_freshness_probe_sync_spaces_the_fallback_get_after_head():
+    now = 0.0
+    sleeps: List[float] = []
+
+    def fake_clock() -> float:
+        return now
+
+    def fake_sleep(dt: float) -> None:
+        nonlocal now
+        sleeps.append(dt)
+        now += dt
+
+    probe = HttpFreshnessProbe(
+        sync_limiter=SyncHostLimiter(
+            HostPolicy(max_concurrency=1, min_interval_s=1.0),
+            clock=fake_clock,
+            sleep=fake_sleep,
+        ),
+    )
+    client = _FakeSyncClient(
+        head_resp=_resp(501),
+        get_resp=_resp(206, {"Content-Range": "bytes 0-0/10", "ETag": '"g"'}),
+    )
+    meta = probe.probe_sync(client, "https://example.test/a.zip")
+    assert meta.method == "GET"
     assert sleeps == [pytest.approx(1.0)]
