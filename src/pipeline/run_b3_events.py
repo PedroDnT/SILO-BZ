@@ -62,9 +62,12 @@ async def main() -> None:
         failures.append(("b3_trade_consolidated", exc))
 
     # OTC debentures (#662), a different export from the FORWARD ETFs above.
-    # Explicit opt-in pending coverage/storage checks and approved rollout.
-    # Lives here so watchdog recovery follows the same path; failures remain red.
-    if os.getenv("B3_CREDIT_ENABLED") == "1":
+    # B3 data only: it reads no ANBIMA table. On by default since #1116; env
+    # B3_CREDIT_PRICES_ENABLED=0 is the kill switch. B3_CREDIT_ENABLED no
+    # longer gates this step: it gates only credit_implied.yml, which reads
+    # ANBIMA tables. Lives here so watchdog recovery follows the same path;
+    # failures remain red.
+    if os.getenv("B3_CREDIT_PRICES_ENABLED") != "0":
         try:
             totals.update(await B3CreditIngestor().daily_update())
         except Exception as exc:
