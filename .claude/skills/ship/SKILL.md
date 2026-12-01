@@ -50,7 +50,12 @@ an origin label (`agent:orchestrator` for an orchestrate subagent, none otherwis
 9. **Auto-merge.** Only when CI is green, the Codex verdict is OK or no review
    ran, and step 6 found no gate file:
    `gh api -X PUT repos/PedroDnT/SILO-BZ/pulls/<pr>/ccr/auto_merge -f merge_method=squash`.
-10. **Hand back:** PR number, CI result, Codex verdict, fix rounds, auto-merge on or
-    "gate files: owner merges", and anything you found and left alone.
+   HTTP 422 "Pull request is in clean status" means every check already passed, so
+   GitHub has nothing to wait for (#1264). Do not merge. Comment on the PR
+   "Green, auto-merge refused (clean status): owner merges." and hand back
+   "green: owner merges".
+10. **Hand back:** PR number, CI result, Codex verdict, fix rounds, auto-merge on,
+    "gate files: owner merges" or "green: owner merges", and anything you found and
+    left alone.
 
 Never merge a PR yourself, deploy, or write to the database.

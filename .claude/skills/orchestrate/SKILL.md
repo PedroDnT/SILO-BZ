@@ -57,7 +57,7 @@ At most **2 subagents at once** (the CPU bound of a 4-CPU container). For each i
 ## 3. Report
 
 When every subagent has handed back: one table, one row per issue: PR, CI state,
-Codex verdict, auto-merge on or "gate files: owner merges", fix rounds, wall-clock, skipped or stopped
+Codex verdict, auto-merge on, "gate files: owner merges" or "green: owner merges", fix rounds, wall-clock, skipped or stopped
 and why. Do not merge anything yourself.
 
 ## Subagent brief
