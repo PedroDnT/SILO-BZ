@@ -233,6 +233,52 @@ class TestCopyStagingUpsert:
         assert "INSERT INTO demo (k, v) VALUES %s" in captured[0][0]
         assert captured[0][1] == [(1, "a")]
 
+    def test_copy_and_execute_values_write_the_same_json_text(self, monkeypatch):
+        """A Json value keeps its own dumps on the COPY path (Codex P1, #1258).
+
+        A caller's serializer that handles Decimal must not succeed through
+        execute_values and fail once the batch reaches the COPY threshold.
+        """
+        import json
+        import re
+
+        from psycopg2.extras import Json
+
+        def dumps_decimal(obj):
+            return json.dumps(obj, default=lambda o: str(o) if isinstance(o, Decimal) else o)
+
+        def batch():
+            return [
+                {
+                    "k": 1,
+                    "doc": Json({"vl": Decimal("1.50"), "nome": "ação"}, dumps=dumps_decimal),
+                    "meta": {"a": [1, 2], "nome": "ação"},
+                }
+            ]
+
+        captured = []
+        monkeypatch.setattr(
+            pg.psycopg2.extras,
+            "execute_values",
+            lambda cur, sql, values, page_size=None: captured.append(values),
+        )
+        monkeypatch.delenv("CVM_COPY_THRESHOLD", raising=False)
+        pg.upsert_rows(CopyClient([PlainCursor()]), "demo", batch(), conflict_columns="k")
+        (values_row,) = captured[0]
+        via_values = [v.dumps(v.adapted) for v in values_row[1:]]
+
+        cur = CopyCursor()
+        pg.copy_upsert_rows(CopyClient([cur]), "demo", batch(), conflict_columns="k")
+        # Decode COPY TEXT escapes the way the server does before comparing.
+        unescape = {"\\": "\\", "t": "\t", "n": "\n", "r": "\r"}
+        via_copy = [
+            re.sub(r"\\(.)", lambda m: unescape[m.group(1)], f)
+            for f in cur.copies[0][1].rstrip("\n").split("\t")[1:]
+        ]
+
+        assert via_copy == via_values
+        assert via_copy[0] == '{"vl": "1.50", "nome": "a\\u00e7\\u00e3o"}'
+
     def test_copy_upsert_retries_on_transient_error_and_rolls_back(self, monkeypatch):
         monkeypatch.setattr(pg, "_RETRY_DELAYS", (1,))
         monkeypatch.setattr(pg.time, "sleep", lambda _: None)

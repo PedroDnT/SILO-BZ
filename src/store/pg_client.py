@@ -6,7 +6,6 @@ Requires:
 """
 
 import io
-import json
 import logging
 import os
 import threading
@@ -572,10 +571,12 @@ def _format_copy_field(value: Any) -> str:
         return "\\N"
     if isinstance(value, bool):
         return "t" if value else "f"
+    # dict/list go through the same _adapt as execute_values, and a Json wrapper
+    # is serialized with its own dumps (a caller's serializer for Decimal etc.),
+    # so a batch writes the same JSON text whichever path it takes.
+    value = _adapt(value)
     if isinstance(value, Json):
-        return _escape_copy_text(json.dumps(value.adapted, ensure_ascii=False))
-    if isinstance(value, (dict, list)):
-        return _escape_copy_text(json.dumps(value, ensure_ascii=False))
+        return _escape_copy_text(value.dumps(value.adapted))
     if isinstance(value, (datetime, date)):
         return _escape_copy_text(value.isoformat())
     return _escape_copy_text(str(value))
