@@ -16,7 +16,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
-from src.fetchers.b3_bdi_fetcher import B3BdiEmpty, B3BdiFetchError, B3BdiFetcher
+from src.fetchers.b3_bdi_fetcher import (
+    B3BdiEmpty,
+    B3BdiFetchError,
+    B3BdiFetcher,
+    DEFAULT_INDEX_PORTFOLIO_CODES,
+)
 from src.parsers.b3_bdi import (
     B3BdiParseError,
     B3BdiStaleMonth,
@@ -277,6 +282,105 @@ def test_index_portfolio_parses_free_float_and_sector():
     assert rows[0]["theoretical_qty"] == Decimal("1460506056")
     assert rows[0]["b3_sector"] == "Bens Indls / Máqs e Equips"
     assert rows[0]["participacao_pct"] == Decimal("2.840")
+
+
+@pytest.mark.parametrize(
+    "index_code,cod,asset,type_str,segment,part,qty",
+    [
+        ("IFIX", "HGLG11", "CSHG LOG", "CI", "Fundos Imobiliários", "3,125", "33.787.575"),
+        ("IDIV", "TAEE11", "TAESA", "UNT     N2", "Utilidade Pública / Energia Elétrica", "2,410", "218.568.234"),
+    ],
+)
+def test_index_portfolio_parses_ifix_and_idiv_constituents(
+    index_code, cod, asset, type_str, segment, part, qty
+):
+    rows = parse_index_portfolio([{
+        "cod": cod,
+        "asset": asset,
+        "type": type_str,
+        "segment": segment,
+        "part": part,
+        "theoricalQty": qty,
+        "index_code": index_code,
+        "header_date": "30/11/26",
+    }])
+    assert len(rows) == 1
+    assert rows[0]["index_code"] == index_code
+    assert rows[0]["codneg"] == cod
+    assert rows[0]["reference_date"] == date(2026, 11, 30)
+    assert rows[0]["b3_sector"] == segment
+    assert rows[0]["theoretical_qty"] is not None
+    assert rows[0]["participacao_pct"] is not None
+
+
+@pytest.mark.asyncio
+async def test_ingest_index_portfolios_defaults_include_ifix_and_idiv(monkeypatch, audit_log):
+    import src.pipeline.b3_pipeline as bp
+
+    monkeypatch.delenv("B3_INDEX_CODES", raising=False)
+    assert set(DEFAULT_INDEX_PORTFOLIO_CODES) == {"IBOV", "IBRA", "SMLL", "IBXX", "IFIX", "IDIV"}
+
+    fetched_codes = []
+
+    async def fake_fetch(code: str):
+        fetched_codes.append(code)
+        return [{
+            "cod": "HGLG11" if code == "IFIX" else "PETR4",
+            "asset": "HGLG" if code == "IFIX" else "PETROBRAS",
+            "type": "CI" if code == "IFIX" else "PN",
+            "segment": "Fundos Imobiliários" if code == "IFIX" else "Petróleo, Gás e Biocombustíveis",
+            "part": "3,000",
+            "theoricalQty": "1.000.000",
+            "index_code": code,
+            "header_date": "30/11/26",
+        }]
+
+    with patch.object(bp, "get_pg_client", return_value=MagicMock()):
+        ing = bp.B3Ingestor(fetcher=MagicMock(), bdi_fetcher=MagicMock())
+    ing._bdi.fetch_index_portfolio = AsyncMock(side_effect=fake_fetch)
+    upsert = MagicMock(side_effect=lambda _conn, rows: len(rows))
+
+    with patch.object(lending, "upsert_index_portfolio", upsert):
+        total = await ing.ingest_index_portfolios()
+
+    assert fetched_codes == list(DEFAULT_INDEX_PORTFOLIO_CODES)
+    assert "IFIX" in fetched_codes
+    assert "IDIV" in fetched_codes
+    assert total == len(DEFAULT_INDEX_PORTFOLIO_CODES)
+    assert audit_log.finished[-1]["doc_type"] == "index_portfolio"
+    assert audit_log.finished[-1]["status"] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_ingest_index_portfolios_respects_env_override(monkeypatch, audit_log):
+    import src.pipeline.b3_pipeline as bp
+
+    monkeypatch.setenv("B3_INDEX_CODES", "IFIX, IDIV")
+    fetched_codes = []
+
+    async def fake_fetch(code: str):
+        fetched_codes.append(code)
+        return [{
+            "cod": "HGLG11" if code == "IFIX" else "TAEE11",
+            "asset": "TEST",
+            "type": "CI",
+            "segment": "Test",
+            "part": "1,500",
+            "theoricalQty": "500.000",
+            "index_code": code,
+            "header_date": "30/11/26",
+        }]
+
+    with patch.object(bp, "get_pg_client", return_value=MagicMock()):
+        ing = bp.B3Ingestor(fetcher=MagicMock(), bdi_fetcher=MagicMock())
+    ing._bdi.fetch_index_portfolio = AsyncMock(side_effect=fake_fetch)
+    upsert = MagicMock(side_effect=lambda _conn, rows: len(rows))
+
+    with patch.object(lending, "upsert_index_portfolio", upsert):
+        total = await ing.ingest_index_portfolios()
+
+    assert fetched_codes == ["IFIX", "IDIV"]
+    assert total == 2
 
 
 # ── the clamp guard ───────────────────────────────────────────────────────

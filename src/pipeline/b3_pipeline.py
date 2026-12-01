@@ -18,7 +18,11 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple, Union
 from uuid import uuid4
 
-from src.fetchers.b3_bdi_fetcher import B3BdiEmpty, B3BdiFetcher
+from src.fetchers.b3_bdi_fetcher import (
+    B3BdiEmpty,
+    B3BdiFetcher,
+    DEFAULT_INDEX_PORTFOLIO_CODES,
+)
 from src.fetchers.b3_fetcher import B3CotahistFetcher, B3CotahistNotFound
 from src.parsers import b3_bdi as bdi
 from src.parsers.cotahist import CONFLICT, TABLE, batched, parse_cotahist_bytes
@@ -840,12 +844,14 @@ class B3Ingestor:
     async def ingest_index_portfolios(self, indices: Optional[List[str]] = None) -> int:
         """Free float and B3 sector for the index universe.
 
-        IBRA is the broad one (~148 names) and IBOV the headline; SMLL adds
-        the small caps that dominate a crowded-short list. A failure on one
-        index must not abandon the others, but it must not vanish either.
+        IBRA is the broad one (~148 names) and IBOV/IBXX are the headlines;
+        SMLL adds small caps, IFIX adds real-estate funds (FIIs), and IDIV adds
+        dividend-index constituents. A failure on one index must not abandon
+        the others, but it must not vanish either.
         """
+        default_codes = ",".join(DEFAULT_INDEX_PORTFOLIO_CODES)
         codes = indices or [c.strip() for c in
-                            os.getenv("B3_INDEX_CODES", "IBOV,IBRA,SMLL").split(",") if c.strip()]
+                            os.getenv("B3_INDEX_CODES", default_codes).split(",") if c.strip()]
 
         async def work() -> Union[int, ingest_log.Outcome]:
             total = 0

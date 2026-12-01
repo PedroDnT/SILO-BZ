@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from src.portfolio import client_fit, trace
-from src.portfolio.client import SiloClient
+from src.portfolio.client import McpClient, PostgrestClient, SiloClient
 from src.portfolio.engine import default_params, dumps, run_engine
 from src.portfolio.report import adapt, build, llm, redator
 from src.portfolio.report.render import Narrative
@@ -113,16 +113,27 @@ def read_uploads(parts: Sequence[tuple[bytes, str]], workdir: Path) -> Statement
         raise UnreadableStatement(type(exc).__name__) from None
 
 
+def make_client(kind: str) -> SiloClient:
+    """Build a live SILO client by name (``mcp`` or ``postgrest``)."""
+    chosen = (kind or "mcp").strip().lower()
+    if chosen == "mcp":
+        return McpClient()
+    if chosen == "postgrest":
+        return PostgrestClient()
+    raise ValueError(f"unknown SILO client {kind!r} (expected mcp or postgrest)")
+
+
 def render_report(
     engine: dict[str, Any],
     provider_name: str | None = None,
     signature: str | None = None,
     llm_review: bool = True,
     meter: llm.CostMeter | None = None,
+    provider: llm.Provider | None = None,
 ) -> Report:
-    """Engine JSON (schema 1.x, or a view already) to the report's HTML and narrative. LLM errors propagate."""
+    """Engine JSON (schema 1.x or 2.x, or a view already) to the report's HTML and narrative. LLM errors propagate."""
     view = adapt.to_view(engine) if adapt.is_engine_output(engine) else engine
-    html_text, narrative = build.build(view, provider_name, signature, llm_review, meter=meter)
+    html_text, narrative = build.build(view, provider_name, signature, llm_review, meter=meter, provider=provider)
     return Report(view, html_text, narrative)
 
 
@@ -135,6 +146,7 @@ def diagnose(
     pdf_renderer: Callable[[str, Path], Path] | None = None,
     workdir: Path | None = None,
     record: trace.RunRecord | None = None,
+    provider: llm.Provider | None = None,
 ) -> Diagnosis:
     """The engine and the report over one (consolidated) statement. ``pdf_renderer`` None: HTML only."""
     if pdf_renderer is not None and workdir is None:
@@ -143,7 +155,10 @@ def diagnose(
     rec.stage = "engine"
     t1 = time.monotonic()
     rec.engine_start_ns = time.time_ns()
-    meter = llm.CostMeter()  # one per report: the investigator books first, the Redator and Revisor after
+    # One meter per report: the investigator books first, the Redator and Revisor after.
+    meter = getattr(provider, "meter", None) if provider is not None else None
+    if meter is None:
+        meter = llm.CostMeter()
     investigator = investigator_factory(meter) if investigator_factory is not None else None
     extra: dict[str, Any] = {"investigator": investigator} if investigator is not None else {}
     try:
@@ -155,8 +170,8 @@ def diagnose(
     if declared is not None:
         extra["client_constraints"] = declared
     doc = run_engine(stmt, client_factory(), default_params(stmt.position_date), **extra)
-    pending = getattr(getattr(getattr(investigator, "deps", None), "cache", None), "pending", None)
-    rec.documents = pending() if callable(pending) else {}  # public documents read once (#605, Q35)
+    pending_docs = getattr(investigator, "pending_documents", None)
+    rec.documents = pending_docs() if callable(pending_docs) else {}  # public documents read once (#605, Q35)
     rec.investigator_calls = [dict(c) for c in meter.calls]  # only the investigator has booked so far
     engine_text = dumps(doc)  # the masked engine JSON: the trace's artifact, hashed once
     rec.engine_json = engine_text.encode("utf-8")
@@ -168,7 +183,7 @@ def diagnose(
     rec.stage = "report"
     rec.report_start_ns = time.time_ns()
     try:
-        html_text, narrative = build.build(view, provider_name, meter=meter)
+        html_text, narrative = build.build(view, provider_name, meter=meter, provider=provider)
     except (llm.LLMError, redator.UnmaskedInputError) as exc:
         raise ReportFailed(type(exc).__name__) from None
     rec.narrative = narrative

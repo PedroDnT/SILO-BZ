@@ -672,3 +672,12 @@ def test_only_an_isin_shaped_value_is_the_fundos_net_term(served, codigo, expect
     li.credit["code"] = codigo.removeprefix("CRA-")
     [t] = R.find_triggers([li], {})
     assert t.identifiers.get("isin") == expected
+
+
+def test_investigator_pending_documents_delegates_to_cache():
+    inv_mem = investigator(FakeHttp({}))
+    assert inv_mem.pending_documents() == {}
+    bundle = BundleDocumentCache()
+    doc = bundle.put("fnet", "1001", TERMO)
+    inv_bundle = investigator(FakeHttp({}), cache=bundle)
+    assert inv_bundle.pending_documents() == {doc.key: TERMO.encode("utf-8")}

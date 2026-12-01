@@ -63,3 +63,73 @@ def test_no_typed_cnpj_column_drops_no_cnpj_key():
     rows = [{"cd_cvm": 1, "raw": {"CNPJ_FUNDO": "x", "CPF_CNPJ_EMISSOR_1": "y"}}]
     _strip_raw_duplicates(rows)
     assert rows[0]["raw"] == {"CNPJ_FUNDO": "x", "CPF_CNPJ_EMISSOR_1": "y"}
+
+
+def test_pg_client_has_no_upward_parsers_import():
+    """store must not import src.parsers or walk field_maps at runtime."""
+    import ast
+    from pathlib import Path
+
+    tree = ast.parse(Path("src/store/pg_client.py").read_text(encoding="utf-8"))
+    imported = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imported.add(alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported.add(node.module)
+    assert not any(m == "pkgutil" or m.startswith("src.parsers") for m in imported), (
+        f"src/store/pg_client.py must not import parsers or pkgutil; found {sorted(imported)}"
+    )
+
+
+def test_default_registry_covers_every_field_map_cnpj_candidate():
+    """Pin pg_client's explicit defaults to every field_maps CNPJ candidate."""
+    import importlib
+    import pkgutil
+
+    from src.parsers import field_maps
+    from src.store.pg_client import _TYPED_CNPJ_COLUMNS, _norm_key, _typed_cnpj_source_keys
+
+    expected = {c: set() for c in _TYPED_CNPJ_COLUMNS}
+    for info in pkgutil.iter_modules(field_maps.__path__):
+        module = importlib.import_module(f"{field_maps.__name__}.{info.name}")
+        for value in vars(module).values():
+            if not isinstance(value, dict):
+                continue
+            for col in _TYPED_CNPJ_COLUMNS:
+                spec = value.get(col)
+                if isinstance(spec, tuple) and spec and isinstance(spec[0], (list, tuple)):
+                    expected[col].update(_norm_key(str(c)) for c in spec[0])
+
+    registered = _typed_cnpj_source_keys()
+    for col, keys in expected.items():
+        assert keys <= registered[col], (
+            f"field_maps added CNPJ source keys for {col!r} missing from pg_client: "
+            f"{sorted(keys - registered[col])}"
+        )
+
+
+def test_register_and_reset_typed_cnpj_source_keys():
+    from src.store.pg_client import (
+        register_typed_cnpj_source_keys,
+        reset_typed_cnpj_source_keys,
+    )
+
+    try:
+        register_typed_cnpj_source_keys("cnpj", ["CNPJ_CUSTOM_ALIAS"])
+        rows = [{
+            "cnpj": "00017024000153",
+            "raw": {"CNPJ_CUSTOM_ALIAS": "00.017.024/0001-53", "KEEP_ME": "ok"},
+        }]
+        _strip_raw_duplicates(rows)
+        assert rows[0]["raw"] == {"KEEP_ME": "ok"}
+    finally:
+        reset_typed_cnpj_source_keys()
+
+    rows_after = [{
+        "cnpj": "00017024000153",
+        "raw": {"CNPJ_CUSTOM_ALIAS": "00.017.024/0001-53", "KEEP_ME": "ok"},
+    }]
+    _strip_raw_duplicates(rows_after)
+    assert "CNPJ_CUSTOM_ALIAS" in rows_after[0]["raw"]
