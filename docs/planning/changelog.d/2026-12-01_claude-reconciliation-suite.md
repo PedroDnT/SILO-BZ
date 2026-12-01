@@ -1,0 +1,1 @@
+| 2026-12-01 | claude/reconciliation-suite | Reconciliation suite (`tests/reconciliation/`, live checks opt-in) and a nightly runner. First run: red on one COTAHIST price and on the OTC gap (#1116). |
