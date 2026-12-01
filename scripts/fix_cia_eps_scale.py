@@ -28,7 +28,9 @@ cia_account has no timestamp to tell them apart, so:
   unscaled. `raw` cannot tell, because it holds no copy of the published value.
   (Version 3 was a reverted attempt, #1211/#1221; its four ITR/DFP slices of
   2026-11-28 wrote no row.) So the order is: merge the ingest fix, then run this
-  before the next ingest;
+  before the next ingest. Each year's transaction takes `LOCK TABLE cia_account
+  IN SHARE MODE` and reads the log again before it changes a row, so an ingest
+  that starts during the run either rolls that year back or waits for its COMMIT;
 - it refuses when a row it should change lies outside the year range;
 - it refuses while `vl_conta` still has a precision or scale (migration 89 not
   applied): a corrected value must keep every published decimal.
@@ -193,6 +195,11 @@ BEGIN
 END $$
 """,
 )
+# Held for one year's transaction: SHARE conflicts with the ROW EXCLUSIVE lock an
+# upsert takes, so no ingest can write cia_account between the in-transaction
+# check of the ingest log and the COMMIT (an ingest that wants to write waits).
+LOCK_SQL = f"LOCK TABLE {TABLE} IN SHARE MODE"
+
 MARKED_SQL = f"SELECT dt_refer_year, rows_updated FROM {MARKER} ORDER BY dt_refer_year"
 MARK_SQL = f"""
 INSERT INTO {MARKER} (dt_refer_year, rows_updated, rows_denoised)
@@ -331,9 +338,12 @@ def report_year(client: Any, year: int, *, sample_limit: int = SAMPLE_LIMIT) -> 
 def apply_year(client: Any, rep: YearReport) -> YearReport:
     """Correct one year in one transaction, on one connection.
 
-    The year's marker row goes in first: if the year is already marked the
-    insert writes nothing and the transaction is rolled back before any row is
-    divided. The update must touch exactly the rows counted inside the
+    It first locks cia_account against writers (LOCK_SQL) and reads the ingest
+    log again, inside the transaction: a fixed ingest that wrote after the
+    check in run() rolls the year back before any row is divided, and none can
+    write until the COMMIT. The year's marker row goes in next: if the year is
+    already marked the insert writes nothing and the transaction is rolled
+    back before any row is divided. The update must touch exactly the rows counted inside the
     transaction, keep the number of per-share rows, and leave the sum the
     report predicted, or the year is rolled back, marker row included.
     """
@@ -341,6 +351,15 @@ def apply_year(client: Any, rep: YearReport) -> YearReport:
     with client.cursor() as cur:
         cur.execute("BEGIN")
         try:
+            cur.execute(LOCK_SQL)
+            cur.execute(FIXED_INGEST_SQL, {"version": FIXED_PARSER_VERSION})
+            slices, first = cur.fetchone()
+            if int(slices):
+                raise Refused(
+                    f"{TABLE} {rep.year}: {LOG_TABLE} now has {int(slices)} ITR/DFP slices written with "
+                    f"parser_version >= {FIXED_PARSER_VERSION} (the first started {_utc3(first)}); "
+                    "the fixed ingest ran during the correction; rolled back"
+                )
             cur.execute(PER_SHARE_ROWS_SQL, params)
             rows_before = int(cur.fetchone()[0])
             cur.execute(CANDIDATES_SQL, params)

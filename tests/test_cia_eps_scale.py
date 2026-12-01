@@ -197,6 +197,7 @@ def _no_postgres_only_statements(monkeypatch):
     """Row level security and role grants do not exist in DuckDB, nor does an
     unconstrained DECIMAL: the column check is tested on its own below."""
     monkeypatch.setattr(s, "MARKER_LOCKDOWN_SQL", ())
+    monkeypatch.setattr(s, "LOCK_SQL", "SELECT 'LOCK TABLE cia_account IN SHARE MODE'")
     monkeypatch.setattr(s, "vl_conta_typmod", lambda client: None)
 
 
@@ -482,6 +483,35 @@ def test_apply_is_refused_before_migration_89(monkeypatch):
     with pytest.raises(s.Refused, match="apply migration 89 first"):
         _run(client)
     assert client.rows() == before and not s.marked_years(client)
+
+
+def test_a_fixed_ingest_that_writes_during_the_run_rolls_the_year_back():
+    """The check in run() is repeated inside each year's transaction, under the lock."""
+    client = _Client(SEED)
+    s.ensure_marker(client)
+    rep = s.report_year(client, 2025)                 # run() checked the log: clean
+    client.con.execute(                               # then the 03:00 run stores rows
+        "INSERT INTO cvm_ingest_log VALUES ('cia_aberta', 'dfp', 'running', '4', "
+        "TIMESTAMP '2026-12-02 06:10:00', 0)"
+    )
+    before = client.rows()
+    with pytest.raises(s.Refused, match="the fixed ingest ran during the correction"):
+        s.apply_year(client, rep)
+    assert client.rows() == before and client.marker() == []
+    assert client.log[-1] == "ROLLBACK"
+
+
+def test_the_lock_comes_first_in_each_year():
+    client = _Client(SEED)
+    _run(client)
+    begin = client.log.index("BEGIN")
+    assert "LOCK TABLE cia_account IN SHARE MODE" in client.log[begin + 1]
+    assert client.log[begin + 2] == s.FIXED_INGEST_SQL
+
+
+def test_the_real_lock_blocks_writers(monkeypatch):
+    monkeypatch.undo()
+    assert s.LOCK_SQL == "LOCK TABLE cia_account IN SHARE MODE"
 
 
 def test_a_row_outside_the_year_range_stops_the_run():
