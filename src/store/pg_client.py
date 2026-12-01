@@ -5,12 +5,14 @@ Requires:
   POSTGRES_URL — postgresql://user:pass@<supabase-host>/db?sslmode=require
 """
 
+import io
 import logging
 import os
 import threading
 import time
-from contextlib import contextmanager
-from typing import Any, Dict, List, Optional, Sequence
+from contextlib import AbstractContextManager, contextmanager
+from datetime import date, datetime
+from typing import Any, Dict, Iterable, List, Optional, Protocol, Sequence, runtime_checkable
 
 import psycopg2
 import psycopg2.extras
@@ -79,12 +81,41 @@ def _norm_key(k: str) -> str:
 
 
 # The typed CNPJ columns whose sibling source headers are dropped from `raw`.
+# Explicit registry rather than an upward `store -> parsers` runtime crawl:
+# `store` must not import `src.parsers.field_maps` or walk its modules.
+# Call `register_typed_cnpj_source_keys()` to add new candidates at runtime;
+# `tests/test_raw_cnpj_keys.py` pins these defaults to `src/parsers/field_maps`.
 _TYPED_CNPJ_COLUMNS = ("cnpj", "cnpj_securit")
-_cnpj_source_keys_cache: Optional[Dict[str, frozenset]] = None
+_DEFAULT_TYPED_CNPJ_SOURCE_KEYS: Dict[str, frozenset] = {
+    "cnpj": frozenset({"cnpjclasse", "cnpjfundo", "cnpjfundoclasse"}),
+    "cnpj_securit": frozenset({
+        "cnpj", "cnpjemissora", "cnpjfundo", "cnpjsecurit", "cnpjsecuritizadora",
+    }),
+}
+_typed_cnpj_source_keys_registry: Dict[str, set] = {
+    col: set(keys) for col, keys in _DEFAULT_TYPED_CNPJ_SOURCE_KEYS.items()
+}
+
+
+def register_typed_cnpj_source_keys(column: str, source_keys: Iterable[str]) -> None:
+    """Register CSV source headers that feed a typed CNPJ column.
+
+    Normalized with ``_norm_key`` so callers may pass raw CSV headers
+    (e.g. ``"CNPJ_FUNDO_CLASSE"``) or already-normalized keys.
+    """
+    bucket = _typed_cnpj_source_keys_registry.setdefault(column, set())
+    bucket.update(_norm_key(str(k)) for k in source_keys)
+
+
+def reset_typed_cnpj_source_keys() -> None:
+    """Restore the typed CNPJ source-key registry to its built-in defaults."""
+    _typed_cnpj_source_keys_registry.clear()
+    for col, keys in _DEFAULT_TYPED_CNPJ_SOURCE_KEYS.items():
+        _typed_cnpj_source_keys_registry[col] = set(keys)
 
 
 def _typed_cnpj_source_keys() -> Dict[str, frozenset]:
-    """{typed column: normalised CSV headers that feed it}, from every field map.
+    """{typed column: normalised CSV headers that feed it}.
 
     apply_map consumes only the candidate it chose, so a file that ships both
     CNPJ_FUNDO_CLASSE and the legacy CNPJ_FUNDO leaves the unchosen one in the
@@ -93,29 +124,7 @@ def _typed_cnpj_source_keys() -> Dict[str, frozenset]:
     CPF_CNPJ_COMITENTE_1, ...) is source data the typed columns do not hold,
     and stays in `raw` exactly as the source gave it (#1122).
     """
-    global _cnpj_source_keys_cache
-    if _cnpj_source_keys_cache is None:
-        import importlib
-        import pkgutil
-
-        from src.parsers import field_maps
-
-        found: Dict[str, set] = {c: set() for c in _TYPED_CNPJ_COLUMNS}
-        for info in pkgutil.iter_modules(field_maps.__path__):
-            module = importlib.import_module(f"{field_maps.__name__}.{info.name}")
-            for value in vars(module).values():
-                if not isinstance(value, dict):
-                    continue
-                for col in _TYPED_CNPJ_COLUMNS:
-                    spec = value.get(col)
-                    if (
-                        isinstance(spec, tuple)
-                        and spec
-                        and isinstance(spec[0], (list, tuple))
-                    ):
-                        found[col].update(_norm_key(str(c)) for c in spec[0])
-        _cnpj_source_keys_cache = {c: frozenset(v) for c, v in found.items()}
-    return _cnpj_source_keys_cache
+    return {c: frozenset(v) for c, v in _typed_cnpj_source_keys_registry.items()}
 
 
 def _strip_raw_duplicates(rows: List[Dict[str, Any]]) -> None:
@@ -138,9 +147,9 @@ def _strip_raw_duplicates(rows: List[Dict[str, Any]]) -> None:
     typed_norm = {_norm_key(c) for c in sample.keys() if c != "raw"}
     source_keys = _typed_cnpj_source_keys()
     drop_norm = set(typed_norm)
-    for col in _TYPED_CNPJ_COLUMNS:
+    for col, keys in source_keys.items():
         if col in sample:
-            drop_norm |= source_keys[col]
+            drop_norm |= keys
     for row in rows:
         raw = row.get("raw")
         if not isinstance(raw, dict):
@@ -222,6 +231,54 @@ def connect(dsn: str, **connect_kwargs: Any) -> Any:
     stripping whitespace or swapping the pooler port stays in each script.
     """
     return psycopg2.connect(dsn, **{**KEEPALIVES, **connect_kwargs})
+
+
+def _get_copy_threshold() -> Optional[int]:
+    """Optional row-count threshold above which ``upsert_rows`` uses COPY staging.
+
+    Controlled by ``CVM_COPY_THRESHOLD``. Unset or empty disables automatic
+    switching (callers may still opt in with ``use_copy=True`` or
+    ``copy_upsert_rows``).
+    """
+    raw = os.getenv("CVM_COPY_THRESHOLD", "").strip()
+    if not raw:
+        return None
+    try:
+        threshold = int(raw)
+    except ValueError:
+        logger.warning("Invalid CVM_COPY_THRESHOLD=%r; ignoring", raw)
+        return None
+    if threshold < 1:
+        logger.warning("Non-positive CVM_COPY_THRESHOLD=%r; ignoring", raw)
+        return None
+    return threshold
+
+
+@runtime_checkable
+class Store(Protocol):
+    """Persistence seam implemented by ``_PgClient`` and in-memory test fakes."""
+
+    def cursor(self) -> AbstractContextManager[Any]: ...
+
+    def upsert_rows(
+        self,
+        table: str,
+        rows: List[Dict[str, Any]],
+        conflict_columns: Optional[str] = None,
+        *,
+        use_copy: bool = False,
+    ) -> int: ...
+
+    def replace_scoped_rows(
+        self,
+        table: str,
+        rows: List[Dict[str, Any]],
+        conflict_columns: str,
+        *,
+        nulls_distinct: bool,
+        scope_columns: Sequence[str] = ("cnpj", "period"),
+        stats: Optional[Dict[str, int]] = None,
+    ) -> int: ...
 
 
 class _PgClient:
@@ -325,6 +382,58 @@ class _PgClient:
     def url(self) -> str:
         return self._url
 
+    def upsert_rows(
+        self,
+        table: str,
+        rows: List[Dict[str, Any]],
+        conflict_columns: Optional[str] = None,
+        *,
+        use_copy: bool = False,
+    ) -> int:
+        """Upsert rows into ``table`` using this pooled client."""
+        return _upsert_rows_impl(
+            self,
+            table,
+            rows,
+            conflict_columns=conflict_columns,
+            use_copy=use_copy,
+        )
+
+    def copy_upsert_rows(
+        self,
+        table: str,
+        rows: List[Dict[str, Any]],
+        conflict_columns: Optional[str] = None,
+    ) -> int:
+        """Upsert rows via ``COPY ... FROM STDIN`` into a TEMP staging table."""
+        return _copy_upsert_rows_impl(
+            self,
+            table,
+            rows,
+            conflict_columns=conflict_columns,
+        )
+
+    def replace_scoped_rows(
+        self,
+        table: str,
+        rows: List[Dict[str, Any]],
+        conflict_columns: str,
+        *,
+        nulls_distinct: bool,
+        scope_columns: Sequence[str] = ("cnpj", "period"),
+        stats: Optional[Dict[str, int]] = None,
+    ) -> int:
+        """Atomically replace each scope present in ``rows``."""
+        return _replace_scoped_rows_impl(
+            self,
+            table,
+            rows,
+            conflict_columns,
+            nulls_distinct=nulls_distinct,
+            scope_columns=scope_columns,
+            stats=stats,
+        )
+
 
 def get_pg_client() -> Any:
     """Return an initialised Postgres client (psycopg2-backed, pooled)."""
@@ -335,11 +444,24 @@ def get_pg_client() -> Any:
     return _PgClient(url)
 
 
+def _has_store_method(client: Any, name: str) -> bool:
+    """True when ``client``'s class explicitly defines method ``name``.
+
+    Checking ``type(client)`` rather than ``hasattr(client, name)`` avoids
+    tripping on ``MagicMock`` / ``NonCallableMock`` dynamic attributes while
+    dispatching cleanly to ``_PgClient``, ``FakeStore``, and any other real
+    ``Store`` implementation.
+    """
+    return callable(getattr(type(client), name, None))
+
+
 def upsert_rows(
     client: Any,
     table: str,
     rows: List[Dict[str, Any]],
     conflict_columns: Optional[str] = None,
+    *,
+    use_copy: bool = False,
 ) -> int:
     """
     Upsert rows into a Postgres table in chunks.
@@ -348,17 +470,73 @@ def upsert_rows(
     deduplicated (last write wins) before chunking — same behaviour as the
     previous PostgREST client.
 
+    Delegates to ``client.upsert_rows(...)`` when ``client`` implements the
+    ``Store`` seam (such as ``_PgClient`` or ``FakeStore``).
+
     Args:
-        client:           _PgClient instance
+        client:           _PgClient or Store instance
         table:            table name
         rows:             list of dicts to upsert
         conflict_columns: comma-separated column names for ON CONFLICT
+        use_copy:         when True, stream chunks via COPY FROM STDIN staging
 
     Returns:
         Total number of rows processed.
     """
+    if _has_store_method(client, "upsert_rows"):
+        if use_copy:
+            return client.upsert_rows(
+                table, rows, conflict_columns=conflict_columns, use_copy=True
+            )
+        return client.upsert_rows(table, rows, conflict_columns=conflict_columns)
+    return _upsert_rows_impl(
+        client,
+        table,
+        rows,
+        conflict_columns=conflict_columns,
+        use_copy=use_copy,
+    )
+
+
+def copy_upsert_rows(
+    client: Any,
+    table: str,
+    rows: List[Dict[str, Any]],
+    conflict_columns: Optional[str] = None,
+) -> int:
+    """Upsert rows via ``COPY ... FROM STDIN`` staging into a TEMP table.
+
+    Preserves all ``upsert_rows`` data-integrity guarantees (raw duplicate
+    stripping, conflict-key last-write-wins dedup, ``IS DISTINCT FROM`` write
+    suppression, and transient connection retries). Falls back cleanly to
+    ``execute_values`` if the cursor does not expose ``copy_expert``.
+    """
+    if _has_store_method(client, "copy_upsert_rows"):
+        return client.copy_upsert_rows(table, rows, conflict_columns=conflict_columns)
+    return _copy_upsert_rows_impl(
+        client,
+        table,
+        rows,
+        conflict_columns=conflict_columns,
+    )
+
+
+def _upsert_rows_impl(
+    client: Any,
+    table: str,
+    rows: List[Dict[str, Any]],
+    conflict_columns: Optional[str] = None,
+    *,
+    use_copy: bool = False,
+) -> int:
     if not rows:
         return 0
+
+    threshold = _get_copy_threshold()
+    if use_copy or (threshold is not None and len(rows) >= threshold):
+        return _copy_upsert_rows_impl(
+            client, table, rows, conflict_columns=conflict_columns
+        )
 
     rows, cols, sql = _prepare_upsert(table, rows, conflict_columns)
     chunk_size = _get_upsert_chunk_size()
@@ -377,6 +555,99 @@ def upsert_rows(
     return total
 
 
+def _escape_copy_text(value: str) -> str:
+    """Escape a string for Postgres COPY TEXT format (tab-delimited, \\N NULL)."""
+    return (
+        value.replace("\\", "\\\\")
+        .replace("\t", "\\t")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+    )
+
+
+def _format_copy_field(value: Any) -> str:
+    """Serialize one Python value for Postgres COPY TEXT format."""
+    if value is None:
+        return "\\N"
+    if isinstance(value, bool):
+        return "t" if value else "f"
+    # dict/list go through the same _adapt as execute_values, and a Json wrapper
+    # is serialized with its own dumps (a caller's serializer for Decimal etc.),
+    # so a batch writes the same JSON text whichever path it takes.
+    value = _adapt(value)
+    if isinstance(value, Json):
+        return _escape_copy_text(value.dumps(value.adapted))
+    if isinstance(value, (datetime, date)):
+        return _escape_copy_text(value.isoformat())
+    return _escape_copy_text(str(value))
+
+
+def _serialize_copy_chunk(chunk: List[Dict[str, Any]], cols: List[str]) -> io.StringIO:
+    """Build a COPY TEXT stream for one chunk of rows."""
+    buf = io.StringIO()
+    for row in chunk:
+        buf.write("\t".join(_format_copy_field(row.get(c)) for c in cols))
+        buf.write("\n")
+    buf.seek(0)
+    return buf
+
+
+def _copy_upsert_rows_impl(
+    client: Any,
+    table: str,
+    rows: List[Dict[str, Any]],
+    conflict_columns: Optional[str] = None,
+) -> int:
+    if not rows:
+        return 0
+
+    rows, cols, conflict_clause = _dedup_and_prepare(table, rows, conflict_columns)
+    col_list = ", ".join(cols)
+    stage_table = "_copy_stage"
+    create_sql = (
+        f"CREATE TEMP TABLE {stage_table} ON COMMIT DROP AS"
+        f" SELECT {col_list} FROM {table} WITH NO DATA"
+    )
+    copy_sql = f"COPY {stage_table} ({col_list}) FROM STDIN"
+    merge_sql = (
+        f"INSERT INTO {table} ({col_list})"
+        f" SELECT {col_list} FROM {stage_table} {conflict_clause}"
+    )
+    fallback_sql = f"INSERT INTO {table} ({col_list}) VALUES %s {conflict_clause}"
+    chunk_size = _get_upsert_chunk_size()
+
+    total = 0
+    for i in range(0, len(rows), chunk_size):
+        chunk = rows[i : i + chunk_size]
+        payload = _serialize_copy_chunk(chunk, cols).getvalue()
+
+        def _write(cur, chunk=chunk, payload=payload):
+            if not callable(getattr(cur, "copy_expert", None)):
+                values = [tuple(_adapt(r.get(c)) for c in cols) for r in chunk]
+                psycopg2.extras.execute_values(
+                    cur, fallback_sql, values, page_size=chunk_size
+                )
+                return
+
+            cur.execute("BEGIN")
+            try:
+                cur.execute(create_sql)
+                cur.copy_expert(copy_sql, io.StringIO(payload))
+                cur.execute(merge_sql)
+                cur.execute("COMMIT")
+            except BaseException:
+                try:
+                    cur.execute("ROLLBACK")
+                except Exception as rb_exc:
+                    logger.warning("copy upsert %s: ROLLBACK failed: %s", table, rb_exc)
+                raise
+
+        _with_retry(client, table, i, len(chunk), _write)
+        total += len(chunk)
+
+    return total
+
+
 def _adapt(v):
     if isinstance(v, (dict, list)):
         return Json(v)
@@ -387,13 +658,13 @@ def _conflict_keys(conflict_columns: Optional[str]) -> List[str]:
     return [c.strip() for c in (conflict_columns or "").split(",") if c.strip()]
 
 
-def _prepare_upsert(
+def _dedup_and_prepare(
     table: str, rows: List[Dict[str, Any]], conflict_columns: Optional[str]
 ):
-    """Dedup on the conflict key and build the INSERT ... ON CONFLICT statement.
+    """Strip raw duplicates, dedup on the conflict key, and build the conflict clause.
 
-    Returns (rows, cols, sql). Shared by upsert_rows and replace_scoped_rows so
-    the two write exactly the same statement.
+    Returns (rows, cols, conflict_clause). Shared by ``upsert_rows``,
+    ``copy_upsert_rows``, and ``replace_scoped_rows``.
     """
     _strip_raw_duplicates(rows)
 
@@ -452,6 +723,18 @@ def _prepare_upsert(
     else:
         conflict_clause = "ON CONFLICT DO NOTHING"
 
+    return rows, cols, conflict_clause
+
+
+def _prepare_upsert(
+    table: str, rows: List[Dict[str, Any]], conflict_columns: Optional[str]
+):
+    """Dedup on the conflict key and build the INSERT ... ON CONFLICT statement.
+
+    Returns (rows, cols, sql). Shared by upsert_rows and replace_scoped_rows so
+    the two write exactly the same statement.
+    """
+    rows, cols, conflict_clause = _dedup_and_prepare(table, rows, conflict_columns)
     sql = f"INSERT INTO {table} ({', '.join(cols)}) VALUES %s {conflict_clause}"
     return rows, cols, sql
 
@@ -510,6 +793,9 @@ def replace_scoped_rows(
 ) -> int:
     """Make each scope present in `rows` hold exactly `rows`, then report.
 
+    Delegates to ``client.replace_scoped_rows(...)`` when ``client`` implements
+    the ``Store`` seam.
+
     A scope is one value of `scope_columns`: for the CDA blocks, one fund in
     one month. For every scope that appears in `rows`, the stored rows of that
     scope whose conflict key is not among the new rows are deleted, and the new
@@ -535,6 +821,36 @@ def replace_scoped_rows(
 
     Returns the number of rows processed, as upsert_rows does.
     """
+    if _has_store_method(client, "replace_scoped_rows"):
+        return client.replace_scoped_rows(
+            table,
+            rows,
+            conflict_columns,
+            nulls_distinct=nulls_distinct,
+            scope_columns=scope_columns,
+            stats=stats,
+        )
+    return _replace_scoped_rows_impl(
+        client,
+        table,
+        rows,
+        conflict_columns,
+        nulls_distinct=nulls_distinct,
+        scope_columns=scope_columns,
+        stats=stats,
+    )
+
+
+def _replace_scoped_rows_impl(
+    client: Any,
+    table: str,
+    rows: List[Dict[str, Any]],
+    conflict_columns: str,
+    *,
+    nulls_distinct: bool,
+    scope_columns: Sequence[str] = ("cnpj", "period"),
+    stats: Optional[Dict[str, int]] = None,
+) -> int:
     if not rows:
         return 0
     keys = _conflict_keys(conflict_columns)
