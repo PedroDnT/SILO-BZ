@@ -20,7 +20,8 @@ import sys
 from pathlib import Path
 
 from src.portfolio.report import llm, redator, revisor
-from src.portfolio.report.render import Narrative, html_to_pdf, render_html
+from src.portfolio.report.pdf import html_to_pdf
+from src.portfolio.report.render import Narrative, render_html
 
 
 def make_narrative(engine: dict, provider: llm.Provider, llm_review: bool = True) -> Narrative:
@@ -57,22 +58,23 @@ def build(
     signature: str | None = None,
     llm_review: bool = True,
     meter: llm.CostMeter | None = None,
+    provider: llm.Provider | None = None,
 ) -> tuple[str, Narrative]:
     # One meter per report (owner, #605 Q37): the server passes the one the investigator already booked on, so
     # the US$1.00 cap and X-Silo-Cost-Usd cover the report LLM, the investigator LLM and Exa together.
-    meter = meter if meter is not None else llm.CostMeter()
-    name = (provider_name or "").strip().lower() or None
-    provider = llm.get_provider(name, meter=meter, fake_responses=lambda s, u, sch: redator.template_findings(_engine_from_user(u)))
+    if provider is None:
+        meter = meter if meter is not None else llm.CostMeter()
+        name = (provider_name or "").strip().lower() or None
+        provider = llm.get_provider(
+            name,
+            meter=meter,
+            fake_responses=lambda _s, _u, _sch: redator.template_findings(redator.redator_view(engine)),
+        )
+    else:
+        meter = meter if meter is not None else getattr(provider, "meter", None)
     narrative = make_narrative(engine, provider, llm_review)
-    narrative.calls = list(meter.calls)
+    narrative.calls = list(meter.calls) if meter is not None else []
     return render_html(engine, narrative, signature), narrative
-
-
-def _engine_from_user(user_message: str) -> dict:
-    """The fake provider's view: the engine JSON the Redator put in the user message."""
-    start = user_message.index("\n") + 1
-    end = user_message.rindex("\n\nEscreva")
-    return json.loads(user_message[start:end])
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -201,6 +201,11 @@ class Investigator:
         self.deps = deps
         self.clock = clock
 
+    def pending_documents(self) -> dict[str, bytes]:
+        """Public documents written to the cache during this run (empty when the cache does not track them)."""
+        pending = getattr(self.deps.cache, "pending", None)
+        return pending() if callable(pending) else {}
+
     # --- entry point -------------------------------------------------------------------------------
 
     def run(self, lines: list[Any], doc: dict[str, Any], client: Any, clock: Callable[[], dt.datetime]) -> dict[str, Any]:

@@ -12,8 +12,9 @@ import datetime as dt
 import sys
 from pathlib import Path
 
-from src.portfolio.client import FakeClient, McpClient, PostgrestClient, load_fake_rows
+from src.portfolio.client import FakeClient, load_fake_rows
 from src.portfolio.common import SiloUnavailable
+from src.portfolio.diagnosis import make_client
 from src.portfolio.engine import default_params, dumps, run_engine
 from src.portfolio.statement import StatementError, read_statement
 
@@ -52,11 +53,8 @@ def main(argv: list[str] | None = None) -> int:
         "max_depth": args.max_depth,
     }
     params = default_params(stmt.position_date, **overrides)
-    if args.client == "mcp":
-        client = McpClient()
-        clock = None
-    elif args.client == "postgrest":
-        client = PostgrestClient()
+    if args.client in ("mcp", "postgrest"):
+        client = make_client(args.client)
         clock = None
     else:
         client = FakeClient(load_fake_rows(args.fake_rows), clock=lambda: FAKE_CLOCK)
