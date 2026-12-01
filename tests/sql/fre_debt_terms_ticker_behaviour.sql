@@ -1,0 +1,103 @@
+-- Executed checks for vw_fre_debt_terms_ticker (46_vw_fre_debt_terms_ticker.sql,
+-- #1212). The Python tests pin the SQL text; this proves the view matches the
+-- right rows. Synthetic issuers (ZQ.. letters, CNPJs 9990000000000N) inside a
+-- transaction that is rolled back:
+--
+--   psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/fre_debt_terms_ticker_behaviour.sql
+
+BEGIN;
+
+INSERT INTO public.b3_credit_capture
+(capture_id,source,requested_from,requested_to,observed_at,source_url,payload_sha256,
+ raw_csv,status,expected_dates,delivered_dates,missing_dates,source_rows,debenture_rows,dropped_rows)
+VALUES ('dddddddd-0000-4000-8000-000000000001','b3_bdi_consolidated_records','2026-11-02','2026-11-02',
+        '2026-11-02 10:00+00','test://fre-ticker',repeat('a',64),'synthetic','complete',
+        '["2026-11-02"]','["2026-11-02"]','[]',1,0,0);
+
+INSERT INTO public.fact_credit_market
+(capture_id,source,instrument_code,trade_date,settlement_date,trade_classification,
+ isin,issuer_name,metric,unit,value,row_sha256)
+SELECT 'dddddddd-0000-4000-8000-000000000001','b3_bdi_consolidated_records',v.code,v.d,v.d,
+       'EXTRAGRUPO',NULL,v.issuer,'quantity','units',1,repeat('b',64)
+FROM (VALUES
+    ('ZQAA20', DATE '2026-11-02', 'ZQ ALFA ENERGIA S.A.'),   -- 10th issue, 2nd series
+    ('ZQAA10', DATE '2026-11-02', 'ZQ ALFA ENERGIA S.A.'),
+    ('ZQBB11', DATE '2026-11-02', 'ZQ BETA S.A.'),           -- printed code, older letters
+    ('ZQBC11', DATE '2026-11-02', 'ZQ BETA S.A.'),
+    ('ZQCC11', DATE '2026-11-02', 'ZQ GAMA S/A'),            -- no series: two candidates
+    ('ZQCC21', DATE '2026-11-02', 'ZQ GAMA S/A'),
+    ('ZQDD11', DATE '2021-06-01', 'ZQ DELTA SA'),            -- stopped before the issue
+    ('ZQEE11', DATE '2026-11-02', 'ZQ EPSILON S.A.')         -- issue 1 and 11 both filed
+) v(code, d, issuer);
+
+INSERT INTO public.cia_ticker (cnpj_cia, data_refer, versao, codneg)
+VALUES ('99900000000001', '2026-01-01', 1, 'ZQAA3');
+
+INSERT INTO public.cia_company (cd_cvm, cnpj_cia, denom_cia, raw) VALUES
+    ('99801', '99900000000002', 'ZQ Beta S.A.', '{}'),
+    ('99802', '99900000000003', 'ZQ Gama S.A.', '{}'),
+    ('99803', '99900000000004', 'ZQ Delta S.A.', '{}'),
+    ('99804', '99900000000005', 'ZQ Épsilon S.A.', '{}');
+
+INSERT INTO public.cvm_fre_outro_valor_mobiliario
+    (cnpj_cia, data_refer, versao, id_documento, row_hash, identificacao, data_emissao, caracteristicas_divida)
+VALUES
+    ('99900000000001','2026-01-01',1,'zq1','h1','10ª Emissão - 2ª Série', NULL, NULL),
+    ('99900000000002','2026-01-01',1,'zq2','h2','1ª Emissão de Debêntures','2021-01-01','Código ZQBB11'),
+    ('99900000000003','2026-01-01',1,'zq3','h3','1ª Emissão', NULL, NULL),
+    ('99900000000004','2026-01-01',1,'zq4','h4','1ª Emissão - Série Única','2022-01-01', NULL),
+    ('99900000000003','2026-01-01',1,'zq3','h5','Debêntures simples', NULL, NULL),
+    ('99900000000006','2026-01-01',1,'zq6','h6','2ª Emissão', NULL, NULL),
+    ('99900000000005','2026-01-01',1,'zq5','h7','1ª Emissão - Série Única', NULL, NULL),
+    ('99900000000005','2026-01-01',1,'zq5','h8','11ª Emissão - Série Única', NULL, NULL),
+    ('99900000000005','2026-01-01',1,'zq5','h9','11ª Emissão - Série Única', NULL, 'Código ZQEE11');
+
+INSERT INTO public.cvm_fre_debt_terms_extracted
+    (cnpj_cia, data_refer, versao, id_documento, row_hash, prompt_version, extraction_class,
+     char_start, char_end, span_text, serie, model_id)
+SELECT v.cnpj, '2026-01-01', 1, v.doc, v.h, '2', 'taxa', 0, 1, 'x', v.serie, 'test'
+FROM (VALUES
+    ('99900000000001','zq1','h1','1'),     ('99900000000002','zq2','h2','unica'),
+    ('99900000000003','zq3','h3',NULL),    ('99900000000004','zq4','h4','unica'),
+    ('99900000000003','zq3','h5','1'),     ('99900000000006','zq6','h6','1'),
+    ('99900000000005','zq5','h7','unica'), ('99900000000005','zq5','h8','unica'),
+    ('99900000000005','zq5','h9','unica')
+) v(cnpj, doc, h, serie);
+
+DO $$
+DECLARE
+    want RECORD;
+    got  RECORD;
+BEGIN
+    FOR want IN SELECT * FROM (VALUES
+        ('h1', 'matched',         'ZQAA20'),  -- stock ticker letters
+        ('h2', 'matched',         'ZQBB11'),  -- printed code wins over the name
+        ('h3', 'ambiguous',       NULL),      -- no series: ZQCC11 and ZQCC21
+        ('h4', 'no_traded_code',  NULL),      -- last trade before the issue date
+        ('h5', 'no_issue_number', NULL),
+        ('h6', 'no_issuer',       NULL),
+        ('h7', 'ambiguous',       NULL),      -- issue 1, but issue 11 also filed
+        ('h8', 'ambiguous',       NULL),      -- issue 11, same clash, no printed code
+        ('h9', 'matched',         'ZQEE11')   -- issue 11 that prints its code
+    ) w(h, status, code)
+    LOOP
+        SELECT match_status, instrument_code INTO got
+          FROM vw_fre_debt_terms_ticker WHERE row_hash = want.h;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'fre ticker %: no row', want.h;
+        END IF;
+        IF got.match_status IS DISTINCT FROM want.status
+           OR got.instrument_code IS DISTINCT FROM want.code THEN
+            RAISE EXCEPTION 'fre ticker %: expected % %, got % %',
+                want.h, want.status, want.code, got.match_status, got.instrument_code;
+        END IF;
+    END LOOP;
+
+    IF has_table_privilege('anon', 'vw_fre_debt_terms_ticker', 'SELECT') THEN
+        RAISE EXCEPTION 'fre ticker: anon can read the internal view';
+    END IF;
+    RAISE NOTICE 'vw_fre_debt_terms_ticker: 9 cases pass';
+END
+$$;
+
+ROLLBACK;

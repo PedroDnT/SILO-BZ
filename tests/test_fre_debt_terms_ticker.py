@@ -38,9 +38,24 @@ def test_a_printed_code_overrides_name_and_ticker_prefixes():
 
 def test_only_one_candidate_sets_a_code():
     # Null stays null: two candidates are ambiguous, never a guess.
-    assert "CASE WHEN cardinality(k.codes) = 1 THEN k.codes[1] END" in BODY
+    assert "count(DISTINCT c.instrument_code) = 1" in BODY
+    assert "CASE WHEN k.decided THEN k.codes[1] END" in BODY
     assert "'ambiguous'" in BODY
 
 
 def test_a_code_that_stopped_trading_before_the_issue_is_not_a_candidate():
     assert "b.last_trade_date >= p.data_emissao" in BODY
+
+
+def test_issues_that_share_a_last_digit_need_a_printed_code():
+    # Issue 1 and issue 11 map to the same code digit (Codex review, #1268).
+    assert "q.issue_number % 10 = p0.issue_number % 10" in BODY
+    assert "NOT p.issue_digit_clash" in BODY
+    assert "pr.instrument_code = c.instrument_code" in BODY
+
+
+def test_behaviour_file_runs_in_ci():
+    root = ANALYTICAL.parents[2]
+    assert (root / "tests" / "sql" / "fre_debt_terms_ticker_behaviour.sql").exists()
+    wf = (root / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8")
+    assert "tests/sql/fre_debt_terms_ticker_behaviour.sql" in wf

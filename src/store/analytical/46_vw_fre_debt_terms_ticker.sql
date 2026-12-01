@@ -11,7 +11,8 @@
 -- 51 of 53. The view's own result on those rows (2026-12-01): every matched
 -- code equals the printed code, a typo of it (LTMP16 filed for LMTP16), or the
 -- issuer's older letters (VERO11 filed, B3 trades it as ANET11, both VERO S.A.).
--- Overall: 377 of 1,414 series rows matched, 23 ambiguous, 348 codes.
+-- Overall: 342 of 1,389 series rows matched, 58 ambiguous, 330 codes
+-- (38 of the ambiguous rows share an issue digit with another issue).
 --
 -- HOW A ROW IS MATCHED
 -- 1. Issuer letters: a traded code printed in the FRE row, the company's stock
@@ -25,6 +26,9 @@
 --    2025-04-14) with those digits, and that last traded on or after the
 --    issue date. One candidate: `instrument_code` is set. Two or more (issue 1
 --    and issue 11 share a digit; a row with no series): `ambiguous`, no code.
+--    When the company filed another issue with the same last digit
+--    (`issue_digit_clash`), one candidate is `ambiguous` too, unless the row
+--    prints that code.
 --    Null stays null: nothing is guessed.
 --
 -- GRAIN. One row per (id_documento, row_hash, prompt_version, serie) present in
@@ -96,13 +100,17 @@ company AS (
      WHERE cc.cnpj_cia IN (SELECT cnpj_cia FROM src)
      ORDER BY cc.cnpj_cia
 ),
-prefixes AS (
-    -- a traded code printed in the FRE row itself
-    SELECT DISTINCT s.id_documento, s.row_hash, b.pfx, 'printed'::text AS source
+printed AS (
+    -- traded codes printed in the FRE row itself
+    SELECT DISTINCT s.id_documento, s.row_hash, b.instrument_code, b.pfx
       FROM src s
      CROSS JOIN LATERAL regexp_matches(coalesce(s.identificacao, '') || ' ' || coalesce(s.caracteristicas_divida, ''),
                                        '\m([A-Z]{4}[0-9]{2})\M', 'g') m
       JOIN b3 b ON b.instrument_code = m[1]
+),
+prefixes AS (
+    SELECT DISTINCT pr.id_documento, pr.row_hash, pr.pfx, 'printed'::text AS source
+      FROM printed pr
     UNION
     -- the company's stock ticker prefix, when B3 lists debentures under it
     SELECT DISTINCT s.id_documento, s.row_hash, left(t.codneg, 4), 'stock_ticker'
@@ -141,20 +149,37 @@ SELECT p.cnpj_cia, p.id_documento, p.row_hash, p.prompt_version, p.serie,
        (SELECT array_agg(DISTINCT x.source ORDER BY x.source) FROM prefixes x
          WHERE x.id_documento = p.id_documento AND x.row_hash = p.row_hash)     AS prefix_sources,
        k.codes                                                                  AS candidate_codes,
-       CASE WHEN cardinality(k.codes) = 1 THEN k.codes[1] END                   AS instrument_code,
-       CASE WHEN cardinality(k.codes) = 1 THEN k.last_trade END                 AS last_trade_date,
+       p.issue_digit_clash,
+       CASE WHEN k.decided THEN k.codes[1] END                                  AS instrument_code,
+       CASE WHEN k.decided THEN k.last_trade END                                AS last_trade_date,
        CASE
            WHEN NOT EXISTS (SELECT 1 FROM prefixes x
                              WHERE x.id_documento = p.id_documento AND x.row_hash = p.row_hash) THEN 'no_issuer'
            WHEN p.issue_number IS NULL THEN 'no_issue_number'
            WHEN coalesce(cardinality(k.codes), 0) = 0 THEN 'no_traded_code'
-           WHEN cardinality(k.codes) = 1 THEN 'matched'
+           WHEN k.decided THEN 'matched'
            ELSE 'ambiguous'
        END                                                                      AS match_status
-  FROM parsed p
+  FROM (
+      -- Issues 1 and 11 (or 2 and 12) end in the same digit, so a code cannot
+      -- tell them apart. When the same company filed another issue with the
+      -- same last digit, one candidate is not proof: only a code printed in
+      -- the row itself sets it.
+      SELECT p0.*,
+             EXISTS (SELECT 1 FROM parsed q
+                      WHERE q.cnpj_cia = p0.cnpj_cia
+                        AND q.issue_number <> p0.issue_number
+                        AND q.issue_number % 10 = p0.issue_number % 10) AS issue_digit_clash
+        FROM parsed p0
+  ) p
   LEFT JOIN LATERAL (
       SELECT array_agg(DISTINCT c.instrument_code ORDER BY c.instrument_code) AS codes,
-             max(c.last_trade_date) AS last_trade
+             max(c.last_trade_date) AS last_trade,
+             count(DISTINCT c.instrument_code) = 1
+             AND (NOT p.issue_digit_clash
+                  OR bool_and(EXISTS (SELECT 1 FROM printed pr
+                                       WHERE pr.id_documento = p.id_documento AND pr.row_hash = p.row_hash
+                                         AND pr.instrument_code = c.instrument_code))) AS decided
         FROM cand c
        WHERE c.id_documento = p.id_documento AND c.row_hash = p.row_hash
          AND c.prompt_version = p.prompt_version AND c.serie IS NOT DISTINCT FROM p.serie

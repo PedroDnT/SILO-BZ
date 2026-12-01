@@ -275,6 +275,8 @@ company. They are readings of company text, not CVM fields:
   series: issuer letters (a code printed in the row, else the stock ticker
   prefix or the B3 issuer name) + series + last digit of the issue number, from
   codes that traded on or after the issue date. Only one candidate sets
-  `instrument_code`; read `match_status`. 2026-12-01: 377 of 1,414 series rows
-  matched, 23 ambiguous. B3 can trade a code under the issuer's older letters
+  `instrument_code`; read `match_status`. Issues 1 and 11 share a code digit, so
+  when a company filed both, only a code printed in the row sets it
+  (`issue_digit_clash`). 2026-12-01: 342 of 1,389 series rows matched, 58
+  ambiguous. B3 can trade a code under the issuer's older letters
   (VERO11 filed, ANET11 traded).
