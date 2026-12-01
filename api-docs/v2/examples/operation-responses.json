@@ -167,15 +167,32 @@
     }
   },
   "/prices/forward": {
-    "status": 400,
+    "status": 200,
     "params": {
-      "ticker": "PETR4",
+      "ticker": "IMAB11",
       "limit": 1
     },
     "body": null,
+    "caption": "Successful response from an anonymous request on 2026-12-01; anonymous requests read a 3-month window. This excerpt omits fields and pagination links.",
     "excerpt": {
-      "error": {
-        "code": "over_limit"
+      "data": [
+        {
+          "ticker": "IMAB11",
+          "trade_date": "2026-09-01",
+          "isin": "BRIMABCTF004",
+          "segment": "FORWARD",
+          "min_price": 115.5,
+          "max_price": 116,
+          "avg_price": 115.79,
+          "last_price": 115.69,
+          "ref_price": null,
+          "trade_count": 1092,
+          "notional_brl": 4954956.15,
+          "adjusted": false
+        }
+      ],
+      "meta": {
+        "tier": "anonymous"
       }
     }
   },

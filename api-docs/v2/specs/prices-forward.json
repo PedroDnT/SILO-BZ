@@ -66,7 +66,7 @@
             "schema": {
               "type": "string"
             },
-            "example": "PETR4"
+            "example": "IMAB11"
           },
           {
             "name": "from",
@@ -148,6 +148,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Envelope"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "ticker": "IMAB11",
+                      "trade_date": "2026-09-01",
+                      "isin": "BRIMABCTF004",
+                      "segment": "FORWARD",
+                      "min_price": 115.5,
+                      "max_price": 116,
+                      "avg_price": 115.79,
+                      "last_price": 115.69,
+                      "ref_price": null,
+                      "trade_count": 1092,
+                      "notional_brl": 4954956.15,
+                      "adjusted": false
+                    }
+                  ],
+                  "meta": {
+                    "tier": "anonymous"
+                  }
                 }
               }
             }

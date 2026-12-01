@@ -83,6 +83,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_BASE_URL = "https://arquivos.b3.com.br"
 DEFAULT_INDEX_URL = "https://sistemaswebb3-listados.b3.com.br/indexProxy/indexCall"
+DEFAULT_INDEX_PORTFOLIO_CODES = ("IBOV", "IBRA", "SMLL", "IBXX", "IFIX", "IDIV")
 
 # Cloudflare rejects a bare client. Same stance as b3_corporate_events_fetcher.
 _HEADERS = {

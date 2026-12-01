@@ -1807,10 +1807,5 @@ def render_html(engine: dict, narrative: Narrative, assinatura: str | None = Non
     })
 
 
-def html_to_pdf(html_text: str, out_path: str | Path) -> Path:
-    """Render with WeasyPrint (imported here so HTML works where pango is absent)."""
-    from weasyprint import HTML
-
-    out = Path(out_path)
-    HTML(string=html_text, base_url=str(TEMPLATES)).write_pdf(str(out))
-    return out
+# Backwards-compatible re-export; the WeasyPrint adapter lives in ``pdf.py``.
+from src.portfolio.report.pdf import html_to_pdf  # noqa: E402, F401

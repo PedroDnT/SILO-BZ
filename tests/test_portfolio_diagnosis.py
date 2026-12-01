@@ -180,3 +180,58 @@ def test_zero_findings_drafted_is_a_complete_narrative(monkeypatch):
     monkeypatch.setattr(revisor, "check", lambda engine, findings: revisor.RevisorResult(kept=[], removed=[], notes=[]))
     n = build.make_narrative({}, SimpleNamespace(name="fake", model="fake", meter=build.llm.CostMeter()), llm_review=False)
     assert n.status == "complete" and n.reason_code is None and n.kept == []
+
+
+def test_diagnose_accepts_direct_provider_and_shares_meter(stmt):
+    from src.portfolio.report import llm, redator
+
+    meter = llm.CostMeter()
+    seen: list[str] = []
+
+    def fake_reply(system, user, schema):
+        seen.append("called")
+        return {"findings": []}
+
+    provider = llm.FakeProvider(fake_reply, meter=meter)
+
+    def inv_factory(m):
+        assert m is meter
+        m.book("investigator_extractor", "gpt-5.1", 0.15, input_tokens=1, output_tokens=1)
+        return None
+
+    res = diagnosis.diagnose(stmt, _client, investigator_factory=inv_factory, provider=provider)
+    assert seen == ["called"]
+    assert res.narrative.status == "complete"
+    assert res.narrative.cost_usd == pytest.approx(0.15)
+    assert [c["role"] for c in res.narrative.calls] == ["investigator_extractor", "fake"]
+    # direct provider also works through render_report and build.build
+    rep = diagnosis.render_report(res.engine, provider=llm.FakeProvider(lambda s, u, sch: redator.template_findings(res.view)))
+    assert rep.narrative.status == "complete" and "Resumo para a reuni" in rep.html
+
+
+def test_diagnose_reads_investigator_pending_documents(stmt):
+    class StubInvestigator:
+        def run(self, lines, doc, client, clock):
+            return {"status": "not_applicable", "reason": "stub", "reason_codes": ["sem_gatilho_investigador"]}
+
+        def pending_documents(self):
+            return {"docs/fnet/1001/" + "a" * 64 + ".txt": b"public doc"}
+
+    res = diagnosis.diagnose(stmt, _client, investigator_factory=lambda _m: StubInvestigator(), provider_name="fake")
+    assert res.record.documents == {"docs/fnet/1001/" + "a" * 64 + ".txt": b"public doc"}
+
+
+def test_make_client_dispatches_and_rejects_unknown():
+    from src.portfolio.client import McpClient, PostgrestClient
+
+    assert isinstance(diagnosis.make_client("mcp"), McpClient)
+    assert isinstance(diagnosis.make_client("postgrest"), PostgrestClient)
+    with pytest.raises(ValueError, match="unknown SILO client"):
+        diagnosis.make_client("unknown")
+
+
+def test_pdf_adapter_is_split_and_reexported_from_render():
+    from src.portfolio.report import pdf, render
+
+    assert render.html_to_pdf is pdf.html_to_pdf
+    assert render.html_to_pdf.__module__ == "src.portfolio.report.pdf"

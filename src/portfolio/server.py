@@ -58,12 +58,12 @@ from typing import Any
 from flask import Flask, Response, jsonify, request
 from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
-from src.portfolio.client import McpClient, PostgrestClient, SiloClient
+from src.portfolio.client import SiloClient
 from src.portfolio.common import SiloUnavailable
 from src.portfolio import diagnosis, trace
 from src.portfolio.engine import SCHEMA_VERSION
 from src.portfolio.report import llm
-from src.portfolio.report.render import html_to_pdf
+from src.portfolio.report.pdf import html_to_pdf
 
 log = logging.getLogger("silo.portfolio.server")
 
@@ -182,11 +182,10 @@ def narrative_headers(narrative) -> dict[str, str]:
 
 def default_client() -> SiloClient:
     kind = (os.environ.get(CLIENT_ENV) or "mcp").strip().lower()
-    if kind == "mcp":
-        return McpClient()
-    if kind == "postgrest":
-        return PostgrestClient()
-    raise ValueError(f"{CLIENT_ENV} must be mcp or postgrest")
+    try:
+        return diagnosis.make_client(kind)
+    except ValueError:
+        raise ValueError(f"{CLIENT_ENV} must be mcp or postgrest") from None
 
 
 def _sniff(data: bytes) -> str | None:

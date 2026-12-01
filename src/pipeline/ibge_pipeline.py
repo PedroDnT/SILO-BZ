@@ -20,7 +20,7 @@ import logging
 import os
 import sys
 from datetime import date
-from typing import Any, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
@@ -29,6 +29,8 @@ from src.fetchers.ibge_sidra_fetcher import (  # noqa: E402
 )
 from src.pipeline.ingest_log import audited  # noqa: E402
 from src.store.pg_client import get_pg_client, upsert_rows  # noqa: E402
+
+_pg_upsert_rows = upsert_rows
 
 logger = logging.getLogger(__name__)
 
@@ -61,8 +63,29 @@ class IbgeIngestor:
         await ingestor.backfill(start="2012-01-01")
     """
 
-    def __init__(self) -> None:
-        self._pg = get_pg_client()
+    def __init__(
+        self,
+        *,
+        client: Optional[Any] = None,
+        fetch_items: Optional[Callable[[int, str, str], Awaitable[List[Dict[str, Any]]]]] = None,
+        parse_items: Optional[Callable[[List[Dict[str, Any]], int], tuple]] = None,
+    ) -> None:
+        self._pg = client if client is not None else get_pg_client()
+        self._fetch_items = fetch_items
+        self._parse_items = parse_items
+
+    def _upsert(
+        self,
+        table: str,
+        rows: List[Dict[str, Any]],
+        *,
+        conflict_columns: Optional[str] = None,
+    ) -> int:
+        if upsert_rows is _pg_upsert_rows and callable(
+            getattr(type(self._pg), "upsert_rows", None)
+        ):
+            return self._pg.upsert_rows(table, rows, conflict_columns=conflict_columns)
+        return upsert_rows(self._pg, table, rows, conflict_columns=conflict_columns)
 
     async def ingest_items(self, start: date, end: date) -> int:
         """Fetch every table window covering ``start..end`` and upsert.
@@ -77,15 +100,17 @@ class IbgeIngestor:
         if not plan:
             logger.warning("IBGE IPCA: no SIDRA table covers %s..%s", start, end)
             return 0
+        fetch_fn = self._fetch_items or fetch_ipca_items
+        parse_fn = self._parse_items or parse_ipca_items
         for table, period_from, period_to in plan:
-            observations = await fetch_ipca_items(table, period_from, period_to)
+            observations = await fetch_fn(table, period_from, period_to)
             if not observations:
                 logger.warning(
                     "IBGE IPCA t/%s %s..%s: not published yet (header only)",
                     table, period_from, period_to,
                 )
                 continue
-            rows, skipped = parse_ipca_items(observations, table)
+            rows, skipped = parse_fn(observations, table)
             if skipped:
                 logger.info(
                     "IBGE IPCA t/%s %s..%s: %d observation(s) outside the table's structure skipped",
@@ -93,7 +118,7 @@ class IbgeIngestor:
                 )
             if not rows:
                 continue
-            n = upsert_rows(self._pg, TABLE, rows, conflict_columns=CONFLICT_COLUMNS)
+            n = self._upsert(TABLE, rows, conflict_columns=CONFLICT_COLUMNS)
             logger.info("IBGE IPCA t/%s %s..%s: %d rows", table, period_from, period_to, n)
             total += n
         return total

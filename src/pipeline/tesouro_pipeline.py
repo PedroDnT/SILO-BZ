@@ -24,13 +24,15 @@ import logging
 import os
 import sys
 from datetime import date, timedelta, timezone
-from typing import Dict, Optional, Union
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Union
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from src.fetchers.tesouro_direto_fetcher import TesouroUnreachable, fetch_csv, parse_csv  # noqa: E402
 from src.pipeline.ingest_log import Outcome, audited, describe  # noqa: E402
 from src.store.pg_client import get_pg_client, upsert_rows  # noqa: E402
+
+_pg_upsert_rows = upsert_rows
 
 logger = logging.getLogger(__name__)
 
@@ -76,8 +78,29 @@ class TesouroIngestor:
         await TesouroIngestor().daily_update()
     """
 
-    def __init__(self) -> None:
-        self._pg = get_pg_client()
+    def __init__(
+        self,
+        *,
+        client: Optional[Any] = None,
+        fetch: Optional[Callable[[], Awaitable[bytes]]] = None,
+        parse: Optional[Callable[..., tuple]] = None,
+    ) -> None:
+        self._pg = client if client is not None else get_pg_client()
+        self._fetch = fetch
+        self._parse = parse
+
+    def _upsert(
+        self,
+        table: str,
+        rows: List[Dict[str, Any]],
+        *,
+        conflict_columns: Optional[str] = None,
+    ) -> int:
+        if upsert_rows is _pg_upsert_rows and callable(
+            getattr(type(self._pg), "upsert_rows", None)
+        ):
+            return self._pg.upsert_rows(table, rows, conflict_columns=conflict_columns)
+        return upsert_rows(self._pg, table, rows, conflict_columns=conflict_columns)
 
     def _last_ok_load(self) -> Optional[date]:
         """UTC date of the newest successful load that wrote rows, else None.
@@ -95,8 +118,10 @@ class TesouroIngestor:
         return when.astimezone(timezone.utc).date() if when else None
 
     async def ingest(self, since: Optional[date], tolerate: bool = False) -> Union[int, Outcome]:
+        fetch_fn = self._fetch or fetch_csv
+        parse_fn = self._parse or parse_csv
         try:
-            raw = await fetch_csv()
+            raw = await fetch_fn()
         except TesouroUnreachable as exc:
             if not tolerate:
                 raise
@@ -111,10 +136,10 @@ class TesouroIngestor:
                 logger.warning("Tesouro Direto skipped: %s", note)
                 return Outcome(0, "skipped", note)
             raise
-        rows, dropped = parse_csv(raw, since=since)
+        rows, dropped = parse_fn(raw, since=since)
         if dropped:
             logger.warning("Tesouro Direto: %d row(s) failed validation and were dropped", dropped)
-        n = upsert_rows(self._pg, TABLE, rows, conflict_columns=CONFLICT_COLUMNS)
+        n = self._upsert(TABLE, rows, conflict_columns=CONFLICT_COLUMNS)
         logger.info("Tesouro Direto since=%s: %d rows", since or "all", n)
         return n
 

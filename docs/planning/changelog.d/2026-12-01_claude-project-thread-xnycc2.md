@@ -1,0 +1,1 @@
+| 2026-12-01 | claude/project-thread-xnycc2 | **`/ship` says "green: owner merges" when GitHub refuses auto-merge on an already green PR (#1264).** GitHub answers HTTP 422 "clean status" when every check already passed, so the PR stayed open with no auto-merge and no notice. Step 9 now comments on the PR and hands back that state, and the `/orchestrate` report lists it. |

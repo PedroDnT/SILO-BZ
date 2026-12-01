@@ -19,6 +19,8 @@ from src.fetchers.bacen_fetcher import BacenClient, BacenFetchError, BacenHostUn
 from src.pipeline.ingest_log import Outcome, PartialIngestError, audited, describe
 from src.store.pg_client import get_pg_client, upsert_rows
 
+_pg_upsert_rows = upsert_rows
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -233,9 +235,28 @@ class BacenIngestor:
         await ingestor.backfill(start="2019-01-01")
     """
 
-    def __init__(self) -> None:
-        self._client  = BacenClient()
-        self._supabase = get_pg_client()
+    def __init__(
+        self,
+        *,
+        client: Optional[Any] = None,
+        bacen_client: Optional[BacenClient] = None,
+    ) -> None:
+        self._client = bacen_client if bacen_client is not None else BacenClient()
+        self._supabase = client if client is not None else get_pg_client()
+        self._pg = self._supabase
+
+    def _upsert(
+        self,
+        table: str,
+        rows: List[Dict[str, Any]],
+        *,
+        conflict_columns: Optional[str] = None,
+    ) -> int:
+        if upsert_rows is _pg_upsert_rows and callable(
+            getattr(type(self._pg), "upsert_rows", None)
+        ):
+            return self._pg.upsert_rows(table, rows, conflict_columns=conflict_columns)
+        return upsert_rows(self._pg, table, rows, conflict_columns=conflict_columns)
 
     # ------------------------------------------------------------------
     # SGS time series
@@ -363,9 +384,9 @@ class BacenIngestor:
                         "value":          float(value) if value is not None else None,
                     })
 
-        total = upsert_rows(
-            self._supabase, "bacen_sgs", rows,
-            conflict_columns="series_code,reference_date"
+        total = self._upsert(
+            "bacen_sgs", rows,
+            conflict_columns="series_code,reference_date",
         )
         logger.info("SGS done: rows=%d", total)
         if research_error:
@@ -419,9 +440,9 @@ class BacenIngestor:
                     "sell_rate":      float(sell) if sell is not None else None,
                 })
 
-            return upsert_rows(
-                self._supabase, "bacen_ptax", rows,
-                conflict_columns="currency,reference_date"
+            return self._upsert(
+                "bacen_ptax", rows,
+                conflict_columns="currency,reference_date",
             )
 
         results = await asyncio.gather(
@@ -506,8 +527,10 @@ class BacenIngestor:
                     "raw":            rec,
                 })
 
-            return upsert_rows(self._supabase, "bacen_expectativas", rows,
-                               conflict_columns="endpoint_name,indicador,reference_date,horizon")
+            return self._upsert(
+                "bacen_expectativas", rows,
+                conflict_columns="endpoint_name,indicador,reference_date,horizon",
+            )
 
         tasks = []
         for endpoint in EXPECTATIVAS_ENDPOINTS:
