@@ -85,7 +85,8 @@
                   "api-docs/v2/operations/funds/nav",
                   "api-docs/v2/operations/funds/holdings",
                   "api-docs/v2/operations/funds/debentures",
-                  "api-docs/v2/operations/funds/properties"
+                  "api-docs/v2/operations/funds/properties",
+                  "api-docs/v2/operations/funds/investors"
                 ]
               },
               {

@@ -40,7 +40,7 @@ DEFAULT_ANON_KEY = "sb_publishable__yfFQsykAglrvc9GS6_PYw_B24ex437"
 #: differ the client warns once — a newer server has endpoints, metrics or
 #: limits this client does not know, an older one lacks some this client
 #: wraps. Neither is an error, both are worth knowing before a long run.
-KNOWN_CATALOG_VERSION = 91  # v91: option_chain / option_exercises refuse above the tier ceiling (#1119); history in serve.catalog.py.
+KNOWN_CATALOG_VERSION = 92  # v92: api.fund_investors (#1090); history in serve.catalog.py.
 
 #: How many times prices() / quote_history_all() restart a retrieval whose
 #: pages came back with different data revisions before giving up.
@@ -113,7 +113,7 @@ class SiloOverCap(SiloError):
     (`iter_fund_nav`/`fund_nav_all`, which need an `entity_type`). The rest —
     option_history, termo_history, financials, company_financials,
     anbima_classes, inflation, inflation_items, fidc_cedentes, fidc_sacados,
-    fidc_portfolio, fidc_tranches, fidc_aging, fund_holdings,
+    fidc_portfolio, fidc_tranches, fidc_aging, fund_investors, fund_holdings,
     fund_debentures, fund_documents, fund_restatements,
     fund_restatement_diff, company_events, macro_series, ptax,
     future_curve, future_series, curve, curve_history and the
@@ -522,6 +522,24 @@ class SiloClient:
         return self.rpc(
             "fund_nav", p_cnpj=cnpj, p_from=_iso(start), p_to=_iso(end),
             p_entity_type=entity_type,
+        )
+
+    def fund_investors(self, cnpj: str, start: Datish = None,
+                       end: Datish = None) -> List[Dict[str, Any]]:
+        """One FI fund's monthly investor profile (CVM PERFIL_MENSAL), oldest first.
+
+            silo.fund_investors("05943661000174", start="2024-01-01")
+
+        One row per stored month-end `period`. For each of CVM's 16 investor
+        types, `holders_<type>` is a headcount and `pl_pct_<type>` that type's
+        share of the fund's PL in percent, both as filed. `largest_holder_pl_pct`
+        is the largest single holder's share of PL as filed; CVM files 0 for
+        most funds, so 0 is not evidence of dispersion. None means the source
+        left it blank, never zero. Nothing is merged or totalled. FI only, from
+        2019-01. No cursor: narrow the window.
+        """
+        return self.rpc(
+            "fund_investors", p_cnpj=cnpj, p_from=_iso(start), p_to=_iso(end),
         )
 
     def _iter_after_pages(

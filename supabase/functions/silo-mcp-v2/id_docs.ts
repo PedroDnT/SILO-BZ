@@ -30,6 +30,7 @@ export const ID_DOCS: Record<string, string> = {
   "financial_statement_history.p_id": "a listed company's ticker, 14-digit CNPJ or CVM code",
   "fund_profile.p_cnpj": "a 14-digit fund CNPJ (punctuation allowed)",
   "fund_nav.p_cnpj": "a 14-digit fund CNPJ (punctuation allowed)",
+  "fund_investors.p_cnpj": "a 14-digit fund CNPJ (punctuation allowed; FI funds only)",
   "fund_holdings.p_cnpj": "a 14-digit fund CNPJ (punctuation allowed)",
   "fund_debentures.p_cnpj": "a 14-digit fund CNPJ (punctuation allowed)",
   "fii_property_history.p_cnpj": "a 14-digit fund CNPJ (punctuation allowed)",

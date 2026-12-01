@@ -555,7 +555,7 @@ export const REGISTRY: Registry = {
     {
       "name": "funds",
       "status": "built",
-      "summary": "What is this fund and how is it doing? Profile, NAV, holdings, debentures, FII properties.",
+      "summary": "What is this fund and how is it doing? Profile, NAV, holdings, debentures, FII properties, FI investor profile.",
       "example": "/v2/funds?id=33000167000101&kind=nav",
       "id_normalizer": "cnpj",
       "shared": ["id", "from", "to", "limit"],
@@ -575,10 +575,11 @@ export const REGISTRY: Registry = {
             "nav",
             "holdings",
             "debentures",
-            "properties"
+            "properties",
+            "investors"
           ],
           "default": "profile",
-          "doc": "profile: one fund's registry row and AUM (with no id: the fund registry). nav: the monthly NAV and flows series. holdings: the listed equities it holds (CDA). debentures: the debentures it holds. properties: an FII's real estate."
+          "doc": "profile: one fund's registry row and AUM (with no id: the fund registry). nav: the monthly NAV and flows series. holdings: the listed equities it holds (CDA). debentures: the debentures it holds. properties: an FII's real estate. investors: an FI fund's monthly investor profile, holder counts and shares of PL by investor type, as filed."
         },
         {
           "name": "family",
@@ -683,6 +684,19 @@ export const REGISTRY: Registry = {
           "doc": "api.fii_property_history: an FII's properties, every filed version, newest first.",
           "endpoint": "fii_property_history",
           "paging": { "method": "date_window", "order": "desc" },
+          "args": {
+            "id": "p_cnpj",
+            "from": "p_from",
+            "to": "p_to"
+          },
+          "require_one_of": [
+            "id"
+          ]
+        },
+        "investors": {
+          "doc": "api.fund_investors: one FI fund's monthly investor profile (CVM PERFIL_MENSAL), oldest first. holders_<type> is a headcount and pl_pct_<type> a share of PL in percent, for 16 investor types, as filed; largest_holder_pl_pct as filed (CVM files 0 for most funds). NULL is a blank, never zero. FI only, from 2019-01. Paged by date windows.",
+          "endpoint": "fund_investors",
+          "paging": { "method": "date_window", "order": "asc" },
           "args": {
             "id": "p_cnpj",
             "from": "p_from",

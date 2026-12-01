@@ -8,9 +8,9 @@ const FRESH: Freshness = () => Promise.resolve(new Map());
 const base = "https://test.supabase.co/functions/v1/silo-api/v2";
 const env = (n: string) => ({SUPABASE_URL:"https://test.supabase.co", SUPABASE_ANON_KEY:"test", SILO_CURSOR_KEY:"test-cursor-key"}[n]);
 const gate = {tier: () => Promise.resolve("pro" as const), hit: () => Promise.resolve(1)};
-Deno.test("all 81 operation mappings reference real resource inputs and body fields", () => {
-  assertEquals(OPERATIONS.length, 81);
-  assertEquals(new Set(OPERATIONS.map(o => o.path)).size, 81);
+Deno.test("all 82 operation mappings reference real resource inputs and body fields", () => {
+  assertEquals(OPERATIONS.length, 82);
+  assertEquals(new Set(OPERATIONS.map(o => o.path)).size, 82);
   for (const op of OPERATIONS) {
     const r = REGISTRY.resources.find(r => r.name === op.resource)!;
     assert(r.kinds?.[op.kind]);
