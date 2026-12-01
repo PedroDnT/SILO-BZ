@@ -18,6 +18,7 @@ The view's ``sections`` and ``gaps`` come from ``src/portfolio/sections.py``, wh
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from src.portfolio.report import labels as reader_text
@@ -72,6 +73,22 @@ def _prov(*sources_lists: Any) -> list[str]:
                 if pid not in out:
                     out.append(pid)
     return out
+
+
+def _line_ids(nos: Any) -> list[str]:
+    return [f"L{n}" for n in nos or []]
+
+
+def _pick(src: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
+    return {k: src.get(k) for k in keys}
+
+
+def _opt_reason(code: Any) -> str | None:
+    return reason_text(code) if code else None
+
+
+def _section_reason(section: dict[str, Any]) -> str | None:
+    return _codes_text(section.get("reason_codes")) if section.get("status") in ("partial", "unknown") else None
 
 
 def _asset_type(pos: dict, ident: dict) -> str:
@@ -177,6 +194,20 @@ def _badges(pos: dict, ident: dict) -> list[dict]:
     return [{"code": c, "label": BADGE_LABEL[c]} for c in codes]
 
 
+_CREDIT_COPY = (
+    "input_code", "code", "matched", "cnpj_securit", "numero_serie", "classe", "n_series",
+    "situacao", "n_fundos", "price_gap_pct", "price_gap_abs_pct", "price_gap_label",
+)
+_LIQUIDITY_LINE_COPY = (
+    "tipo", "value_brl", "qt_dia_pagto_resgate", "tp_dia_pagto_resgate", "qt_dia_conversao_cota",
+    "qt_dia_resgate_cotas", "terms_source", "terms_dt_comptc", "estrategia_corretora", "vencimento",
+)
+_LIQUIDITY_COPY = (
+    "status", "basis", "days_note", "note", "evaluated", "above_d30_parts",
+    "above_d30_total_brl", "above_d30_total_pct",
+)
+
+
 def _credit_view(eng: dict) -> dict | None:
     """Engine 1.9: the CRA, CRI and debênture lines sent to the registry, with the statement's facts beside the
     registry's, copied (the price gap is the engine's ``price_gap_pct``). None for an older document."""
@@ -191,21 +222,14 @@ def _credit_view(eng: dict) -> dict | None:
         rows.append({
             "line_id": f"L{ln['line_no']}",
             "tipo": ln.get("tipo"),
-            "input_code": cm.get("input_code"),
-            "code": cm.get("code"),
-            "matched": cm.get("matched"),
+            **_pick(cm, _CREDIT_COPY),
             "status_label": "encontrado" if cm.get("matched") else "não encontrado no SILO",
             "not_found_reason": None if cm.get("matched") else reason_text(cm.get("reason_code")),
             "issuer_as_printed": st.get("issuer_as_printed"),
-            "cnpj_securit": cm.get("cnpj_securit"),
-            "numero_serie": cm.get("numero_serie"),
-            "classe": cm.get("classe"),
-            "n_series": cm.get("n_series"),
             "statement_vencimento": st.get("vencimento"),
             "registry_vencimento": cm.get("data_vencimento"),
             "statement_taxa": st.get("taxa_texto"),
             "registry_taxa": cm.get("taxa_juros"),
-            "situacao": cm.get("situacao"),
             "rating": cm.get("classificacao_risco_atual"),
             "registry_as_of": cm.get("data_referencia"),
             "statement_preco_brl": st.get("preco_brl"),
@@ -213,10 +237,6 @@ def _credit_view(eng: dict) -> dict | None:
             "fund_mark_brl": cm.get("preco_marcacao_fundos_brl"),
             "fund_mark_period": cm.get("cda_period"),
             "fund_mark_cda": {"month": cm.get("cda_period")},  # printed as the CDA's month (values.py: key "month")
-            "n_fundos": cm.get("n_fundos"),
-            "price_gap_pct": cm.get("price_gap_pct"),
-            "price_gap_abs_pct": cm.get("price_gap_abs_pct"),
-            "price_gap_label": cm.get("price_gap_label"),
             "value_brl": pos.get("valor_brl"),
             "weight_pct": pos.get("portfolio_pct"),
             "flags": [{"code": f.get("code"), "label": BADGE_LABEL.get(f.get("code"), reason_text(f.get("code")))}
@@ -239,31 +259,16 @@ def _liquidity_view(eng: dict) -> dict | None:
     lq = eng.get("liquidity")
     if not isinstance(lq, dict):
         return None
-    buckets = []
-    for b in lq.get("buckets") or []:
-        buckets.append({
+    buckets = [
+        {
             "bucket_id": b.get("bucket_id"), "bucket": b.get("bucket"), "value_brl": b.get("value_brl"),
-            "weight_pct": b.get("portfolio_pct"), "line_ids": [f"L{n}" for n in b.get("line_nos") or []],
-            "lines": [{"line_id": f"L{x['line_no']}", "tipo": x.get("tipo"), "value_brl": x.get("value_brl"),
-                       "qt_dia_pagto_resgate": x.get("qt_dia_pagto_resgate"), "tp_dia_pagto_resgate": x.get("tp_dia_pagto_resgate"),
-                       "qt_dia_conversao_cota": x.get("qt_dia_conversao_cota"), "qt_dia_resgate_cotas": x.get("qt_dia_resgate_cotas"),
-                       "terms_source": x.get("terms_source"), "terms_dt_comptc": x.get("terms_dt_comptc"),
-                       "estrategia_corretora": x.get("estrategia_corretora"), "vencimento": x.get("vencimento"),
-                       "provenance": _prov(x.get("sources"))}
+            "weight_pct": b.get("portfolio_pct"), "line_ids": _line_ids(b.get("line_nos")),
+            "lines": [{"line_id": f"L{x['line_no']}", **_pick(x, _LIQUIDITY_LINE_COPY), "provenance": _prov(x.get("sources"))}
                       for x in b.get("lines") or []],
-        })
-    return {
-        "status": lq.get("status"),
-        "reason": _codes_text(lq.get("reason_codes")) if lq.get("status") in ("partial", "unknown") else None,
-        "basis": lq.get("basis"),
-        "days_note": lq.get("days_note"),
-        "note": lq.get("note"),
-        "evaluated": lq.get("evaluated"),
-        "buckets": buckets,
-        "above_d30_parts": lq.get("above_d30_parts"),
-        "above_d30_total_brl": lq.get("above_d30_total_brl"),
-        "above_d30_total_pct": lq.get("above_d30_total_pct"),
-    }
+        }
+        for b in lq.get("buckets") or []
+    ]
+    return {**_pick(lq, _LIQUIDITY_COPY), "reason": _section_reason(lq), "buckets": buckets}
 
 
 def _fee_line_view(line_no: int, f: dict, names: dict[int, str]) -> dict:
@@ -417,7 +422,7 @@ def _fee_summary_view(sm: dict | None, totals: dict | None = None, portfolio_brl
                       ("coverage_range_portfolio_pct", "fund_value_with_fee_range_brl")):
         val = (totals or {}).get(base)
         out[key] = round(val / portfolio_brl * 100, 4) if val is not None and portfolio_brl else None
-    out["not_included"] = [{"id": x.get("id"), "text": x.get("text"), "line_ids": [f"L{n}" for n in x.get("line_nos") or []],
+    out["not_included"] = [{"id": x.get("id"), "text": x.get("text"), "line_ids": _line_ids(x.get("line_nos")),
                             "value_brl": x.get("value_brl")} for x in sm.get("not_included") or []]
     return out
 
@@ -622,6 +627,9 @@ def _lookthrough_tree(eng: dict, names: dict[int, str]) -> list[dict]:
     return funds[:TREE_FUNDS]
 
 
+_RISKS_COPY = ("status", "title", "note", "severity_rule", "thresholds", "counts")
+
+
 def _allocation_view(eng: dict) -> dict | None:
     """Engine 1.8: the portfolio by asset class (the statement's type of each line), copied."""
     a = eng.get("allocation")
@@ -631,7 +639,7 @@ def _allocation_view(eng: dict) -> dict | None:
         "status": a.get("status"),
         "basis": a.get("basis"),
         "buckets": [{"asset_class": c.get("asset_class"), "value_brl": c.get("value_brl"), "weight_pct": c.get("portfolio_pct"),
-                     "line_ids": [f"L{n}" for n in c.get("line_nos") or []]} for c in a.get("classes") or []],
+                     "line_ids": _line_ids(c.get("line_nos"))} for c in a.get("classes") or []],
     }
 
 
@@ -645,20 +653,12 @@ def _risks_view(eng: dict) -> dict | None:
     rows = []
     for row in r.get("rows") or []:
         out = {k: v for k, v in row.items() if k not in ("sources", "line_nos", "reason")}
-        out["line_ids"] = [f"L{n}" for n in row.get("line_nos") or []]
+        out["line_ids"] = _line_ids(row.get("line_nos"))
         # a not-evaluated or not-applicable row says why with the fixed text of its code, never free text
         out["reason"] = row.get("reason") if row.get("status") != "avaliado" else None
         out["provenance"] = _prov(row.get("sources"))
         rows.append(out)
-    return {
-        "status": r.get("status"),
-        "title": r.get("title"),
-        "note": r.get("note"),
-        "severity_rule": r.get("severity_rule"),
-        "thresholds": r.get("thresholds"),
-        "counts": r.get("counts"),
-        "rows": rows,
-    }
+    return {**_pick(r, _RISKS_COPY), "rows": rows}
 
 
 def _buckets(section: dict, rows_key: str, label_key: str, out_label: str, value_key: str = "value_brl") -> dict:
@@ -734,25 +734,19 @@ def _risk_view(eng: dict) -> dict:
     }
 
 
+_MOVEMENT_LINE_COPY = (
+    "cnpj", "fund_name", "month", "class", "subclass", "class_as_filed", "class_as_of",
+    "n_peers", "min_peers", "own_value_pct", "class_mean_pct", "class_sd_pct",
+    "z", "level", "level_label", "investigator_trigger",
+)
+_MOVEMENT_COPY = ("status", "month", "definition", "class_note", "levels_note", "note", "thresholds", "counts")
+_MOVEMENT_NOT_EVAL_KEYS = ("line_id", "cnpj", "fund_name", "month", "class_as_filed", "n_peers", "min_peers", "reason", "provenance")
+
+
 def _movement_line_view(ln: dict) -> dict:
     return {
         "line_id": f"L{ln['line_no']}",
-        "cnpj": ln.get("cnpj"),
-        "fund_name": ln.get("fund_name"),
-        "month": ln.get("month"),
-        "class": ln.get("class"),
-        "subclass": ln.get("subclass"),
-        "class_as_filed": ln.get("class_as_filed"),
-        "class_as_of": ln.get("class_as_of"),
-        "n_peers": ln.get("n_peers"),
-        "min_peers": ln.get("min_peers"),
-        "own_value_pct": ln.get("own_value_pct"),
-        "class_mean_pct": ln.get("class_mean_pct"),
-        "class_sd_pct": ln.get("class_sd_pct"),
-        "z": ln.get("z"),
-        "level": ln.get("level"),
-        "level_label": ln.get("level_label"),
-        "investigator_trigger": ln.get("investigator_trigger"),
+        **_pick(ln, _MOVEMENT_LINE_COPY),
         # a reason SILO returned with the class comparison is data; a failure is a code's fixed text (engine 1.7)
         "reason": reason_text(ln.get("reason_code")) if ln.get("reason_code") else ln.get("reason"),
         "provenance": _prov(ln.get("sources")),
@@ -768,29 +762,36 @@ def _movement_view(eng: dict) -> dict | None:
         return None
     by_line = [_movement_line_view(ln) for ln in mv.get("lines") or []]
     return {
-        "status": mv.get("status"),
-        "reason": _codes_text(mv.get("reason_codes")) if mv.get("status") in ("partial", "unknown") else None,
-        "month": mv.get("month"),
-        "definition": mv.get("definition"),
-        "class_note": mv.get("class_note"),
-        "levels_note": mv.get("levels_note"),
-        "note": mv.get("note"),
+        **_pick(mv, _MOVEMENT_COPY),
+        "reason": _section_reason(mv),
         "min_peers": (mv.get("thresholds") or {}).get("min_peers"),
-        "thresholds": mv.get("thresholds"),
-        "counts": mv.get("counts"),
         "n_not_fund_lines": len(mv.get("not_applicable_lines") or []),
         "by_line": by_line,
         "table": [x for x in by_line if x["level"] in ("atencao", "forte")],
         "strong": [x for x in by_line if x["level"] == "forte"],
-        "not_evaluated": [
-            {k: x[k] for k in ("line_id", "cnpj", "fund_name", "month", "class_as_filed", "n_peers", "min_peers", "reason", "provenance")}
-            for x in by_line
-            if x["level"] == "nao_avaliado"
-        ],
+        "not_evaluated": [_pick(x, _MOVEMENT_NOT_EVAL_KEYS) for x in by_line if x["level"] == "nao_avaliado"],
     }
 
 
 RETURN_WINDOW_DROP = ("sources", "reason", "cdi_reason_code", "fee_reason_code", "null_reasons")
+EQUIVALENT_WINDOW_DROP = ("sources", "class_source_reason", "etf_reason", "class_reason")
+_CONTRACTED_COPY = ("label", "taxa_texto", "rate", "data_inicial", "data_inicial_source", "vencimento", "status", "reason_code")
+_RETURN_FEE_COPY = ("status", "reason_code", "rate_pct_year", "kind", "fee_status", "origin", "as_of")
+_RETURN_LINE_COPY = ("tipo", "cnpj", "ticker", "name", "basis", "without_distributions", "status", "reason_code", "performance_fee_filed", "credit_code")
+_RETURN_TOP_COPY = (
+    "status", "position_date", "end_month", "definition", "gross_note", "sharpe_drag_note", "drawdown_note",
+    "performance_note", "note", "pct_of_cdi_note", "pct_of_cdi_credit_note", "contracted_note",
+    "n_lines", "n_evaluated", "n_not_evaluated",
+)
+_RETURN_CDI_COPY = ("series", "sgs_code", "unit", "convention", "n_rates", "first_date", "last_date", "status", "reason_code")
+_RETURN_WIN_META = ("id", "months", "base_month", "end_month", "annualized", "fee_share_of_annual", "volatility_note", "note")
+_RETURN_COV_COPY = (
+    "evaluated_value_brl", "coverage_portfolio_value_pct", "n_evaluated",
+    "contracted_value_brl", "contracted_coverage_portfolio_value_pct", "n_contracted",
+)
+_CONTRIB_WIN_COPY = ("status", "reason_code", "covered_return_pct", "coverage_portfolio_value_pct", "start_value_brl", "end_value_brl", "n_lines")
+_CONTRIB_LINE_COPY = ("net_return_pct", "start_value_brl", "start_weight_pct", "contribution_pp")
+_BENCHMARK_COPY = ("cdi_like", "reason_code", "extrato", "extrato_as_of", "lamina", "lamina_n", "lamina_as_of")
 
 
 def _contracted_view(c: dict | None, order: list) -> dict | None:
@@ -802,15 +803,16 @@ def _contracted_view(c: dict | None, order: list) -> dict | None:
         w = (c.get("windows") or {}).get(wid) or {"status": "nao_avaliado", "reason_code": None}
         out = {k: v for k, v in w.items() if k != "sources"}
         out.update(id=wid, reason=reason_text(w.get("reason_code")) if w.get("status") != "avaliado" else None,
-                   pct_of_cdi_reason=reason_text(w.get("pct_of_cdi_reason_code")) if w.get("pct_of_cdi_reason_code") else None,
+                   pct_of_cdi_reason=_opt_reason(w.get("pct_of_cdi_reason_code")),
                    provenance=_prov(w.get("sources")))
         wins.append(out)
-    return {"label": c.get("label"), "taxa_texto": c.get("taxa_texto"), "rate": c.get("rate"),
-            "data_inicial": c.get("data_inicial"), "data_inicial_source": c.get("data_inicial_source"),
-            "vencimento": c.get("vencimento"), "status": c.get("status"), "reason_code": c.get("reason_code"),
-            "reason": reason_text(c.get("reason_code")) if c.get("reason_code") else None,
-            "notes": list(c.get("notes") or []), "windows": wins, "provenance": _prov(c.get("sources"))}
-EQUIVALENT_WINDOW_DROP = ("sources", "class_source_reason", "etf_reason", "class_reason")
+    return {
+        **_pick(c, _CONTRACTED_COPY),
+        "reason": _opt_reason(c.get("reason_code")),
+        "notes": list(c.get("notes") or []),
+        "windows": wins,
+        "provenance": _prov(c.get("sources")),
+    }
 
 
 def _returns_view(eng: dict) -> dict | None:
@@ -839,31 +841,23 @@ def _returns_view(eng: dict) -> dict | None:
             out.update(
                 id=wid,
                 reason=reason_text(w.get("reason_code")) if w.get("reason_code") or w.get("status") != "avaliado" else None,
-                cdi_reason=reason_text(w.get("cdi_reason_code")) if w.get("cdi_reason_code") else None,
-                fee_reason=reason_text(w.get("fee_reason_code")) if w.get("fee_reason_code") else None,
+                cdi_reason=_opt_reason(w.get("cdi_reason_code")),
+                fee_reason=_opt_reason(w.get("fee_reason_code")),
                 # engine 1.13: why there is no "% do CDI" (only the difference in p.p. is shown)
-                pct_of_cdi_reason=(reason_text(w.get("pct_of_cdi_reason_code"))
-                                   if w.get("pct_of_cdi_reason_code") else None),
+                pct_of_cdi_reason=_opt_reason(w.get("pct_of_cdi_reason_code")),
                 provenance=_prov(w.get("sources")),
             )
             wins.append(out)
         lines.append({
-            "line_id": f"L{ln['line_no']}", "instrument": ln.get("linha_extrato"), "tipo": ln.get("tipo"),
-            "cnpj": ln.get("cnpj"), "ticker": ln.get("ticker"), "name": ln.get("name"), "value_brl": ln.get("valor_brl"),
-            "basis": ln.get("basis"), "basis_label": reader_text.RETURN_BASIS.get(ln.get("basis")),
+            "line_id": f"L{ln['line_no']}", "instrument": ln.get("linha_extrato"), "value_brl": ln.get("valor_brl"),
+            **_pick(ln, _RETURN_LINE_COPY),
+            "basis_label": reader_text.RETURN_BASIS.get(ln.get("basis")),
             "method_label": reader_text.RETURN_METHOD.get(ln.get("basis")),
-            "without_distributions": ln.get("without_distributions"),
-            "status": ln.get("status"), "status_label": reader_text.RETURN_STATUS.get(ln.get("status")),
-            "reason_code": ln.get("reason_code"),
-            "reason": reason_text(ln.get("reason_code")) if ln.get("reason_code") else None,
-            "fee": {"status": fee.get("status"), "reason_code": fee.get("reason_code"),
-                    "reason": reason_text(fee.get("reason_code")) if fee.get("reason_code") else None,
-                    "rate_pct_year": fee.get("rate_pct_year"), "kind": fee.get("kind"), "fee_status": fee.get("fee_status"),
-                    "origin": fee.get("origin"), "as_of": fee.get("as_of")},
-            "performance_fee_filed": ln.get("performance_fee_filed"),
+            "status_label": reader_text.RETURN_STATUS.get(ln.get("status")),
+            "reason": _opt_reason(ln.get("reason_code")),
+            "fee": {**_pick(fee, _RETURN_FEE_COPY), "reason": _opt_reason(fee.get("reason_code"))},
             # engine 1.13: the filed benchmark as filed, and whether it is CDI-like (the reason is a fixed text)
             "benchmark": _benchmark_view(ln.get("benchmark")),
-            "credit_code": ln.get("credit_code"),  # schema 2.1: the CETIP code of a CRA / CRI on the curve
             "contracted": _contracted_view(ln.get("contracted"), order),  # schema 2.1, method C: annex only
             "notes": list(ln.get("notes") or []),
             "windows": wins,
@@ -873,26 +867,11 @@ def _returns_view(eng: dict) -> dict | None:
     cdi = r.get("cdi") or {}
     cov = r.get("coverage") or {}
     return {
-        "status": r.get("status"),
-        "reason": _codes_text(r.get("reason_codes")) if r.get("status") in ("partial", "unknown") else None,
-        "position_date": r.get("position_date"), "end_month": r.get("end_month"),
-        "windows": [{k: w.get(k) for k in ("id", "months", "base_month", "end_month", "annualized", "fee_share_of_annual",
-                                           "volatility_note", "note")} for w in r.get("windows") or []],
-        "definition": r.get("definition"), "gross_note": r.get("gross_note"), "sharpe_drag_note": r.get("sharpe_drag_note"),
-        "drawdown_note": r.get("drawdown_note"), "performance_note": r.get("performance_note"), "note": r.get("note"),
-        "pct_of_cdi_note": r.get("pct_of_cdi_note"),
-        "pct_of_cdi_credit_note": r.get("pct_of_cdi_credit_note"),  # schema 2.1
-        "contracted_note": r.get("contracted_note"),  # schema 2.1
-        "cdi": {"series": cdi.get("series"), "sgs_code": cdi.get("sgs_code"), "unit": cdi.get("unit"),
-                "convention": cdi.get("convention"), "n_rates": cdi.get("n_rates"), "first_date": cdi.get("first_date"),
-                "last_date": cdi.get("last_date"), "status": cdi.get("status"), "reason_code": cdi.get("reason_code"),
-                "reason": reason_text(cdi.get("reason_code")) if cdi.get("reason_code") else None,
-                "provenance": _prov(cdi.get("sources"))},
-        "n_lines": r.get("n_lines"), "n_evaluated": r.get("n_evaluated"), "n_not_evaluated": r.get("n_not_evaluated"),
-        "coverage": [{"id": wid, **{k: (cov.get(wid) or {}).get(k) for k in ("evaluated_value_brl", "coverage_portfolio_value_pct",
-                                                                              "n_evaluated", "contracted_value_brl",
-                                                                              "contracted_coverage_portfolio_value_pct",
-                                                                              "n_contracted")}} for wid in order if wid in cov],
+        **_pick(r, _RETURN_TOP_COPY),
+        "reason": _section_reason(r),
+        "windows": [_pick(w, _RETURN_WIN_META) for w in r.get("windows") or []],
+        "cdi": {**_pick(cdi, _RETURN_CDI_COPY), "reason": _opt_reason(cdi.get("reason_code")), "provenance": _prov(cdi.get("sources"))},
+        "coverage": [{"id": wid, **_pick(cov.get(wid) or {}, _RETURN_COV_COPY)} for wid in order if wid in cov],
         "lines": lines,
         "contribution": _contribution_view(r.get("contribution"), order),
     }
@@ -909,15 +888,10 @@ def _contribution_view(c: dict | None, order: list) -> dict | None:
         if not isinstance(w, dict):
             continue
         wins.append({
-            "id": wid, "status": w.get("status"), "reason_code": w.get("reason_code"),
-            "reason": reason_text(w.get("reason_code")) if w.get("reason_code") else None,
-            "covered_return_pct": w.get("covered_return_pct"),
-            "coverage_portfolio_value_pct": w.get("coverage_portfolio_value_pct"),
-            "start_value_brl": w.get("start_value_brl"), "end_value_brl": w.get("end_value_brl"), "n_lines": w.get("n_lines"),
+            "id": wid, **_pick(w, _CONTRIB_WIN_COPY),
+            "reason": _opt_reason(w.get("reason_code")),
             "lines": [{"line_id": f"L{x['line_no']}", "instrument": x.get("linha_extrato"), "value_brl": x.get("valor_brl"),
-                       "net_return_pct": x.get("net_return_pct"), "start_value_brl": x.get("start_value_brl"),
-                       "start_weight_pct": x.get("start_weight_pct"), "contribution_pp": x.get("contribution_pp")}
-                      for x in w.get("lines") or []],
+                       **_pick(x, _CONTRIB_LINE_COPY)} for x in w.get("lines") or []],
         })
     return {"label": c.get("label"), "note": c.get("note"), "windows": wins}
 
@@ -925,11 +899,15 @@ def _contribution_view(c: dict | None, order: list) -> dict | None:
 def _benchmark_view(b: dict | None) -> dict | None:
     if not isinstance(b, dict):
         return None
-    return {"cdi_like": b.get("cdi_like"), "reason_code": b.get("reason_code"),
-            "reason": reason_text(b.get("reason_code")) if b.get("reason_code") else None,
-            "extrato": b.get("extrato"), "extrato_as_of": b.get("extrato_as_of"), "lamina": b.get("lamina"),
-            "lamina_n": b.get("lamina_n"), "lamina_as_of": b.get("lamina_as_of"),
-            "provenance": _prov(b.get("sources"))}
+    return {**_pick(b, _BENCHMARK_COPY), "reason": _opt_reason(b.get("reason_code")), "provenance": _prov(b.get("sources"))}
+
+
+_EQUIVALENT_LINE_COPY = ("fund_name", "cnpj", "classe_anbima", "fundo_cotas", "class_indices", "n_etfs", "status", "reason_code", "label")
+_EQUIVALENT_TOP_COPY = (
+    "status", "label", "as_of", "end_month", "choice_note", "class_note", "band_note",
+    "n_fund_lines", "n_found", "n_without", "found_value_brl", "coverage_portfolio_value_pct",
+)
+_EQUIVALENT_WIN_META = ("id", "months", "base_month", "end_month", "annualized")
 
 
 def _equivalents_view(eng: dict) -> dict | None:
@@ -946,40 +924,38 @@ def _equivalents_view(eng: dict) -> dict | None:
         etf_v = None
         if isinstance(etf, dict):
             etf_v = {k: v for k, v in etf.items() if k != "sources"}
-            etf_v.update(pl_label=reader_text.EQUIVALENT_PL, fee_label=reader_text.EQUIVALENT_FEE,
-                         basis_label=reader_text.RETURN_BASIS.get(etf.get("basis")))
-            etf_v["fee_reason"] = reason_text(etf.get("fee_reason_code")) if etf.get("fee_reason_code") else None
-            etf_v["provenance"] = _prov(etf.get("sources"))
+            etf_v.update(
+                pl_label=reader_text.EQUIVALENT_PL,
+                fee_label=reader_text.EQUIVALENT_FEE,
+                basis_label=reader_text.RETURN_BASIS.get(etf.get("basis")),
+                fee_reason=_opt_reason(etf.get("fee_reason_code")),
+                provenance=_prov(etf.get("sources")),
+            )
         wins = []
         for w in ln.get("windows") or []:
             out = {k: v for k, v in w.items() if k not in EQUIVALENT_WINDOW_DROP}
             out.update(
-                etf_band_label=reader_text.BANDS.get(w.get("etf_band")), fund_band_label=reader_text.BANDS.get(w.get("fund_band")),
-                etf_reason=reason_text(w.get("etf_reason_code")) if w.get("etf_reason_code") else None,
-                etf_series_reason=reason_text(w.get("etf_series_reason_code")) if w.get("etf_series_reason_code") else None,
-                fund_reason=reason_text(w.get("fund_reason_code")) if w.get("fund_reason_code") else None,
-                class_reason=reason_text(w.get("class_reason_code")) if w.get("class_reason_code") else None,
+                etf_band_label=reader_text.BANDS.get(w.get("etf_band")),
+                fund_band_label=reader_text.BANDS.get(w.get("fund_band")),
+                etf_reason=_opt_reason(w.get("etf_reason_code")),
+                etf_series_reason=_opt_reason(w.get("etf_series_reason_code")),
+                fund_reason=_opt_reason(w.get("fund_reason_code")),
+                class_reason=_opt_reason(w.get("class_reason_code")),
                 provenance=_prov(w.get("sources")),
             )
             wins.append(out)
         lines.append({
-            "line_id": f"L{ln['line_no']}", "instrument": ln.get("linha_extrato"), "fund_name": ln.get("fund_name"),
-            "cnpj": ln.get("cnpj"), "value_brl": ln.get("valor_brl"), "classe_anbima": ln.get("classe_anbima"),
-            "fundo_cotas": ln.get("fundo_cotas"), "class_indices": ln.get("class_indices"), "n_etfs": ln.get("n_etfs"),
-            "status": ln.get("status"), "reason_code": ln.get("reason_code"),
-            "reason": reason_text(ln.get("reason_code")) if ln.get("reason_code") else None,
-            "label": ln.get("label"), "etf": etf_v, "windows": wins,
+            "line_id": f"L{ln['line_no']}", "instrument": ln.get("linha_extrato"), "value_brl": ln.get("valor_brl"),
+            **_pick(ln, _EQUIVALENT_LINE_COPY),
+            "reason": _opt_reason(ln.get("reason_code")),
+            "etf": etf_v, "windows": wins,
             "provenance": _prov(ln.get("sources"), (etf or {}).get("sources"), *[w.get("sources") for w in ln.get("windows") or []]),
         })
     return {
-        "status": e.get("status"),
-        "reason": _codes_text(e.get("reason_codes")) if e.get("status") in ("partial", "unknown") else None,
-        "label": e.get("label"), "as_of": e.get("as_of"), "end_month": e.get("end_month"),
-        "windows": [{k: w.get(k) for k in ("id", "months", "base_month", "end_month", "annualized")} for w in e.get("windows") or []],
-        "choice_note": e.get("choice_note"), "class_note": e.get("class_note"), "band_note": e.get("band_note"),
+        **_pick(e, _EQUIVALENT_TOP_COPY),
+        "reason": _section_reason(e),
+        "windows": [_pick(w, _EQUIVALENT_WIN_META) for w in e.get("windows") or []],
         "pl_label": reader_text.EQUIVALENT_PL, "fee_label": reader_text.EQUIVALENT_FEE,
-        "n_fund_lines": e.get("n_fund_lines"), "n_found": e.get("n_found"), "n_without": e.get("n_without"),
-        "found_value_brl": e.get("found_value_brl"), "coverage_portfolio_value_pct": e.get("coverage_portfolio_value_pct"),
         "lines": lines,
     }
 
@@ -992,6 +968,11 @@ def _no_rule_source(x: Any) -> Any:
     if isinstance(x, list):
         return [_no_rule_source(v) for v in x]
     return x
+
+
+_TAX_TOP_COPY = ("status", "position_date", "note", "rules_note", "n_lines", "n_with_rule", "n_without_rule", "n_tax_estimated", "n_fee_estimated")
+_TAX_RULES_FILE_COPY = ("file", "instrument", "version", "valid_from", "valid_to", "in_force", "not_verified")
+_TAX_FLAG_COPY = ("id", "flagged", "rate_pct", "text", "article", "computed")
 
 
 def _tax_view(eng: dict) -> dict | None:
@@ -1015,10 +996,10 @@ def _tax_view(eng: dict) -> dict | None:
                      instrument_label=reader_text.tax_instrument_label(tax))
         for c in tax_v.get("candidates") or []:
             c["rate_today_text"] = reader_text.pct_text(c.get("rate_today_pct"))
-        tax_v["reason"] = reason_text(tax.get("reason_code")) if tax.get("reason_code") else None
+        tax_v["reason"] = _opt_reason(tax.get("reason_code"))
         tax_v["act"] = (tax.get("rule_source") or {}).get("act")
         tax_v["estimate"] = {**_no_rule_source({k: v for k, v in est.items() if k != "reason"}),
-                             "reason": reason_text(est.get("reason_code")) if est.get("reason_code") else None}
+                             "reason": _opt_reason(est.get("reason_code"))}
         lines.append({
             "line_id": f"L{ln['line_no']}", "instrument": ln.get("linha_extrato"), "tipo": ln.get("tipo"),
             "value_brl": ln.get("valor_brl"),
@@ -1030,27 +1011,22 @@ def _tax_view(eng: dict) -> dict | None:
                         if ln.get("pension") else None),
             "optimization": _no_rule_source(ln.get("optimization") or []),
             "iof": _no_rule_source(ln.get("iof")) if ln.get("iof") else None,
-            "a_conferir": [{k: a.get(k) for k in ("id", "text", "label", "decides_rate")} for a in ln.get("a_conferir") or []],
+            "a_conferir": [_pick(a, ("id", "text", "label", "decides_rate")) for a in ln.get("a_conferir") or []],
             "provenance": _prov(fee.get("sources"), est.get("sources")),
         })
     person = t.get("person") or {}
     labels = {k: v for k, v in (t.get("labels") or {}).items() if k != "date_missing"}  # a template with {lo}/{hi}
     return {
-        "status": t.get("status"),
-        "reason": _codes_text(t.get("reason_codes")) if t.get("status") in ("partial", "unknown") else None,
-        "position_date": t.get("position_date"), "note": t.get("note"), "labels": labels,
-        "rules_note": t.get("rules_note"),
-        "rules_files": [{k: f.get(k) for k in ("file", "instrument", "version", "valid_from", "valid_to", "in_force", "not_verified")}
-                        for f in t.get("rules_files") or []],
-        "not_covered": [{"tipo": x.get("tipo"), "text": x.get("text")} for x in t.get("not_covered") or []],
+        **_pick(t, _TAX_TOP_COPY),
+        "reason": _section_reason(t),
+        "labels": labels,
+        "rules_files": [_pick(f, _TAX_RULES_FILE_COPY) for f in t.get("rules_files") or []],
+        "not_covered": [_pick(x, ("tipo", "text")) for x in t.get("not_covered") or []],
         "person": {
-            "flags": [{**{k: f.get(k) for k in ("id", "flagged", "rate_pct", "text", "article", "computed")},
-                       "line_ids": [f"L{n}" for n in f.get("line_nos") or []]} for f in person.get("flags") or []],
+            "flags": [{**_pick(f, _TAX_FLAG_COPY), "line_ids": _line_ids(f.get("line_nos"))} for f in person.get("flags") or []],
             "minimum_tax": _no_rule_source(person.get("minimum_tax")) if person.get("minimum_tax") else None,
             "a_conferir": _no_rule_source(person.get("a_conferir") or []),
         },
-        "n_lines": t.get("n_lines"), "n_with_rule": t.get("n_with_rule"), "n_without_rule": t.get("n_without_rule"),
-        "n_tax_estimated": t.get("n_tax_estimated"), "n_fee_estimated": t.get("n_fee_estimated"),
         "lines": lines,
     }
 
@@ -1061,27 +1037,23 @@ def _concentration_view(eng: dict) -> dict | None:
     if not isinstance(c, dict):
         return None
     iss, lad, fgc = c.get("issuer") or {}, c.get("maturity_ladder") or {}, c.get("fgc") or {}
-
-    def ids(nos: list[int] | None) -> list[str]:
-        return [f"L{n}" for n in nos or []]
-
     return {
         "status": c.get("status"),
         "issuer": {
             "status": iss.get("status"), "label": iss.get("label"), "basis": iss.get("basis"),
             "direct_credit_value_brl": iss.get("direct_credit_value_brl"),
             "direct_credit_weight_pct": iss.get("direct_credit_portfolio_pct"),
-            "groups": [{"issuer": g.get("issuer_as_printed"), "line_ids": ids(g.get("line_nos")), "tipos": g.get("tipos"),
+            "groups": [{"issuer": g.get("issuer_as_printed"), "line_ids": _line_ids(g.get("line_nos")), "tipos": g.get("tipos"),
                         "value_brl": g.get("value_brl"), "weight_pct": g.get("portfolio_pct"),
                         "share_of_direct_credit_pct": g.get("direct_credit_pct")} for g in iss.get("groups") or []],
-            "not_printed_line_ids": ids(iss.get("not_printed_line_nos")),
+            "not_printed_line_ids": _line_ids(iss.get("not_printed_line_nos")),
         },
         "maturity_ladder": {
             "status": lad.get("status"), "basis": lad.get("basis"),
             "buckets": [{"bucket": b.get("bucket"), "value_brl": b.get("value_brl"), "weight_pct": b.get("portfolio_pct"),
-                         "line_ids": ids(b.get("line_nos"))} for b in lad.get("buckets") or []],
+                         "line_ids": _line_ids(b.get("line_nos"))} for b in lad.get("buckets") or []],
             "by_year": [{"year": y.get("year"), "value_brl": y.get("value_brl"), "weight_pct": y.get("portfolio_pct"),
-                         "line_ids": ids(y.get("line_nos"))} for y in lad.get("by_year") or []],
+                         "line_ids": _line_ids(y.get("line_nos"))} for y in lad.get("by_year") or []],
             "no_maturity": {"bucket": (lad.get("no_maturity") or {}).get("bucket"),
                             "value_brl": (lad.get("no_maturity") or {}).get("value_brl"),
                             "weight_pct": (lad.get("no_maturity") or {}).get("portfolio_pct")},
@@ -1089,7 +1061,7 @@ def _concentration_view(eng: dict) -> dict | None:
         "fgc": {
             "status": fgc.get("status"), "label": fgc.get("label"), "rule": fgc.get("rule"), "scope_note": fgc.get("scope_note"),
             "limit_brl": fgc.get("limit_brl"), "n_above_limit": fgc.get("n_above_limit"),
-            "issuers": [{"issuer": g.get("issuer_as_printed"), "line_ids": ids(g.get("line_nos")), "tipos": g.get("tipos"),
+            "issuers": [{"issuer": g.get("issuer_as_printed"), "line_ids": _line_ids(g.get("line_nos")), "tipos": g.get("tipos"),
                          "eligible_value_brl": g.get("eligible_value_brl"), "above_limit": g.get("above_limit"),
                          "excess_brl": g.get("excess_brl")} for g in fgc.get("issuers") or []],
         },
@@ -1101,17 +1073,17 @@ def _concentration_view(eng: dict) -> dict | None:
 
 def _manager_view(m: dict) -> dict:
     """Engine 1.9: the fund value by manager (``gestor_id``, the filed value), copied; 1.8 had only a status."""
-    out = {"status": m.get("status"), "reason": reason_text(m.get("reason_code")) if m.get("reason_code") else None}
+    out = {"status": m.get("status"), "reason": _opt_reason(m.get("reason_code"))}
     if "groups" not in m:
         out["reason"] = reason_text(m.get("reason_code"))
         return out
     out.update({
         "label": m.get("label"), "basis": m.get("basis"),
         "fund_value_brl": m.get("fund_value_brl"), "fund_value_weight_pct": m.get("fund_value_portfolio_pct"),
-        "groups": [{"gestor_id": g.get("gestor_id"), "gestor_name": g.get("gestor_name"), "line_ids": [f"L{n}" for n in g.get("line_nos") or []],
+        "groups": [{"gestor_id": g.get("gestor_id"), "gestor_name": g.get("gestor_name"), "line_ids": _line_ids(g.get("line_nos")),
                     "value_brl": g.get("value_brl"), "weight_pct": g.get("portfolio_pct"), "share_of_funds_pct": g.get("fund_value_pct"),
                     "provenance": _prov(g.get("sources"))} for g in m.get("groups") or []],
-        "without_gestor_line_ids": [f"L{n}" for n in m.get("without_gestor_line_nos") or []],
+        "without_gestor_line_ids": _line_ids(m.get("without_gestor_line_nos")),
         "without_gestor_value_brl": m.get("without_gestor_value_brl"),
     })
     return out
@@ -1166,8 +1138,22 @@ def is_engine_output(doc: dict) -> bool:
     return str(doc.get("schema_version", "")).startswith(("1.", "2.")) and "statement" in doc and "identification" in doc
 
 
+# Optional sections attached to the view when present in the engine document (declared in view order).
+_OPTIONAL_SECTIONS: tuple[tuple[str, Callable[[dict[str, Any]], Any]], ...] = (
+    ("movement", _movement_view),
+    ("concentration", _concentration_view),
+    ("allocation", _allocation_view),
+    ("risks", _risks_view),
+    ("credit", _credit_view),
+    ("liquidity", _liquidity_view),
+    ("returns", _returns_view),
+    ("tax", _tax_view),
+    ("equivalents", _equivalents_view),
+)
+
+
 def to_view(eng: dict) -> dict:
-    """The report's view of an engine document (schema 1.x)."""
+    """The report's view of an engine document (schema 1.x or 2.x)."""
     positions = eng["statement"]["positions"]
     idents = {ln["line_no"]: ln for ln in eng["identification"]["lines"]}
     lines = [_line_view(p, idents.get(p["line_no"]) or {}) for p in positions]
@@ -1202,33 +1188,10 @@ def to_view(eng: dict) -> dict:
         "provenance": provenance,
         "data_dates": data_dates,
     }
-    movement = _movement_view(eng)
-    if movement is not None:
-        view["movement"] = movement
-    concentration = _concentration_view(eng)
-    if concentration is not None:
-        view["concentration"] = concentration
-    allocation = _allocation_view(eng)
-    if allocation is not None:
-        view["allocation"] = allocation
-    risks = _risks_view(eng)
-    if risks is not None:
-        view["risks"] = risks
-    credit = _credit_view(eng)
-    if credit is not None:
-        view["credit"] = credit
-    liquidity = _liquidity_view(eng)
-    if liquidity is not None:
-        view["liquidity"] = liquidity
-    returns = _returns_view(eng)
-    if returns is not None:
-        view["returns"] = returns
-    tax = _tax_view(eng)
-    if tax is not None:
-        view["tax"] = tax
-    equivalents = _equivalents_view(eng)
-    if equivalents is not None:
-        view["equivalents"] = equivalents
+    for key, builder in _OPTIONAL_SECTIONS:
+        adapted = builder(eng)
+        if adapted is not None:
+            view[key] = adapted
     if "client_fit" in eng:
         view["client_fit"] = eng["client_fit"]
     view["gaps"] = report_gaps(eng, view)
