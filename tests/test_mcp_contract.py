@@ -155,7 +155,12 @@ def test_view_schemas_expose_filters_not_query_language():
 
 
 def test_function_is_read_only_and_holds_no_secret():
-    src = "\n".join(p.read_text(encoding="utf-8") for p in FN_DIR.glob("*.ts") if not p.name.endswith("_test.ts"))
+    shared_dir = ROOT / "supabase" / "functions" / "_shared"
+    src = "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in (*FN_DIR.glob("*.ts"), *shared_dir.glob("*.ts"))
+        if not p.name.endswith("_test.ts")
+    )
     # Only POST /rpc and GET views are ever issued.
     methods = set(re.findall(r'method: "([A-Z]+)"', src))
     assert methods <= {"GET", "POST"}, methods

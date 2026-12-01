@@ -14,7 +14,7 @@ import os
 import warnings
 from datetime import date
 from importlib import resources
-from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
 import httpx
 
@@ -524,6 +524,32 @@ class SiloClient:
             p_entity_type=entity_type,
         )
 
+    def _iter_after_pages(
+        self,
+        fn: str,
+        body: Dict[str, Any],
+        cursor: Union[str, Callable[[Dict[str, Any]], str]],
+    ) -> Iterator[List[Dict[str, Any]]]:
+        """Walk every page of a `p_after`-paginated RPC, yielding each raw page."""
+        key_fn = cursor if callable(cursor) else (lambda row: str(row[cursor]))
+        after = ""
+        while True:
+            rows = self._rpc(fn, {**body, "p_after": after}, page=True)
+            yield rows
+            if len(rows) < SERVER_ROW_CAP:
+                return
+            after = key_fn(rows[-1])
+
+    def _iter_after(
+        self,
+        fn: str,
+        body: Dict[str, Any],
+        cursor: Union[str, Callable[[Dict[str, Any]], str]],
+    ) -> Iterator[Dict[str, Any]]:
+        """Walk every row of a `p_after`-paginated RPC."""
+        for rows in self._iter_after_pages(fn, body, cursor):
+            yield from rows
+
     def _quote_pages(
         self, ticker: str, start: Datish, end: Datish, board: Optional[str],
         fields: List[str],
@@ -539,9 +565,7 @@ class SiloClient:
         body = {"p_ticker": ticker, "p_from": _iso(start), "p_to": _iso(end),
                 "p_board": board, "p_fields": ask}
         keep_rev = "data_revision" in wanted
-        after = ""
-        while True:
-            rows = self._rpc("quote_history", {**body, "p_after": after}, page=True)
+        for rows in self._iter_after_pages("quote_history", body, "trade_date"):
             revs = {row.get("data_revision") for row in rows}
             if len(revs) > 1:
                 raise SiloRevisionChanged(sorted(map(str, revs)), f"{self._rest}/rpc/quote_history")
@@ -549,9 +573,6 @@ class SiloClient:
             if not keep_rev:
                 rows = [{k: v for k, v in row.items() if k != "data_revision"} for row in rows]
             yield rows, rev
-            if len(rows) < SERVER_ROW_CAP:
-                return
-            after = str(rows[-1]["trade_date"])
 
     def iter_quote_history(
         self, ticker: str, start: Datish = None, end: Datish = None,
@@ -731,14 +752,7 @@ class SiloClient:
         oldest first; IBOV from 1968 is 15 pages.
         """
         body = {"p_index": index, "p_from": _iso(start), "p_to": _iso(end)}
-        after = ""
-        while True:
-            rows = self._rpc("index_history", {**body, "p_after": after}, page=True)
-            for row in rows:
-                yield row
-            if len(rows) < SERVER_ROW_CAP:
-                return
-            after = str(rows[-1]["trade_date"])
+        yield from self._iter_after("index_history", body, "trade_date")
 
     def index_history_all(
         self, index: str, start: Datish = None, end: Datish = None,
@@ -783,14 +797,7 @@ class SiloClient:
         oldest first.
         """
         body = {"p_ticker": ticker, "p_from": _iso(start), "p_to": _iso(end)}
-        after = ""
-        while True:
-            rows = self._rpc("trade_consolidated_history", {**body, "p_after": after}, page=True)
-            for row in rows:
-                yield row
-            if len(rows) < SERVER_ROW_CAP:
-                return
-            after = str(rows[-1]["trade_date"])
+        yield from self._iter_after("trade_consolidated_history", body, "trade_date")
 
     def trade_consolidated_history_all(
         self, ticker: str, start: Datish = None, end: Datish = None,
@@ -819,14 +826,7 @@ class SiloClient:
             )
         body = {"p_cnpj": cnpj, "p_from": _iso(start), "p_to": _iso(end),
                 "p_entity_type": entity_type}
-        after = ""
-        while True:
-            rows = self._rpc("fund_nav", {**body, "p_after": after}, page=True)
-            for row in rows:
-                yield row
-            if len(rows) < SERVER_ROW_CAP:
-                return
-            after = str(rows[-1]["period"])
+        yield from self._iter_after("fund_nav", body, "period")
 
     def fund_nav_all(
         self, cnpj: str, entity_type: str, start: Datish = None,
@@ -2037,15 +2037,11 @@ class SiloClient:
         """
         body = self._panel_body(ids, metrics, start, end, freq, entity_type,
                                 min_nav, min_months)
-        after = ""
-        while True:
-            rows = self._rpc("panel", {**body, "p_after": after}, page=True)
-            for row in rows:
-                yield row
-            if len(rows) < SERVER_ROW_CAP:
-                return
-            last = rows[-1]
-            after = f"{last['date']}|{last['id']}|{last['metric']}|{last.get('asset_class') or ''}"
+        yield from self._iter_after(
+            "panel",
+            body,
+            lambda last: f"{last['date']}|{last['id']}|{last['metric']}|{last.get('asset_class') or ''}",
+        )
 
     def panel_all(
         self,

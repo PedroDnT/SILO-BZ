@@ -37,7 +37,13 @@ from src import cnpj as cnpj_text
 from src.fetchers import conditional
 from src.fetchers.cvm_fetcher import CVMFetcher
 from src.store.pg_client import get_pg_client, upsert_rows
-from src.pipeline.ingest_log import describe, finish as _finish_row, lineage
+from src.pipeline.ingest_log import (
+    PartialIngestError,
+    describe,
+    lineage,
+    start as _start_row,
+    update_finish as _update_finish_row,
+)
 from src.pipeline import daily_window
 
 # Per-entity ingest modules (parsing logic lives there)
@@ -287,7 +293,7 @@ class CVMSliceError(RuntimeError):
         super().__init__(f"CVM slice failed: {first}{more}")
 
 
-class PartialSliceError(RuntimeError):
+class PartialSliceError(PartialIngestError):
     """Part of a slice failed after other parts had already upserted rows.
 
     Raised from inside an ``_audited`` work coroutine. ``_audited`` logs the
@@ -295,9 +301,8 @@ class PartialSliceError(RuntimeError):
     rows_upserted: the rows that landed stay, and the audit row says so (#1105).
     """
 
-    def __init__(self, message: str, rows: int) -> None:
-        self.rows = rows
-        super().__init__(message)
+    def __init__(self, message: str, rows: int = 0) -> None:
+        super().__init__(message, rows=rows)
 
 
 class CVMRunFailed(RuntimeError):
@@ -765,18 +770,10 @@ class CVMIngestor:
         # fails while the audit table is unreachable is still nameable.
         self._slice_of_run[run_id] = (entity, doc_type, year, month)
         try:
-            upsert_rows(self._supabase, "cvm_ingest_log", [{
-                "run_id":       run_id,
-                "entity":       entity,
-                "doc_type":     doc_type,
-                "period_year":  year,
-                "period_month": month,
-                "status":       "running",
-                "started_at":   datetime.now(timezone.utc).isoformat(),
-                # Which code produced this slice (migration 44): the same
-                # lineage() every other audit writer stamps, never invented.
-                **lineage(),
-            }])
+            _start_row(
+                self._supabase, run_id, entity, doc_type,
+                period_year=year, period_month=month, upsert=upsert_rows,
+            )
         except Exception as e:
             logger.warning("ingest_log start failed: %s", _describe(e))
 
@@ -828,73 +825,20 @@ class CVMIngestor:
         error: Optional[str],
         deleted: Optional[int],
     ) -> None:
-        # The shared connection may have idled out during a long fetch (CVM
-        # hangs of 15+ min killed it in the 2026-06-10 backfill, leaving every
-        # slice stuck 'running'). Reconnect once and retry so the audit log
-        # reflects what actually happened; still best-effort after that.
-        lin = lineage()
-        for attempt in (1, 2):
-            try:
-                deleted_set = "" if deleted is None else ", rows_deleted=%s"
-                deleted_arg = () if deleted is None else (deleted,)
-                with self._supabase.cursor() as cur:
-                    cur.execute(
-                        "UPDATE cvm_ingest_log SET rows_upserted=%s, status=%s,"
-                        " error_msg=%s, finished_at=%s, git_sha=%s, parser_version=%s"
-                        + deleted_set +
-                        " WHERE run_id=%s",
-                        (
-                            rows,
-                            status,
-                            error,
-                            datetime.now(timezone.utc).isoformat(),
-                            lin["git_sha"],
-                            lin["parser_version"],
-                            *deleted_arg,
-                            run_id,
-                        ),
-                    )
-                    landed = getattr(cur, "rowcount", None)
-                if landed == 0:
-                    self._finish_without_start_row(run_id, rows, status, error, deleted)
-                return
-            except Exception as e:
-                if attempt == 1:
-                    logger.warning(
-                        "ingest_log finish failed (%s) — reconnecting to retry", e
-                    )
-                    try:
-                        self._supabase.reconnect()
-                    except Exception as reconnect_exc:
-                        logger.warning(
-                            "ingest_log finish reconnect failed: %s", reconnect_exc
-                        )
-                        return
-                else:
-                    logger.warning("ingest_log finish failed after reconnect: %s", e)
-
-    def _finish_without_start_row(
-        self, run_id: str, rows: int, status: str, error: Optional[str],
-        deleted: Optional[int] = None,
-    ) -> None:
-        """Insert the terminal row when the UPDATE found no start row to finish.
-
-        The start write is best-effort (see _log_start), so after a failed one
-        the UPDATE above matches 0 rows and the slice would leave no audit row
-        at all (integrity rule 3). ingest_log.finish is an upsert for exactly
-        this case. The period key is passed: without it the row would carry a
-        NULL period that a later dated 'ok' never heals.
-        """
         slice_ = self._slice_of_run.get(run_id)
-        if slice_ is None:
-            logger.warning("ingest_log finish: no start row and no slice for run %s", run_id)
-            return
-        entity, doc_type, year, month = slice_
-        _finish_row(
-            self._supabase, run_id, entity, doc_type,
-            status=status, rows=rows, error=error,
-            period_year=year, period_month=month, upsert=upsert_rows,
+        entity, doc_type, year, month = slice_ if slice_ is not None else (None, None, None, None)
+        _update_finish_row(
+            self._supabase,
+            run_id,
+            status=status,
+            rows=rows,
+            error=error,
+            entity=entity,
+            doc_type=doc_type,
+            period_year=year,
+            period_month=month,
             rows_deleted=deleted,
+            upsert=upsert_rows,
         )
 
     async def _audited(
@@ -943,7 +887,7 @@ class CVMIngestor:
             logger.warning("ingest %s failed: %s", name, _describe(exc))
             # rows_deleted only for a slice that replaces rows; NULL otherwise.
             extra = {} if stats is None else {"deleted": stats.get("rows_deleted") or None}
-            landed = exc.rows if isinstance(exc, PartialSliceError) else 0
+            landed = exc.rows if isinstance(exc, PartialIngestError) else 0
             status = self._log_finish(run_id, landed, _describe(exc), **extra)
             if status == "error":
                 raise CVMSliceError([self.failures[-1]]) from exc

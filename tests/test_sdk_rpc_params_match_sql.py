@@ -53,6 +53,18 @@ def _sdk_calls() -> list[tuple[str, set[str], int]]:
             keys = {kw.arg for kw in node.keywords if kw.arg is not None}
             calls.append((node.args[0].value, keys, node.lineno))
             continue
+        if (isinstance(fn, ast.Attribute) and fn.attr in ("_iter_after", "_iter_after_pages")
+                and len(node.args) >= 2
+                and isinstance(node.args[0], ast.Constant)
+                and isinstance(node.args[0].value, str)):
+            keys = {"p_after"}
+            if isinstance(node.args[1], ast.Dict):
+                keys |= {
+                    k.value for k in node.args[1].keys
+                    if isinstance(k, ast.Constant) and isinstance(k.value, str)
+                }
+            calls.append((node.args[0].value, keys, node.lineno))
+            continue
         if not (isinstance(fn, ast.Attribute) and fn.attr == "_rpc"):
             continue
         if len(node.args) < 2:

@@ -20,6 +20,7 @@ from src.parsers.field_maps import cia_account as _account
 from src.parsers.field_maps import cia_filing as _filing
 from src.parsers.field_maps import cia_fca_valor_mobiliario as _ticker
 from src.parsers.field_maps import cia_fre_outro_valor_mobiliario as _fre_ovm
+from src.pipeline.mapped_ingest import ingest_mapped_rows
 from src.store.pg_client import upsert_rows
 
 logger = logging.getLogger(__name__)
@@ -132,42 +133,30 @@ def ingest_cia_event(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     Returns:
         number of rows upserted
     """
-    records: List[Dict[str, Any]] = []
-    unkeyable_rows = 0
+    def _log_drops(total: int, kept: int) -> None:
+        unkeyable_rows = total - kept
+        if unkeyable_rows:
+            logger.warning(
+                "cia_event: dropped %d of %d IPE source row(s) without a complete "
+                "natural key (cd_cvm, protocolo, versao); these filings remain "
+                "unkeyable",
+                unkeyable_rows,
+                total,
+            )
 
-    assert_map_matches(
-        raw_rows, _event.FIELD_MAP, dataset="cia/ipe",
-        required=("cd_cvm", "protocolo", "versao"),
-    )
-    for row in raw_rows:
-        typed, _residual = apply_map(row, _event.FIELD_MAP)
-
-        if not typed.get("cd_cvm"):
-            unkeyable_rows += 1
-            continue
-        if not typed.get("protocolo") or typed.get("versao") is None:
-            unkeyable_rows += 1
-            continue
-
-        records.append(typed)
-
-    if unkeyable_rows:
-        logger.warning(
-            "cia_event: dropped %d of %d IPE source row(s) without a complete "
-            "natural key (cd_cvm, protocolo, versao); these filings remain "
-            "unkeyable",
-            unkeyable_rows,
-            len(raw_rows),
-        )
-
-    if not records:
-        return 0
-
-    return upsert_rows(
+    return ingest_mapped_rows(
         conn,
-        _event.TABLE,
-        records,
-        conflict_columns=",".join(_event.CONFLICT),
+        raw_rows,
+        field_map=_event.FIELD_MAP,
+        table=_event.TABLE,
+        conflict=_event.CONFLICT,
+        dataset="cia/ipe",
+        required=("cd_cvm", "protocolo", "versao"),
+        keep_raw=False,
+        require_truthy=("cd_cvm", "protocolo"),
+        require_not_none=("versao",),
+        on_complete=_log_drops,
+        upsert=upsert_rows,
     )
 
 
@@ -189,32 +178,27 @@ def ingest_cia_ticker(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     Returns:
         number of rows upserted
     """
-    records: List[Dict[str, Any]] = []
-    assert_map_matches(
-        raw_rows, _ticker.FIELD_MAP, dataset="cia/fca_valor_mobiliario",
-        required=("cnpj_cia", "data_refer"),
-    )
-    for row in raw_rows:
-        typed, residual = apply_map(row, _ticker.FIELD_MAP)
-        if not typed.get("cnpj_cia") or typed.get("data_refer") is None:
-            continue
+    def _prepare(typed: Dict[str, Any], _residual: Dict[str, Any], _row: Dict[str, Any]) -> Dict[str, Any]:
         if typed.get("versao") is None:
             typed["versao"] = 1
         # Tickers are upper-case on the B3 tape; normalise the published code
         # the same way so vw_company_ticker joins b3_cotahist.codneg cleanly.
         if typed.get("codneg"):
             typed["codneg"] = typed["codneg"].strip().upper() or None
-        typed["raw"] = residual
-        records.append(typed)
+        return typed
 
-    if not records:
-        return 0
-
-    return upsert_rows(
+    return ingest_mapped_rows(
         conn,
-        _ticker.TABLE,
-        records,
-        conflict_columns=",".join(_ticker.CONFLICT),
+        raw_rows,
+        field_map=_ticker.FIELD_MAP,
+        table=_ticker.TABLE,
+        conflict=_ticker.CONFLICT,
+        dataset="cia/fca_valor_mobiliario",
+        required=("cnpj_cia", "data_refer"),
+        require_truthy=("cnpj_cia",),
+        require_not_none=("data_refer",),
+        transform=_prepare,
+        upsert=upsert_rows,
     )
 
 
@@ -287,29 +271,19 @@ def ingest_cia_filing(conn: Any, summary_rows: List[Dict[str, Any]], doc_type: s
     Returns:
         number of rows upserted
     """
-    records: List[Dict[str, Any]] = []
-
-    assert_map_matches(
-        summary_rows, _filing.FIELD_MAP, dataset=f"cia/{doc_type} summary",
-        required=("cd_cvm", "dt_refer"),
-    )
-    for row in summary_rows:
-        typed, _residual = apply_map(row, _filing.FIELD_MAP)
-        typed["doc_type"] = doc_type
-
-        if not typed.get("cd_cvm") or typed.get("dt_refer") is None:
-            continue
-
-        records.append(typed)
-
-    if not records:
-        return 0
-
-    return upsert_rows(
+    return ingest_mapped_rows(
         conn,
-        _filing.TABLE,
-        records,
-        conflict_columns=",".join(_filing.CONFLICT),
+        summary_rows,
+        field_map=_filing.FIELD_MAP,
+        table=_filing.TABLE,
+        conflict=_filing.CONFLICT,
+        dataset=f"cia/{doc_type} summary",
+        required=("cd_cvm", "dt_refer"),
+        keep_raw=False,
+        extra_fields={"doc_type": doc_type},
+        require_truthy=("cd_cvm",),
+        require_not_none=("dt_refer",),
+        upsert=upsert_rows,
     )
 
 
@@ -415,25 +389,32 @@ def _ingest_cia_counts(
     """
     from src.parsers.validation import validate_cnpj
 
-    assert_map_matches(raw_rows, fm.FIELD_MAP, dataset=dataset, required=("cnpj_cia", date_col))
-    records: List[Dict[str, Any]] = []
-    dropped = 0
-    for row in raw_rows:
-        typed, residual = apply_map(row, fm.FIELD_MAP)
+    def _prepare(typed: Dict[str, Any], _residual: Dict[str, Any], _row: Dict[str, Any]) -> Dict[str, Any] | None:
         cnpj = typed.get("cnpj_cia")
         counts = [v for k, v in typed.items() if k.startswith(("qt_", "n_acionistas_")) and v is not None]
         if not cnpj or not validate_cnpj(cnpj) or typed.get(date_col) is None or any(v < 0 for v in counts):
-            dropped += 1
-            continue
-        typed.update(extra or {})
-        typed["raw"] = residual
-        records.append(typed)
-    if dropped:
-        logger.warning("%s: dropped %d of %d rows (no valid CNPJ or date, or a negative count)",
-                       dataset, dropped, len(raw_rows))
-    if not records:
-        return 0
-    return upsert_rows(conn, fm.TABLE, records, conflict_columns=",".join(fm.CONFLICT))
+            return None
+        return typed
+
+    def _log_drops(total: int, kept: int) -> None:
+        dropped = total - kept
+        if dropped:
+            logger.warning("%s: dropped %d of %d rows (no valid CNPJ or date, or a negative count)",
+                           dataset, dropped, total)
+
+    return ingest_mapped_rows(
+        conn,
+        raw_rows,
+        field_map=fm.FIELD_MAP,
+        table=fm.TABLE,
+        conflict=fm.CONFLICT,
+        dataset=dataset,
+        required=("cnpj_cia", date_col),
+        extra_fields=extra,
+        transform=_prepare,
+        on_complete=_log_drops,
+        upsert=upsert_rows,
+    )
 
 
 def ingest_cia_share_count(conn: Any, raw_rows: List[Dict[str, Any]], doc_type: str) -> int:

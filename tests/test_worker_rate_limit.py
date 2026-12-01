@@ -24,7 +24,7 @@ LOADER = """
 import { existsSync } from "node:fs";
 export async function resolve(specifier, context, nextResolve) {
   if (specifier === "@cloudflare/containers") {
-    const source = "export class Container {} export class ContainerProxy {} export function getContainer() { return globalThis.testContainer; }";
+    const source = "export class Container {} export class ContainerProxy {} export function getContainer() { throw new Error('unexpected default getContainer'); }";
     return { url: "data:text/javascript," + encodeURIComponent(source), shortCircuit: true };
   }
   if (specifier.startsWith("./") && context.parentURL?.endsWith(".ts")) {
@@ -37,21 +37,26 @@ export async function resolve(specifier, context, nextResolve) {
 
 RUNNER = """
 import { timingSafeEqual } from "node:crypto";
-crypto.subtle.timingSafeEqual = (a, b) => timingSafeEqual(Buffer.from(a), Buffer.from(b));
-const x = await import(process.argv[2]);
+const { makeHandler } = await import(process.argv[2]);
 const [method, path, mode, token] = process.argv.slice(3);
 const keys = [];
 const limiter = mode === "missing" ? undefined : { async limit({ key }) { keys.push(key); return { success: mode !== "over" }; } };
 let started = 0;
-globalThis.testContainer = {
+const container = {
   async fetch() { started++; return new Response("ok", { status: 200, headers: { "content-type": "text/html" } }); },
   async stop() {}, async destroy() {}
 };
+const fetchHandler = makeHandler({
+  getContainer: () => container,
+  timingSafeEqual: (a, b) => timingSafeEqual(Buffer.from(a), Buffer.from(b)),
+});
 const headers = token === "-" ? {} : { "x-demo-token": token };
-const response = await x.default.fetch(new Request("https://worker.invalid" + path, { method, headers, body: method === "POST" ? "upload" : undefined }),
+const response = await fetchHandler(
+  new Request("https://worker.invalid" + path, { method, headers, body: method === "POST" ? "upload" : undefined }),
   { ENGINE: {}, TRACES: { async put() {}, async list() { return { objects: [] }; } }, DEMO_ACCESS_TOKEN: "%(token)s",
     DIAGNOSE_LIMITER: limiter, TRACES_LIMITER: limiter },
-  { waitUntil() {} });
+  { waitUntil() {} },
+);
 await response.text();
 process.stdout.write(JSON.stringify({ status: response.status, retryAfter: response.headers.get("retry-after"), keys, started }));
 """
@@ -115,8 +120,9 @@ def test_a_wrong_or_absent_token_is_401_and_spends_no_count(harness, method, pat
         assert out["status"] == 401 and out["keys"] == []
 
 
-def test_the_public_routes_are_not_limited(harness):
-    out = call(harness, "GET", "/health", "over")
+@pytest.mark.parametrize("path", ["/health", "/", "/traces"])
+def test_the_public_routes_are_not_limited(harness, path):
+    out = call(harness, "GET", path, "over")
     assert out["status"] == 200 and out["keys"] == []
 
 

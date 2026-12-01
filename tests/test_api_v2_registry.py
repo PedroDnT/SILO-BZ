@@ -234,8 +234,11 @@ def test_error_codes_are_the_ten():
 
 
 def test_function_is_read_only_and_holds_no_secret():
+    shared_dir = ROOT / "supabase" / "functions" / "_shared"
     src = "\n".join(
-        p.read_text(encoding="utf-8") for p in FN_DIR.rglob("*.ts") if not p.name.endswith("_test.ts")
+        p.read_text(encoding="utf-8")
+        for p in (*FN_DIR.rglob("*.ts"), *shared_dir.glob("*.ts"))
+        if not p.name.endswith("_test.ts")
     )
     methods = set(re.findall(r'method: "([A-Z]+)"', src))
     assert methods == {"POST", "GET"}, f"the gateway only calls POST /rpc/<fn> and GET /<view>: {methods}"

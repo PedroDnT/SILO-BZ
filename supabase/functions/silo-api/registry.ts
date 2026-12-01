@@ -15,6 +15,7 @@
 
 export type Visibility = "main" | "hidden";
 export type ParamType = "string" | "enum" | "date" | "list" | "integer" | "number";
+export type IdNormalizer = "cnpj" | "upper";
 
 export interface ParamSpec {
   name: string;
@@ -126,6 +127,8 @@ export interface BodySpec {
 
 export interface KindSpec extends Plan {
   doc: string;
+  /** Declarative id normalisation for this kind (overrides resource.id_normalizer). */
+  id_normalizer?: IdNormalizer;
   /** When `parameter` is empty, this plan runs instead (with no id, list what is held). */
   when_empty?: { parameter: string; plan: Plan; /** This value selects the fallback too (#1057: currency=all). */ value?: string };
 }
@@ -135,6 +138,8 @@ export interface ResourceSpec {
   status: "built" | "planned";
   summary: string;
   example: string;
+  /** Declarative id normalisation for every kind of this resource. */
+  id_normalizer?: IdNormalizer;
   /** Which of the shared parameters this resource takes. */
   shared?: string[];
   parameters?: ParamSpec[];
@@ -552,6 +557,7 @@ export const REGISTRY: Registry = {
       "status": "built",
       "summary": "What is this fund and how is it doing? Profile, NAV, holdings, debentures, FII properties.",
       "example": "/v2/funds?id=33000167000101&kind=nav",
+      "id_normalizer": "cnpj",
       "shared": ["id", "from", "to", "limit"],
       "window_months": 36,
       "notes": [
@@ -693,6 +699,7 @@ export const REGISTRY: Registry = {
       "status": "built",
       "summary": "What is inside this FIDC? Portfolio, tranches, aging, cedentes, sacados.",
       "example": "/v2/fidc?id=<cnpj>&kind=tranches",
+      "id_normalizer": "cnpj",
       "shared": ["id", "from", "to", "limit"],
       "window_months": 24,
       "notes": [
@@ -1129,6 +1136,7 @@ export const REGISTRY: Registry = {
       "status": "built",
       "summary": "Who is short, lending or flowing in? Short interest, lending trades and brokers, investor flow.",
       "example": "/v2/positioning?id=PETR4",
+      "id_normalizer": "upper",
       "shared": ["id", "from", "to", "limit"],
       "window_months": 3,
       "notes": [
@@ -1279,6 +1287,7 @@ export const REGISTRY: Registry = {
         },
         "fund": {
           "doc": "api.fund_documents: FNET documents, newest first, each version its own fnet_id. Refuses above 1000 rows: narrow from or pin category.",
+          "id_normalizer": "cnpj",
           "endpoint": "fund_documents",
           "paging": { "method": "date_window", "order": "desc" },
           "args": {
@@ -1293,6 +1302,7 @@ export const REGISTRY: Registry = {
         },
         "restatements": {
           "doc": "api.fund_restatements: one row per document with versao > 1, with the version it most plausibly replaced and whether SILO diffed the pair.",
+          "id_normalizer": "cnpj",
           "endpoint": "fund_restatements",
           "paging": { "method": "date_window", "order": "desc" },
           "args": {
@@ -1304,6 +1314,7 @@ export const REGISTRY: Registry = {
         },
         "restatement_diff": {
           "doc": "api.fund_restatement_diff: one row per field that changed between a restated document and its predecessor (the FIDC informe mensal for now).",
+          "id_normalizer": "cnpj",
           "endpoint": "fund_restatement_diff",
           "paging": { "method": "date_window", "order": "desc" },
           "args": {

@@ -103,23 +103,20 @@ def _id_mappings() -> dict[tuple[str, str], str]:
 
 
 def _cnpj_normalised() -> set[tuple[str, str]]:
-    """(resource, kind) pairs whose id the gateway runs through normalizeCnpjId (resources/*.ts)."""
+    """(resource, kind) pairs whose id the gateway runs through normalizeCnpjId (registry.ts id_normalizer)."""
     out: set[tuple[str, str]] = set()
-    kinds = {r["name"]: list(r.get("kinds") or {}) for r in _registry()["resources"]}
+    for r in _registry()["resources"]:
+        res_norm = r.get("id_normalizer")
+        for kind, spec in (r.get("kinds") or {}).items():
+            if (spec.get("id_normalizer") or res_norm) == "cnpj":
+                out.add((r["name"], kind))
     for path in (FN / "silo-api" / "resources").glob("*.ts"):
-        src = path.read_text(encoding="utf-8")
-        if "normalizeCnpjId(" not in src.replace("import { normalizeCnpjId", ""):
+        if path.name == "run.ts":
             continue
-        only = re.search(r"const FUND_KINDS = new Set\(\[(.*?)\]\);", src)
-        if only:
-            assert "FUND_KINDS.has(kind) ? normalizeCnpjId(" in src, path.name
-            names = re.findall(r'"([a-z_]+)"', only.group(1))
-        else:
-            assert re.search(r"\(kind, _plan, values\) => normalizeCnpjId\(", src), (
-                f"{path.name}: normalizeCnpjId applies in a way this test does not recognise; update the test"
-            )
-            names = kinds[path.stem]
-        out |= {(path.stem, k) for k in names}
+        src = path.read_text(encoding="utf-8")
+        assert "normalizeCnpjId(" not in src.replace("import { normalizeCnpjId", ""), (
+            f"{path.name}: declare id_normalizer in registry.ts instead of calling normalizeCnpjId directly"
+        )
     return out
 
 

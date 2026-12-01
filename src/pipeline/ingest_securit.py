@@ -12,11 +12,11 @@ import json
 import logging
 from typing import Any, Dict, List, Sequence, Tuple
 
-from src.parsers.mapping import apply_map, assert_map_matches
 from src.parsers.field_maps import securit_mensal as _mensal
 from src.parsers.field_maps import securit_serie as _serie
 from src.parsers.field_maps import securit_fluxo as _fluxo
 from src.parsers.field_maps import securit_dfin as _dfin
+from src.pipeline.mapped_ingest import ingest_mapped_rows
 from src.store.pg_client import upsert_rows
 
 logger = logging.getLogger(__name__)
@@ -93,27 +93,26 @@ def ingest_securit_mensal(
     Returns:
         number of rows upserted
     """
-    assert_map_matches(
-        raw_rows, _mensal.FIELD_MAP, dataset="securit/mensal",
-        required=("codigo_identificacao", "dt_emissao"),
-    )
-    pairs = []
-    for row in raw_rows:
-        typed, residual = apply_map(row, _mensal.FIELD_MAP)
-        typed["instrument_type"] = instrument_type
-        typed["period_year"] = year
-        typed["raw"] = residual
+    pairs: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
+
+    def _collect(typed: Dict[str, Any], _residual: Dict[str, Any], row: Dict[str, Any]) -> Dict[str, Any]:
         pairs.append((typed, row))
+        return typed
 
-    records = _number_occurrences(pairs, _mensal.GROUP, f"securit/{instrument_type} {year}")
-    if not records:
-        return 0
-
-    return upsert_rows(
+    return ingest_mapped_rows(
         conn,
-        _mensal.TABLE,
-        records,
-        conflict_columns=",".join(_mensal.CONFLICT),
+        raw_rows,
+        field_map=_mensal.FIELD_MAP,
+        table=_mensal.TABLE,
+        conflict=_mensal.CONFLICT,
+        dataset="securit/mensal",
+        required=("codigo_identificacao", "dt_emissao"),
+        extra_fields={"instrument_type": instrument_type, "period_year": year},
+        transform=_collect,
+        post_process=lambda _records: _number_occurrences(
+            pairs, _mensal.GROUP, f"securit/{instrument_type} {year}",
+        ),
+        upsert=upsert_rows,
     )
 
 
@@ -131,34 +130,30 @@ def ingest_securit_serie(
         number of rows upserted
     """
     instrument_type = _resolve_instrument_type(doc_type)
-    pairs = []
+    pairs: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
 
-    assert_map_matches(
-        raw_rows, _serie.FIELD_MAP, dataset="securit/serie",
-        required=("codigo_identificacao",),
-    )
-    for row in raw_rows:
-        typed, residual = apply_map(row, _serie.FIELD_MAP)
-        typed["instrument_type"] = instrument_type
-        typed["raw"] = residual
-
+    def _prepare(typed: Dict[str, Any], _residual: Dict[str, Any], row: Dict[str, Any]) -> Dict[str, Any]:
         # Ensure non-null key parts per CONFLICT
         if not typed.get("codigo_identificacao"):
             typed["codigo_identificacao"] = ""
-        if typed.get("data_referencia") is None:
-            continue  # date is required in conflict key
-
         pairs.append((typed, row))
+        return typed
 
-    records = _number_occurrences(pairs, _serie.GROUP, f"securit/{doc_type} {year}")
-    if not records:
-        return 0
-
-    return upsert_rows(
+    return ingest_mapped_rows(
         conn,
-        _serie.TABLE,
-        records,
-        conflict_columns=",".join(_serie.CONFLICT),
+        raw_rows,
+        field_map=_serie.FIELD_MAP,
+        table=_serie.TABLE,
+        conflict=_serie.CONFLICT,
+        dataset="securit/serie",
+        required=("codigo_identificacao",),
+        extra_fields={"instrument_type": instrument_type},
+        require_not_none=("data_referencia",),  # date is required in conflict key
+        transform=_prepare,
+        post_process=lambda _records: _number_occurrences(
+            pairs, _serie.GROUP, f"securit/{doc_type} {year}",
+        ),
+        upsert=upsert_rows,
     )
 
 
@@ -176,32 +171,24 @@ def ingest_securit_fluxo(
         number of rows upserted
     """
     instrument_type = _resolve_instrument_type(doc_type)
-    records: List[Dict[str, Any]] = []
 
-    assert_map_matches(
-        raw_rows, _fluxo.FIELD_MAP, dataset="securit/fluxo",
-        required=("codigo_identificacao",),
-    )
-    for row in raw_rows:
-        typed, residual = apply_map(row, _fluxo.FIELD_MAP)
-        typed["instrument_type"] = instrument_type
-        typed["raw"] = residual
-
+    def _prepare(typed: Dict[str, Any], _residual: Dict[str, Any], _row: Dict[str, Any]) -> Dict[str, Any]:
         if not typed.get("codigo_identificacao"):
             typed["codigo_identificacao"] = ""
-        if typed.get("data_referencia") is None:
-            continue
+        return typed
 
-        records.append(typed)
-
-    if not records:
-        return 0
-
-    return upsert_rows(
+    return ingest_mapped_rows(
         conn,
-        _fluxo.TABLE,
-        records,
-        conflict_columns=",".join(_fluxo.CONFLICT),
+        raw_rows,
+        field_map=_fluxo.FIELD_MAP,
+        table=_fluxo.TABLE,
+        conflict=_fluxo.CONFLICT,
+        dataset="securit/fluxo",
+        required=("codigo_identificacao",),
+        extra_fields={"instrument_type": instrument_type},
+        require_not_none=("data_referencia",),
+        transform=_prepare,
+        upsert=upsert_rows,
     )
 
 
@@ -218,25 +205,24 @@ def ingest_securit_dfin(
     Returns:
         number of rows upserted
     """
-    assert_map_matches(
-        raw_rows, _dfin.FIELD_MAP, dataset="securit/dfin",
-        required=("codigo_identificacao", "data_referencia"),
-    )
-    pairs = []
-    for row in raw_rows:
-        typed, residual = apply_map(row, _dfin.FIELD_MAP)
-        typed["instrument_type"] = instrument_type
-        typed["period_year"] = year
-        typed["raw"] = residual
+    pairs: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
+
+    def _collect(typed: Dict[str, Any], _residual: Dict[str, Any], row: Dict[str, Any]) -> Dict[str, Any]:
         pairs.append((typed, row))
+        return typed
 
-    records = _number_occurrences(pairs, _dfin.GROUP, f"securit/{instrument_type} {year}")
-    if not records:
-        return 0
-
-    return upsert_rows(
+    return ingest_mapped_rows(
         conn,
-        _dfin.TABLE,
-        records,
-        conflict_columns=",".join(_dfin.CONFLICT),
+        raw_rows,
+        field_map=_dfin.FIELD_MAP,
+        table=_dfin.TABLE,
+        conflict=_dfin.CONFLICT,
+        dataset="securit/dfin",
+        required=("codigo_identificacao", "data_referencia"),
+        extra_fields={"instrument_type": instrument_type, "period_year": year},
+        transform=_collect,
+        post_process=lambda _records: _number_occurrences(
+            pairs, _dfin.GROUP, f"securit/{instrument_type} {year}",
+        ),
+        upsert=upsert_rows,
     )
