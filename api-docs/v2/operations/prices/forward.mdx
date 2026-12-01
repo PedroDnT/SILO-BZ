@@ -21,25 +21,41 @@ Coverage varies by dataset and date. [Check current dataset coverage](/api-docs/
 
 import { OperationQuery } from "/snippets/operation-query.jsx";
 
-<OperationQuery operation={{"resource": "prices", "kind": "forward", "path": "/prices/forward", "method": "GET", "title": "Forward prices", "group": "Stock prices", "description": "One FORWARD-segment ticker; last_price is the close, ref_price is never a trade.", "parameters": [{"name": "freq", "target": "freq", "description": "Observation frequency.", "schema": {"type": "string", "enum": ["day", "month"], "default": "day"}, "required": false, "advanced": true}, {"name": "ticker", "target": "id", "description": "Trading symbol.", "schema": {"type": "string"}, "required": false, "advanced": false, "example": "PETR4"}, {"name": "from", "target": "from", "description": "Start date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "to", "target": "to", "description": "End date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}, {"name": "fields", "target": "fields", "description": "core returns essential columns; all includes every published column.", "schema": {"type": "string", "enum": ["core", "all"], "default": "core"}, "required": false, "advanced": true}], "body": []}} />
+<OperationQuery operation={{"resource": "prices", "kind": "forward", "path": "/prices/forward", "method": "GET", "title": "Forward prices", "group": "Stock prices", "description": "One FORWARD-segment ticker; last_price is the close, ref_price is never a trade.", "parameters": [{"name": "freq", "target": "freq", "description": "Observation frequency.", "schema": {"type": "string", "enum": ["day", "month"], "default": "day"}, "required": false, "advanced": true}, {"name": "ticker", "target": "id", "description": "Trading symbol.", "schema": {"type": "string"}, "required": false, "advanced": false, "example": "IMAB11"}, {"name": "from", "target": "from", "description": "Start date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "to", "target": "to", "description": "End date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}, {"name": "fields", "target": "fields", "description": "core returns essential columns; all includes every published column.", "schema": {"type": "string", "enum": ["core", "all"], "default": "core"}, "required": false, "advanced": true}], "body": []}} />
 
 [Request and response schema](/api-docs/v2/specs/prices-forward.json)
 
 ## Example
 
 ```bash
-curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/prices/forward?ticker=PETR4&limit=1' \
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/prices/forward?ticker=IMAB11&limit=1' \
   --header "Authorization: Bearer $SILO_TOKEN"
 ```
 
 ## Example response
 
-Error response (HTTP 400) from a Pro request on 2026-11-13. This excerpt omits fields and pagination links.
+Successful response from an anonymous request on 2026-12-01; anonymous requests read a 3-month window. This excerpt omits fields and pagination links.
 
 ```json
 {
-  "error": {
-    "code": "over_limit"
+  "data": [
+    {
+      "ticker": "IMAB11",
+      "trade_date": "2026-09-01",
+      "isin": "BRIMABCTF004",
+      "segment": "FORWARD",
+      "min_price": 115.5,
+      "max_price": 116,
+      "avg_price": 115.79,
+      "last_price": 115.69,
+      "ref_price": null,
+      "trade_count": 1092,
+      "notional_brl": 4954956.15,
+      "adjusted": false
+    }
+  ],
+  "meta": {
+    "tier": "anonymous"
   }
 }
 ```
