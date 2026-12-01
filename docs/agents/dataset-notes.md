@@ -271,3 +271,10 @@ company. They are readings of company text, not CVM fields:
 - Coverage (2026-11-26 sample): about 61% of FRE debenture rows state a rate;
   FRE issuers hold about 46% of active series. No ISIN: the link to B3 codes is
   by issuer CNPJ and issue, also free text.
+- `vw_fre_debt_terms_ticker` (analytical 46, internal) gives the B3 code of a
+  series: issuer letters (a code printed in the row, else the stock ticker
+  prefix or the B3 issuer name) + series + last digit of the issue number, from
+  codes that traded on or after the issue date. Only one candidate sets
+  `instrument_code`; read `match_status`. 2026-12-01: 377 of 1,414 series rows
+  matched, 23 ambiguous. B3 can trade a code under the issuer's older letters
+  (VERO11 filed, ANET11 traded).
