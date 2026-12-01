@@ -71,12 +71,14 @@ def _date_yyyymmdd(raw: str) -> Optional[date]:
 
 
 def parse_quote_line(line: str) -> Optional[Dict[str, Any]]:
-    """Parse one register-01 line. Returns None for header/trailer/short/invalid.
+    """Parse one register-01 line. Returns None for header/trailer/wrong length/invalid.
 
     A row missing ticker or trade_date is dropped — never guessed.
     """
     line = line.rstrip("\r\n")
-    if len(line) < RECORD_LEN:
+    # A longer line is as unreadable as a short one: on 2026-10-22 B3 wrote one
+    # name in UTF-8, and the extra byte shifted every later field (FR0T5L).
+    if len(line) != RECORD_LEN:
         return None
     if line[:2] != "01":
         return None
@@ -155,6 +157,9 @@ def parse_cotahist_bytes(payload: bytes, *, origin: str = "") -> List[Dict[str, 
     """
     text = _decode_payload(payload, origin=origin)
     rows = list(iter_quote_rows(text))
+    dropped = sum(line.startswith("01") for line in text.splitlines()) - len(rows)
+    if dropped:
+        logger.warning("COTAHIST %s: dropped %d invalid register-01 lines", origin, dropped)
     if not rows:
         where = f" ({origin})" if origin else ""
         raise CotahistParseError(

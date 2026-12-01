@@ -1,0 +1,1 @@
+| 2026-12-01 | claude/cotahist-record-length | COTAHIST: a register-01 line that is not 245 long is now dropped and counted. One 246-long line in the 2026-10-22 daily file stored FR0T5L with price 5e10. The stored row stays until the owner deletes it. |
