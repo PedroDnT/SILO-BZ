@@ -35,6 +35,7 @@ def ingest_mapped_rows(
     require_not_none: Sequence[str] = (),
     extra_fields: Optional[Mapping[str, Any]] = None,
     validate: Optional[Callable[[Dict[str, Any]], bool]] = None,
+    header_check: Optional[Callable[[Sequence[Dict[str, Any]]], Any]] = None,
     transform: Optional[RowTransform] = None,
     post_process: Optional[BatchTransform] = None,
     on_complete: Optional[Callable[[int, int], None]] = None,
@@ -43,7 +44,11 @@ def ingest_mapped_rows(
     """Assert header compatibility, map/filter/transform rows, and upsert.
 
     Steps:
-      1. ``assert_map_matches(raw_rows, field_map, dataset=dataset, required=required)``
+      1. ``assert_map_matches(raw_rows, field_map, dataset=dataset, required=required)``,
+         or ``header_check(raw_rows)`` in its place when given: for a map that
+         also lists columns read from other files, so the header of
+         ``raw_rows`` is checked against its own columns only. It must raise
+         on drift exactly as ``assert_map_matches`` does
       2. For each raw row:
          - Run ``validate(row)`` on the raw source cells if given; returning
            ``False`` drops the row before any coercion, so a row that fails
@@ -58,7 +63,10 @@ def ingest_mapped_rows(
       5. Run ``post_process(records)`` if given (e.g. sorting, deduplicating, summarizing)
       6. If still empty, return ``0``; otherwise call ``(upsert or upsert_rows)(conn, table, records, conflict_columns=...)``
     """
-    assert_map_matches(raw_rows, field_map, dataset=dataset, required=required)
+    if header_check is not None:
+        header_check(raw_rows)
+    else:
+        assert_map_matches(raw_rows, field_map, dataset=dataset, required=required)
 
     records: List[Dict[str, Any]] = []
     for row in raw_rows:
