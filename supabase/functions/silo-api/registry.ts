@@ -236,6 +236,14 @@ export const REGISTRY: Registry = {
           "default": null,
           "default_doc": "none: every pair the tape has seen",
           "doc": "kind=universe (or an empty q): only the ticker+ISIN pairs whose first_observed <= as_of <= last_observed, dead names included. Survivorship-free."
+        },
+        {
+          "name": "top",
+          "visibility": "hidden",
+          "type": "integer",
+          "default": null,
+          "default_doc": "none: every match, refused (over_limit, tier_cap) above the tier ceiling (25 anonymous, 200 signed in)",
+          "doc": "kind=fund: the largest N funds by latest NAV (api.search_funds p_limit), 1..the tier ceiling (25 anonymous, 200 signed in). Above the ceiling it is the whole match, refused when more match. limit stays the page size."
         }
       ],
       "kinds": {
@@ -271,10 +279,10 @@ export const REGISTRY: Registry = {
           }
         },
         "fund": {
-          "doc": "Fund name or CNPJ search, largest latest NAV first. Refuses (over_limit) when more match than the SQL's tier ceiling: narrow q.",
+          "doc": "Fund name or CNPJ search, largest latest NAV first. A CNPJ may carry punctuation (73.232.530/0001-39). Refuses (over_limit) when more match than the SQL's tier ceiling: narrow q, or ask for the largest N with top (the refusal's p_limit).",
           "endpoint": "search_funds",
-          "paging": { "method": "single_page", "reason": "api.search_funds has no cursor or window; the whole match is one call, refused above its tier ceiling" },
-          "args": { "q": "p_query", "family": "p_entity_type" }
+          "paging": { "method": "single_page", "reason": "api.search_funds has no cursor or window; the whole match (or the top N) is one call, refused above its tier ceiling" },
+          "args": { "q": "p_query", "family": "p_entity_type", "top": "p_limit" }
         },
         "universe": {
           "doc": "The research universe: one row per ticker+ISIN pair of listed shares and units.",

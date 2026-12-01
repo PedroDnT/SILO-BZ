@@ -2595,8 +2595,19 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $fn$
 DECLARE
-    v_cap  INT := CASE api.caller_tier() WHEN 'authenticated' THEN 200 ELSE 25 END;
-    v_head INT;
+    v_cap   INT := CASE api.caller_tier() WHEN 'authenticated' THEN 200 ELSE 25 END;
+    v_head  INT;
+    -- A CNPJ (or its 8-digit root and more) written with punctuation,
+    -- 73.232.530/0001-39, is matched as its digits: dim_fund.cnpj holds 14
+    -- digits, so the punctuated text matched nothing (search-fund fix,
+    -- 2026-12-01). Only a query of digits and . / - space with at least 8
+    -- digits is rewritten; a name query is left as typed.
+    v_query TEXT := CASE
+        WHEN btrim(COALESCE(p_query, '')) ~ '^[0-9][0-9./ -]*$'
+         AND length(regexp_replace(p_query, '[^0-9]', '', 'g')) >= 8
+        THEN regexp_replace(p_query, '[^0-9]', '', 'g')
+        ELSE p_query
+    END;
 BEGIN
     IF p_limit IS NOT NULL AND p_limit < 1 THEN
         RAISE EXCEPTION
@@ -2608,14 +2619,14 @@ BEGIN
 
     IF v_head IS NOT NULL THEN
         RETURN QUERY
-        SELECT r.* FROM public.search_funds(p_query, p_entity_type, v_head) r;
+        SELECT r.* FROM public.search_funds(v_query, p_entity_type, v_head) r;
         RETURN;
     END IF;
 
     -- One over the ceiling, then refuse rather than trim.
     RETURN QUERY
     WITH r AS MATERIALIZED (
-        SELECT * FROM public.search_funds(p_query, p_entity_type, v_cap + 1)
+        SELECT * FROM public.search_funds(v_query, p_entity_type, v_cap + 1)
     )
     SELECT r.* FROM r
     WHERE api.assert_tier_cap((SELECT count(*) FROM r), v_cap, 'search_funds');
@@ -2623,7 +2634,7 @@ END;
 $fn$;
 
 COMMENT ON FUNCTION api.search_funds(TEXT, TEXT, INT) IS
-    'Fund name or CNPJ search, largest latest NAV first. p_limit NULL (the default) returns every match and REFUSES (22023) when more match than the tier ceiling, 25 anonymous or 200 signed in: nothing is cut silently (until v80 the ceiling lowered p_limit without a word). p_limit 1..ceiling is an explicit head, the largest N funds by latest NAV. p_entity_type (fi, fidc, fii, fip, fiagro) narrows to one family.';
+    'Fund name or CNPJ search, largest latest NAV first. p_limit NULL (the default) returns every match and REFUSES (22023) when more match than the tier ceiling, 25 anonymous or 200 signed in: nothing is cut silently (until v80 the ceiling lowered p_limit without a word). p_limit 1..ceiling is an explicit head, the largest N funds by latest NAV. p_entity_type (fi, fidc, fii, fip, fiagro) narrows to one family. A p_query of digits and CNPJ punctuation (at least 8 digits, e.g. 73.232.530/0001-39) is matched as its digits.';
 
 REVOKE ALL ON FUNCTION api.fund_profile(TEXT) FROM PUBLIC;
 REVOKE ALL ON FUNCTION api.search_funds(TEXT, TEXT, INT) FROM PUBLIC;

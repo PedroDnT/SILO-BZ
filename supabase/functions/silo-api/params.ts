@@ -76,6 +76,10 @@ function coerce(spec: ParamSpec, raw: string): Value {
       if (spec.name === "limit" && n < 1) {
         throw new ApiError(400, "bad_request", `limit must be 1 or more; got ${n}.`, "limit");
       }
+      // search top: a head of N funds; 0 would reach the SQL as a 22023 and read as over_limit.
+      if (spec.name === "top" && n < 1) {
+        throw new ApiError(400, "bad_request", `top must be 1 or more (the largest N funds by latest NAV); got ${n}.`, "top");
+      }
       return n;
     }
     case "number": // #1058: a screen threshold or a BRL floor, never negative.

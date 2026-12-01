@@ -989,6 +989,34 @@ def test_search_funds_refuses_above_its_tier_ceiling_instead_of_clamping():
     assert "more than 1000 rows" not in FUNCS["api.assert_tier_cap"]
 
 
+def test_search_funds_matches_a_punctuated_cnpj_as_its_digits():
+    # search-fund fix 2026-12-01: dim_fund.cnpj is 14 digits, so a query of
+    # 73.232.530/0001-39 matched nothing; both delegations must read the
+    # normalised query, and a name query must be left as typed.
+    body = _strip_comments(FUNCS["api.search_funds"])
+    assert "regexp_replace(p_query, '[^0-9]', '', 'g')" in body
+    assert "'^[0-9][0-9./ -]*$'" in body
+    assert ">= 8" in body
+    assert body.count("public.search_funds(v_query, p_entity_type") == 2
+    assert "public.search_funds(p_query" not in body
+
+
+def test_search_funds_cnpj_rule_on_sample_queries():
+    # The SQL rule mirrored in Python: punctuated CNPJs and roots become digits,
+    # names and short numbers stay as typed.
+    def norm(q):
+        digits = re.sub(r"[^0-9]", "", q or "")
+        if re.fullmatch(r"[0-9][0-9./ -]*", (q or "").strip()) and len(digits) >= 8:
+            return digits
+        return q
+    assert norm("73.232.530/0001-39") == "73232530000139"
+    assert norm("73.232.530") == "73232530"
+    assert norm("73232530000139") == "73232530000139"
+    assert norm("itau 2.0") == "itau 2.0"
+    assert norm("2.0") == "2.0"
+    assert norm("") == ""
+
+
 def test_panel_cap_applies_after_deterministic_order():
     body = _strip_comments(FUNCS["api.panel"])
     order = re.search(r"ORDER\s+BY\s+4\s*,\s*1\s*,\s*5\s*,\s*3", body)

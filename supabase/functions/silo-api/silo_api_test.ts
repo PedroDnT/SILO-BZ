@@ -165,7 +165,7 @@ Deno.test("search defaults: kind any calls lookup once, and meta.request echoes 
   assertEquals(json.data, rows, "rows are passed through, null stays null");
   assertEquals(json.meta.resource, "search");
   assertEquals(json.meta.kind, "any");
-  assertEquals(json.meta.request, { q: "petrobras", kind: "any", family: "all", as_of: null, limit: 10 });
+  assertEquals(json.meta.request, { q: "petrobras", kind: "any", family: "all", as_of: null, top: null, limit: 10 });
   assertEquals(json.meta.id_known, null);
   assertEquals(json.meta.endpoint, "api.lookup");
   assertEquals(json.meta.tier, "anonymous");
@@ -203,6 +203,21 @@ Deno.test("search kind=company keeps the company rows; kind=fund maps family, an
   assertEquals(JSON.parse(String(fund.calls[0].init.body)), { p_query: "itau", p_entity_type: "fidc" }, "limit is the page size: the whole match is asked");
   const defaults = await get("/v2/search?q=itau&kind=fund");
   assertEquals(JSON.parse(String(defaults.calls[0].init.body)), { p_query: "itau" }, "family=all and no limit are not sent");
+});
+
+Deno.test("search kind=fund top is p_limit: the largest N funds, the path the tier-ceiling refusal names", async () => {
+  const head = await get("/v2/search?kind=fund&family=fidc&top=5");
+  assertEquals(JSON.parse(String(head.calls[0].init.body)), { p_query: "", p_entity_type: "fidc", p_limit: 5 }, "top reaches p_limit");
+  assertEquals(head.json.meta.request.top, 5);
+  const both = await get("/v2/search?kind=fund&q=itau&top=25&limit=5");
+  assertEquals(JSON.parse(String(both.calls[0].init.body)), { p_query: "itau", p_limit: 25 }, "limit stays the page size, top the head");
+  const zero = await get("/v2/search?kind=fund&top=0", 400);
+  assertEquals(zero.json.error.code, "bad_request");
+  assertEquals(zero.json.error.target, "top");
+  assertEquals(zero.calls.length, 0);
+  const other = await get("/v2/search?q=itau&top=5", 400);
+  assertEquals(other.json.error.code, "bad_request", "top applies to kind=fund only");
+  assertEquals(other.json.error.target, "top");
 });
 
 Deno.test("a 22023 refusal becomes over_limit with the message, details and hint verbatim", async () => {
