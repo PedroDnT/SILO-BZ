@@ -1,4 +1,4 @@
-"""The one writer of ``cvm_ingest_log`` audit rows for non-CVM ingestors.
+"""The one writer of ``cvm_ingest_log`` audit rows for every ingestor.
 
 Integrity rule 3: every ingest writes exactly one audit row. By 2026-09-03
 there were four hand-rolled copies of the start/finish helpers (CVM, B3,
@@ -231,6 +231,81 @@ def finish(
     if rows_deleted is not None:
         row["rows_deleted"] = int(rows_deleted)
     (upsert or upsert_rows)(client, TABLE, [row], conflict_columns="run_id")
+
+
+def update_finish(
+    client: Any,
+    run_id: str,
+    *,
+    status: str,
+    rows: int,
+    error: Optional[str] = None,
+    entity: Optional[str] = None,
+    doc_type: Optional[str] = None,
+    period_year: Optional[int] = None,
+    period_month: Optional[int] = None,
+    rows_deleted: Optional[int] = None,
+    upsert: Optional[Upsert] = None,
+) -> None:
+    """Update a ``running`` row in place, reconnecting once on error.
+
+    Used by ``CVMIngestor`` where the shared connection may have idled out
+    during a long fetch. Reconnects once and retries so the audit log reflects
+    what actually happened; still best-effort after that.
+
+    When the ``UPDATE`` matches 0 rows (because the best-effort start write
+    never landed) and ``entity``/``doc_type`` are known, falls back to
+    :func:`finish` (an upsert keyed on ``run_id``) with the period key so the
+    slice still leaves an audit row (integrity rule 3).
+    """
+    lin = lineage()
+    for attempt in (1, 2):
+        try:
+            deleted_set = "" if rows_deleted is None else ", rows_deleted=%s"
+            deleted_arg = () if rows_deleted is None else (rows_deleted,)
+            with client.cursor() as cur:
+                cur.execute(
+                    f"UPDATE {TABLE} SET rows_upserted=%s, status=%s,"
+                    " error_msg=%s, finished_at=%s, git_sha=%s, parser_version=%s"
+                    + deleted_set +
+                    " WHERE run_id=%s",
+                    (
+                        rows,
+                        status,
+                        error,
+                        datetime.now(timezone.utc).isoformat(),
+                        lin["git_sha"],
+                        lin["parser_version"],
+                        *deleted_arg,
+                        run_id,
+                    ),
+                )
+                landed = getattr(cur, "rowcount", None)
+            if landed == 0:
+                if entity is None or doc_type is None:
+                    logger.warning("ingest_log finish: no start row and no slice for run %s", run_id)
+                    return
+                finish(
+                    client, run_id, entity, doc_type,
+                    status=status, rows=rows, error=error,
+                    period_year=period_year, period_month=period_month,
+                    upsert=upsert, rows_deleted=rows_deleted,
+                )
+            return
+        except Exception as e:
+            if attempt == 1:
+                logger.warning(
+                    "ingest_log finish failed (%s) — reconnecting to retry", e
+                )
+                try:
+                    client.reconnect()
+                except Exception as reconnect_exc:
+                    logger.warning(
+                        "ingest_log finish reconnect failed: %s", reconnect_exc
+                    )
+                    return
+            else:
+                logger.warning("ingest_log finish failed after reconnect: %s", e)
 
 
 async def audited(

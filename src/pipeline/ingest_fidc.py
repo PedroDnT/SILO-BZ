@@ -32,7 +32,8 @@ from src.parsers.field_maps import fidc_scr as _scr
 from src.parsers.field_maps import fidc_sacado as _sacado
 from src.parsers.field_maps import fidc_cedente as _cedente
 from src.parsers.field_maps import fund_registry as _reg
-from src.parsers.validation import DataValidator
+from src.parsers.validation import DataValidator, validate_cnpj, validate_cpf
+from src.pipeline.mapped_ingest import ingest_mapped_rows
 from src.store.pg_client import upsert_rows
 
 logger = logging.getLogger(__name__)
@@ -57,15 +58,15 @@ def cedente_identifier(raw: Any) -> str | None:
         return None
     candidates = []
     if len(digits) == 14:
-        candidates.append((digits, _validator._validate_cnpj))
+        candidates.append((digits, validate_cnpj))
     if len(digits) == 11:
-        candidates.append((digits, _validator._validate_cpf))
+        candidates.append((digits, validate_cpf))
     if len(digits) < 14:
-        candidates.append((digits.zfill(14), _validator._validate_cnpj))
+        candidates.append((digits.zfill(14), validate_cnpj))
     if len(digits) < 11:
-        candidates.append((digits.zfill(11), _validator._validate_cpf))
+        candidates.append((digits.zfill(11), validate_cpf))
     for candidate, check in candidates:
-        if check(candidate)[0]:
+        if check(candidate):
             return candidate
     return None
 
@@ -99,10 +100,10 @@ def mensal_row_error(row: Dict[str, Any]) -> str | None:
     on a negative PL; 36 have a blank PL and are kept with PL NULL (#1120).
     """
     fmap = _mensal.FIELD_MAP
-    ok, msg = _validator._validate_cnpj(_source_cell(row, fmap["cnpj"][0]))
+    ok, msg = _validator.validate_field("cnpj", _source_cell(row, fmap["cnpj"][0]), "cnpj")
     if not ok:
         return f"cnpj: {msg}"
-    ok, msg = _validator._validate_date(_source_cell(row, fmap["period"][0]))
+    ok, msg = _validator.validate_field("period", _source_cell(row, fmap["period"][0]), "date")
     if not ok:
         return f"period: {msg}"
     cell = _source_cell(row, fmap["vl_patrim_liq"][0])
@@ -143,8 +144,6 @@ def ingest_fidc_mensal(
     Returns:
         number of rows upserted
     """
-    records: List[Dict[str, Any]] = []
-
     inadimpl = inadimpl_by_key(rows_vi)
 
     carteira_by_key: Dict[tuple, Any] = {}
@@ -157,49 +156,47 @@ def ingest_fidc_mensal(
         if carteira is not None:
             carteira_by_key[(cnpj, period)] = carteira
 
-    assert_map_matches(
-        raw_rows, _mensal.FIELD_MAP, dataset="fidc/mensal",
-        required=("cnpj", "period"),
-    )
     dropped: Counter = Counter()
-    for row in raw_rows:
-        # Validated first, so a row with a blank or bad key is counted too.
+
+    def _validate(row: Dict[str, Any]) -> bool:
+        # Validated on the source cells before apply_map coerces anything, so a
+        # row with a blank or bad key is counted too, and a cell that would make
+        # coercion raise (an overflowing NR_COTST) cannot abort the slice.
         error = mensal_row_error(row)
         if error is not None:
             dropped[error.split(":", 1)[0]] += 1
-            continue
-        typed, residual = apply_map(row, _mensal.FIELD_MAP)
-        typed["raw"] = residual
+            return False
+        return True
 
+    def _prepare(typed: Dict[str, Any], _residual: Dict[str, Any], _row: Dict[str, Any]) -> Dict[str, Any] | None:
         if not typed.get("cnpj") or not typed.get("period"):
             dropped["key"] += 1
-            continue
-
+            return None
         if typed.get("vl_inadimpl") is None:
-            typed["vl_inadimpl"] = inadimpl.get(
-                (typed["cnpj"], typed["period"])
-            )
+            typed["vl_inadimpl"] = inadimpl.get((typed["cnpj"], typed["period"]))
         if typed.get("vl_total") is None:
-            typed["vl_total"] = carteira_by_key.get(
-                (typed["cnpj"], typed["period"])
+            typed["vl_total"] = carteira_by_key.get((typed["cnpj"], typed["period"]))
+        return typed
+
+    def _log_drops(_total: int, _kept: int) -> None:
+        if dropped:
+            logger.info(
+                "fidc/mensal: %d row(s) dropped by validation %s",
+                sum(dropped.values()), dict(dropped),
             )
 
-        records.append(typed)
-
-    if dropped:
-        logger.info(
-            "fidc/mensal: %d row(s) dropped by validation %s",
-            sum(dropped.values()), dict(dropped),
-        )
-
-    if not records:
-        return 0
-
-    return upsert_rows(
+    return ingest_mapped_rows(
         conn,
-        _mensal.TABLE,
-        records,
-        conflict_columns=",".join(_mensal.CONFLICT),
+        raw_rows,
+        field_map=_mensal.FIELD_MAP,
+        table=_mensal.TABLE,
+        conflict=_mensal.CONFLICT,
+        dataset="fidc/mensal",
+        required=("cnpj", "period"),
+        validate=_validate,
+        transform=_prepare,
+        on_complete=_log_drops,
+        upsert=upsert_rows,
     )
 
 
@@ -264,36 +261,27 @@ def ingest_fidc_tranche_flows(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     Returns:
         number of rows upserted
     """
-    records: List[Dict[str, Any]] = []
-
-    assert_map_matches(
-        raw_rows, _flows.FIELD_MAP, dataset="fidc/tab_X_4",
-        required=("cnpj", "period", "classe_serie", "tp_oper"),
-    )
-    for row in raw_rows:
-        typed, residual = apply_map(row, _flows.FIELD_MAP)
-        # flows table has no raw column per schema — omit residual
-        # (schema has no `raw` JSONB column on cvm_fidc_tranche_flows)
-
-        if not typed.get("cnpj"):
-            continue
-
+    def _prepare(typed: Dict[str, Any], _residual: Dict[str, Any], _row: Dict[str, Any]) -> Dict[str, Any]:
         # Ensure non-null key parts per CONFLICT
         if not typed.get("classe_serie"):
             typed["classe_serie"] = ""
         if not typed.get("tp_oper"):
             typed["tp_oper"] = ""
+        return typed
 
-        records.append(typed)
-
-    if not records:
-        return 0
-
-    return upsert_rows(
+    # schema has no `raw` JSONB column on cvm_fidc_tranche_flows
+    return ingest_mapped_rows(
         conn,
-        _flows.TABLE,
-        records,
-        conflict_columns=",".join(_flows.CONFLICT),
+        raw_rows,
+        field_map=_flows.FIELD_MAP,
+        table=_flows.TABLE,
+        conflict=_flows.CONFLICT,
+        dataset="fidc/tab_X_4",
+        required=("cnpj", "period", "classe_serie", "tp_oper"),
+        keep_raw=False,
+        require_truthy=("cnpj",),
+        transform=_prepare,
+        upsert=upsert_rows,
     )
 
 
@@ -303,30 +291,7 @@ def ingest_fidc_aging(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     Returns:
         number of rows upserted
     """
-    records: List[Dict[str, Any]] = []
-
-    assert_map_matches(
-        raw_rows, _aging.FIELD_MAP, dataset="fidc/aging",
-        required=("cnpj", "period"),
-    )
-    for row in raw_rows:
-        typed, residual = apply_map(row, _aging.FIELD_MAP)
-        typed["raw"] = residual
-
-        if not typed.get("cnpj") or not typed.get("period"):
-            continue
-
-        records.append(typed)
-
-    if not records:
-        return 0
-
-    return upsert_rows(
-        conn,
-        _aging.TABLE,
-        records,
-        conflict_columns=",".join(_aging.CONFLICT),
-    )
+    return _ingest_fidc_wide(conn, raw_rows, _aging, "fidc/aging", keep_raw=True)
 
 
 def _ingest_fidc_wide(
@@ -339,27 +304,21 @@ def _ingest_fidc_wide(
 ) -> int:
     """Shared body for the one-row-per-(fund, month) FIDC tabs.
 
-    Same guard as ingest_fidc_aging: the map must still match the source
-    header, a row missing either natural-key part is dropped (a NULL period
-    would fail NOT NULL and roll back the month), and nothing is coerced.
+    The map must still match the source header, a row missing either
+    natural-key part is dropped (a NULL period would fail NOT NULL and roll
+    back the month), and nothing is coerced.
     """
-    assert_map_matches(
-        raw_rows, fmap.FIELD_MAP, dataset=dataset, required=("cnpj", "period"),
-    )
-    records: List[Dict[str, Any]] = []
-    for row in raw_rows:
-        typed, residual = apply_map(row, fmap.FIELD_MAP)
-        if keep_raw:
-            typed["raw"] = residual
-        if not typed.get("cnpj") or not typed.get("period"):
-            continue
-        records.append(typed)
-
-    if not records:
-        return 0
-
-    return upsert_rows(
-        conn, fmap.TABLE, records, conflict_columns=",".join(fmap.CONFLICT),
+    return ingest_mapped_rows(
+        conn,
+        raw_rows,
+        field_map=fmap.FIELD_MAP,
+        table=fmap.TABLE,
+        conflict=fmap.CONFLICT,
+        dataset=dataset,
+        required=("cnpj", "period"),
+        keep_raw=keep_raw,
+        require_truthy=("cnpj", "period"),
+        upsert=upsert_rows,
     )
 
 
@@ -410,17 +369,17 @@ def garantia_row_error(row: Dict[str, Any]) -> str | None:
     all on a negative value.
     """
     fmap = _garantia.FIELD_MAP
-    ok, msg = _validator._validate_cnpj(_source_cell(row, fmap["cnpj"][0]))
+    ok, msg = _validator.validate_field("cnpj", _source_cell(row, fmap["cnpj"][0]), "cnpj")
     if not ok:
         return f"cnpj: {msg}"
-    ok, msg = _validator._validate_date(_source_cell(row, fmap["period"][0]))
+    ok, msg = _validator.validate_field("period", _source_cell(row, fmap["period"][0]), "date")
     if not ok:
         return f"period: {msg}"
     for col in ("vl_garantia", "pr_garantia"):
         cell = _source_cell(row, fmap[col][0])
         if cell is None:
             continue
-        ok, msg = _validator._validate_numeric(cell)
+        ok, msg = _validator.validate_field(col, cell, "numeric")
         value = coerce(cell, "numeric") if ok else None
         if value is None:
             return f"{col}: {msg or 'not a number'}"
@@ -440,31 +399,33 @@ def ingest_fidc_garantia(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     Returns:
         number of rows upserted
     """
-    assert_map_matches(
-        raw_rows, _garantia.FIELD_MAP, dataset="fidc/garantia",
-        required=("cnpj", "period", "vl_garantia", "pr_garantia"),
-    )
-    records: List[Dict[str, Any]] = []
     dropped: Counter = Counter()
-    for row in raw_rows:
+
+    def _prepare(typed: Dict[str, Any], _residual: Dict[str, Any], row: Dict[str, Any]) -> Dict[str, Any] | None:
         error = garantia_row_error(row)
         if error is not None:
             dropped[error.split(":", 1)[0]] += 1
-            continue
-        typed, residual = apply_map(row, _garantia.FIELD_MAP)
-        typed["raw"] = residual
-        records.append(typed)
-    if dropped:
-        logger.info(
-            "fidc/garantia: %d row(s) dropped by validation %s",
-            sum(dropped.values()), dict(dropped),
-        )
+            return None
+        return typed
 
-    if not records:
-        return 0
+    def _log_drops(_total: int, _kept: int) -> None:
+        if dropped:
+            logger.info(
+                "fidc/garantia: %d row(s) dropped by validation %s",
+                sum(dropped.values()), dict(dropped),
+            )
 
-    return upsert_rows(
-        conn, _garantia.TABLE, records, conflict_columns=",".join(_garantia.CONFLICT),
+    return ingest_mapped_rows(
+        conn,
+        raw_rows,
+        field_map=_garantia.FIELD_MAP,
+        table=_garantia.TABLE,
+        conflict=_garantia.CONFLICT,
+        dataset="fidc/garantia",
+        required=("cnpj", "period", "vl_garantia", "pr_garantia"),
+        transform=_prepare,
+        on_complete=_log_drops,
+        upsert=upsert_rows,
     )
 
 
@@ -477,22 +438,18 @@ def ingest_fidc_sacado(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     Returns:
         number of rows upserted
     """
-    assert_map_matches(
-        raw_rows, _sacado.FIELD_MAP, dataset="fidc/sacado",
+    return ingest_mapped_rows(
+        conn,
+        raw_rows,
+        field_map=_sacado.FIELD_MAP,
+        table=_sacado.TABLE,
+        conflict=_sacado.CONFLICT,
+        dataset="fidc/sacado",
         required=("cnpj", "period", "seq"),
-    )
-    records: List[Dict[str, Any]] = []
-    for row in raw_rows:
-        typed, _ = apply_map(row, _sacado.FIELD_MAP)
-        if not typed.get("cnpj") or not typed.get("period") or typed.get("seq") is None:
-            continue
-        records.append(typed)
-
-    if not records:
-        return 0
-
-    return upsert_rows(
-        conn, _sacado.TABLE, records, conflict_columns=",".join(_sacado.CONFLICT),
+        keep_raw=False,
+        require_truthy=("cnpj", "period"),
+        require_not_none=("seq",),
+        upsert=upsert_rows,
     )
 
 
