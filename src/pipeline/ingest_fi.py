@@ -24,12 +24,11 @@ from src.parsers.field_maps import fi_lamina as _lamina
 from src.parsers.field_maps import fi_extrato as _extrato
 from src.parsers.field_maps import fi_balancete as _balancete
 from src.parsers.field_maps import fund_registry as _reg
+from src.pipeline.mapped_ingest import ingest_mapped_rows
 from src.store.pg_client import replace_scoped_rows, upsert_rows
-from src.parsers.validation import DataValidator
+from src.parsers.validation import validate_cnpj
 
 logger = logging.getLogger(__name__)
-
-_validator = DataValidator()
 
 
 def _period_for(row: Dict[str, Any], typed: Dict[str, Any], fallback: Optional[_date]) -> Optional[_date]:
@@ -69,46 +68,39 @@ def ingest_fi_diario(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     Returns:
         number of rows upserted
     """
-    records: List[Dict[str, Any]] = []
-
-    assert_map_matches(
-        raw_rows, _diario.FIELD_MAP, dataset="fi/inf_diario",
-        required=("cnpj", "dt_comptc"),
-    )
-    for row in raw_rows:
-        typed, residual = apply_map(row, _diario.FIELD_MAP)
-        typed["raw"] = residual
-
-        if not typed.get("cnpj") or not typed.get("dt_comptc"):
-            continue
-
+    def _prepare(typed: Dict[str, Any], _residual: Dict[str, Any], _row: Dict[str, Any]) -> Dict[str, Any]:
         # "text" coercion turns a blank ID_SUBCLASSE into None; the column is
         # NOT NULL DEFAULT '' precisely so the (cnpj, dt_comptc, id_subclasse)
         # UNIQUE constraint still catches duplicates for non-subclassed funds
         # (Postgres treats NULL as distinct from NULL in a UNIQUE constraint).
         typed["id_subclasse"] = typed.get("id_subclasse") or ""
+        return typed
 
-        records.append(typed)
+    def _sort_cvm175_last(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        # Some CNPJs are filed twice on the same day under both the legacy
+        # ("FI") and CVM-175 ("CLASSES - FIF") tp_fundo label, same (empty)
+        # subclasse — a CVM-side transition artifact, not a distinct fund.
+        # upsert_rows() dedupes same-key rows "last write wins", so sort the
+        # CVM-175 label last to make the winner deterministic (current regime)
+        # rather than dependent on the CSV's own row order.
+        # Diario-only: a June-2026 header+row audit of cda BLC_1, perfil_mensal
+        # and balancete found no ID_SUBCLASSE column and zero same-key dual
+        # labels, so those ingests do not apply this sort.
+        records.sort(key=lambda r: "CLASSE" in (r.get("tp_fundo") or ""))
+        return records
 
-    if not records:
-        return 0
-
-    # Some CNPJs are filed twice on the same day under both the legacy
-    # ("FI") and CVM-175 ("CLASSES - FIF") tp_fundo label, same (empty)
-    # subclasse — a CVM-side transition artifact, not a distinct fund.
-    # upsert_rows() dedupes same-key rows "last write wins", so sort the
-    # CVM-175 label last to make the winner deterministic (current regime)
-    # rather than dependent on the CSV's own row order.
-    # Diario-only: a June-2026 header+row audit of cda BLC_1, perfil_mensal
-    # and balancete found no ID_SUBCLASSE column and zero same-key dual
-    # labels, so those ingests do not apply this sort.
-    records.sort(key=lambda r: "CLASSE" in (r.get("tp_fundo") or ""))
-
-    return upsert_rows(
+    return ingest_mapped_rows(
         conn,
-        _diario.TABLE,
-        records,
-        conflict_columns=",".join(_diario.CONFLICT),
+        raw_rows,
+        field_map=_diario.FIELD_MAP,
+        table=_diario.TABLE,
+        conflict=_diario.CONFLICT,
+        dataset="fi/inf_diario",
+        required=("cnpj", "dt_comptc"),
+        require_truthy=("cnpj", "dt_comptc"),
+        transform=_prepare,
+        post_process=_sort_cvm175_last,
+        upsert=upsert_rows,
     )
 
 
@@ -448,39 +440,35 @@ def ingest_fi_perfil(conn: Any, raw_rows: List[Dict[str, Any]], year: int, month
     Returns:
         number of rows upserted
     """
-    records: List[Dict[str, Any]] = []
     undated = 0
 
-    assert_map_matches(
-        raw_rows, _perfil.FIELD_MAP, dataset="fi/perfil_mensal",
-        required=("cnpj",),
-    )
-    for row in raw_rows:
-        typed, residual = apply_map(row, _perfil.FIELD_MAP)
-        typed["raw"] = residual
+    def _prepare(typed: Dict[str, Any], _residual: Dict[str, Any], _row: Dict[str, Any]) -> Dict[str, Any] | None:
+        nonlocal undated
         if not isinstance(typed.get("period"), _date):
             undated += 1
-            continue
-
+            return None
         if not typed.get("cnpj"):
-            continue
+            return None
+        return typed
 
-        records.append(typed)
+    def _log_drops(total: int, _kept: int) -> None:
+        if undated:
+            logger.warning(
+                "%s %04d-%02d: dropped %d of %d rows with no parseable DT_COMPTC",
+                _perfil.TABLE, year, month, undated, total,
+            )
 
-    if undated:
-        logger.warning(
-            "%s %04d-%02d: dropped %d of %d rows with no parseable DT_COMPTC",
-            _perfil.TABLE, year, month, undated, len(raw_rows),
-        )
-
-    if not records:
-        return 0
-
-    return upsert_rows(
+    return ingest_mapped_rows(
         conn,
-        _perfil.TABLE,
-        records,
-        conflict_columns=",".join(_perfil.CONFLICT),
+        raw_rows,
+        field_map=_perfil.FIELD_MAP,
+        table=_perfil.TABLE,
+        conflict=_perfil.CONFLICT,
+        dataset="fi/perfil_mensal",
+        required=("cnpj",),
+        transform=_prepare,
+        on_complete=_log_drops,
+        upsert=upsert_rows,
     )
 
 
@@ -519,53 +507,55 @@ def ingest_fi_lamina(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     Returns:
         number of rows upserted
     """
-    assert_map_matches(
-        raw_rows, _lamina.FIELD_MAP, dataset="fi/lamina",
-        required=("cnpj", "dt_comptc"),
-    )
-    records: List[Dict[str, Any]] = []
     bad_cnpj = bad_date = n_unparsed = 0
 
-    for row in raw_rows:
-        typed, residual = apply_map(row, _lamina.FIELD_MAP)
-        if not typed.get("cnpj") or not _validator._validate_cnpj(typed["cnpj"])[0]:
+    def _prepare(typed: Dict[str, Any], residual: Dict[str, Any], row: Dict[str, Any]) -> Dict[str, Any] | None:
+        nonlocal bad_cnpj, bad_date, n_unparsed
+        if not typed.get("cnpj") or not validate_cnpj(typed["cnpj"]):
             bad_cnpj += 1
-            continue
+            return None
         if typed.get("dt_comptc") is None:
             bad_date += 1
-            continue
+            return None
         unparsed = _unparsed_cells(row, _lamina.FIELD_MAP, typed)
         if unparsed:
             n_unparsed += 1
-            residual = {**residual, "_unparsed": unparsed}
-        typed["raw"] = residual
-        records.append(typed)
+            typed["raw"] = {**residual, "_unparsed": unparsed}
+        return typed
 
-    if bad_cnpj or bad_date:
-        logger.warning(
-            "cvm_fi_lamina: dropped %d row(s) with an invalid CNPJ and %d with no parseable "
-            "DT_COMPTC, of %d", bad_cnpj, bad_date, len(raw_rows),
-        )
-    if n_unparsed:
-        logger.warning(
-            "cvm_fi_lamina: %d row(s) have a numeric or date cell that did not parse; "
-            "kept as text in raw['_unparsed']", n_unparsed,
-        )
-    if not records:
-        return 0
+    def _log_drops(total: int, _kept: int) -> None:
+        if bad_cnpj or bad_date:
+            logger.warning(
+                "cvm_fi_lamina: dropped %d row(s) with an invalid CNPJ and %d with no parseable "
+                "DT_COMPTC, of %d", bad_cnpj, bad_date, total,
+            )
+        if n_unparsed:
+            logger.warning(
+                "cvm_fi_lamina: %d row(s) have a numeric or date cell that did not parse; "
+                "kept as text in raw['_unparsed']", n_unparsed,
+            )
 
-    keys = {(r["cnpj"], r["dt_comptc"], r["id_subclasse"]) for r in records}
-    if len(keys) < len(records):
-        logger.warning(
-            "cvm_fi_lamina: %d source row(s) share a (cnpj, dt_comptc, id_subclasse) key; "
-            "the last one in the file is kept", len(records) - len(keys),
-        )
+    def _warn_dups(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        keys = {(r["cnpj"], r["dt_comptc"], r["id_subclasse"]) for r in records}
+        if len(keys) < len(records):
+            logger.warning(
+                "cvm_fi_lamina: %d source row(s) share a (cnpj, dt_comptc, id_subclasse) key; "
+                "the last one in the file is kept", len(records) - len(keys),
+            )
+        return records
 
-    return upsert_rows(
+    return ingest_mapped_rows(
         conn,
-        _lamina.TABLE,
-        records,
-        conflict_columns=",".join(_lamina.CONFLICT),
+        raw_rows,
+        field_map=_lamina.FIELD_MAP,
+        table=_lamina.TABLE,
+        conflict=_lamina.CONFLICT,
+        dataset="fi/lamina",
+        required=("cnpj", "dt_comptc"),
+        transform=_prepare,
+        on_complete=_log_drops,
+        post_process=_warn_dups,
+        upsert=upsert_rows,
     )
 
 
@@ -587,54 +577,56 @@ def ingest_fi_extrato(conn: Any, raw_rows: List[Dict[str, Any]], source_file: st
     Returns:
         number of rows upserted
     """
-    assert_map_matches(
-        raw_rows, _extrato.FIELD_MAP, dataset="fi/extrato",
-        required=("cnpj", "dt_comptc"),
-    )
-    records: List[Dict[str, Any]] = []
     bad_cnpj = bad_date = n_unparsed = 0
 
-    for row in raw_rows:
-        typed, residual = apply_map(row, _extrato.FIELD_MAP)
-        if not typed.get("cnpj") or not _validator._validate_cnpj(typed["cnpj"])[0]:
+    def _prepare(typed: Dict[str, Any], residual: Dict[str, Any], row: Dict[str, Any]) -> Dict[str, Any] | None:
+        nonlocal bad_cnpj, bad_date, n_unparsed
+        if not typed.get("cnpj") or not validate_cnpj(typed["cnpj"]):
             bad_cnpj += 1
-            continue
+            return None
         if typed.get("dt_comptc") is None:
             bad_date += 1
-            continue
+            return None
         unparsed = _unparsed_cells(row, _extrato.FIELD_MAP, typed)
         if unparsed:
             n_unparsed += 1
-            residual = {**residual, "_unparsed": unparsed}
-        typed["source_file"] = source_file
-        typed["raw"] = residual
-        records.append(typed)
+            typed["raw"] = {**residual, "_unparsed": unparsed}
+        return typed
 
-    if bad_cnpj or bad_date:
-        logger.warning(
-            "cvm_fi_extrato %s: dropped %d row(s) with an invalid CNPJ and %d with no "
-            "parseable DT_COMPTC, of %d", source_file, bad_cnpj, bad_date, len(raw_rows),
-        )
-    if n_unparsed:
-        logger.warning(
-            "cvm_fi_extrato %s: %d row(s) have a numeric or date cell that did not parse; "
-            "kept as text in raw['_unparsed']", source_file, n_unparsed,
-        )
-    if not records:
-        return 0
+    def _log_drops(total: int, _kept: int) -> None:
+        if bad_cnpj or bad_date:
+            logger.warning(
+                "cvm_fi_extrato %s: dropped %d row(s) with an invalid CNPJ and %d with no "
+                "parseable DT_COMPTC, of %d", source_file, bad_cnpj, bad_date, total,
+            )
+        if n_unparsed:
+            logger.warning(
+                "cvm_fi_extrato %s: %d row(s) have a numeric or date cell that did not parse; "
+                "kept as text in raw['_unparsed']", source_file, n_unparsed,
+            )
 
-    keys = {(r["cnpj"], r["dt_comptc"]) for r in records}
-    if len(keys) < len(records):
-        logger.warning(
-            "cvm_fi_extrato %s: %d source row(s) repeat a (cnpj, dt_comptc) key; "
-            "the last one in the file is kept", source_file, len(records) - len(keys),
-        )
+    def _warn_dups(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        keys = {(r["cnpj"], r["dt_comptc"]) for r in records}
+        if len(keys) < len(records):
+            logger.warning(
+                "cvm_fi_extrato %s: %d source row(s) repeat a (cnpj, dt_comptc) key; "
+                "the last one in the file is kept", source_file, len(records) - len(keys),
+            )
+        return records
 
-    return upsert_rows(
+    return ingest_mapped_rows(
         conn,
-        _extrato.TABLE,
-        records,
-        conflict_columns=",".join(_extrato.CONFLICT),
+        raw_rows,
+        field_map=_extrato.FIELD_MAP,
+        table=_extrato.TABLE,
+        conflict=_extrato.CONFLICT,
+        dataset="fi/extrato",
+        required=("cnpj", "dt_comptc"),
+        extra_fields={"source_file": source_file},
+        transform=_prepare,
+        on_complete=_log_drops,
+        post_process=_warn_dups,
+        upsert=upsert_rows,
     )
 
 
@@ -651,31 +643,17 @@ def ingest_fi_balancete(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     Returns:
         number of summary rows (fund-months) upserted
     """
-    records: List[Dict[str, Any]] = []
-
-    assert_map_matches(
-        raw_rows, _balancete.FIELD_MAP, dataset="fi/balancete",
-        required=("cnpj", "dt_comptc"),
-    )
-    for row in raw_rows:
-        typed, residual = apply_map(row, _balancete.FIELD_MAP)
-        typed["raw"] = residual
-
-        if not typed.get("cnpj") or not typed.get("dt_comptc"):
-            continue
-        if not typed.get("cd_conta_balcte"):
-            continue
-
-        records.append(typed)
-
-    if not records:
-        return 0
-
-    return upsert_rows(
+    return ingest_mapped_rows(
         conn,
-        _balancete.RESUMO_TABLE,
-        balancete_resumo(records),
-        conflict_columns=",".join(_balancete.RESUMO_CONFLICT),
+        raw_rows,
+        field_map=_balancete.FIELD_MAP,
+        table=_balancete.RESUMO_TABLE,
+        conflict=_balancete.RESUMO_CONFLICT,
+        dataset="fi/balancete",
+        required=("cnpj", "dt_comptc"),
+        require_truthy=("cnpj", "dt_comptc", "cd_conta_balcte"),
+        post_process=balancete_resumo,
+        upsert=upsert_rows,
     )
 
 
@@ -716,26 +694,20 @@ def ingest_fund_registry_fi(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     Returns:
         number of rows upserted
     """
-    records: List[Dict[str, Any]] = []
-
-    assert_map_matches(raw_rows, _reg.FIELD_MAP, dataset="fi/cad", required=("cnpj",))
-    for row in raw_rows:
-        typed, residual = apply_map(row, _reg.FIELD_MAP)
-        typed["entity_type"] = "fi"
+    def _prepare(typed: Dict[str, Any], _residual: Dict[str, Any], _row: Dict[str, Any]) -> Dict[str, Any]:
         typed["is_active"] = derive_is_active(typed.get("status"))
-        typed["raw"] = residual
+        return typed
 
-        if not typed.get("cnpj"):
-            continue
-
-        records.append(typed)
-
-    if not records:
-        return 0
-
-    return upsert_rows(
+    return ingest_mapped_rows(
         conn,
-        _reg.TABLE,
-        records,
-        conflict_columns=",".join(_reg.CONFLICT),
+        raw_rows,
+        field_map=_reg.FIELD_MAP,
+        table=_reg.TABLE,
+        conflict=_reg.CONFLICT,
+        dataset="fi/cad",
+        required=("cnpj",),
+        extra_fields={"entity_type": "fi"},
+        require_truthy=("cnpj",),
+        transform=_prepare,
+        upsert=upsert_rows,
     )

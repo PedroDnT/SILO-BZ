@@ -14,11 +14,10 @@ upserted.
 """
 from __future__ import annotations
 
-import hashlib
 import logging
-from typing import Any, Dict, List, Mapping
+from typing import Any, Dict, List
 
-from src.parsers.mapping import apply_map, assert_map_matches
+from src.parsers.mapping import row_hash
 from src.parsers.validation import parse_versao
 from src.parsers.field_maps import fii_geral as _geral
 from src.parsers.field_maps import fii_ativo_passivo as _ap
@@ -27,24 +26,11 @@ from src.parsers.field_maps import fii_periodic as _periodic
 from src.parsers.field_maps import fii_trimestral_geral as _tri_geral
 from src.parsers.field_maps import fii_trimestral_complemento as _tri_comp
 from src.parsers.field_maps import fii_imovel as _imovel
+from src.pipeline.mapped_ingest import ingest_mapped_rows
 from src.store.pg_client import upsert_rows
 
 logger = logging.getLogger(__name__)
 
-
-def _row_hash(row: Mapping[str, Any]) -> str:
-    """Stable sha256 over a source row's own fields.
-
-    Used only where CVM publishes no usable identifier (the FII property
-    register — see src/parsers/field_maps/fii_imovel.py). Deterministic for a
-    given row, so re-ingesting an unchanged file is an exact no-op, and it never
-    maps one source row onto another's. Nothing here is invented: the digest is
-    a function of the published values alone.
-    """
-    payload = "\x1f".join(
-        f"{k}={'' if row.get(k) is None else row.get(k)}" for k in sorted(row)
-    )
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 def _apply_versao(typed: Dict[str, Any]) -> bool:
     """Replace typed["versao"] (the source text) with a validated int in place.
@@ -82,46 +68,37 @@ def ingest_fii_mensal(conn: Any, raw_rows: List[Dict[str, Any]], doc_type: str) 
         return 0
 
     subtype, field_map = _SUBTYPE_MAP[doc_type]
-    assert_map_matches(
-        raw_rows, field_map, dataset=f"fii/{doc_type}",
-        required=("cnpj",),
-    )
-    records: List[Dict[str, Any]] = []
     bad_versao = 0
 
-    for row in raw_rows:
-        typed, residual = apply_map(row, field_map)
-        typed["doc_subtype"] = subtype
-        typed["raw"] = residual
-
-        # cnpj must be non-empty
-        if not typed.get("cnpj"):
-            continue
-
+    def _prepare(typed: Dict[str, Any], _residual: Dict[str, Any], _row: Dict[str, Any]) -> Dict[str, Any] | None:
+        nonlocal bad_versao
         # Versao is part of the key (migration 43): every CVM version of a
         # filing is its own row. A malformed one is dropped and counted.
         if not _apply_versao(typed):
             bad_versao += 1
-            continue
+            return None
+        return typed
 
-        # period: apply_map coerces to date object; if None fall back gracefully
-        # (the ingest module is called with year context so the caller can patch)
-        records.append(typed)
+    def _log_drops(_total: int, _kept: int) -> None:
+        if bad_versao:
+            logger.warning(
+                "fii/%s: dropped %d row(s) with a malformed Versao (not an integer >= 1)",
+                doc_type, bad_versao,
+            )
 
-    if bad_versao:
-        logger.warning(
-            "fii/%s: dropped %d row(s) with a malformed Versao (not an integer >= 1)",
-            doc_type, bad_versao,
-        )
-
-    if not records:
-        return 0
-
-    return upsert_rows(
+    return ingest_mapped_rows(
         conn,
-        _geral.TABLE,  # same table for all three subtypes
-        records,
-        conflict_columns=",".join(_geral.CONFLICT),
+        raw_rows,
+        field_map=field_map,
+        table=_geral.TABLE,  # same table for all three subtypes
+        conflict=_geral.CONFLICT,
+        dataset=f"fii/{doc_type}",
+        required=("cnpj",),
+        extra_fields={"doc_subtype": subtype},
+        require_truthy=("cnpj",),
+        transform=_prepare,
+        on_complete=_log_drops,
+        upsert=upsert_rows,
     )
 
 
@@ -146,47 +123,40 @@ def ingest_fii_periodic(conn: Any, raw_rows: List[Dict[str, Any]], doc_type: str
         number of rows upserted
     """
     field_map = _PERIODIC_MAP.get(doc_type, _periodic.FIELD_MAP)
-    # Every member carries the key (anual and dfin too, back to 2016); a header
-    # that no longer does is drift and must fail loudly rather than upsert a
-    # table full of NULLs.
-    assert_map_matches(
-        raw_rows, field_map, dataset=f"fii/{doc_type}",
-        required=("cnpj", "data_referencia"),
-    )
-
-    records: List[Dict[str, Any]] = []
     bad_versao = 0
 
-    for row in raw_rows:
-        typed, residual = apply_map(row, field_map)
-        typed["doc_type"] = doc_type
-        typed["period_year"] = year
-        typed["raw"] = residual
-
+    def _prepare(typed: Dict[str, Any], _residual: Dict[str, Any], _row: Dict[str, Any]) -> Dict[str, Any] | None:
+        nonlocal bad_versao
         if not typed.get("cnpj"):
             typed["cnpj"] = None  # allow NULL per table constraint
-
         # Versao is part of the key (migration 43); malformed -> drop + count.
         if not _apply_versao(typed):
             bad_versao += 1
-            continue
+            return None
+        return typed
 
-        records.append(typed)
+    def _log_drops(_total: int, _kept: int) -> None:
+        if bad_versao:
+            logger.warning(
+                "fii/%s %d: dropped %d row(s) with a malformed Versao (not an integer >= 1)",
+                doc_type, year, bad_versao,
+            )
 
-    if bad_versao:
-        logger.warning(
-            "fii/%s %d: dropped %d row(s) with a malformed Versao (not an integer >= 1)",
-            doc_type, year, bad_versao,
-        )
-
-    if not records:
-        return 0
-
-    return upsert_rows(
+    # Every member carries the key (anual and dfin too, back to 2016); a header
+    # that no longer does is drift and must fail loudly rather than upsert a
+    # table full of NULLs.
+    return ingest_mapped_rows(
         conn,
-        _periodic.TABLE,
-        records,
-        conflict_columns=",".join(_periodic.CONFLICT),
+        raw_rows,
+        field_map=field_map,
+        table=_periodic.TABLE,
+        conflict=_periodic.CONFLICT,
+        dataset=f"fii/{doc_type}",
+        required=("cnpj", "data_referencia"),
+        extra_fields={"doc_type": doc_type, "period_year": year},
+        transform=_prepare,
+        on_complete=_log_drops,
+        upsert=upsert_rows,
     )
 
 
@@ -207,36 +177,29 @@ def ingest_fii_imovel(conn: Any, raw_rows: List[Dict[str, Any]], year: int) -> i
     Returns:
         number of rows upserted
     """
-    assert_map_matches(
-        raw_rows, _imovel.FIELD_MAP, dataset="fii/trimestral_imovel",
-        required=("cnpj", "data_referencia"),
-    )
+    def _prepare(typed: Dict[str, Any], _residual: Dict[str, Any], row: Dict[str, Any]) -> Dict[str, Any]:
+        typed["row_hash"] = row_hash(row)
+        return typed
 
-    records: List[Dict[str, Any]] = []
-    dropped = 0
+    def _log_drops(total: int, kept: int) -> None:
+        dropped = total - kept
+        if dropped:
+            logger.warning(
+                "fii/trimestral_imovel %d: dropped %d row(s) with no cnpj/data_referencia",
+                year, dropped,
+            )
 
-    for row in raw_rows:
-        typed, residual = apply_map(row, _imovel.FIELD_MAP)
-        if not typed.get("cnpj") or not typed.get("data_referencia"):
-            dropped += 1
-            continue
-        typed["row_hash"] = _row_hash(row)
-        typed["period_year"] = year
-        typed["raw"] = residual
-        records.append(typed)
-
-    if dropped:
-        logger.warning(
-            "fii/trimestral_imovel %d: dropped %d row(s) with no cnpj/data_referencia",
-            year, dropped,
-        )
-
-    if not records:
-        return 0
-
-    return upsert_rows(
+    return ingest_mapped_rows(
         conn,
-        _imovel.TABLE,
-        records,
-        conflict_columns=",".join(_imovel.CONFLICT),
+        raw_rows,
+        field_map=_imovel.FIELD_MAP,
+        table=_imovel.TABLE,
+        conflict=_imovel.CONFLICT,
+        dataset="fii/trimestral_imovel",
+        required=("cnpj", "data_referencia"),
+        extra_fields={"period_year": year},
+        require_truthy=("cnpj", "data_referencia"),
+        transform=_prepare,
+        on_complete=_log_drops,
+        upsert=upsert_rows,
     )

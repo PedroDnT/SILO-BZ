@@ -332,3 +332,51 @@ async def test_a_caller_supplied_run_id_keys_both_rows():
     rows, upsert = _capture()
     await ingest_log.audited(MagicMock(), "b3", "events", work, upsert=upsert, run_id="run-xyz")
     assert [r["run_id"] for r in rows] == ["run-xyz", "run-xyz"]
+
+
+def test_cvm_pipeline_delegates_audit_writes_to_ingest_log():
+    """Source-text guard: cvm_pipeline routes audit writes through ingest_log too."""
+    from pathlib import Path
+
+    body = Path("src/pipeline/cvm_pipeline.py").read_text(encoding="utf-8")
+    assert 'UPDATE cvm_ingest_log' not in body
+    assert 'upsert_rows(self._supabase, "cvm_ingest_log"' not in body
+
+
+def test_partial_slice_error_is_a_partial_ingest_error():
+    from src.pipeline.cvm_pipeline import PartialSliceError
+
+    err = PartialSliceError("3 months failed", 42)
+    assert isinstance(err, ingest_log.PartialIngestError)
+    assert err.rows == 42
+
+
+def test_update_finish_reconnects_once_and_retries():
+    calls = []
+    reconnected = []
+
+    class _Cur:
+        rowcount = 1
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def execute(self, sql, params):
+            calls.append((sql, params))
+            if len(calls) == 1:
+                raise ConnectionError("idle connection dropped")
+
+    class _Client:
+        def cursor(self):
+            return _Cur()
+
+        def reconnect(self):
+            reconnected.append(True)
+
+    ingest_log.update_finish(_Client(), "r1", status="ok", rows=12)
+    assert len(reconnected) == 1
+    assert len(calls) == 2
+    assert calls[-1][1][0] == 12 and calls[-1][1][1] == "ok"
