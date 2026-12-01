@@ -901,6 +901,12 @@ jobs:
       - name: risk_decompose behaves (executed, not just compiled)
         run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/risk_decompose_behaviour.sql
 
+      # vw_fre_debt_terms_ticker (46, #1212) on synthetic issuers: each match
+      # status, a printed code over the name, and issues 1 and 11 that share
+      # a last digit. Rolled back.
+      - name: fre_debt_terms_ticker behaves (executed, not just compiled)
+        run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/fre_debt_terms_ticker_behaviour.sql
+
       - name: identical index replay preserves indexes; required widening still applies
         run: |
           python3 scripts/guard_noop_ddl.py tests/sql/guard_index_replay_behaviour.sql > /tmp/guard-index-test.sql
