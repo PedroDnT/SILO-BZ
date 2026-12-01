@@ -54,8 +54,8 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 - Trace keys are pending. Background storage validates artifacts, writes the
   trace last, logs fixed codes, keeps reports on failure.
 - Schema replay skips matching indexes, absent constraints.
-- DEB: daily/watchdog B3 step refreshes 7 days (slice recovery) unless
-  `B3_CREDIT_PRICES_ENABLED=0`. `mode=b3-credit`: one approved slice, ≤7 days
+- DEB: daily/watchdog B3 step always refreshes 7 days (slice recovery).
+  `mode=b3-credit`: one approved slice, ≤7 days
   (item 18). `credit_implied` (ANBIMA) at 06:00 (09:00) only if `B3_CREDIT_ENABLED=1`.
   [Contract](../reference/research/debenture-secondary-market-capture.md).
 

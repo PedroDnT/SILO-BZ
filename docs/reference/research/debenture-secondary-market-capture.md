@@ -181,8 +181,8 @@ the [validation report](debenture-secondary-market-validation.md).
 
 `python -m src.pipeline.run_b3_events` captures the trailing seven completed
 calendar days in the daily B3 step, before the corporate-event sweep. The same
-code path is used by watchdog recovery. It runs by default since #1116 (it reads
-B3 data only); `B3_CREDIT_PRICES_ENABLED=0` skips it. `B3_CREDIT_ENABLED` no
+code path is used by watchdog recovery. It runs every night since #1116 (it reads
+B3 data only), with no flag. `B3_CREDIT_ENABLED` no
 longer gates this capture: it gates only the implied-rate schedule
 (`credit_implied.yml`), which reads ANBIMA tables. A credit
 failure stays red while other B3 sources still run.

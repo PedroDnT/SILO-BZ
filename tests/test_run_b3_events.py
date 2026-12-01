@@ -31,7 +31,7 @@ RECOVERY = "Refresh B3 corporate events and cash dividends (recovery)"
 
 @pytest.fixture(autouse=True)
 def _offline_credit():
-    """The B3 OTC debenture capture runs by default (#1116). Stub it so a test
+    """The B3 OTC debenture capture always runs (#1116). Stub it so a test
     that does not patch it never builds the real ingestor (DB, network)."""
     credit = MagicMock()
     credit.daily_update = AsyncMock(return_value={})
@@ -128,8 +128,7 @@ async def test_a_consolidated_trades_failure_exits_nonzero_after_the_others_ran(
 
 async def test_credit_prices_run_by_default(monkeypatch):
     """#1116: the B3 OTC debenture capture reads no ANBIMA table, so it runs
-    by default, whatever B3_CREDIT_ENABLED (the implied-rate gate) says."""
-    monkeypatch.delenv("B3_CREDIT_PRICES_ENABLED", raising=False)
+    every night, whatever B3_CREDIT_ENABLED (the implied-rate gate) says."""
     monkeypatch.delenv("B3_CREDIT_ENABLED", raising=False)
     credit = MagicMock()
     credit.daily_update = AsyncMock(return_value={"fact_credit_market": 3})
@@ -139,19 +138,7 @@ async def test_credit_prices_run_by_default(monkeypatch):
     credit.daily_update.assert_awaited_once()
 
 
-async def test_credit_prices_kill_switch_skips_the_step(monkeypatch):
-    monkeypatch.setenv("B3_CREDIT_PRICES_ENABLED", "0")
-    monkeypatch.setenv("B3_CREDIT_ENABLED", "1")
-    ing = _ingestor()
-    with patch.object(rb, "B3Ingestor", return_value=ing), \
-         patch.object(rb, "B3CreditIngestor") as credit:
-        await rb.main()
-    credit.assert_not_called()
-    ing.ingest_corporate_events.assert_awaited_once()
-
-
-async def test_credit_failure_does_not_skip_other_sources(monkeypatch):
-    monkeypatch.delenv("B3_CREDIT_PRICES_ENABLED", raising=False)
+async def test_credit_failure_does_not_skip_other_sources():
     ing = _ingestor()
     credit = MagicMock()
     credit.daily_update = AsyncMock(side_effect=RuntimeError("credit export timeout"))
