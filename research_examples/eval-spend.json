@@ -1,6 +1,6 @@
 {
   "note": "Model-usage estimate from observed runs. Three smoke costs are rounded from earlier run outputs; actual OpenAI billing has not been reconciled.",
-  "estimated_usd": 5.460784,
+  "estimated_usd": 8.640389,
   "entries": [
     {
       "run": "earlier-smoke-1",
@@ -180,6 +180,90 @@
       "transport": "mcp-v2",
       "case": "L3",
       "estimated_usd": 0.075191
+    },
+    {
+      "run": "2026-12-01T23:17:00.779533+00:00",
+      "model": "gpt-6.1-terra",
+      "transport": "mcp-v2",
+      "case": "Q1",
+      "estimated_usd": 0.214015
+    },
+    {
+      "run": "2026-12-01T23:17:00.779533+00:00",
+      "model": "gpt-6.1-terra",
+      "transport": "mcp-v2",
+      "case": "Q2",
+      "estimated_usd": 0.34092
+    },
+    {
+      "run": "2026-12-01T23:17:00.779533+00:00",
+      "model": "gpt-6.1-terra",
+      "transport": "mcp-v2",
+      "case": "Q3",
+      "estimated_usd": 0.411297
+    },
+    {
+      "run": "2026-12-01T23:17:00.779533+00:00",
+      "model": "gpt-6.1-terra",
+      "transport": "mcp-v2",
+      "case": "Q4",
+      "estimated_usd": 0.340474
+    },
+    {
+      "run": "2026-12-01T23:17:00.779533+00:00",
+      "model": "gpt-6.1-terra",
+      "transport": "mcp-v2",
+      "case": "Q5",
+      "estimated_usd": 0.337026
+    },
+    {
+      "run": "2026-12-01T23:17:00.779533+00:00",
+      "model": "gpt-6.1-terra",
+      "transport": "mcp-v2",
+      "case": "Q6",
+      "estimated_usd": 0.275012
+    },
+    {
+      "run": "2026-12-01T23:17:00.779533+00:00",
+      "model": "gpt-6.1-terra",
+      "transport": "mcp-v2",
+      "case": "Q7",
+      "estimated_usd": 0.210035
+    },
+    {
+      "run": "2026-12-01T23:17:00.779533+00:00",
+      "model": "gpt-6.1-terra",
+      "transport": "mcp-v2",
+      "case": "Q8",
+      "estimated_usd": 0.209724
+    },
+    {
+      "run": "2026-12-01T23:17:00.779533+00:00",
+      "model": "gpt-6.1-terra",
+      "transport": "mcp-v2",
+      "case": "Q9",
+      "estimated_usd": 0.213829
+    },
+    {
+      "run": "2026-12-01T23:17:00.779533+00:00",
+      "model": "gpt-6.1-terra",
+      "transport": "mcp-v2",
+      "case": "L1",
+      "estimated_usd": 0.14549
+    },
+    {
+      "run": "2026-12-01T23:17:00.779533+00:00",
+      "model": "gpt-6.1-terra",
+      "transport": "mcp-v2",
+      "case": "L2",
+      "estimated_usd": 0.272435
+    },
+    {
+      "run": "2026-12-01T23:17:00.779533+00:00",
+      "model": "gpt-6.1-terra",
+      "transport": "mcp-v2",
+      "case": "L3",
+      "estimated_usd": 0.209348
     }
   ]
 }
