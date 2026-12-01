@@ -46,19 +46,19 @@ DECLARE
 BEGIN
     -- One fund's months, oldest first; punctuation in the CNPJ is stripped.
     SELECT count(*) INTO n FROM api.fund_investors('11.222.333/0001-81');
-    IF n <> 3 THEN RAISE EXCEPTION 'fund_investors: expected 3 rows, got %', n; END IF;
+    IF n IS DISTINCT FROM 3 THEN RAISE EXCEPTION 'fund_investors: expected 3 rows, got %', n; END IF;
     SELECT * INTO r FROM api.fund_investors('11222333000181') LIMIT 1;
-    IF r.period <> '2024-11-30' OR r.cnpj <> '11222333000181' THEN
+    IF r.period IS DISTINCT FROM '2024-11-30' OR r.cnpj IS DISTINCT FROM '11222333000181' THEN
         RAISE EXCEPTION 'fund_investors: not oldest first: %', r;
     END IF;
     SELECT count(*) INTO n FROM api.fund_investors('11222333000181') WHERE cnpj <> '11222333000181';
-    IF n <> 0 THEN RAISE EXCEPTION 'fund_investors: another fund leaked in'; END IF;
+    IF n IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'fund_investors: another fund leaked in'; END IF;
 
     -- Typed values as filed; a filed 0 stays 0, a blank stays NULL.
     SELECT * INTO r FROM api.fund_investors('11222333000181') WHERE period = '2025-01-31';
-    IF r.holders_pf_varejo <> 1500 OR r.holders_pf_pb <> 20 OR r.holders_banco <> 0
-       OR r.pl_pct_pf_varejo <> 80.5 OR r.pl_pct_pf_pb <> 19.5 OR r.pl_pct_banco <> 0
-       OR r.largest_holder_pl_pct <> 0 OR r.fund_type <> 'CLASSES - FIF' THEN
+    IF r.holders_pf_varejo IS DISTINCT FROM 1500 OR r.holders_pf_pb IS DISTINCT FROM 20 OR r.holders_banco IS DISTINCT FROM 0
+       OR r.pl_pct_pf_varejo IS DISTINCT FROM 80.5 OR r.pl_pct_pf_pb IS DISTINCT FROM 19.5 OR r.pl_pct_banco IS DISTINCT FROM 0
+       OR r.largest_holder_pl_pct IS DISTINCT FROM 0 OR r.fund_type IS DISTINCT FROM 'CLASSES - FIF' THEN
         RAISE EXCEPTION 'fund_investors: typed values not as filed: %', r;
     END IF;
     IF r.holders_outro IS NOT NULL OR r.holders_eapc IS NOT NULL OR r.pl_pct_outro IS NOT NULL THEN
@@ -72,9 +72,9 @@ BEGIN
 
     -- Legacy row: validated raw values, comma decimal read as a decimal point.
     SELECT * INTO r FROM api.fund_investors('11222333000181') WHERE period = '2024-12-31';
-    IF r.holders_pf_varejo <> 1400 OR r.holders_pf_pb <> 18
-       OR r.pl_pct_pf_varejo <> 87.5 OR r.pl_pct_pf_pb <> 12.5
-       OR r.largest_holder_pl_pct <> 3.25 THEN
+    IF r.holders_pf_varejo IS DISTINCT FROM 1400 OR r.holders_pf_pb IS DISTINCT FROM 18
+       OR r.pl_pct_pf_varejo IS DISTINCT FROM 87.5 OR r.pl_pct_pf_pb IS DISTINCT FROM 12.5
+       OR r.largest_holder_pl_pct IS DISTINCT FROM 3.25 THEN
         RAISE EXCEPTION 'fund_investors: raw fallback wrong: %', r;
     END IF;
     IF r.holders_banco IS NOT NULL OR r.pl_pct_banco IS NOT NULL THEN
@@ -92,19 +92,19 @@ BEGIN
 
     -- The window bounds period, both ends inclusive.
     SELECT count(*) INTO n FROM api.fund_investors('11222333000181', '2024-12-31', '2025-01-31');
-    IF n <> 2 THEN RAISE EXCEPTION 'fund_investors: window gave % rows', n; END IF;
+    IF n IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'fund_investors: window gave % rows', n; END IF;
     SELECT count(*) INTO n FROM api.fund_investors('11222333000181', '2025-01-01');
-    IF n <> 1 THEN RAISE EXCEPTION 'fund_investors: open upper bound gave % rows', n; END IF;
+    IF n IS DISTINCT FROM 1 THEN RAISE EXCEPTION 'fund_investors: open upper bound gave % rows', n; END IF;
     SELECT count(*) INTO n FROM api.fund_investors('11222333000181', NULL, '2024-11-30');
-    IF n <> 1 THEN RAISE EXCEPTION 'fund_investors: open lower bound gave % rows', n; END IF;
+    IF n IS DISTINCT FROM 1 THEN RAISE EXCEPTION 'fund_investors: open lower bound gave % rows', n; END IF;
 
     -- The other fund, and an unknown one.
     SELECT * INTO r FROM api.fund_investors('99888777000166');
-    IF r.holders_pf_varejo <> 3 OR r.largest_holder_pl_pct <> 100 THEN
+    IF r.holders_pf_varejo IS DISTINCT FROM 3 OR r.largest_holder_pl_pct IS DISTINCT FROM 100 THEN
         RAISE EXCEPTION 'fund_investors: fund B wrong: %', r;
     END IF;
     SELECT count(*) INTO n FROM api.fund_investors('00000000000000');
-    IF n <> 0 THEN RAISE EXCEPTION 'fund_investors: unknown fund gave % rows', n; END IF;
+    IF n IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'fund_investors: unknown fund gave % rows', n; END IF;
 
     -- Refusals.
     BEGIN
@@ -135,7 +135,7 @@ DECLARE
     n INT;
 BEGIN
     SELECT count(*) INTO n FROM api.fund_investors('55444333000122');
-    IF n <> 1000 THEN RAISE EXCEPTION 'fund_investors: a full page gave % rows', n; END IF;
+    IF n IS DISTINCT FROM 1000 THEN RAISE EXCEPTION 'fund_investors: a full page gave % rows', n; END IF;
 END $$;
 INSERT INTO cvm_fi_perfil (cnpj, period, raw)
 VALUES ('55444333000122', DATE '1899-01-01', '{}');
