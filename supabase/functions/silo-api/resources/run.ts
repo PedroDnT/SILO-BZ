@@ -23,6 +23,7 @@ import {
   checkRequired,
   given,
   minusMonths,
+  normalizeCnpjId,
   type ParsedRequest,
   selectPlan,
   todayUtcMinus3,
@@ -154,6 +155,9 @@ export async function runKind(
   const day = cursorDay(cursor, todayUtcMinus3(new Date(ctx.now ? ctx.now() : Date.now())));
   let values = applyWindow(resource, plan, req.values, day);
   values = tierWindow(resource, kindName, plan, values, req.values.from !== null, tier, meta, day);
+  const normalizer = kind.id_normalizer ?? resource.id_normalizer;
+  if (normalizer === "cnpj") values = normalizeCnpjId(resource, kindName, values);
+  else if (normalizer === "upper" && typeof values.id === "string") values = { ...values, id: values.id.toUpperCase() };
   if (hooks.prepare) values = hooks.prepare(kindName, plan, values, ctx);
 
   // limit is the page size: the tier's maximum by default, coerced down to it (AIP-158).

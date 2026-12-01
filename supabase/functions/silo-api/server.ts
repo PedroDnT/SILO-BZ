@@ -38,15 +38,10 @@ import { type BridgeConfig, callerBearer, type CallContext, configFromEnv, type 
 import { REGISTRY, RESOURCES_BY_NAME, type ResourceSpec } from "./registry.ts";
 import { enforceRate, type Gate, postgresGate } from "./tier.ts";
 import { applyProvenance, cachedCoverage, type Freshness } from "./provenance.ts";
-import { coverage } from "./resources/coverage.ts";
 import { integrationKey, integrationSession } from "./integration.ts";
 import { liftable, paymentRequired, type PaymentPayload, readPayment, settlePayment, verifyPayment, type X402Config, x402FromEnv } from "./x402.ts";
-import { events } from "./resources/events.ts";
-import { fidc } from "./resources/fidc.ts";
-import { funds } from "./resources/funds.ts";
-import { search } from "./resources/search.ts";
+import { runKind } from "./resources/run.ts";
 import { prices } from "./resources/prices.ts";
-import { statements } from "./resources/statements.ts";
 import { panel } from "./resources/panel.ts"; // #1058
 import { portfolio } from "./resources/portfolio.ts"; // #1058
 import { screens } from "./resources/screens.ts"; // #1058
@@ -54,7 +49,6 @@ import { screens } from "./resources/screens.ts"; // #1058
 import { curves } from "./resources/curves.ts";
 import { derivatives } from "./resources/derivatives.ts";
 import { macro } from "./resources/macro.ts";
-import { positioning } from "./resources/positioning.ts";
 
 export interface ServerDeps {
   fetchImpl?: FetchLike;
@@ -69,14 +63,28 @@ export interface ServerDeps {
 
 type Handler = (req: ParsedRequest, ctx: CallContext) => Promise<Envelope>;
 
-/** The built resources. A registry entry with status built and no handler fails at load. */
-export const HANDLERS: Record<string, Handler> = { search, coverage, funds, fidc, events, prices, statements };
-Object.assign(HANDLERS, { screens, panel, portfolio }); // #1058
-Object.assign(HANDLERS, { derivatives, curves, macro, positioning }); // #1057
+/** Resources with custom hooks beyond declarative registry + runKind dispatch. */
+const CUSTOM_HANDLERS: Record<string, Handler> = {
+  prices,
+  screens,
+  panel,
+  portfolio,
+  derivatives,
+  curves,
+  macro,
+};
 
-for (const r of REGISTRY.resources) {
-  if ((r.status === "built") !== (r.name in HANDLERS)) {
-    throw new Error(`silo-api: resource ${r.name} is ${r.status} in registry.ts but ${r.name in HANDLERS ? "has" : "has no"} handler`);
+/** The built resources. Resources without a custom handler dispatch directly to runKind. */
+export const HANDLERS: Record<string, Handler> = Object.fromEntries(
+  REGISTRY.resources
+    .filter((r) => r.status === "built")
+    .map((r) => [r.name, CUSTOM_HANDLERS[r.name] ?? ((req, ctx) => runKind(r, req, ctx))]),
+);
+
+for (const name of Object.keys(CUSTOM_HANDLERS)) {
+  const r = RESOURCES_BY_NAME.get(name);
+  if (!r || r.status !== "built") {
+    throw new Error(`silo-api: custom handler ${name} has no built resource in registry.ts`);
   }
 }
 

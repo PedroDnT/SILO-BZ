@@ -14,6 +14,7 @@
 //     the row count and a provenance line (endpoint + parameters);
 //   * the only credential is the public anon / publishable key.
 
+import { type BridgeConfig, configFromEnv } from "../_shared/http.ts";
 import { CONTRACT, CONTRACT_VERSION, type ContractEntry, ENDPOINT_NAMES } from "./contract.generated.ts";
 
 // ---------------------------------------------------------------------------
@@ -252,40 +253,7 @@ export const TOOLS_BY_NAME: Map<string, ResolvedTool> = new Map(TOOLS.map((tool)
 // Configuration: the REST base and the public key, from the edge runtime env.
 // ---------------------------------------------------------------------------
 
-export interface BridgeConfig {
-  /** e.g. https://<ref>.supabase.co/rest/v1 — no trailing slash. */
-  restUrl: string;
-  /** The public anon / publishable key. Never a secret key. */
-  anonKey: string;
-}
-
-type EnvGetter = (name: string) => string | undefined;
-
-/**
- * SUPABASE_URL and SUPABASE_ANON_KEY are provided by the Edge Runtime. When a
- * project has moved to the new API keys, SUPABASE_PUBLISHABLE_KEYS (a JSON
- * dictionary) carries the publishable key instead; its `default` entry (or
- * the only entry) is used. A secret / service_role key is never read.
- */
-export function configFromEnv(get: EnvGetter): BridgeConfig | { error: string } {
-  const base = (get("SUPABASE_URL") ?? "").trim().replace(/\/+$/, "");
-  if (!base) return { error: "SUPABASE_URL is not set in the function environment." };
-  let key = (get("SUPABASE_ANON_KEY") ?? "").trim();
-  if (!key) {
-    const raw = get("SUPABASE_PUBLISHABLE_KEYS");
-    if (raw) {
-      try {
-        const dict = JSON.parse(raw) as Record<string, string>;
-        key = (dict["default"] ?? Object.values(dict)[0] ?? "").trim();
-      } catch {
-        return { error: "SUPABASE_PUBLISHABLE_KEYS is not valid JSON." };
-      }
-    }
-  }
-  if (!key) return { error: "Neither SUPABASE_ANON_KEY nor SUPABASE_PUBLISHABLE_KEYS is set in the function environment." };
-  if (key.startsWith("sb_secret_")) return { error: "Refusing to call the API with a secret key; only the public key is allowed." };
-  return { restUrl: `${base}/rest/v1`, anonKey: key };
-}
+export { type BridgeConfig, configFromEnv };
 
 // ---------------------------------------------------------------------------
 // Request construction. Pure: tested without a network.
