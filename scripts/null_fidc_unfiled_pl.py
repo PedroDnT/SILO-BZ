@@ -302,10 +302,13 @@ def log_month(rep: MonthReport, *, apply: bool, sample: int = SAMPLE) -> None:
     month = f"{rep.first:%Y-%m}"
     if rep.refused:
         logger.warning("%s: REFUSED, nothing changed: %s", month, rep.refused)
+        if not rep.targets:
+            return
+        action = f"refused {len(rep.targets)}"
+    elif not rep.targets:
         return
-    if not rep.targets:
-        return
-    action = f"nulled {rep.updated}" if apply else f"would null {len(rep.targets)}"
+    else:
+        action = f"nulled {rep.updated}" if apply else f"would null {len(rep.targets)}"
     reasons = ", ".join(f"{r} {c}" for r, c in sorted(rep.reasons.items()))
     logger.info(
         "%s: %d rows before, %d after; %d with a PL before, %d after; %s (%s)",
@@ -333,7 +336,8 @@ def run(client: Any, fetch: Fetch, start: date, end: date, *, apply: bool,
         reports.append(rep)
     totals: Counter = Counter()
     for r in reports:
-        totals.update(r.reasons)
+        if not r.refused:
+            totals.update(r.reasons)
     refused = [f"{r.first:%Y-%m}" for r in reports if r.refused]
     logger.info(
         "%s %s..%s (%s): %d targets (%s); %d nulled; %d months refused%s",

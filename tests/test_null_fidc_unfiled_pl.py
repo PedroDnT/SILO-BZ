@@ -276,6 +276,17 @@ def test_targets_over_the_share_limit_change_nothing():
     assert rep.refused and "over the 5% limit" in rep.refused
 
 
+def test_a_refused_month_shows_its_samples_and_stays_out_of_the_totals(caplog):
+    rows = [(_cnpj(f"{i:08d}0001"), JUN30, 1, 1, 1) for i in range(100, 160)]
+    client = _Client(rows + [(FILED, JUN30, 1, 1, 1)])
+    with caplog.at_level("INFO", logger="null_fidc_unfiled_pl"):
+        s.run(client, _fetch(), JUN, JUN, apply=False)
+    assert "2019-06: REFUSED" in caplog.text
+    assert "refused 60 (not_in_tab_iv 60)" in caplog.text
+    assert f"{rows[0][0]} 2019-06-30" in caplog.text
+    assert "(dry run): 0 targets (none); 0 nulled; 1 months refused: 2019-06" in caplog.text
+
+
 def test_a_failed_update_is_rolled_back(monkeypatch):
     client = _Client(SEED)
     before = client.rows()
