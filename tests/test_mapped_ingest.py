@@ -109,6 +109,67 @@ def test_empty_or_all_dropped_skips_upsert():
     assert calls == []
 
 
+def test_validate_drops_rows_before_coercion():
+    """validate() sees the raw row first: a dropped row is never coerced."""
+    calls, upsert = _capture()
+    rows = [
+        # 400 digits: int(float(...)) is int(inf) -> OverflowError if coerced.
+        {"CNPJ_FUNDO": "123", "SEQ": "9" * 400},
+        {"CNPJ_FUNDO": "12345678000190", "SEQ": "1"},
+    ]
+    n = ingest_mapped_rows(
+        MagicMock(),
+        rows,
+        field_map=_SAMPLE_MAP,
+        table="my_table",
+        conflict=("cnpj",),
+        dataset="test/sample",
+        required=("cnpj",),
+        validate=lambda row: len(row["CNPJ_FUNDO"]) == 14,
+        upsert=upsert,
+    )
+    assert n == 1
+    assert [r["cnpj"] for r in calls[0][2]] == ["12345678000190"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"CNPJ_FUNDO_CLASSE": "123"},          # short CNPJ
+        {"DT_COMPTC": "not-a-date"},           # unparseable date
+    ],
+)
+def test_fidc_mensal_drops_invalid_row_with_overflowing_nr_cotst(monkeypatch, caplog, bad):
+    """An invalid row whose NR_COTST overflows int is dropped and counted;
+    it must not abort the slice before the valid rows are written."""
+    captured = {}
+
+    def fake_upsert(conn, table, records, conflict_columns):
+        captured["records"] = records
+        return len(records)
+
+    monkeypatch.setattr("src.pipeline.ingest_fidc.upsert_rows", fake_upsert)
+    from src.pipeline.ingest_fidc import ingest_fidc_mensal
+
+    good = {
+        "TP_FUNDO_CLASSE": "Classe",
+        "CNPJ_FUNDO_CLASSE": "12345678000190",
+        "DENOM_SOCIAL": "FUNDO TESTE FIDC",
+        "DT_COMPTC": "2026-07-31",
+        "TAB_IV_A_VL_PL": "1000000,00",
+        "NR_COTST": "10",
+    }
+    invalid = {**good, "NR_COTST": "9" * 400, **bad}
+
+    with caplog.at_level("INFO", logger="src.pipeline.ingest_fidc"):
+        n = ingest_fidc_mensal(None, [invalid, good])
+
+    assert n == 1
+    assert captured["records"][0]["cnpj"] == "12345678000190"
+    assert captured["records"][0]["nr_cotst"] == 10
+    assert "1 row(s) dropped by validation" in caplog.text
+
+
 def test_post_process_can_transform_or_empty_batch():
     calls, upsert = _capture()
     n = ingest_mapped_rows(

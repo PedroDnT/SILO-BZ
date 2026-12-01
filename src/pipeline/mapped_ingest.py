@@ -34,6 +34,7 @@ def ingest_mapped_rows(
     require_truthy: Sequence[str] = (),
     require_not_none: Sequence[str] = (),
     extra_fields: Optional[Mapping[str, Any]] = None,
+    validate: Optional[Callable[[Dict[str, Any]], bool]] = None,
     transform: Optional[RowTransform] = None,
     post_process: Optional[BatchTransform] = None,
     on_complete: Optional[Callable[[int, int], None]] = None,
@@ -44,6 +45,10 @@ def ingest_mapped_rows(
     Steps:
       1. ``assert_map_matches(raw_rows, field_map, dataset=dataset, required=required)``
       2. For each raw row:
+         - Run ``validate(row)`` on the raw source cells if given; returning
+           ``False`` drops the row before any coercion, so a row that fails
+           validation is dropped and counted even when one of its cells would
+           make ``coerce`` raise (e.g. an ``int`` that overflows)
          - ``typed, residual = apply_map(row, field_map)``
          - Attach ``extra_fields`` (if any) and ``typed["raw"] = residual`` (when ``keep_raw``)
          - Drop if any column in ``require_truthy`` is falsy or any in ``require_not_none`` is None
@@ -57,6 +62,8 @@ def ingest_mapped_rows(
 
     records: List[Dict[str, Any]] = []
     for row in raw_rows:
+        if validate is not None and not validate(row):
+            continue
         typed, residual = apply_map(row, field_map)
         if extra_fields:
             typed.update(extra_fields)

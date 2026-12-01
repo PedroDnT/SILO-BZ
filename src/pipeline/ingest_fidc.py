@@ -158,12 +158,17 @@ def ingest_fidc_mensal(
 
     dropped: Counter = Counter()
 
-    def _prepare(typed: Dict[str, Any], _residual: Dict[str, Any], row: Dict[str, Any]) -> Dict[str, Any] | None:
-        # Validated first, so a row with a blank or bad key is counted too.
+    def _validate(row: Dict[str, Any]) -> bool:
+        # Validated on the source cells before apply_map coerces anything, so a
+        # row with a blank or bad key is counted too, and a cell that would make
+        # coercion raise (an overflowing NR_COTST) cannot abort the slice.
         error = mensal_row_error(row)
         if error is not None:
             dropped[error.split(":", 1)[0]] += 1
-            return None
+            return False
+        return True
+
+    def _prepare(typed: Dict[str, Any], _residual: Dict[str, Any], _row: Dict[str, Any]) -> Dict[str, Any] | None:
         if not typed.get("cnpj") or not typed.get("period"):
             dropped["key"] += 1
             return None
@@ -188,6 +193,7 @@ def ingest_fidc_mensal(
         conflict=_mensal.CONFLICT,
         dataset="fidc/mensal",
         required=("cnpj", "period"),
+        validate=_validate,
         transform=_prepare,
         on_complete=_log_drops,
         upsert=upsert_rows,
