@@ -61,7 +61,7 @@ import re
 import sys
 import unicodedata
 from datetime import date, datetime, timezone
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
 
 import httpx
 import openpyxl
@@ -70,6 +70,8 @@ import openpyxl
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 from src.store.pg_client import get_pg_client, upsert_rows  # noqa: E402
 from src.pipeline import ingest_log  # noqa: E402
+
+_pg_upsert_rows = upsert_rows
 
 logger = logging.getLogger(__name__)
 
@@ -782,8 +784,31 @@ class AnbimaIngestor:
                         full history from each file.
     """
 
-    def __init__(self):
-        self._pg = get_pg_client()
+    def __init__(
+        self,
+        *,
+        client: Optional[Any] = None,
+        fetch_url: Optional[Callable[[], Awaitable[Tuple[str, str]]]] = None,
+        download: Optional[Callable[[str], Awaitable[bytes]]] = None,
+        parse: Optional[Callable[[bytes, str], List[Dict]]] = None,
+    ) -> None:
+        self._pg = client if client is not None else get_pg_client()
+        self._fetch_url = fetch_url
+        self._download = download
+        self._parse = parse
+
+    def _upsert(
+        self,
+        table: str,
+        rows: List[Dict[str, Any]],
+        *,
+        conflict_columns: Optional[str] = None,
+    ) -> int:
+        if upsert_rows is _pg_upsert_rows and callable(
+            getattr(type(self._pg), "upsert_rows", None)
+        ):
+            return self._pg.upsert_rows(table, rows, conflict_columns=conflict_columns)
+        return upsert_rows(self._pg, table, rows, conflict_columns=conflict_columns)
 
     # ── internal helpers ──────────────────────────────────────────────────────
 
@@ -806,13 +831,17 @@ class AnbimaIngestor:
         to nothing leaves an ``error`` row (and raises) instead of no row.
         """
         async def work() -> int:
-            download_url, boletim_ref = await fetch_latest_boletim_url()
+            fetch_url_fn = self._fetch_url or fetch_latest_boletim_url
+            download_fn = self._download or download_xlsx
+            parse_fn = self._parse or parse_boletim
+
+            download_url, boletim_ref = await fetch_url_fn()
             logger.info("[anbima] Latest boletim: %s", boletim_ref)
 
-            xlsx_bytes = await download_xlsx(download_url)
+            xlsx_bytes = await download_fn(download_url)
             logger.info("[anbima] Downloaded %d bytes", len(xlsx_bytes))
 
-            records = parse_boletim(xlsx_bytes, boletim_ref)
+            records = parse_fn(xlsx_bytes, boletim_ref)
             logger.info("[anbima] Parsed %d records total", len(records))
 
             if not records:
@@ -820,8 +849,7 @@ class AnbimaIngestor:
                 # (integrity rule 1: never return a plausible 0).
                 raise RuntimeError(f"No records parsed from boletim {boletim_ref}")
 
-            upsert_rows(
-                self._pg,
+            self._upsert(
                 TABLE,
                 records,
                 conflict_columns=CONFLICT_COLUMNS,
