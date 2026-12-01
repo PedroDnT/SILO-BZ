@@ -5522,23 +5522,35 @@ AS $$
         -- listings only: the CNPJ and the codneg arrive on the same filed row,
         -- so nothing here is name-matched or inferred.
         SELECT c.cd_cvm, c.cnpj_cia, c.denom_cia, vt.codneg AS codneg,
-               c.setor, c.segmento, 0 AS rank
+               c.setor, c.segmento, c.situacao, c.raw, 0 AS rank
         FROM q
         JOIN public.vw_company_ticker vt ON vt.codneg = q.raw AND vt.is_active
         JOIN public.cia_company c ON c.cnpj_cia = vt.cnpj_cia
         UNION ALL
         SELECT c.cd_cvm, c.cnpj_cia, c.denom_cia, NULL::text,
-               c.setor, c.segmento, 1
+               c.setor, c.segmento, c.situacao, c.raw, 1
         FROM q JOIN public.cia_company c
           ON length(q.digits) = 14 AND c.cnpj_cia = q.digits
         UNION ALL
         SELECT c.cd_cvm, c.cnpj_cia, c.denom_cia, NULL::text,
-               c.setor, c.segmento, 2
+               c.setor, c.segmento, c.situacao, c.raw, 2
         FROM q JOIN public.cia_company c ON c.cd_cvm = q.raw
     )
     SELECT h.cd_cvm, h.cnpj_cia, h.denom_cia, h.codneg, h.setor, h.segmento
     FROM hits h
-    ORDER BY h.rank, h.cd_cvm
+    -- One CNPJ can hold several CVM registrations (34 CNPJs, measured
+    -- 2026-12-01): Itaú Unibanco's 60872504000123 is cd_cvm 1279, cancelled
+    -- in 1998, and 19348, the active registrant that files. The FCA map and a
+    -- CNPJ name the CNPJ, not the registration, so the filer is chosen from
+    -- cia_company's own CAD fields: the ATIVO registration first, then the
+    -- newest DT_REG, then the larger CVM code (numeric, not text, order:
+    -- text order put '1279' before '19348'). A CVM code given as p_id is a
+    -- single registration and is served as asked.
+    ORDER BY h.rank,
+             (h.situacao IS DISTINCT FROM 'ATIVO'),
+             CASE WHEN h.raw->>'DT_REG' ~ '^\d{4}-\d{2}-\d{2}$'
+                  THEN (h.raw->>'DT_REG')::date END DESC NULLS LAST,
+             lpad(h.cd_cvm, 12, '0') DESC
     LIMIT 1;
 $$;
 
