@@ -16,6 +16,7 @@
 
 import { createMcpHandler, fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
 
+import { MCP_CORS, withCors } from "../_shared/http.ts";
 import { REGISTRY } from "../silo-api/registry.ts";
 import type { Gate } from "../silo-api/tier.ts";
 import type { Freshness } from "../silo-api/provenance.ts";
@@ -65,22 +66,8 @@ export function buildServer(deps: ServerDeps | Resolved = {}, headers: Headers |
   return server;
 }
 
-const CORS: Record<string, string> = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "POST, GET, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type, accept, mcp-session-id, mcp-protocol-version, last-event-id",
-  "Access-Control-Expose-Headers": "mcp-session-id, mcp-protocol-version",
-};
-
 export function makeHandler(deps: ServerDeps = {}): (req: Request) => Promise<Response> {
   const resolved = resolve(deps); // one gateway for every request this handler serves
   const handler = createMcpHandler((ctx) => buildServer(resolved, ctx.requestInfo?.headers ?? null));
-  return async (req: Request) => {
-    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
-    const res = await handler.fetch(req);
-    const headers = new Headers(res.headers);
-    for (const [k, v] of Object.entries(CORS)) headers.set(k, v);
-    return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
-  };
+  return withCors(MCP_CORS, (req) => handler.fetch(req));
 }
