@@ -57,6 +57,7 @@ DEFAULT_BASE = "https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v
 FUND = "00322699000106"  # a fund that files CDA holdings and debentures
 FIDC = "05754060000113"  # a FIDC that files tranches, aging, cedentes and sacados
 FII = "07122725000100"  # a FII that files its properties and FNET documents
+PERFIL_FUND = "05943661000174"  # an FI fund that files its monthly investor profile (checked 2026-12-01)
 FROM = "2026-09-01"  # inside the anonymous 3-month window for some months
 
 # config.ts: these resources answer 403 forbidden_for_tier to the anonymous tier.
@@ -96,6 +97,7 @@ CASES: dict[str, Case] = {
     "/funds/holdings": Case({"cnpj": FUND}),
     "/funds/debentures": Case({"cnpj": FUND}),
     "/funds/properties": Case({"cnpj": FII}),
+    "/funds/investors": Case({"cnpj": PERFIL_FUND}),
     "/fidc/portfolio": Case({"cnpj": FIDC}),
     "/fidc/tranches": Case({"cnpj": FIDC}),
     "/fidc/aging": Case({"cnpj": FIDC}),

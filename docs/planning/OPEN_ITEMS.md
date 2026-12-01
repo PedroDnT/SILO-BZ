@@ -818,7 +818,8 @@ FROM`, instead of `execute_values`.
   `cvm_fii_periodic`, `cvm_securit_mensal`, `rj_case`, `rj_document`. **owner**.~~
   Done 2026-10-18 (#877): the owner chose to stop ingesting all eight; the slices
   are off, tables and rows kept (`docs/reference/DATA_INVENTORY.md` section 3).
-- Serve the dashboard-only tables, or record why not: `cvm_fi_perfil`,
+- Serve the dashboard-only tables, or record why not: ~~`cvm_fi_perfil`~~ (served
+  by `api.fund_investors`, catalog v92, #1090),
   `cvm_securit_fluxo`, `cvm_securit_dfin`, `mkt_series`,
   `b3_investor_participation_monthly`.
 - ~~Add `assert_map_matches` to the ingests without it: CDA blocks 1/2/4/6,

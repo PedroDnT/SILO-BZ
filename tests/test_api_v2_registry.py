@@ -266,6 +266,7 @@ ISSUE_1056 = {
     "funds": {
         "profile": "fund_profile", "nav": "fund_nav", "holdings": "fund_holdings",
         "debentures": "fund_debentures", "properties": "fii_property_history",
+        "investors": "fund_investors",
     },
     "fidc": {
         "portfolio": "fidc_portfolio", "tranches": "fidc_tranches", "aging": "fidc_aging",

@@ -52,6 +52,7 @@ The REST API and MCP v2 are live in preview. Anonymous data calls need no key. T
 - [Equity holdings](https://octo-98895abd.mintlify.site/api-docs/v2/operations/funds/holdings.md): `GET /funds/holdings`.
 - [Debenture holdings](https://octo-98895abd.mintlify.site/api-docs/v2/operations/funds/debentures.md): `GET /funds/debentures`.
 - [Property holdings](https://octo-98895abd.mintlify.site/api-docs/v2/operations/funds/properties.md): `GET /funds/properties`.
+- [Investor profile](https://octo-98895abd.mintlify.site/api-docs/v2/operations/funds/investors.md): `GET /funds/investors`.
 - [Receivables portfolio](https://octo-98895abd.mintlify.site/api-docs/v2/operations/fidc/portfolio.md): `GET /fidc/portfolio`.
 - [Tranche performance](https://octo-98895abd.mintlify.site/api-docs/v2/operations/fidc/tranches.md): `GET /fidc/tranches`.
 - [Receivables aging](https://octo-98895abd.mintlify.site/api-docs/v2/operations/fidc/aging.md): `GET /fidc/aging`.
