@@ -1687,7 +1687,14 @@ class CVMIngestor:
 
             async def work(doc_type: str = doc_type, attribute: str = attribute):
                 raw_rows = await self._fetch_all_pages("fi", doc_type, None, None)
-                return ingest_fi_cad_hist(self._supabase, raw_rows, attribute), len(raw_rows)
+                # The history only grows. A member with fewer lines than the
+                # rows its last 'ok' load wrote may end early (cut at a line
+                # break), so it is upserted only and deletes nothing. The shrink
+                # check in _audited runs after the writes, too late to guard them.
+                previous = self._previous_ok_rows("fi", doc_type, None, None)
+                allow = previous is None or len(raw_rows) >= previous
+                rows = ingest_fi_cad_hist(self._supabase, raw_rows, attribute, allow_replace=allow)
+                return rows, len(raw_rows)
             try:
                 total += await self._audited("fi", doc_type, None, None, work)
             except CVMSliceError as exc:

@@ -3,7 +3,7 @@
 Fixture rows copy the real headers and shapes of the 2026-12-02 file.
 """
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -12,7 +12,7 @@ from src.parsers.field_maps import fi_cad_hist
 from src.pipeline.ingest_fi import ingest_fi_cad_hist
 
 
-def _capture(rows, attribute):
+def _capture(rows, attribute, **kwargs):
     captured = {"upserted": []}
 
     def _fake_upsert(conn, table, recs, conflict_columns=None, **kw):
@@ -28,7 +28,7 @@ def _capture(rows, attribute):
 
     with patch("src.pipeline.ingest_fi.replace_scoped_rows", side_effect=_fake_replace), \
             patch("src.pipeline.ingest_fi.upsert_rows", side_effect=_fake_upsert):
-        n = ingest_fi_cad_hist(object(), rows, attribute)
+        n = ingest_fi_cad_hist(object(), rows, attribute, **kwargs)
     return n, captured
 
 
@@ -193,11 +193,17 @@ def test_literal_quotes_do_not_swallow_rows():
         '02.025.056/0001-26;2005-04-14;CREDIT SUISSE "S" FUNDO DE INVESTIMENTO EM AÇÕES;2005-03-31;2012-04-09\n'
         "02.284.483/0001-29;2005-03-18;OUTRO FUNDO;2005-03-11;\n"
         '03.230.512/0001-32;2005-03-23;FUNDO "PRÓPRIO;2005-01-27;2006-02-07\n'
+        # A quote that opens a field: default quoting would read the next lines
+        # into this field until it finds a closing quote.
+        '04.000.000/0001-00;2005-03-23;"BANCO" FUNDO;2005-01-27;\n'
+        "05.000.000/0001-00;2005-03-23;FUNDO SEGUINTE;2005-01-27;\n"
     )
     fetcher = CVMFetcher.__new__(CVMFetcher)
     fetcher.separator = ";"
     rows = fetcher._parse_csv(text, quote_none=True)
-    assert len(rows) == 3
+    assert len(rows) == 5
+    assert rows[3]["DENOM_SOCIAL"] == '"BANCO" FUNDO'
+    assert rows[4]["CNPJ_FUNDO"] == "05.000.000/0001-00"
     assert rows[0]["DENOM_SOCIAL"] == 'CREDIT SUISSE "S" FUNDO DE INVESTIMENTO EM AÇÕES'
     assert rows[2]["DENOM_SOCIAL"] == 'FUNDO "PRÓPRIO'
     for attribute in fi_cad_hist.MEMBERS:
@@ -256,3 +262,29 @@ async def test_each_member_is_one_audited_slice_and_a_failure_does_not_stop_the_
     started = [c.args[2] for c in ingestor._log_start.call_args_list]
     assert started == [f"cad_hist_{a}" for a in fi_cad_hist.MEMBERS]
     assert ingestor._fetch_all_pages.await_count == 11
+
+
+def test_a_shrunk_member_is_upserted_and_deletes_nothing():
+    rows = [{"CNPJ_FUNDO": "00.000.432/0001-00", "DT_REG": "2005-03-31",
+             "CLASSE": "Multimercado", "DT_INI_CLASSE": "2005-03-31", "DT_FIM_CLASSE": ""}]
+    n, cap = _capture(rows, "classe", allow_replace=False)
+    assert n == 1
+    assert "recs" not in cap
+    assert [r["value"] for r in cap["upserted"]] == ["Multimercado"]
+
+
+@pytest.mark.parametrize("previous, replaced", [(None, True), (1, True), (2, False)])
+async def test_the_member_loop_refuses_to_replace_after_a_shrink(previous, replaced):
+    from src.pipeline.cvm_pipeline import CVMIngestor
+
+    row = {"CNPJ_FUNDO": "00.000.432/0001-00", "DT_REG": "2005-03-31",
+           "CLASSE": "X", "DT_INI_CLASSE": "2005-03-31", "DT_FIM_CLASSE": ""}
+    ingestor = CVMIngestor.__new__(CVMIngestor)
+    ingestor._supabase = None
+    ingestor._fetch_all_pages = AsyncMock(return_value=[row])
+    ingestor._log_start = MagicMock()
+    ingestor._log_finish = MagicMock(return_value="ok")
+    ingestor._previous_ok_rows = MagicMock(return_value=previous)
+    with patch("src.pipeline.cvm_pipeline.ingest_fi_cad_hist", return_value=1) as ingest:
+        await ingestor.ingest_fi_cad_hist()
+    assert {c.kwargs["allow_replace"] for c in ingest.call_args_list} == {replaced}

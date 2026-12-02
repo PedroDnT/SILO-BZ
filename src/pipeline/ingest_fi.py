@@ -713,7 +713,9 @@ def ingest_fund_registry_fi(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     )
 
 
-def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str) -> int:
+def ingest_fi_cad_hist(
+    conn: Any, raw_rows: List[Dict[str, Any]], attribute: str, *, allow_replace: bool = True,
+) -> int:
     """Parse and store one member of the legacy FI registry history (#1287).
 
     One call per member of cad_fi_hist.zip; ``attribute`` names the member
@@ -729,6 +731,8 @@ def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str
     malformed line can not delete an interval stored before. A row with a
     damaged CNPJ cannot be tied to a fund, so then no fund is replaced in that
     run. A fund absent from the file keeps its rows. An empty member raises.
+    With ``allow_replace`` False (the caller saw the member shrink against its
+    last load, so the file may end early) every row is upserted, nothing deleted.
 
     Returns:
         number of rows written
@@ -778,7 +782,7 @@ def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str
         return typed
 
     def _store(conn_: Any, table: str, records: List[Dict[str, Any]], conflict_columns: Any) -> int:
-        if bad_cnpj["seen"]:
+        if bad_cnpj["seen"] or not allow_replace:
             clean, partial = [], list(records)
         else:
             clean = [r for r in records if r["cnpj"] not in rejected_funds]
@@ -791,8 +795,8 @@ def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str
             )
         if partial:
             logger.warning("fi/cad_hist_%s: %d row(s) upserted, not replaced (rejected rows: "
-                           "%d fund(s), damaged CNPJ: %s)", attribute, len(partial),
-                           len(rejected_funds), bad_cnpj["seen"])
+                           "%d fund(s), damaged CNPJ: %s, replace allowed: %s)", attribute, len(partial),
+                           len(rejected_funds), bad_cnpj["seen"], allow_replace)
             n += upsert_rows(conn_, table, partial, conflict_columns=conflict_columns)
         return n
 
