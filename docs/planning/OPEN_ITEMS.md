@@ -961,11 +961,12 @@ Current acceptance checks on 2026-11-06 (Brasília):
 
 ## 28. Debenture indexer from the escritura (#1228)
 
-Status: roadmap, `P3-parked`. The FRE text often states a rate with no index
-(ELET16: "Remuneração: 6,8770% a.a.", an IPCA bond). Since prompt v2 the FRE
-extractor stores that rate with `rate_kind` null. The escritura names the index.
-SILO already lists the filings: `cia_event` category "Escrituras e aditamentos
-de debêntures" holds 4,004 filings from 507 companies (2015-03 to 2026-11), each
-with a RAD download link. Next step when the owner picks it up: download the
-PDF for the series with a null `rate_kind`, read the remuneration clause with the
-same grounded gates, and store it as a separate model-read table.
+Status: code shipped; the first run is the owner's (unparked 2026-12-02). The
+FRE text often states a rate with no index (ELET16: "Remuneração: 6,8770% a.a.",
+an IPCA bond); the escritura names it. `src/pipeline/escritura_debt_terms_pipeline.py`
+reads the `cia_event` escrituras (4,004 filings, 507 companies), their PDF text
+layer only, with the #1212 gates, into `cia_escritura_debt_terms_extracted`
+(migration 91), keyed on the IPE protocol. Next: the owner dispatches
+`fre_debt_terms.yml` with `source=escritura`, `protocolo=1283787,1291974`,
+`dry_run=true` (ELET16), then a `limit` run; the share of scans (`no_text`)
+and the cost per filing are measured then.
