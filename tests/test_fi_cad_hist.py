@@ -263,9 +263,10 @@ async def test_a_404_on_the_history_archive_is_an_error_not_a_skip():
     assert all(_classify_finish(m, None, 0)[0] == "error" for m in messages)
 
 
-def test_a_header_in_another_case_fails_the_slice():
+@pytest.mark.parametrize("spelled", ["dt_fim_classe", "DT_FIM_ CLASSE", " DT_FIM_CLASSE "])
+def test_a_header_spelled_another_way_fails_the_slice(spelled):
     row = {"CNPJ_FUNDO": "00.000.432/0001-00", "DT_REG": "2005-03-31",
-           "CLASSE": "Multimercado", "DT_INI_CLASSE": "2005-03-31", "dt_fim_classe": "2010-01-2"}
+           "CLASSE": "Multimercado", "DT_INI_CLASSE": "2005-03-31", spelled: "2010-01-2"}
     with patch("src.pipeline.ingest_fi.upsert_rows", side_effect=AssertionError("no write")):
         with pytest.raises(ValueError, match="DT_FIM_CLASSE"):
             ingest_fi_cad_hist(object(), [row], "classe")

@@ -738,23 +738,24 @@ def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str
     """
     from src.fetchers.cvm_fetcher import RAGGED_ROW
     from src.parsers.field_maps import fi_cad_hist as _hist
-    from src.parsers.mapping import coerce
+    from src.parsers.mapping import _norm as _norm_header, coerce
 
     if not raw_rows:
         # The registry history is never empty; an empty member (a header-only
         # file, or a renamed member) must not log a successful no-op.
         raise ValueError(f"fi/cad_hist_{attribute}: the member has no rows")
 
-    # The mapper matches headers without regard to case, but the checks below
-    # read the exact published names; a header in another case would bypass
-    # them, so it fails the slice instead.
+    # The mapper matches headers loosely, but the checks below read the exact
+    # published names; a header spelled another way would bypass them.
     expected = {src for sources, _ in _hist.field_map(attribute).values() for src in sources}
     header = set(raw_rows[0])
-    folded = {h.upper() for h in header}
-    # A column absent in every case is left to the mapper's own check.
-    recased = sorted(c for c in expected if c not in header and c.upper() in folded)
-    if recased:
-        raise ValueError(f"fi/cad_hist_{attribute}: header has column(s) {recased} in another case")
+    # Normalize as the mapper does (case, spaces); a column it would accept
+    # under another spelling fails here. One absent in every form is left to
+    # the mapper's own check.
+    normalized = {_norm_header(h) for h in header}
+    respelled = sorted(c for c in expected if c not in header and _norm_header(c) in normalized)
+    if respelled:
+        raise ValueError(f"fi/cad_hist_{attribute}: header spells column(s) {respelled} differently")
 
     date_cols = _hist.raw_date_columns(attribute)
     ini_col = _hist.MEMBERS[attribute][2]
