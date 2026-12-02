@@ -131,7 +131,10 @@ and `dt_fim`: some funds carry two rows that differ only in `dt_fim`, both as fi
 cleaned: `taxa_adm.value` holds junk up to 12,000 next to 0.05, so a reader parses and caps it. The
 file never quotes a field but names hold a literal `"`, so these datasets parse with
 `quote_none` (default quoting lost 12,662 name and 6,870 fee rows on 2026-12-02). The history stops
-when a fund moved to the CVM 175 registry. Each member is one `cvm_ingest_log` row (`fi` / `cad_hist_*`).
+when a fund moved to the CVM 175 registry. The file is a full snapshot: a load replaces each fund's rows of that attribute, so when CVM closes
+an interval the stale open row goes; a fund absent from the file keeps its rows. A non-empty date that
+does not parse drops the row (never an open interval), and a missing mapped column fails the slice.
+Each member is one `cvm_ingest_log` row (`fi` / `cad_hist_*`).
 
 **The disclosed fee in the registry** (migration 64): `cvm_fund_registry.taxa_adm`,
 `taxa_perfm`, `inf_taxa_adm`, `inf_taxa_perfm`, `dt_ini_exerc`, `dt_fim_exerc` are

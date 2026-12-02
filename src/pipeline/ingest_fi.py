@@ -714,20 +714,39 @@ def ingest_fund_registry_fi(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
 
 
 def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str) -> int:
-    """Parse and upsert one member of the legacy FI registry history (#1287).
+    """Parse and store one member of the legacy FI registry history (#1287).
 
     One call per member of cad_fi_hist.zip; ``attribute`` names the member
     (see ``field_maps.fi_cad_hist.MEMBERS``). Values are kept as published text.
-    A row without a 14-digit CNPJ or a parseable start date is dropped and
-    counted, never repaired.
+    A row is dropped and counted, never repaired, when its CNPJ is not 14
+    digits or a non-empty date (DT_REG, start, end) does not parse: a bad end
+    date must not become an open interval. Every mapped column must be in the
+    header. The file is a full snapshot, so each fund's rows of this attribute
+    are replaced (``replace_scoped_rows`` on (cnpj, attribute)); a fund absent
+    from the file keeps its rows.
 
     Returns:
-        number of rows upserted
+        number of rows written
     """
     from src.parsers.field_maps import fi_cad_hist as _hist
+    from src.parsers.mapping import coerce
+
+    date_cols = _hist.raw_date_columns(attribute)
 
     def _valid(row: Dict[str, Any]) -> bool:
-        return validate_cnpj(row.get("CNPJ_FUNDO"))
+        if not validate_cnpj(row.get("CNPJ_FUNDO")):
+            return False
+        for col in date_cols:
+            cell = (row.get(col) or "").strip()
+            if cell and coerce(cell, "date") is None:
+                return False
+        return True
+
+    def _replace(conn_: Any, table: str, records: List[Dict[str, Any]], conflict_columns: Any) -> int:
+        return replace_scoped_rows(
+            conn_, table, records, conflict_columns,
+            nulls_distinct=False, scope_columns=_hist.SCOPE,
+        )
 
     return ingest_mapped_rows(
         conn,
@@ -736,10 +755,10 @@ def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str
         table=_hist.TABLE,
         conflict=_hist.CONFLICT,
         dataset=f"fi/cad_hist_{attribute}",
-        required=_hist.REQUIRED_COLUMNS,
+        required=_hist.required_columns(attribute),
         extra_fields={"attribute": attribute},
         validate=_valid,
         require_truthy=("cnpj",),
         require_not_none=("dt_ini",),
-        upsert=upsert_rows,
+        upsert=_replace,
     )

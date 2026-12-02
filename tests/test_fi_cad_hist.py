@@ -15,13 +15,14 @@ from src.pipeline.ingest_fi import ingest_fi_cad_hist
 def _capture(rows, attribute):
     captured = {}
 
-    def _fake_upsert(conn, table, recs, **kw):
+    def _fake_replace(conn, table, recs, conflict_columns, **kw):
         captured["table"] = table
         captured["recs"] = recs
-        captured["conflict"] = kw.get("conflict_columns")
+        captured["conflict"] = conflict_columns
+        captured["kw"] = kw
         return len(recs)
 
-    with patch("src.pipeline.ingest_fi.upsert_rows", side_effect=_fake_upsert):
+    with patch("src.pipeline.ingest_fi.replace_scoped_rows", side_effect=_fake_replace):
         n = ingest_fi_cad_hist(object(), rows, attribute)
     return n, captured
 
@@ -48,7 +49,9 @@ def test_classe_rows_keep_validity_dates_and_drop_bad_keys():
     n, cap = _capture(rows, "classe")
     assert n == 2
     assert cap["table"] == "cvm_fi_cad_hist"
-    assert cap["conflict"] == ",".join(fi_cad_hist.CONFLICT)
+    assert cap["conflict"] in (",".join(fi_cad_hist.CONFLICT), fi_cad_hist.CONFLICT)
+    # full snapshot: each fund's rows of the attribute are replaced
+    assert cap["kw"] == {"nulls_distinct": False, "scope_columns": ("cnpj", "attribute")}
     open_row, closed_row = cap["recs"]
     assert open_row["cnpj"] == "00000432000100"
     assert open_row["attribute"] == "classe"
@@ -88,9 +91,32 @@ def test_fee_value_stays_as_published_text():
 
 def test_header_drift_raises():
     rows = [{"CNPJ": "00.000.432/0001-00", "INICIO": "2005-03-31"}]
-    with patch("src.pipeline.ingest_fi.upsert_rows", side_effect=AssertionError("no upsert")):
+    with patch("src.pipeline.ingest_fi.replace_scoped_rows", side_effect=AssertionError("no write")):
         with pytest.raises(Exception):
             ingest_fi_cad_hist(object(), rows, "classe")
+
+
+@pytest.mark.parametrize("missing", ["CLASSE", "DT_FIM_CLASSE", "DT_REG"])
+def test_a_missing_mapped_column_raises(missing):
+    row = {"CNPJ_FUNDO": "00.000.432/0001-00", "DT_REG": "2005-03-31",
+           "CLASSE": "Multimercado", "DT_INI_CLASSE": "2005-03-31", "DT_FIM_CLASSE": ""}
+    del row[missing]
+    with patch("src.pipeline.ingest_fi.replace_scoped_rows", side_effect=AssertionError("no write")):
+        with pytest.raises(Exception):
+            ingest_fi_cad_hist(object(), [row], "classe")
+
+
+def test_malformed_dates_drop_the_row_instead_of_opening_it():
+    base = {"CNPJ_FUNDO": "00.000.432/0001-00", "DT_REG": "2005-03-31",
+            "CLASSE": "Multimercado", "DT_INI_CLASSE": "2005-03-31", "DT_FIM_CLASSE": ""}
+    rows = [
+        dict(base),                                   # kept, open
+        dict(base, DT_FIM_CLASSE="31/13/2010"),       # bad end date: dropped
+        dict(base, DT_REG="not a date"),              # bad registration date: dropped
+    ]
+    n, cap = _capture(rows, "classe")
+    assert n == 1
+    assert cap["recs"][0]["dt_fim"] is None
 
 
 def test_migration_and_schema_define_the_table():

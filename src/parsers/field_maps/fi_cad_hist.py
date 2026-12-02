@@ -32,7 +32,10 @@ from __future__ import annotations
 
 TABLE = "cvm_fi_cad_hist"
 CONFLICT = ("cnpj", "dt_reg", "attribute", "dt_ini", "value", "detail", "dt_fim")
-REQUIRED_COLUMNS = ("cnpj", "dt_ini")
+# Each file is a full snapshot, so a load replaces, per fund and attribute, the
+# rows that fund holds: when CVM closes an interval (fills DT_FIM), the old open
+# row goes and the closed one stays. A fund absent from the file is untouched.
+SCOPE = ("cnpj", "attribute")
 
 # attribute -> (value column, detail column or None, start column, end column or None)
 MEMBERS: dict[str, tuple[str, str | None, str, str | None]] = {
@@ -48,6 +51,18 @@ MEMBERS: dict[str, tuple[str, str | None, str, str | None]] = {
     "taxa_adm":     ("TAXA_ADM",        "INF_TAXA_ADM",    "DT_INI_TAXA_ADM",     None),
     "taxa_perfm":   ("VL_TAXA_PERFM",   "DS_TAXA_PERFM",   "DT_INI_TAXA_PERFM",   None),
 }
+
+
+def required_columns(attribute: str) -> tuple[str, ...]:
+    """Every mapped column must be in the header: a renamed value or end-date
+    column would otherwise land the slice with NULL values or open intervals."""
+    return tuple(field_map(attribute))
+
+
+def raw_date_columns(attribute: str) -> tuple[str, ...]:
+    """Source date columns whose non-empty value must parse (else drop the row)."""
+    _, _, ini, fim = MEMBERS[attribute]
+    return ("DT_REG", ini) + ((fim,) if fim else ())
 
 
 def field_map(attribute: str) -> dict[str, tuple[list[str], str]]:
