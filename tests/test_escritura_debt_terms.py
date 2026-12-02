@@ -167,12 +167,13 @@ def extractor(window):
 def run(rows, **kw):
     calls = []
 
-    def up(conn, table, data, conflict_columns=None):
-        calls.append((table, data, conflict_columns))
+    def up(cur, table, data, conflict_columns=None):
+        if data:
+            calls.append((table, data, conflict_columns))
         return len(data)
 
     conn = FakeConn(rows)
-    with patch.object(P, "upsert_rows", up):
+    with patch.object(P, "execute_upsert", up):
         out = P.EscrituraDebtTermsExtractor(conn=conn, extractor=extractor, downloader=downloader,
                                             model_id="m").run(**kw)
     return out, calls, conn
@@ -180,7 +181,8 @@ def run(rows, **kw):
 
 def test_pipeline_stores_grounded_rows_keyed_on_the_protocol():
     out, calls, conn = run(SRC)
-    assert conn.cur.params["categoria"] == E.CATEGORY and conn.cur.params["pv"] == P.PROMPT_VERSION
+    first = conn.cur.executed[0][1]
+    assert first["categoria"] == E.CATEGORY and first["pv"] == P.PROMPT_VERSION
     data = [c for c in calls if c[0] == P.TABLE]
     runs = {c[1][0]["protocolo"]: c[1][0] for c in calls if c[0] == P.RUN_TABLE}
     assert len(data) == 1 and data[0][2] == P.CONFLICT
@@ -210,7 +212,7 @@ def test_pipeline_no_clause_skips_the_model():
         def boom(_):
             raise AssertionError("model called")
         conn = FakeConn([("2437", None, "1000004", 1, None, LINK.format(1000004))])
-        with patch.object(P, "upsert_rows", lambda c, t, d, conflict_columns=None: len(d)) as _:
+        with patch.object(P, "execute_upsert", lambda c, t, d, conflict_columns=None: len(d)) as _:
             out = P.EscrituraDebtTermsExtractor(conn=conn, extractor=boom, downloader=downloader).run()
     finally:
         del BODIES[LINK.format(1000004)]
@@ -218,7 +220,7 @@ def test_pipeline_no_clause_skips_the_model():
 
 
 def test_pipeline_dry_run_writes_nothing():
-    with patch.object(P, "upsert_rows") as up:
+    with patch.object(P, "execute_upsert") as up:
         out = P.EscrituraDebtTermsExtractor(conn=FakeConn(SRC[:2]), extractor=extractor,
                                             downloader=downloader).run(dry_run=True, limit=2)
     up.assert_not_called()
@@ -230,8 +232,11 @@ def test_filters_limit_and_force_replace():
     params = conn.cur.executed[0][1]
     assert params["cnpjs"] == ["00001180000126"] and params["protocolos"] == ["1283787", "1291974"]
     assert params["limit"] == 5 and params["force"] is True
+    sqls = [e[0] for e in conn.cur.executed]
     deletes = [e for e in conn.cur.executed if e[0] == P.REPLACE_SQL]
-    assert len(deletes) == 1 and deletes[0][1][:3] == ("1283787", 1, P.PROMPT_VERSION)
+    assert len(deletes) == 1 and deletes[0][1] == ("1283787", 1, P.PROMPT_VERSION)
+    # delete, spans and run row in one transaction
+    assert sqls[1:] == ["BEGIN", P.REPLACE_SQL, "COMMIT"]
     assert [c[0] for c in calls] == [P.TABLE, P.RUN_TABLE]
 
 
@@ -321,3 +326,46 @@ def test_dry_run_exits_non_zero_on_error():
     with patch.object(P, "EscrituraDebtTermsExtractor", Ex), pytest.raises(SystemExit) as e:
         P.main(["--dry-run"])
     assert "ended error" in str(e.value)
+
+
+# -- review round 2 (#1280) -----------------------------------------------------
+
+def test_a_failed_run_row_write_rolls_back_the_spans_and_the_delete():
+    calls = []
+
+    def up(cur, table, data, conflict_columns=None):
+        calls.append(table)
+        if table == P.RUN_TABLE:
+            raise RuntimeError("db down")
+        return len(data)
+
+    conn = FakeConn(SRC[:1])
+    with patch.object(P, "execute_upsert", up), pytest.raises(RuntimeError):
+        P.EscrituraDebtTermsExtractor(conn=conn, extractor=extractor, downloader=downloader).run(force=True)
+    sqls = [e[0] for e in conn.cur.executed]
+    assert calls == [P.TABLE, P.RUN_TABLE]
+    assert sqls[1:] == ["BEGIN", P.REPLACE_SQL, "ROLLBACK"] and "COMMIT" not in sqls
+
+
+def test_pg_transaction_commits_or_rolls_back():
+    from src.store import pg_client
+
+    ok = FakeConn([])
+    with pg_client.transaction(ok) as cur:
+        cur.execute("SELECT 1")
+    assert [e[0] for e in ok.cur.executed] == ["BEGIN", "SELECT 1", "COMMIT"]
+    bad = FakeConn([])
+    with pytest.raises(ValueError):
+        with pg_client.transaction(bad) as cur:
+            raise ValueError("x")
+    assert [e[0] for e in bad.cur.executed] == ["BEGIN", "ROLLBACK"]
+    assert pg_client.execute_upsert(bad.cur, P.TABLE, []) == 0
+
+
+def test_clause_headings_wrapped_across_lines():
+    for heading in ("Atualização\nMonetária", "juros   remunera-\ntórios", "Remune-\nração\n"):
+        text = "x" * 4000 + " " + heading + " IPCA + 6,8770% a.a. " + "y" * 4000
+        windows, _ = E.clause_windows(text)
+        assert len(windows) == 1, heading
+        a, b = windows[0]
+        assert "6,8770%" in text[a:b]

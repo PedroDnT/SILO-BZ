@@ -23,7 +23,8 @@ fails, is counted and named in the ``cvm_ingest_log`` note, the filing is not
 marked read (the next run retries it) and the run ends ``error``.
 ``--force`` replaces a filing's earlier reading only with a new ``read``; any other
 answer keeps the earlier rows and run row. Downloads stay on the RAD host at every
-redirect hop.
+redirect hop. A filing's writes (the forced delete, its spans, its run row) are one
+transaction: they land together or not at all.
 
 Cost guards: ``--limit`` (filings, not model calls) and ``--dry-run`` (prints what
 would be stored, writes nothing; the model is still called). Needs
@@ -47,7 +48,7 @@ from src.parsers import escritura_debt_terms as E
 from src.parsers import fre_debt_terms as T
 from src.pipeline import ingest_log
 from src.pipeline.fre_debt_terms_pipeline import Extractor, langextract_extractor
-from src.store.pg_client import get_pg_client, upsert_rows
+from src.store.pg_client import execute_upsert, get_pg_client, transaction, upsert_rows
 
 logger = logging.getLogger(__name__)
 
@@ -58,9 +59,9 @@ RUN_CONFLICT = "protocolo,versao,prompt_version"
 #: The FRE prompt and gates, read over escritura clause windows. A change to the
 #: windows (src/parsers/escritura_debt_terms.py) bumps the suffix.
 PROMPT_VERSION = f"{T.PROMPT_VERSION}-escritura.1"
-#: As in the FRE reader: a forced reread removes only rows the reread did not write.
-REPLACE_SQL = (f"DELETE FROM {TABLE} WHERE protocolo = %s AND versao = %s "
-               "AND prompt_version = %s AND extracted_at < %s")
+#: A forced reread removes the filing's earlier spans under this prompt version, in
+#: the same transaction that writes the new ones and the run row.
+REPLACE_SQL = f"DELETE FROM {TABLE} WHERE protocolo = %s AND versao = %s AND prompt_version = %s"
 RAD_HOST = "www.rad.cvm.gov.br"
 DOWNLOAD_ATTEMPTS = 2
 MAX_REDIRECTS = 5
@@ -241,13 +242,15 @@ class EscrituraDebtTermsExtractor:
                 kept += 1
                 logger.warning("%s: forced reread got %s; earlier reading kept", tag, status)
                 continue
-            if data:
-                stored += upsert_rows(self.conn, TABLE, data, conflict_columns=CONFLICT)
-            if force:
-                with self.conn.cursor() as cur:
-                    cur.execute(REPLACE_SQL, (proto, versao, PROMPT_VERSION, now))
-                    replaced += max(cur.rowcount or 0, 0)
-            upsert_rows(self.conn, RUN_TABLE, [run_row], conflict_columns=RUN_CONFLICT)
+            with transaction(self.conn) as cur:
+                gone = 0
+                if force:
+                    cur.execute(REPLACE_SQL, (proto, versao, PROMPT_VERSION))
+                    gone = max(cur.rowcount or 0, 0)
+                n = execute_upsert(cur, TABLE, data, conflict_columns=CONFLICT)
+                execute_upsert(cur, RUN_TABLE, [run_row], conflict_columns=RUN_CONFLICT)
+            stored += n
+            replaced += gone
         note = (f"read {len(rows)} filings {json.dumps(status_count, sort_keys=True)}, stored {stored} "
                 f"extractions, model {self.model_id}, prompt v{PROMPT_VERSION}, clause cap hit {truncated}, "
                 f"replaced {replaced}, force kept {kept}, dropped {json.dumps(dropped, sort_keys=True)}")

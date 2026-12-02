@@ -781,6 +781,43 @@ def _with_retry(client: Any, table: str, offset: int, size: int, work) -> Any:
     raise last_exc
 
 
+@contextmanager
+def transaction(client: Any):
+    """Yield one pooled cursor inside ``BEGIN ... COMMIT``; ``ROLLBACK`` and re-raise on any error.
+
+    For a caller whose statements must land together or not at all (several
+    tables for one source unit). No retry: a failed transaction leaves nothing
+    behind, and the caller decides. Write with ``execute_upsert`` inside it.
+    """
+    with client.cursor() as cur:
+        cur.execute("BEGIN")
+        try:
+            yield cur
+            cur.execute("COMMIT")
+        except BaseException:
+            try:
+                cur.execute("ROLLBACK")
+            except Exception as rb_exc:
+                logger.warning("transaction: ROLLBACK failed: %s", rb_exc)
+            raise
+
+
+def execute_upsert(
+    cur: Any, table: str, rows: List[Dict[str, Any]], conflict_columns: Optional[str] = None
+) -> int:
+    """The same ``INSERT ... ON CONFLICT DO UPDATE`` as ``upsert_rows``, on ``cur``, in one page.
+
+    For use inside ``transaction``: it neither commits nor retries. Returns the
+    rows processed, as ``upsert_rows`` does.
+    """
+    if not rows:
+        return 0
+    rows, cols, sql = _prepare_upsert(table, list(rows), conflict_columns)
+    values = [tuple(_adapt(r.get(c)) for c in cols) for r in rows]
+    psycopg2.extras.execute_values(cur, sql, values, page_size=len(values))
+    return len(rows)
+
+
 def replace_scoped_rows(
     client: Any,
     table: str,

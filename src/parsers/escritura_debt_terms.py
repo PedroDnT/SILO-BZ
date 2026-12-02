@@ -32,7 +32,16 @@ WINDOW_BEFORE = 300
 WINDOW_AFTER = 2500
 MAX_CLAUSE_CHARS = 24000
 
-_CLAUSE_WORDS = re.compile(r"atualizacao monetaria|juros remuneratorios|remuneracao")
+_CLAUSE_PHRASES = ("atualizacao monetaria", "juros remuneratorios", "remuneracao")
+
+
+def _phrase(phrase: str) -> str:
+    r"""Words joined by any run of whitespace; a word may be hyphenated across a line ("remune-\nracao")."""
+    word = lambda w: r"(?:-\s+)?".join(re.escape(c) for c in w)  # noqa: E731
+    return r"\s+".join(word(w) for w in phrase.split())
+
+
+_CLAUSE_WORDS = re.compile("|".join(_phrase(p) for p in _CLAUSE_PHRASES))
 _RATE_HINT = re.compile(r"%|(?<![a-z])(ipca|di|cdi|igp-?m|selic|prefixad)(?![a-z])")
 _EMISSAO = re.compile(r"(?<!\d)(\d{1,3})\s*(?:a|o)?\s*\.?\s*emiss")
 
