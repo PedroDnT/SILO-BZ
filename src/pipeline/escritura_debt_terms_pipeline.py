@@ -21,6 +21,9 @@ with its status:
 A download that fails, is cut short or is an HTML page, or a model call that
 fails, is counted and named in the ``cvm_ingest_log`` note, the filing is not
 marked read (the next run retries it) and the run ends ``error``.
+``--force`` replaces a filing's earlier reading only with a new ``read``; any other
+answer keeps the earlier rows and run row. Downloads stay on the RAD host at every
+redirect hop.
 
 Cost guards: ``--limit`` (filings, not model calls) and ``--dry-run`` (prints what
 would be stored, writes nothing; the model is still called). Needs
@@ -60,6 +63,7 @@ REPLACE_SQL = (f"DELETE FROM {TABLE} WHERE protocolo = %s AND versao = %s "
                "AND prompt_version = %s AND extracted_at < %s")
 RAD_HOST = "www.rad.cvm.gov.br"
 DOWNLOAD_ATTEMPTS = 2
+MAX_REDIRECTS = 5
 
 PENDING_SQL = """
 SELECT e.cd_cvm, e.cnpj_cia, e.protocolo, e.versao, e.assunto, e.link_download
@@ -85,25 +89,48 @@ class DownloadError(RuntimeError):
     pass
 
 
-def rad_downloader(timeout: float = 120.0) -> Downloader:
-    """GET a RAD link. Only CVM's RAD host; a non-200, an empty body, a body shorter
-    than its Content-Length or an HTML page raises (the filing is retried next run)."""
+class OffHost(DownloadError):
+    """A link, or a redirect hop, that leaves the RAD host. Never retried."""
+
+
+def _check_rad(url: str) -> None:
+    u = urllib.parse.urlparse(url)
+    if u.hostname != RAD_HOST or u.scheme not in ("http", "https"):
+        raise OffHost(f"not a RAD link: {u.hostname}")
+
+
+def rad_downloader(timeout: float = 120.0, client: Any = None) -> Downloader:
+    """GET a RAD link. Only CVM's RAD host, at every redirect hop (redirects are followed
+    by hand, at most ``MAX_REDIRECTS``); a hop off the host raises ``OffHost``. A non-200,
+    an empty body, a body shorter than its Content-Length or an HTML page raises (the
+    filing is retried next run). ``client`` is an ``httpx.Client`` (tests pass a mock)."""
     import httpx
 
+    http = client or httpx.Client(timeout=timeout, follow_redirects=False,
+                                  headers={"User-Agent": "Mozilla/5.0 (silo-escritura-reader)",
+                                           "Accept": "*/*"})
+
+    def fetch(url: str) -> Any:
+        for _ in range(MAX_REDIRECTS + 1):
+            _check_rad(url)
+            r = http.get(url, follow_redirects=False)
+            if not r.is_redirect:
+                return r
+            url = urllib.parse.urljoin(url, r.headers.get("location", ""))
+        raise DownloadError(f"more than {MAX_REDIRECTS} redirects")
+
     def get(url: str) -> tuple[bytes, str]:
-        u = urllib.parse.urlparse(url)
-        if u.hostname != RAD_HOST or u.scheme not in ("http", "https"):
-            raise DownloadError(f"not a RAD link: {u.hostname}")
+        _check_rad(url)
         last: Optional[BaseException] = None
         for attempt in range(DOWNLOAD_ATTEMPTS):
             try:
-                r = httpx.get(url, timeout=timeout, follow_redirects=True,
-                              headers={"User-Agent": "Mozilla/5.0 (silo-escritura-reader)", "Accept": "*/*"})
+                r = fetch(url)
                 body = r.content
                 if r.status_code != 200 or not body:
                     raise DownloadError(f"HTTP {r.status_code}, {len(body)} bytes")
                 expected = r.headers.get("content-length")
-                got = r.num_bytes_downloaded  # bytes on the wire, before any decompression
+                # bytes on the wire, before any decompression (a body not streamed: its length)
+                got = r.num_bytes_downloaded or len(body)
                 if expected and expected.isdigit() and int(expected) != got:
                     raise DownloadError(f"cut download: {got} of {expected} bytes")
                 ctype = r.headers.get("content-type", "")
@@ -111,6 +138,8 @@ def rad_downloader(timeout: float = 120.0) -> Downloader:
                     raise DownloadError("RAD answered an HTML page")
                 return body, ctype
             except (httpx.HTTPError, DownloadError) as exc:
+                if isinstance(exc, OffHost):
+                    raise
                 last = exc
                 if attempt + 1 < DOWNLOAD_ATTEMPTS:
                     time.sleep(3)
@@ -149,7 +178,7 @@ class EscrituraDebtTermsExtractor:
         status_count: dict[str, int] = {}
         dropped: dict[str, int] = {}
         failed: list[str] = []
-        truncated = 0
+        truncated = kept = 0
         for cd_cvm, cnpj_cia, proto, versao, assunto, link in rows:
             tag = f"{proto}v{versao}"
             keys = {"cd_cvm": cd_cvm, "cnpj_cia": cnpj_cia, "protocolo": proto, "versao": versao,
@@ -169,7 +198,9 @@ class EscrituraDebtTermsExtractor:
                     run_row.update(pages=pages, text_chars=len(text),
                                    text_sha256=hashlib.sha256(text.encode("utf-8")).hexdigest())
                     windows, cut = E.clause_windows(text)
-                    if not E.has_text(text):
+                    # A short text that still holds a rate clause is read: "no text" is
+                    # only a PDF with neither a text layer nor a clause.
+                    if not windows and not E.has_text(text):
                         status = "no_text"
                         logger.warning("%s: PDF has no text layer (%d pages); skipped, no OCR", tag, pages)
                     elif not windows:
@@ -204,6 +235,12 @@ class EscrituraDebtTermsExtractor:
                                   "dropped": json.loads(run_row["dropped"])},
                                  default=str, ensure_ascii=False))
                 continue
+            if force and status != "read":
+                # A forced reread replaces only with a reading: a not_pdf / no_text /
+                # no_clause answer keeps the earlier rows and run row as they were.
+                kept += 1
+                logger.warning("%s: forced reread got %s; earlier reading kept", tag, status)
+                continue
             if data:
                 stored += upsert_rows(self.conn, TABLE, data, conflict_columns=CONFLICT)
             if force:
@@ -213,7 +250,7 @@ class EscrituraDebtTermsExtractor:
             upsert_rows(self.conn, RUN_TABLE, [run_row], conflict_columns=RUN_CONFLICT)
         note = (f"read {len(rows)} filings {json.dumps(status_count, sort_keys=True)}, stored {stored} "
                 f"extractions, model {self.model_id}, prompt v{PROMPT_VERSION}, clause cap hit {truncated}, "
-                f"replaced {replaced}, dropped {json.dumps(dropped, sort_keys=True)}")
+                f"replaced {replaced}, force kept {kept}, dropped {json.dumps(dropped, sort_keys=True)}")
         if failed:
             return ingest_log.Outcome(stored, "error",
                                       f"{note}; {len(failed)} filings failed: {'; '.join(failed[:10])}")
@@ -242,10 +279,10 @@ def main(argv: Optional[list[str]] = None) -> None:
     kw = dict(limit=args.limit, cnpj=args.cnpj, protocolo=args.protocolo, force=args.force,
               dry_run=args.dry_run)
     if args.dry_run:
-        print(ex.run(**kw).error)
-        return
-    asyncio.run(ex.ingest(**kw))
-    out = ex.last_outcome
+        out = ex.run(**kw)
+    else:
+        asyncio.run(ex.ingest(**kw))
+        out = ex.last_outcome
     print(out.error)
     if out.status == "error":
         raise SystemExit("escritura_debt_terms ended error (see cvm_ingest_log)")

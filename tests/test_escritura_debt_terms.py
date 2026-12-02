@@ -245,3 +245,79 @@ def test_pending_sql_reads_escrituras_not_yet_read():
     assert "cia_event" in sql and "categoria = %(categoria)s" in sql
     assert "cia_escritura_debt_terms_run" in sql and "LIMIT %(limit)s" in sql
     assert E.CATEGORY == "Escrituras e aditamentos de debêntures"
+
+
+# -- review round 1 (#1280) -----------------------------------------------------
+
+def mock_client(routes):
+    import httpx
+
+    def handler(request):
+        return routes[str(request.url)]()
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_downloader_follows_redirects_on_rad_only():
+    import httpx
+    start = LINK.format(1)
+    hop = "https://www.rad.cvm.gov.br/ENET/doc.pdf"
+    get = P.rad_downloader(client=mock_client({
+        start: lambda: httpx.Response(302, headers={"location": "/ENET/doc.pdf"}),
+        hop: lambda: httpx.Response(200, content=ESCRITURA, headers={"content-type": "application/pdf"}),
+    }))
+    body, ctype = get(start)
+    assert body == ESCRITURA and ctype == "application/pdf"
+
+
+def test_downloader_refuses_an_off_host_redirect():
+    import httpx
+    start = LINK.format(2)
+    calls = []
+
+    def evil():
+        calls.append(1)
+        return httpx.Response(200, content=ESCRITURA)
+
+    get = P.rad_downloader(client=mock_client({
+        start: lambda: httpx.Response(302, headers={"location": "https://evil.example/x.pdf"}),
+        "https://evil.example/x.pdf": evil,
+    }))
+    with pytest.raises(P.OffHost):
+        get(start)
+    assert calls == []  # the off-host hop is never requested
+
+
+def test_force_keeps_earlier_reading_when_reread_is_not_a_pdf():
+    out, calls, conn = run([SRC[2]], force=True)  # 1000002 answers a zip
+    assert calls == []  # no terms, no run row written
+    assert not [e for e in conn.cur.executed if e[0] == P.REPLACE_SQL]
+    assert out.status == "ok" and "force kept 1" in out.error
+
+
+def test_short_text_with_a_rate_clause_is_read_not_no_text():
+    body = make_pdf(CLAUSE)  # under MIN_TEXT_CHARS of non-blank text
+    assert not E.has_text(E.pdf_text(body)[0])
+    BODIES[LINK.format(1000005)] = (body, "application/pdf")
+    try:
+        out, calls, _ = run([("2437", None, "1000005", 1, None, LINK.format(1000005))])
+    finally:
+        del BODIES[LINK.format(1000005)]
+    runs = [c[1][0] for c in calls if c[0] == P.RUN_TABLE]
+    assert runs[0]["status"] == "read" and runs[0]["accepted"] == 2
+
+
+def test_dry_run_exits_non_zero_on_error():
+    from src.pipeline import ingest_log
+
+    class Ex:
+        def __init__(self, **kw):
+            pass
+
+        def run(self, **kw):
+            assert kw["dry_run"] is True
+            return ingest_log.Outcome(0, "error", "1 filings failed")
+
+    with patch.object(P, "EscrituraDebtTermsExtractor", Ex), pytest.raises(SystemExit) as e:
+        P.main(["--dry-run"])
+    assert "ended error" in str(e.value)
