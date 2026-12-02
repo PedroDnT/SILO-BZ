@@ -599,6 +599,14 @@ class CVMFetcher:
             io.StringIO(csv_content), delimiter=self.separator,
             quoting=csv.QUOTE_NONE if quote_none else csv.QUOTE_MINIMAL,
         )
+        if quote_none:
+            # DictReader keeps only the last of two equal headers (after the
+            # strip below, or in another case), so a blank second copy would
+            # silently replace a published value. Refuse the file instead.
+            seen = [(h or "").strip().upper() for h in (reader.fieldnames or [])]
+            twice = sorted({h for h in seen if h and seen.count(h) > 1})
+            if twice:
+                raise ValueError(f"CSV header repeats column(s) {twice}")
         rows: List[Dict[str, Any]] = []
         for row in reader:
             cleaned = {

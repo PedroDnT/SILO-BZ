@@ -278,3 +278,15 @@ def test_a_column_present_twice_in_two_spellings_fails_the_slice():
     with patch("src.pipeline.ingest_fi.upsert_rows", side_effect=AssertionError("no write")):
         with pytest.raises(ValueError, match="twice"):
             ingest_fi_cad_hist(object(), [row], "classe")
+
+
+@pytest.mark.parametrize("second", ["DT_FIM_CLASSE", " dt_fim_classe"])
+def test_a_repeated_header_refuses_the_file(second):
+    from src.fetchers.cvm_fetcher import CVMFetcher
+
+    text = ("CNPJ_FUNDO;DT_REG;CLASSE;DT_INI_CLASSE;DT_FIM_CLASSE;" + second + "\n"
+            "00.000.432/0001-00;2005-03-31;Multimercado;2005-03-31;2010-01-29;\n")
+    fetcher = CVMFetcher.__new__(CVMFetcher)
+    fetcher.separator = ";"
+    with pytest.raises(ValueError, match="repeats"):
+        fetcher._parse_csv(text, quote_none=True)
