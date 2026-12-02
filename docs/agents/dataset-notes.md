@@ -131,13 +131,13 @@ and `dt_fim`: some funds carry two rows that differ only in `dt_fim`, both as fi
 cleaned: `taxa_adm.value` holds junk up to 12,000 next to 0.05, so a reader parses and caps it. The
 file never quotes a field but names hold a literal `"`, so these datasets parse with
 `quote_none` (default quoting lost 12,662 name and 6,870 fee rows on 2026-12-02). The history stops
-when a fund moved to the CVM 175 registry. The file is a full snapshot: a load replaces each fund's rows of that attribute, so when CVM closes
-an interval the stale open row goes; a fund absent from the file keeps its rows. A non-empty date that
-does not parse, a blank start or a line with the wrong field count drops the row (never an open
-interval), and a fund with a dropped row is only upserted that day, so nothing stored is deleted for
-it. A damaged CNPJ, or a file with fewer distinct valid rows than the table holds for that attribute (the file may end
-early), turns off the replace for that member: every row is upserted, nothing deleted. An empty
-member and a missing mapped column fail the slice.
+when a fund moved to the CVM 175 registry. Loads upsert only and never delete, so a truncated or
+damaged file can add rows but never remove history. When CVM closes an interval, the closed row is
+stored beside the old open one: a reader drops an open row (`dt_fim` NULL) that has a closed row
+with the same `cnpj`, `attribute`, `dt_ini` and `value`. A row CVM removes from the file stays
+stored. A damaged CNPJ, a non-empty date that does not parse, a blank start or a line with the wrong
+field count drops the row (never an open interval). An empty member and a missing mapped column fail
+the slice.
 Each member is one `cvm_ingest_log` row (`fi` / `cad_hist_*`).
 
 **The disclosed fee in the registry** (migration 64): `cvm_fund_registry.taxa_adm`,

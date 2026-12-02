@@ -713,13 +713,6 @@ def ingest_fund_registry_fi(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     )
 
 
-def _cad_hist_stored_rows(conn: Any, attribute: str) -> int:
-    """Rows of one attribute already in cvm_fi_cad_hist (indexed, filtered count)."""
-    with conn.cursor() as cur:
-        cur.execute("SELECT count(*) FROM cvm_fi_cad_hist WHERE attribute = %s", (attribute,))
-        return int(cur.fetchone()[0])
-
-
 def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str) -> int:
     """Parse and store one member of the legacy FI registry history (#1287).
 
@@ -730,16 +723,11 @@ def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str
     has more or fewer fields than the header (a truncated end date must not
     become an open interval). Every mapped column must be in the header.
 
-    The file is a full snapshot, so each fund's rows of this attribute are
-    replaced (``replace_scoped_rows`` on (cnpj, attribute)). A fund with any
-    rejected row is only upserted, never replaced: its stored rows stay, so a
-    malformed line can not delete an interval stored before. A row with a
-    damaged CNPJ cannot be tied to a fund, so then no fund is replaced in that
-    run. A fund absent from the file keeps its rows. An empty member raises.
-    The history only grows, so when the file yields fewer distinct rows than
-    the table holds for the attribute, the file may end early (cut at a line
-    break): every row is upserted, nothing deleted. Rows are compared with rows
-    (after validation and key dedup), not lines with rows.
+    Upsert only, never a delete: a truncated or damaged file can add rows but
+    never remove stored history. When CVM closes an interval (fills the end
+    date), the closed row is added beside the open one; a reader drops an open
+    row (dt_fim NULL) that has a closed row with the same cnpj, attribute,
+    dt_ini and value. An empty member raises.
 
     Returns:
         number of rows written
@@ -755,24 +743,15 @@ def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str
 
     date_cols = _hist.raw_date_columns(attribute)
     ini_col = _hist.MEMBERS[attribute][2]
-    rejected_funds: set = set()
-
-    # A row whose CNPJ is damaged belongs to a fund we cannot name, so no fund
-    # may be replaced in that run: everything is upserted, nothing deleted.
-    bad_cnpj = {"seen": False}
 
     def _valid(row: Dict[str, Any]) -> bool:
-        raw_cnpj = row.get("CNPJ_FUNDO")
-        if not validate_cnpj(raw_cnpj):
-            bad_cnpj["seen"] = True
+        if not validate_cnpj(row.get("CNPJ_FUNDO")):
             return False
         ok = not row.get(RAGGED_ROW) and bool((row.get(ini_col) or "").strip())
         for col in date_cols:
             cell = (row.get(col) or "").strip()
             if cell and coerce(cell, "date") is None:
                 ok = False
-        if not ok:
-            rejected_funds.add(coerce(raw_cnpj, "cnpj"))
         return ok
 
     value_col, detail_col = _hist.MEMBERS[attribute][0], _hist.MEMBERS[attribute][1]
@@ -789,26 +768,7 @@ def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str
         return typed
 
     def _store(conn_: Any, table: str, records: List[Dict[str, Any]], conflict_columns: Any) -> int:
-        keys = {tuple(r.get(c) for c in _hist.CONFLICT) for r in records}
-        stored = _cad_hist_stored_rows(conn_, attribute)
-        shrunk = len(keys) < stored
-        if bad_cnpj["seen"] or shrunk:
-            clean, partial = [], list(records)
-        else:
-            clean = [r for r in records if r["cnpj"] not in rejected_funds]
-            partial = [r for r in records if r["cnpj"] in rejected_funds]
-        n = 0
-        if clean:
-            n += replace_scoped_rows(
-                conn_, table, clean, conflict_columns,
-                nulls_distinct=False, scope_columns=_hist.SCOPE,
-            )
-        if partial:
-            logger.warning("fi/cad_hist_%s: %d row(s) upserted, not replaced (rejected rows: "
-                           "%d fund(s), damaged CNPJ: %s, %d file rows vs %d stored)", attribute,
-                           len(partial), len(rejected_funds), bad_cnpj["seen"], len(keys), stored)
-            n += upsert_rows(conn_, table, partial, conflict_columns=conflict_columns)
-        return n
+        return upsert_rows(conn_, table, records, conflict_columns=conflict_columns)
 
     return ingest_mapped_rows(
         conn,

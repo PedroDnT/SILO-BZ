@@ -32,10 +32,9 @@ from __future__ import annotations
 
 TABLE = "cvm_fi_cad_hist"
 CONFLICT = ("cnpj", "dt_reg", "attribute", "dt_ini", "value", "detail", "dt_fim")
-# Each file is a full snapshot, so a load replaces, per fund and attribute, the
-# rows that fund holds: when CVM closes an interval (fills DT_FIM), the old open
-# row goes and the closed one stays. A fund absent from the file is untouched.
-SCOPE = ("cnpj", "attribute")
+# Loads upsert only and never delete. When CVM closes an interval (fills DT_FIM)
+# the closed row is stored beside the open one; readers drop an open row that has
+# a closed row with the same cnpj, attribute, dt_ini and value.
 
 # attribute -> (value column, detail column or None, start column, end column or None)
 MEMBERS: dict[str, tuple[str, str | None, str, str | None]] = {

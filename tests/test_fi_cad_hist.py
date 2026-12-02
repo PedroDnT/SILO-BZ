@@ -12,23 +12,18 @@ from src.parsers.field_maps import fi_cad_hist
 from src.pipeline.ingest_fi import ingest_fi_cad_hist
 
 
-def _capture(rows, attribute, stored=0):
-    captured = {"upserted": []}
+def _capture(rows, attribute):
+    captured = {"recs": []}
 
     def _fake_upsert(conn, table, recs, conflict_columns=None, **kw):
-        captured["upserted"].extend(recs)
-        return len(recs)
-
-    def _fake_replace(conn, table, recs, conflict_columns, **kw):
         captured["table"] = table
-        captured["recs"] = recs
         captured["conflict"] = conflict_columns
-        captured["kw"] = kw
+        captured["recs"].extend(recs)
         return len(recs)
 
-    with patch("src.pipeline.ingest_fi.replace_scoped_rows", side_effect=_fake_replace), \
-            patch("src.pipeline.ingest_fi.upsert_rows", side_effect=_fake_upsert), \
-            patch("src.pipeline.ingest_fi._cad_hist_stored_rows", return_value=stored):
+    # Upsert only: any delete path is a failure.
+    with patch("src.pipeline.ingest_fi.replace_scoped_rows", side_effect=AssertionError("no delete")), \
+            patch("src.pipeline.ingest_fi.upsert_rows", side_effect=_fake_upsert):
         n = ingest_fi_cad_hist(object(), rows, attribute)
     return n, captured
 
@@ -54,11 +49,7 @@ def test_classe_rows_keep_validity_dates_and_drop_bad_keys():
     assert n == 2
     assert cap["table"] == "cvm_fi_cad_hist"
     assert cap["conflict"] in (",".join(fi_cad_hist.CONFLICT), fi_cad_hist.CONFLICT)
-    # full snapshot: each fund's rows of the attribute are replaced
-    assert cap["kw"] == {"nulls_distinct": False, "scope_columns": ("cnpj", "attribute")}
-    (open_row,) = cap["recs"]
-    # 00.017.024 had a rejected row (no start), so its valid row is upserted only
-    (closed_row,) = cap["upserted"]
+    open_row, closed_row = cap["recs"]
     assert open_row["cnpj"] == "00000432000100"
     assert open_row["attribute"] == "classe"
     assert open_row["value"] == "Multimercado"
@@ -97,7 +88,7 @@ def test_fee_value_stays_as_published_text():
 
 def test_header_drift_raises():
     rows = [{"CNPJ": "00.000.432/0001-00", "INICIO": "2005-03-31"}]
-    with patch("src.pipeline.ingest_fi.replace_scoped_rows", side_effect=AssertionError("no write")):
+    with patch("src.pipeline.ingest_fi.upsert_rows", side_effect=AssertionError("no write")):
         with pytest.raises(Exception):
             ingest_fi_cad_hist(object(), rows, "classe")
 
@@ -110,8 +101,7 @@ def test_a_missing_mapped_column_raises(missing, column):
            "CLASSE": "Multimercado", "DT_INI_CLASSE": "2005-03-31", "DT_FIM_CLASSE": ""}
     del row[missing]
     writes = []
-    with patch("src.pipeline.ingest_fi.replace_scoped_rows", side_effect=lambda *a, **k: writes.append(a)), \
-            patch("src.pipeline.ingest_fi.upsert_rows", side_effect=lambda *a, **k: writes.append(a)):
+    with patch("src.pipeline.ingest_fi.upsert_rows", side_effect=lambda *a, **k: writes.append(a)):
         with pytest.raises(FieldMapMismatch, match=rf"required column\(s\) \['{column}'\]"):
             ingest_fi_cad_hist(object(), [row], "classe")
     assert writes == []
@@ -134,25 +124,7 @@ def test_malformed_dates_drop_the_row_instead_of_opening_it():
     ]
     n, cap = _capture(rows, "classe")
     assert n == 1
-    # the fund had rejected rows: its kept row is upserted, never replaced, so a
-    # stored interval the bad line stood for is not deleted
-    assert "recs" not in cap
-    assert len(cap["upserted"]) == 1 and cap["upserted"][0]["dt_fim"] is None
-
-
-def test_clean_funds_are_replaced_and_funds_with_rejects_only_upserted():
-    rows = [
-        {"CNPJ_FUNDO": "00.000.432/0001-00", "DT_REG": "2005-03-31",
-         "CLASSE": "Multimercado", "DT_INI_CLASSE": "2005-03-31", "DT_FIM_CLASSE": ""},
-        {"CNPJ_FUNDO": "00.017.024/0001-53", "DT_REG": "2005-03-31",
-         "CLASSE": "Renda Fixa", "DT_INI_CLASSE": "2005-03-18", "DT_FIM_CLASSE": "2010-01-04"},
-        {"CNPJ_FUNDO": "00.017.024/0001-53", "DT_REG": "2005-03-31",
-         "CLASSE": "Ações", "DT_INI_CLASSE": "", "DT_FIM_CLASSE": ""},   # no start: rejected
-    ]
-    n, cap = _capture(rows, "classe")
-    assert n == 2
-    assert [r["cnpj"] for r in cap["recs"]] == ["00000432000100"]
-    assert [r["cnpj"] for r in cap["upserted"]] == ["00017024000153"]
+    assert len(cap["recs"]) == 1 and cap["recs"][0]["dt_fim"] is None
 
 
 def test_truncated_line_is_rejected_not_read_as_open():
@@ -169,10 +141,10 @@ def test_truncated_line_is_rejected_not_read_as_open():
     rows = fetcher._parse_csv(text, quote_none=True)
     n, cap = _capture(rows, "classe")
     assert n == 2
-    assert [r["cnpj"] for r in cap["recs"]] == ["00017024000153"]
-    assert cap["recs"][0]["dt_fim"] is None
-    assert [r["value"] for r in cap["upserted"]] == ["Multimercado"]
-    assert all("__ragged_row__" not in (r.get("raw") or {}) for r in cap["recs"] + cap["upserted"])
+    assert [r["value"] for r in cap["recs"]] == ["Multimercado", "Renda Fixa"]
+    assert str(cap["recs"][0]["dt_fim"]) == "2009-01-01"
+    assert cap["recs"][1]["dt_fim"] is None
+    assert all("__ragged_row__" not in (r.get("raw") or {}) for r in cap["recs"])
 
 
 def test_migration_and_schema_define_the_table():
@@ -211,7 +183,7 @@ def test_literal_quotes_do_not_swallow_rows():
         assert DatasetConfig.FI_DATASETS[f"cad_hist_{attribute}"]["quote_none"] is True
 
 
-def test_a_damaged_cnpj_turns_off_replacement_for_the_whole_file():
+def test_a_damaged_cnpj_drops_only_its_row():
     rows = [
         {"CNPJ_FUNDO": "00.000.432/0001-00", "DT_REG": "2005-03-31",
          "CLASSE": "Multimercado", "DT_INI_CLASSE": "2005-03-31", "DT_FIM_CLASSE": ""},
@@ -220,8 +192,7 @@ def test_a_damaged_cnpj_turns_off_replacement_for_the_whole_file():
     ]
     n, cap = _capture(rows, "classe")
     assert n == 1
-    assert "recs" not in cap                       # nothing replaced, nothing deleted
-    assert [r["value"] for r in cap["upserted"]] == ["Multimercado"]
+    assert [r["value"] for r in cap["recs"]] == ["Multimercado"]
 
 
 def test_an_empty_member_raises():
@@ -257,34 +228,9 @@ async def test_each_member_is_one_audited_slice_and_a_failure_does_not_stop_the_
     ingestor._previous_ok_rows = MagicMock(return_value=None)
     # _log_finish is mocked, so it records no failure; seed the one _audited re-raises.
     ingestor._failures = ["fi/cad_hist_sit"]
-    with patch("src.pipeline.ingest_fi.replace_scoped_rows", side_effect=lambda c, t, recs, cc, **k: len(recs)), \
-            patch("src.pipeline.ingest_fi._cad_hist_stored_rows", return_value=0):
+    with patch("src.pipeline.ingest_fi.upsert_rows", side_effect=lambda c, t, recs, **k: len(recs)):
         with pytest.raises(CVMSliceError):
             await ingestor.ingest_fi_cad_hist()
     started = [c.args[2] for c in ingestor._log_start.call_args_list]
     assert started == [f"cad_hist_{a}" for a in fi_cad_hist.MEMBERS]
     assert ingestor._fetch_all_pages.await_count == 11
-
-
-@pytest.mark.parametrize("stored, replaced", [(0, True), (1, True), (2, False)])
-def test_a_file_with_fewer_rows_than_stored_deletes_nothing(stored, replaced):
-    rows = [{"CNPJ_FUNDO": "00.000.432/0001-00", "DT_REG": "2005-03-31",
-             "CLASSE": "Multimercado", "DT_INI_CLASSE": "2005-03-31", "DT_FIM_CLASSE": ""},
-            # a duplicate line counts once
-            {"CNPJ_FUNDO": "00.000.432/0001-00", "DT_REG": "2005-03-31",
-             "CLASSE": "Multimercado", "DT_INI_CLASSE": "2005-03-31", "DT_FIM_CLASSE": ""}]
-    _, cap = _capture(rows, "classe", stored=stored)
-    assert ("recs" in cap) is replaced
-    assert bool(cap["upserted"]) is not replaced
-
-
-def test_the_stored_count_is_a_filtered_count():
-    from src.pipeline.ingest_fi import _cad_hist_stored_rows
-
-    cur = MagicMock()
-    cur.fetchone.return_value = (1000,)
-    conn = MagicMock()
-    conn.cursor.return_value.__enter__.return_value = cur
-    assert _cad_hist_stored_rows(conn, "classe") == 1000
-    sql, params = cur.execute.call_args.args
-    assert "WHERE attribute = %s" in sql and params == ("classe",)
