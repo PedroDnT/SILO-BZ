@@ -1,0 +1,69 @@
+---
+title: "/v2/fidc"
+description: "What is inside this FIDC? Portfolio, tranches, aging, cedentes, sacados."
+keywords: ["fidc", "resource", "API", "MCP"]
+---
+
+What is inside this FIDC? Portfolio, tranches, aging, cedentes, sacados.
+
+`GET /v2/fidc` serves 5 kinds; the default is `portfolio`.
+Every parameter, kind and default: `GET /v2/fidc?help=all`.
+
+## What it returns
+
+| Kind | Returns | Operation page |
+| --- | --- | --- |
+| `portfolio` (default) | api.fidc_portfolio, newest first. Paged by date windows. With no id: the FIDC registry, ordered by cnpj. | [Receivables portfolio](/api-docs/v2/operations/fidc/portfolio) |
+| `tranches` | api.fidc_tranches: per series, quota value, quotaholders and returns. Paged by date windows. | [Tranche performance](/api-docs/v2/operations/fidc/tranches) |
+| `aging` | api.fidc_aging: the to_maturity, overdue and overdue_total ladders. Paged by date windows. | [Receivables aging](/api-docs/v2/operations/fidc/aging) |
+| `cedentes` | api.fidc_cedentes: the originators a fund buys from, or with cedente the funds that buy from one. Paged by date windows. | [Originator concentration](/api-docs/v2/operations/fidc/cedentes) |
+| `sacados` | api.fidc_sacados: the largest debtors, as anonymized ranks (there is no debtor-side lookup). Paged by date windows. | [Debtor concentration](/api-docs/v2/operations/fidc/sacados) |
+
+## Main parameters
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `id` | none | By kind: portfolio, tranches, aging, cedentes, sacados take a FIDC's 14-digit fund CNPJ (punctuation allowed). Required for kinds tranches, aging, sacados. Kind cedentes: id or cedente is required. With no id, kind portfolio reads api.funds (what SILO holds). |
+| `kind` | portfolio | portfolio: the receivables book, long (tab II sectors, tab X SCR ladders, tax debt). tranches: each senior and subordinated series. aging: the to-maturity and overdue ladders. cedentes: the originators it buys from. sacados: its largest debtors, as anonymized ranks. |
+
+With no `from`, a windowed kind reads the 24 months up to `to`.
+
+## Tier limits
+
+| Limit | Anonymous | Signed in | Pro |
+| --- | --- | --- | --- |
+| Rows per page (`limit` maximum) | 10 | 100 | 1,000 |
+| Rows per call, across pages | 50 | 1,000 | no limit |
+| Requests per minute | 10 | 30 | 300 |
+
+A call over a limit is refused or reports `meta.tier_cap_reached`; it is never cut silently. See [authentication](/api-docs/v2/authentication) for the tiers.
+
+## Example call
+
+```bash
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/fidc/portfolio?limit=1' \
+  --header "Authorization: Bearer $SILO_TOKEN"
+```
+
+The same resource in its generic form: `GET /v2/fidc?id=<cnpj>&kind=tranches`.
+
+## Example response
+
+Successful response from a Pro request on 2026-11-13. This excerpt omits fields and pagination links.
+
+```json
+{
+  "data": [
+    {
+      "cnpj": "05285819000166",
+      "entity_type": "fidc",
+      "fund_name": "IDEAL EDUCAÇÃO FIDC",
+      "status": "Cancelado",
+      "fund_class": "FIDC"
+    }
+  ],
+  "meta": {
+    "tier": "pro"
+  }
+}
+```

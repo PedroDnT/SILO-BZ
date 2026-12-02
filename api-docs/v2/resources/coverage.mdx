@@ -1,0 +1,65 @@
+---
+title: "/v2/coverage"
+description: "How fresh is each dataset, which metrics each family files, and the whole read contract."
+keywords: ["coverage", "resource", "API", "MCP"]
+---
+
+How fresh is each dataset, which metrics each family files, and the whole read contract.
+
+`GET /v2/coverage` serves 3 kinds; the default is `freshness`.
+Every parameter, kind and default: `GET /v2/coverage?help=all`.
+
+## What it returns
+
+| Kind | Returns | Operation page |
+| --- | --- | --- |
+| `freshness` (default) | api.coverage(); the source's as_of is returned as data_through (in v2, as_of means point in time). | [Dataset freshness](/api-docs/v2/operations/coverage/freshness) |
+| `metrics` | api.metric_coverage(): a (family, metric) pair absent here is one the family never files, not late data. | [Metric coverage](/api-docs/v2/operations/coverage/metrics) |
+| `catalog` | api.catalog(): metrics, constraints, limits, applicability, regime breaks, screens. Cache it. | [Data dictionary](/api-docs/v2/operations/coverage/catalog) |
+
+## Main parameters
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `kind` | freshness | freshness: per dataset, data_through (newest elapsed period), complete_through, landed_at, landed_git_sha. metrics: filed span per (family, metric). catalog: the read contract as one JSON object. |
+| `dataset` | all | Comma-separated. kind=freshness: dataset names, e.g. quotes, financials, company_events, funds_fidc, fund_nav, macro_series; the full list is the dataset column of kind=freshness called with dataset left at all. kind=metrics: fund families, e.g. fi, fidc, fii; the full list is the entity_type column of kind=metrics with dataset left at all. A name no row carries is refused as bad_request, the closest names first and then every known name. |
+
+## Tier limits
+
+| Limit | Anonymous | Signed in | Pro |
+| --- | --- | --- | --- |
+| Rows per page (`limit` maximum) | 10 | 100 | 1,000 |
+| Rows per call, across pages | 50 | 1,000 | no limit |
+| Requests per minute | 10 | 30 | 300 |
+
+A call over a limit is refused or reports `meta.tier_cap_reached`; it is never cut silently. See [authentication](/api-docs/v2/authentication) for the tiers.
+
+## Example call
+
+```bash
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/coverage/freshness?limit=1' \
+  --header "Authorization: Bearer $SILO_TOKEN"
+```
+
+The same resource in its generic form: `GET /v2/coverage`.
+
+## Example response
+
+Successful response from a Pro request on 2026-11-13. This excerpt omits fields and pagination links.
+
+```json
+{
+  "data": [
+    {
+      "dataset": "anbima_classes",
+      "data_through": "2026-10-01",
+      "complete_through": "2026-10-01",
+      "notes": null,
+      "newest_period": "2026-10-01"
+    }
+  ],
+  "meta": {
+    "tier": "pro"
+  }
+}
+```
