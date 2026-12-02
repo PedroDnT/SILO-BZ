@@ -113,6 +113,9 @@ artifacts in `eval-v2-results.json` and `agent-evaluation-v2-results.md`.
 The new model differs from both historical baselines: score changes cannot be
 attributed to the v1/v2 transport alone.
 
+The [December 1 retrospective](../docs/reference/research/agent-evaluation-protocol.md)
+documents the claim-level evidence, offline context comparison, and review export.
+
 ## Debenture/equity readiness
 
 [Bounded existing-data audit](debenture_equity/README.md): render a single-capture
