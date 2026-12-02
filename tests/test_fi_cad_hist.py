@@ -103,14 +103,26 @@ def test_header_drift_raises():
             ingest_fi_cad_hist(object(), rows, "classe")
 
 
-@pytest.mark.parametrize("missing", ["CLASSE", "DT_FIM_CLASSE", "DT_REG"])
-def test_a_missing_mapped_column_raises(missing):
+@pytest.mark.parametrize("missing,column", [("CLASSE", "value"), ("DT_FIM_CLASSE", "dt_fim"), ("DT_REG", "dt_reg")])
+def test_a_missing_mapped_column_raises(missing, column):
+    from src.parsers.mapping import FieldMapMismatch
+
     row = {"CNPJ_FUNDO": "00.000.432/0001-00", "DT_REG": "2005-03-31",
            "CLASSE": "Multimercado", "DT_INI_CLASSE": "2005-03-31", "DT_FIM_CLASSE": ""}
     del row[missing]
-    with patch("src.pipeline.ingest_fi.replace_scoped_rows", side_effect=AssertionError("no write")):
-        with pytest.raises(Exception):
+    writes = []
+    with patch("src.pipeline.ingest_fi.replace_scoped_rows", side_effect=lambda *a, **k: writes.append(a)), \
+            patch("src.pipeline.ingest_fi.upsert_rows", side_effect=lambda *a, **k: writes.append(a)):
+        with pytest.raises(FieldMapMismatch, match=rf"required column\(s\) \['{column}'\]"):
             ingest_fi_cad_hist(object(), [row], "classe")
+    assert writes == []
+
+
+def test_dash_and_na_are_kept_as_published():
+    rows = [{"CNPJ_FUNDO": "00.017.024/0001-53", "DT_REG": "2005-03-31",
+             "VL_TAXA_PERFM": "0.000000000000", "DS_TAXA_PERFM": "-", "DT_INI_TAXA_PERFM": "2016-06-17"}]
+    n, cap = _capture(rows, "taxa_perfm")
+    assert n == 1 and cap["recs"][0]["detail"] == "-"
 
 
 def test_malformed_dates_drop_the_row_instead_of_opening_it():

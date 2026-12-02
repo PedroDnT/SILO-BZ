@@ -753,7 +753,15 @@ def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str
             rejected_funds.add(coerce(raw_cnpj, "cnpj"))
         return ok
 
-    def _drop_marker(typed: Dict[str, Any], _residual: Dict[str, Any], _row: Dict[str, Any]) -> Dict[str, Any]:
+    value_col, detail_col = _hist.MEMBERS[attribute][0], _hist.MEMBERS[attribute][1]
+
+    def _as_published(typed: Dict[str, Any], _residual: Dict[str, Any], row: Dict[str, Any]) -> Dict[str, Any]:
+        # value and detail are kept verbatim: the "text" coercion maps tokens
+        # such as '-' or 'N/A' (943 and 7 DS_TAXA_PERFM / INF_TAXA_ADM cells on
+        # 2026-12-02) to NULL, and both columns are in the key.
+        typed["value"] = (row.get(value_col) or "").strip() or None
+        if detail_col:
+            typed["detail"] = (row.get(detail_col) or "").strip() or None
         if isinstance(typed.get("raw"), dict):
             typed["raw"].pop(RAGGED_ROW, None)
         return typed
@@ -785,6 +793,6 @@ def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str
         validate=_valid,
         require_truthy=("cnpj",),
         require_not_none=("dt_ini",),
-        transform=_drop_marker,
+        transform=_as_published,
         upsert=_store,
     )
