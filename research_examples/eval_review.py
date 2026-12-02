@@ -11,7 +11,7 @@ DIRECTORY = Path(__file__).resolve().parent
 CRITERIA = ("disposition", "identifiers_and_periods", "calculation_or_limitation",
             "source_citation", "material_caveats")
 CASE_EVIDENCE = ("id", "question", "status", "answer", "error_type", "error_detail",
-                 "input_cap", "tool_events")
+                 "input_cap", "tool_events", "evidence_scratchpad", "synthesis")
 
 
 def make_packet(run_path: Path) -> dict:

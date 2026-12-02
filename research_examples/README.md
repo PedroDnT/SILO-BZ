@@ -96,15 +96,16 @@ counts the 14 MCP tool schemas (about 18,000 estimated tokens with the
 instructions). Data results retain the 100-row/80-KB caps; catalog discovery
 permits 140 KB because the live catalog (about 129 KB) exceeds 80 KB. The
 catalog plus the tool schemas leave little room under the cap, so a v2 case
-may stop as `context_cap_reached` after its catalog read; that is recorded,
-not worked around.
+may hit `context_cap_reached` during research. The input filter records the
+refusal before sending the request.
 Calls are spaced for anonymous rate limits. The agent receives only the
 professional question and the public MCP tools, never the evaluator probes
 or baseline grading. A model error or missing usage stops the run and retains
 the whole-case cost reserve in the shared ledger until billing is reconciled.
 
-New paid runs save `research_examples/eval-v2-gpt-6.1-terra-results.json` and
-`docs/reference/research/agent-evaluation-v2-gpt-6.1-terra-results.md`. They preserve the
+New paid runs with the evidence scratchpad save
+`research_examples/eval-v2-gpt-6.1-terra-scratchpad-results.json` and
+`docs/reference/research/agent-evaluation-v2-gpt-6.1-terra-scratchpad-results.md`. They preserve the
 tool schemas, bounded public rows, errors, usage, and a per-case comparison
 against the saved v1 baseline. V2 rubric scores remain ungraded until an
 independent review; technical completion is not a pass. The original v1
@@ -112,6 +113,12 @@ results and its graded 2/12 baseline are preserved, as are the 2026-11-06 MCP v2
 artifacts in `eval-v2-results.json` and `agent-evaluation-v2-results.md`.
 The new model differs from both historical baselines: score changes cannot be
 attributed to the v1/v2 transport alone.
+
+Each model turn receives a concise index of the current case’s tool results,
+including empty responses, errors and pending pages. After a local context
+refusal with usable rows, the runner can use the refused request’s slot for one
+final synthesis over the retained data envelopes. The synthesis has no tools
+and uses the same input cap. Its outcome and evidence are recorded separately.
 
 The [December 1 retrospective](../docs/reference/research/agent-evaluation-protocol.md)
 documents the claim-level evidence, offline context comparison, and review export.
