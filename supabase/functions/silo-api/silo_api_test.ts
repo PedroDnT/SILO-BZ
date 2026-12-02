@@ -491,6 +491,16 @@ Deno.test("funds refuses a missing id, a non-CNPJ id and a misplaced hidden para
   const props = await get(`/v2/funds?id=${CNPJ}&kind=properties&from=2020-01-01`);
   assert(props.calls[0].url.endsWith("/rpc/fii_property_history"));
   assertEquals(body(props.calls[0]), { p_cnpj: CNPJ, p_from: "2020-01-01" });
+
+  const investors = await get(`/v2/funds?id=${CNPJ}&kind=investors&from=2020-01-01`);
+  assert(investors.calls[0].url.endsWith("/rpc/fund_investors"));
+  const sent = body(investors.calls[0]) as Record<string, unknown>;
+  assertEquals(sent.p_cnpj, CNPJ);
+  assertEquals(sent.p_from, "2020-01-01");
+  assertEquals(Object.keys(sent).filter((k) => !["p_cnpj", "p_from", "p_to"].includes(k)), []);
+  const noId = await get("/v2/funds?kind=investors");
+  assertEquals(noId.json.error.target, "id");
+  assertEquals(noId.calls.length, 0);
 });
 
 Deno.test("fidc maps one kind per fidc_* function with a 2-year window, and hidden params to their p_ args", async () => {

@@ -179,11 +179,12 @@ this network recovery. The no-DB dry run still makes one export attempt.
 Measured continuity/storage and the remaining calendar/latency limits are in
 the [validation report](debenture-secondary-market-validation.md).
 
-`B3_CREDIT_ENABLED=1 python -m src.pipeline.run_b3_events` opts the daily B3 step
-into the trailing seven completed calendar days, before the corporate-event
-sweep. The same code path is used by watchdog recovery. The switch is off by
-default pending coverage/storage checks and approved rollout; no production
-environment or workflow dispatch was changed. A credit
+`python -m src.pipeline.run_b3_events` captures the trailing seven completed
+calendar days in the daily B3 step, before the corporate-event sweep. The same
+code path is used by watchdog recovery. It runs every night since #1116 (it reads
+B3 data only), with no flag. `B3_CREDIT_ENABLED` no
+longer gates this capture: it gates only the implied-rate schedule
+(`credit_implied.yml`), which reads ANBIMA tables. A credit
 failure stays red while other B3 sources still run.
 
 Local verification uses offline parser/pipeline/orchestration tests and

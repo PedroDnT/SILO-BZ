@@ -38,7 +38,7 @@ schema api               1,000-row cap that refuses (22023), NULL never 0, label
 - OTC DEB (74): raw CSV + knowledge time; missing sessions fail it.
 - ANBIMA debentures, CRI/CRA (80, 82): terms, agenda, 5-session rates. CVM
   offerings (81): backfill. B3 DEB implied rates (83): calculated, private. FRE
-  rate/indexer (88): model-read spans, gated, private.
+  and escritura (IPE) rate/indexer (88, 91): model-read, gated, private.
 
 ## Analytical
 
@@ -46,9 +46,9 @@ schema api               1,000-row cap that refuses (22023), NULL never 0, label
 - Matviews (`dim_fund`, `fact_fund_monthly`, `mv_period_completeness`, …) change
   only when `scripts/apply_analytical.sh` recreates them.
 - `mv_b3_isin_subtype` and `mv_b3_monthly_activity` are in `schema.sql`
-  (a view depends on the first). The same apply refreshes them
+  (a view needs the first). The same apply refreshes them
   (`22_b3_tape_matviews.sql`) and `mv_b3_cash_event` (migration 56; it reads
-  `cia_ticker`): the cash events behind `close_total_return`, resolved once.
+  `cia_ticker`): the cash events behind `close_total_return`.
 - `mv_fund_holdings_monthly` (`30_fund_holdings.sql`) is the one daily pass over
   the CDA holdings tables (no period index); `/holdings` reads it.
 - `mv_fund_name_history` (`31_api_portfolio.sql`): every filed name, trigram-indexed

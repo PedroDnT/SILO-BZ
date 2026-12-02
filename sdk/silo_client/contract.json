@@ -286,6 +286,16 @@
    ],
    "required": []
   },
+  "fund_investors": {
+   "params": [
+    "p_cnpj",
+    "p_from",
+    "p_to"
+   ],
+   "required": [
+    "p_cnpj"
+   ]
+  },
   "fund_nav": {
    "params": [
     "p_after",

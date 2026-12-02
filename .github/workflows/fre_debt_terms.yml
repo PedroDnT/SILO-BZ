@@ -1,20 +1,31 @@
 name: FRE Debt Terms
 
 # Debenture rate and indexer read by a language model from the FRE free text
-# into cvm_fre_debt_terms_extracted (#1212). One cvm_ingest_log row
-# (cia_aberta/fre_debt_terms); its note counts the dropped spans by reason.
-# Manual only. Rows already read under the current prompt version are skipped,
-# so a rerun pays only for new or changed FRE rows.
+# into cvm_fre_debt_terms_extracted (#1212), or, with source=escritura, from the
+# text layer of the escritura PDFs filed on IPE into
+# cia_escritura_debt_terms_extracted (#1228). One cvm_ingest_log row
+# (cia_aberta/fre_debt_terms or cia_aberta/escritura_debt_terms); its note counts
+# the dropped spans by reason. Manual only. Rows or filings already read under
+# the current prompt version are skipped, so a rerun pays only for new ones.
 # Needs the repo secrets POSTGRES_URL and OPENAI_API_KEY.
 on:
   workflow_dispatch:
     inputs:
+      source:
+        description: "fre: FRE free text; escritura: IPE escritura PDFs"
+        type: choice
+        options: [fre, escritura]
+        default: fre
       limit:
-        description: "At most this many FRE rows (blank: all pending)"
+        description: "At most this many FRE rows or filings (blank: all pending)"
         required: false
         default: ""
       cnpj:
         description: "One company, 14 digits (blank: all)"
+        required: false
+        default: ""
+      protocolo:
+        description: "escritura only: IPE protocols, comma-separated (blank: all)"
         required: false
         default: ""
       model:
@@ -63,8 +74,10 @@ jobs:
         env:
           POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          SOURCE: ${{ inputs.source }}
           LIMIT: ${{ inputs.limit }}
           CNPJ: ${{ inputs.cnpj }}
+          PROTOCOLO: ${{ inputs.protocolo }}
           MODEL: ${{ inputs.model }}
           FORCE: ${{ inputs.force }}
           DRY_RUN: ${{ inputs.dry_run }}
@@ -74,4 +87,9 @@ jobs:
           if [ -n "$CNPJ" ]; then args+=(--cnpj "$CNPJ"); fi
           if [ "$FORCE" = "true" ]; then args+=(--force); fi
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
-          python -m src.pipeline.fre_debt_terms_pipeline "${args[@]}"
+          if [ "$SOURCE" = "escritura" ]; then
+            if [ -n "$PROTOCOLO" ]; then args+=(--protocolo "$PROTOCOLO"); fi
+            python -m src.pipeline.escritura_debt_terms_pipeline "${args[@]}"
+          else
+            python -m src.pipeline.fre_debt_terms_pipeline "${args[@]}"
+          fi

@@ -1,0 +1,74 @@
+---
+title: "/v2/statements"
+description: "What did the company file? Income, balance sheet, cash flow, headline figures, every stored version, share counts, free float and debt issues."
+keywords: ["statements", "resource", "API", "MCP"]
+---
+
+What did the company file? Income, balance sheet, cash flow, headline figures, every stored version, share counts, free float and debt issues.
+
+`GET /v2/statements` serves 9 kinds; the default is `all`.
+Every parameter, kind and default: `GET /v2/statements?help=all`.
+
+## What it returns
+
+| Kind | Returns | Operation page |
+| --- | --- | --- |
+| `all` (default) | api.financials: every line, one row per account, latest stored version. Paged by date windows. With no id (every kind): the research universe, whose cnpj links a ticker to its filer. | [As-filed line items](/api-docs/v2/operations/statements/all) |
+| `income` | api.income_statements: one row per filed period, with period_months. | [Income statements](/api-docs/v2/operations/statements/income) |
+| `balance` | api.balance_sheets: one row per filed date. A balance sheet is a point in time, so the source has no period_months. | [Balance sheets](/api-docs/v2/operations/statements/balance) |
+| `cashflow` | api.cash_flow_statements: one row per filed period, with period_months. | [Cash flow statements](/api-docs/v2/operations/statements/cashflow) |
+| `headline` | api.company_financials: headline figures per filed period. The function takes no p_doc_type, so period is a selection on the rows' doc_type. | [Headline financials](/api-docs/v2/operations/statements/headline) |
+| `versions` | api.financial_statement_history: every stored version of one statement (hidden statement, default DRE), with filing metadata. No as_of: it already shows every version. | [Filing version history](/api-docs/v2/operations/statements/versions) |
+| `shares` | api.share_counts: issued shares ON / PN / total per filed period, newest first, latest stored version. source cvm_itr / cvm_dfp: quarterly from 2020, with treasury shares. source cvm_fre: yearly from 2010, no treasury count. Per company, not per ticker. Paged by date windows. | [Share counts](/api-docs/v2/operations/statements/shares) |
+| `free_float` | api.free_float: shares in circulation ON / PN / total with the filed percent and the shareholder counts, yearly from 2010 (FRE), newest first, latest stored version. Per company, not per ticker. Paged by date windows. | [Free float](/api-docs/v2/operations/statements/free_float) |
+| `debt_issues` | api.debt_issues: the debt issues (debentures, commercial notes, CRI, CRA, ...) a listed company describes in its FRE, yearly from 2010, newest reference date first, then maturity, latest stored version. One row is one issue as filed, often several series; no ticker or ISIN, so a row does not join to a traded debenture. Listed issuers only. Rate and indexer only in terms_text, free text, never parsed. Per company, not per ticker. Paged by date windows. | [Debt issues](/api-docs/v2/operations/statements/debt_issues) |
+
+## Main parameters
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `id` | none | By kind: all, income, balance, cashflow, headline, versions, shares, free_float, debt_issues take a listed company's ticker, 14-digit CNPJ or CVM code. Required for kinds shares, free_float, debt_issues. With no id, kinds all, income, balance, cashflow, headline, versions read api.research_universe (what SILO holds). |
+| `kind` | all | all: every filed line, long (api.financials). income, balance, cashflow: the standard lines, wide. headline: revenue, net income, assets, equity, margins (api.company_financials). versions: every stored version of one statement (api.financial_statement_history). shares: issued and treasury share counts (api.share_counts). free_float: shares in circulation and shareholder counts (api.free_float). debt_issues: debentures, commercial notes, CRI, CRA and other debt the company describes in its FRE, listed issuers only, rate as unparsed text (api.debt_issues). |
+| `period` | both | quarterly: ITR filings. annual: DFP filings. A quarterly filing holds the 3-month and the year-to-date figure; period_months on the row says which. Never add the two. |
+
+With no `from`, a windowed kind reads the 60 months up to `to`.
+
+## Tier limits
+
+| Limit | Anonymous | Signed in | Pro |
+| --- | --- | --- | --- |
+| Rows per page (`limit` maximum) | 10 | 100 | 1,000 |
+| Rows per call, across pages | 50 | 1,000 | no limit |
+| Requests per minute | 10 | 30 | 300 |
+
+A call over a limit is refused or reports `meta.tier_cap_reached`; it is never cut silently. See [authentication](/api-docs/v2/authentication) for the tiers.
+
+## Example call
+
+```bash
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/statements/all?identifier=PETR4&limit=1' \
+  --header "Authorization: Bearer $SILO_TOKEN"
+```
+
+The same resource in its generic form: `GET /v2/statements?id=PETR4&kind=income`.
+
+## Example response
+
+Successful response from a Pro request on 2026-11-13. This excerpt omits fields and pagination links.
+
+```json
+{
+  "data": [
+    {
+      "id": "9512",
+      "id_type": "cd_cvm",
+      "cnpj": "33000167000101",
+      "company": "PETRÓLEO BRASILEIRO S.A. - PETROBRAS",
+      "ticker": "PETR4"
+    }
+  ],
+  "meta": {
+    "tier": "pro"
+  }
+}
+```

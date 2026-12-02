@@ -34,7 +34,9 @@ additional `/v1` routes. Discover them through `POST /rest/v1/rpc/catalog`.
   every stored version. Its grain is a filed account line and filed period;
   `period_start`/`period_end` distinguish quarterly from year-to-date rows.
   Filing metadata appears only on an exact header-key match. Values are already
-  scaled at ingest and remain in the filed currency. It refuses above 1,000 rows.
+  scaled at ingest and remain in the filed currency; the per-share lines (account
+  `3.99` and under) are in currency per share, as published, whatever
+  `filed_scale` says (#1115). It refuses above 1,000 rows.
 - `fii_property_history(p_cnpj, p_from, p_to)` returns CVM property-register
   source rows for one exact fund CNPJ and reference-date window. CVM provides no
   stable property id, so `row_hash` identifies a source row, not a durable
@@ -388,6 +390,43 @@ through time, as filed with CVM. v2: `/v2/statements?kind=shares&id=PETR4` and
   `api.financials` resolves it; an id that resolves to nothing returns no rows.
 - `p_from` / `p_to` bound the reference date; NULL is unbounded. Raise-only above
   one page. Executed check: `tests/sql/debt_issues_behaviour.sql`.
+
+### FI fund investor profile (catalog v92)
+
+`api.fund_investors(p_cnpj, p_from, p_to)` (`47_api_fund_investors.sql`, #1090)
+serves one FI fund's monthly investor profile, CVM's PERFIL_MENSAL
+(`cvm_fi_perfil`), from 2019-01, oldest first. v2:
+`/v2/funds?kind=investors&id=<cnpj>` (operation `/v2/funds/investors`).
+
+- One row per stored `(cnpj, period)`, the table's natural key. `period` is the
+  source `DT_COMPTC`, the month's last day, not a filing date. A fund that CVM
+  published under two dates of one month is served twice, as stored.
+- For each of CVM's 16 investor types (`pf_pb`, `pf_varejo`,
+  `pj_nao_financ_pb`, `pj_nao_financ_varejo`, `banco`, `corretora_distrib`,
+  `pj_financ`, `invnr`, `eapc`, `efpc`, `rpps`, `segur`, `capitaliz`,
+  `fi_clube`, `distrib`, `outro`): `holders_<type>` is the number of
+  quotaholders of that type (`NR_COTST_*`), and `pl_pct_<type>` is that type's
+  share of the fund's PL in percent as filed (`PR_PL_COTST_*`, 0 to 100 in the
+  rows measured on 2026-12-01), never rescaled. A headcount and a share of money
+  answer different questions.
+- `largest_holder_pl_pct` is `PR_PATRIM_LIQ_MAIOR_COTST`, the largest single
+  quotaholder's share of PL, percent as filed. Measured 2026-12-01 on 3,000 rows
+  of 2025-06-30: 0 in 97%, including funds with hundreds of thousands of retail
+  holders, and 100 in 1%. A 0 is served as filed and is not evidence of
+  dispersion.
+- Nothing is derived: no type is merged into another, no total or retail split
+  is computed, shares are not normalised to 100, and no investor is identified.
+  NULL means the source left the field blank; it is never zero.
+- Months ingested before migration 14 keep the values only in the residual
+  `raw` JSONB, so each value is the typed column first, then the raw value if it
+  validates (1 to 15 digits for a count; digits with one `.` or `,` decimal
+  part for a percentage). Anything else is NULL. Every month sampled on
+  2026-12-01 was already typed.
+- FI only (not FIDC, FII, FIP or FIAGRO). Not point-in-time: the newest file
+  ingested for each month.
+- `p_cnpj` is required (punctuation stripped); `p_from` / `p_to` bound `period`,
+  NULL is unbounded. Raise-only above one page; one fund holds about 12 rows a
+  year. Executed check: `tests/sql/fund_investors_behaviour.sql`.
 
 ### The research universe (catalog v43)
 
@@ -1215,7 +1254,7 @@ cannot be paged" — that stopped being true two catalog versions ago. **`panel`
 page with a `p_after` cursor**; the others
 (`option_history`, `termo_history`, `financials`, `company_financials`,
 `anbima_classes`, `inflation`, `inflation_items`, `fidc_tranches`, `fidc_aging`,
-`fund_documents`, `fund_restatements`, `fund_restatement_diff`,
+`fund_investors`, `fund_documents`, `fund_restatements`, `fund_restatement_diff`,
 `company_events`, `macro_series`, `ptax`, `future_curve`, `future_series`,
 `curve`, `curve_history`, `research_universe`, `portfolio_resolve`, `portfolio_fees`,
 `portfolio_lookthrough`, `portfolio_movement`, `portfolio_instruments`, `portfolio_fund_terms`,
@@ -1400,6 +1439,7 @@ POST /rest/v1/rpc/free_float
 POST /rest/v1/rpc/fund_debentures
 POST /rest/v1/rpc/fund_documents
 POST /rest/v1/rpc/fund_holdings
+POST /rest/v1/rpc/fund_investors
 POST /rest/v1/rpc/fund_nav
 POST /rest/v1/rpc/fund_profile
 POST /rest/v1/rpc/fund_restatement_diff

@@ -12,7 +12,8 @@ of truth, not the README's CSV table.
 Wired ingest datasets include `cvm_fidc_tranche`, `cvm_fidc_tranche_flows`, `cvm_fidc_aging`
 (tabs X_2/X_3/X_6, X_4, VI, from 2013-01: the HIST archives carry them, and
 `cvm_fidc_mensal.vl_inadimpl` is tab VI's filed total in both eras, issue #556; its
-`vl_patrim_liq` is tab IV's filed PL in both eras since #1120, never tab II minus tab III), `cvm_fidc_cedente` /
+`vl_patrim_liq` is tab IV's filed PL in both eras since #1120, never tab II minus tab III; a fund-month with no valid
+filed PL is set to NULL by #1266's one-shot, `scripts/null_fidc_unfiled_pl.py`; `fetched_at` is not refreshed on conflict, so never select rewritten rows by it), `cvm_fidc_cedente` /
 `cvm_fidc_sacado` / `cvm_fidc_setor` / `cvm_fidc_scr` (FIDC informe tabs I, VIII, II, X —
 named originators, anonymized top-25 debtors, sector, SCR ladder; migration 38, with
 per-tab first months in `_FIDC_TAB_FIRST_PERIOD`; served by `api.fidc_cedentes` /
@@ -192,6 +193,18 @@ never guessed) and `parser_version` (`PARSER_VERSION` in `src/pipeline/ingest_lo
 bump it only when a parser or field map changes what a stored value means).
 `api.coverage()` exposes `landed_git_sha`, the commit of the run that set `landed_at`.
 
+**Listed-company statement values** (`cia_account.vl_conta`, #1115): a money line is
+stored in absolute reais, the published value times its `escala_moeda` factor (MIL =
+1,000). The per-share accounts, `cd_conta` `3.99` and everything under `3.99.` (earnings
+per share), are stored **in reais per share, unscaled**: read them as they are and never
+divide or multiply by `escala_moeda`, which stays as published (usually `MIL`) on those
+rows too. The column is unconstrained `NUMERIC` since migration 89, so a per-share value
+keeps every published decimal. `raw` holds no copy of the published value.
+`PARSER_VERSION` 4 marks the ingest that stopped scaling them (3 was a reverted attempt
+that stored no row); the rows stored before it are divided once by
+`scripts/fix_cia_eps_scale.py`, which records each corrected year in
+`cia_account_eps_scale_fix` and refuses a second run.
+
 The **analytical layer** (`src/store/analytical/`, applied by `scripts/apply_analytical.sh`
 after ingest) is the read side the dashboards query: `dim_fund` (a **materialized view**,
 rebuilt by the apply; the pg*cron jobs in `08_cron_schedules.sql` do not run, because the
@@ -271,3 +284,33 @@ company. They are readings of company text, not CVM fields:
 - Coverage (2026-11-26 sample): about 61% of FRE debenture rows state a rate;
   FRE issuers hold about 46% of active series. No ISIN: the link to B3 codes is
   by issuer CNPJ and issue, also free text.
+- `vw_fre_debt_terms_ticker` (analytical 46, internal) gives the B3 code of a
+  series: issuer letters (a code printed in the row, else the stock ticker
+  prefix or the B3 issuer name) + series + last digit of the issue number, from
+  codes that traded on or after the issue date. Only one candidate sets
+  `instrument_code`; read `match_status`. Issues 1 and 11 share a code digit, so
+  when a company filed both, only a code printed in the row sets it
+  (`issue_digit_clash`). 2026-12-01: 342 of 1,389 series rows matched, 58
+  ambiguous. B3 can trade a code under the issuer's older letters
+  (VERO11 filed, ANET11 traded).
+
+## Escritura debt terms (model-read, #1228)
+
+`cia_escritura_debt_terms_extracted` holds the same kind of spans as the FRE
+table, read from the escritura PDFs filed on IPE (`cia_event`, category
+`Escrituras e aditamentos de debêntures`), keyed on `(protocolo, versao)`:
+
+- Text layer only (pypdf, no OCR). `cia_escritura_debt_terms_run.status` says
+  what happened to each filing: `read`, `no_text` (a scan; skipped, never
+  guessed), `no_clause` (no rate clause found; no model call) or `not_pdf`. A
+  failed or cut download is not recorded, so the next run retries it.
+  `--force` replaces a reading only with a new `read`. A filing's writes are one
+  transaction under an advisory lock, so it holds exactly one reading. Downloads
+  are https on the RAD host only. `--protocolo` takes the link's `numProtocolo`.
+- The model sees only windows around "atualização monetária", "juros
+  remuneratórios" and "remuneração" that hold a `%` or an index name (at most
+  24,000 characters per filing); the FRE gates then run on the whole text.
+  Offsets index that whole text; `text_sha256` pins it.
+- `emissao` is the number printed before "emissão" in `assunto`, else null
+  (also null for "3ª e 4ª Emissões"). No link to a series is made.
+- `prompt_version` is the FRE version plus `-escritura.N`; a window change bumps N.

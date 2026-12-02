@@ -25,8 +25,10 @@ from pathlib import Path
 from typing import Any, Dict, List
 from unittest.mock import MagicMock, patch
 
+import httpx
 import pytest
 
+from src.fetchers import global_market_fetcher as gmf
 from src.fetchers.b3_fetcher import B3CotahistNotFound
 from src.fetchers.b3_pesquisapregao_fetcher import (
     B3FileDownloadError, B3FileFetchError, B3FileNotPublished, price_report_name, taxa_swap_name,
@@ -358,6 +360,40 @@ def test_an_unknown_treasury_column_raises_instead_of_being_skipped():
 def test_an_empty_treasury_cell_is_absent_not_zero():
     rows, _ = gm.parse_treasury_par_csv('Date,"10 Yr","30 Yr"\n01/03/2005,4.2,\n')
     assert [r["series_id"] for r in rows] == ["UST_PAR_10Y"]
+
+
+def _treasury_fetch(monkeypatch, handler):
+    """Run ``fetch_treasury_year(2026)`` with every request answered by ``handler``."""
+    real = httpx.AsyncClient
+
+    class Client(real):
+        def __init__(self, *a: Any, **kw: Any) -> None:
+            kw["transport"] = httpx.MockTransport(handler)
+            super().__init__(*a, **kw)
+
+    monkeypatch.setattr(httpx, "AsyncClient", Client)
+    return _run(gmf.GlobalMarketFetcher(max_retries=1, retry_delay=0).fetch_treasury_year(2026))
+
+
+def test_treasury_fetch_reads_the_yearly_archive_file_with_no_query(monkeypatch):
+    # #1277: the old daily-treasury-rates.csv/{year}/all?type=... path answers 404.
+    seen: List[str] = []
+    body = (FIX / "ust_par_yield_2026_sample.csv").read_text()
+
+    def handler(request):
+        seen.append(str(request.url))
+        return httpx.Response(200, text=body)
+
+    text = _treasury_fetch(monkeypatch, handler)
+    assert seen == ["https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+                    "daily-treasury-rate-archives/par-yield-curve-rates-2026.csv"]
+    rows, counts = gm.parse_treasury_par_csv(text)
+    assert counts == {"kept": 42, "dropped_invalid": 0} and rows
+
+
+def test_treasury_fetch_404_raises_never_a_fallback(monkeypatch):
+    with pytest.raises(gmf.MarketFetchError, match="Treasury par 2026: HTTP 404"):
+        _treasury_fetch(monkeypatch, lambda request: httpx.Response(404, text="Not Found"))
 
 
 def test_cboe_vix_ohlc():

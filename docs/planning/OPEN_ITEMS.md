@@ -550,7 +550,8 @@ zero drops; the five-session capture contains 59,670 facts and 1,181 DEB codes.
 COTAHIST 06/10 was recovered once: 17,453 rows, including 1,533 cash rows.
 Do not repeat that recovery or run an annual backfill. Permanent credit capture
 was off under the approved rollout scope until the owner set `B3_CREDIT_ENABLED=1` on
-2026-10-29 (daily run from 2026-10-30). The ANBIMA rate capture (#1006, #1014)
+2026-10-29 (daily run from 2026-10-30). Since #1116 the capture runs every night with
+no flag, and `B3_CREDIT_ENABLED` gates only the implied rate. The ANBIMA rate capture (#1006, #1014)
 and the calculated implied rate (#1007, `api.credit_implied_rate`, catalog v79)
 build on it and are tracked in the changelog, not here.
 
@@ -817,7 +818,8 @@ FROM`, instead of `execute_values`.
   `cvm_fii_periodic`, `cvm_securit_mensal`, `rj_case`, `rj_document`. **owner**.~~
   Done 2026-10-18 (#877): the owner chose to stop ingesting all eight; the slices
   are off, tables and rows kept (`docs/reference/DATA_INVENTORY.md` section 3).
-- Serve the dashboard-only tables, or record why not: `cvm_fi_perfil`,
+- Serve the dashboard-only tables, or record why not: ~~`cvm_fi_perfil`~~ (served
+  by `api.fund_investors`, catalog v92, #1090),
   `cvm_securit_fluxo`, `cvm_securit_dfin`, `mkt_series`,
   `b3_investor_participation_monthly`.
 - ~~Add `assert_map_matches` to the ingests without it: CDA blocks 1/2/4/6,
@@ -959,11 +961,13 @@ Current acceptance checks on 2026-11-06 (Brasília):
 
 ## 28. Debenture indexer from the escritura (#1228)
 
-Status: roadmap, `P3-parked`. The FRE text often states a rate with no index
-(ELET16: "Remuneração: 6,8770% a.a.", an IPCA bond). Since prompt v2 the FRE
-extractor stores that rate with `rate_kind` null. The escritura names the index.
-SILO already lists the filings: `cia_event` category "Escrituras e aditamentos
-de debêntures" holds 4,004 filings from 507 companies (2015-03 to 2026-11), each
-with a RAD download link. Next step when the owner picks it up: download the
-PDF for the series with a null `rate_kind`, read the remuneration clause with the
-same grounded gates, and store it as a separate model-read table.
+Status: code shipped; the first run is the owner's (unparked 2026-12-02). The
+FRE text often states a rate with no index (ELET16: "Remuneração: 6,8770% a.a.",
+an IPCA bond); the escritura names it. `src/pipeline/escritura_debt_terms_pipeline.py`
+reads the `cia_event` escrituras (4,004 filings, 507 companies), their PDF text
+layer only, with the #1212 gates, into `cia_escritura_debt_terms_extracted`
+(migration 91), keyed on the IPE protocol. Next: the owner dispatches
+`fre_debt_terms.yml` with `source=escritura`, `protocolo=1283787,1291974`
+(ELET16's RAD `numProtocolo` values; the full `cia_event.protocolo` also matches;
+a filter that selects nothing ends `error`), `dry_run=true`, then a `limit` run; the share of scans (`no_text`)
+and the cost per filing are measured then.

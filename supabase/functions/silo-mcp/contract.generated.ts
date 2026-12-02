@@ -11,7 +11,7 @@ export interface ContractEntry {
   inputSchema: Record<string, unknown>;
 }
 
-export const CONTRACT_VERSION = "91";
+export const CONTRACT_VERSION = "92";
 
 // The MCP tool names: every api.* function and view granted to anon /
 // authenticated in src/store/analytical/NN_*.sql (serve/endpoint_manifest.py).
@@ -49,6 +49,7 @@ export const ENDPOINT_NAMES: string[] = [
   "fund_debentures",
   "fund_documents",
   "fund_holdings",
+  "fund_investors",
   "fund_nav",
   "fund_profile",
   "fund_quotas",
@@ -3136,6 +3137,44 @@ export const CONTRACT: Record<string, ContractEntry> = {
           "default": null
         }
       },
+      "additionalProperties": false
+    }
+  },
+  "fund_investors": {
+    "kind": "rpc",
+    "path": "/rpc/fund_investors",
+    "description": "One FI fund's monthly investor profile (CVM PERFIL_MENSAL), oldest first: one row per stored (cnpj, period), period being the month's last day (DT_COMPTC). For each of CVM's 16 investor types (pf_pb, pf_varejo, pj_nao_financ_pb, pj_nao_financ_varejo, banco, corretora_distrib, pj_financ, invnr, eapc, efpc, rpps, segur, capitaliz, fi_clube, distrib, outro): holders_<type> is the number of quotaholders of that type (NR_COTST_*) and pl_pct_<type> their share of the fund's PL in percent as filed (PR_PL_COTST_*), never rescaled. largest_holder_pl_pct is PR_PATRIM_LIQ_MAIOR_COTST, the largest single quotaholder's share of PL in percent as filed; CVM files 0 for most funds, so a 0 is not evidence of no concentration. Nothing is derived: no type is merged, no total or retail split is computed, shares are not normalised to 100, and no investor is identified. NULL means the source left it blank, never zero. Months ingested before the typed columns existed are read from the raw source row, validated (digits only for counts, digits with one decimal separator for percentages; anything else NULL). FI funds only, from 2019-01. Not point-in-time: the newest file ingested for each month. p_cnpj is required (punctuation is stripped); p_from / p_to bound period (NULL = no bound). More than 1000 rows RAISES 22023 (never trimmed): narrow the window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "p_cnpj": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "p_from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Defaults to `NULL::date`.",
+          "default": null
+        },
+        "p_to": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Defaults to `NULL::date`.",
+          "default": null
+        }
+      },
+      "required": [
+        "p_cnpj"
+      ],
       "additionalProperties": false
     }
   },

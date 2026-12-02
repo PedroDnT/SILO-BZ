@@ -25,6 +25,27 @@ The REST API and MCP v2 are live in preview. Anonymous data calls need no key. T
 
 - [Python DataFrames](https://octo-98895abd.mintlify.site/api-docs/v2/python.md): pandas, Polars and explicit bounded pagination.
 
+<!-- BEGIN V2 RESOURCES -->
+## v2 resources
+
+One short page per resource: what it returns, its main parameters, tier limits, one example call and one example response. Read the one you need instead of the whole catalog.
+
+- [/v2/search](https://octo-98895abd.mintlify.site/api-docs/v2/resources/search.md): What is this name or id? Companies, funds and listed shares, with their stable ids (CNPJ, ISIN).
+- [/v2/prices](https://octo-98895abd.mintlify.site/api-docs/v2/resources/prices.md): What did it trade at? Daily history (split-adjusted by default), latest quote, sessions, indices, B3 FORWARD prints, and the risk split of a share.
+- [/v2/statements](https://octo-98895abd.mintlify.site/api-docs/v2/resources/statements.md): What did the company file? Income, balance sheet, cash flow, headline figures, every stored version, share counts, free float and debt issues.
+- [/v2/funds](https://octo-98895abd.mintlify.site/api-docs/v2/resources/funds.md): What is this fund and how is it doing? Profile, NAV, holdings, debentures, FII properties, FI investor profile.
+- [/v2/fidc](https://octo-98895abd.mintlify.site/api-docs/v2/resources/fidc.md): What is inside this FIDC? Portfolio, tranches, aging, cedentes, sacados.
+- [/v2/derivatives](https://octo-98895abd.mintlify.site/api-docs/v2/resources/derivatives.md): Options, termo and futures: chains, histories, exercises, the DI1 settlement.
+- [/v2/curves](https://octo-98895abd.mintlify.site/api-docs/v2/resources/curves.md): What does the rate curve look like? B3 reference curves, their history and vertices.
+- [/v2/macro](https://octo-98895abd.mintlify.site/api-docs/v2/resources/macro.md): Macro series, inflation and its item tree, PTAX, Focus expectations.
+- [/v2/positioning](https://octo-98895abd.mintlify.site/api-docs/v2/resources/positioning.md): Who is short, lending or flowing in? Short interest, lending trades and brokers, investor flow.
+- [/v2/events](https://octo-98895abd.mintlify.site/api-docs/v2/resources/events.md): What was filed, restated or paid? Company IPE filings, fund documents, restatements, judicial recovery, cash dividends.
+- [/v2/screens](https://octo-98895abd.mintlify.site/api-docs/v2/resources/screens.md): Which funds look odd? Forensic screens: signals, not verdicts.
+- [/v2/panel](https://octo-98895abd.mintlify.site/api-docs/v2/resources/panel.md): A clean (id, date, metric, value) table across families.
+- [/v2/portfolio](https://octo-98895abd.mintlify.site/api-docs/v2/resources/portfolio.md): Diagnose a portfolio: resolve statement lines, fees, look-through, movement (POST).
+- [/v2/coverage](https://octo-98895abd.mintlify.site/api-docs/v2/resources/coverage.md): How fresh is each dataset, which metrics each family files, and the whole read contract.
+<!-- END V2 RESOURCES -->
+
 <!-- BEGIN V2 OPERATIONS -->
 ## v2 operations
 
@@ -52,6 +73,7 @@ The REST API and MCP v2 are live in preview. Anonymous data calls need no key. T
 - [Equity holdings](https://octo-98895abd.mintlify.site/api-docs/v2/operations/funds/holdings.md): `GET /funds/holdings`.
 - [Debenture holdings](https://octo-98895abd.mintlify.site/api-docs/v2/operations/funds/debentures.md): `GET /funds/debentures`.
 - [Property holdings](https://octo-98895abd.mintlify.site/api-docs/v2/operations/funds/properties.md): `GET /funds/properties`.
+- [Investor profile](https://octo-98895abd.mintlify.site/api-docs/v2/operations/funds/investors.md): `GET /funds/investors`.
 - [Receivables portfolio](https://octo-98895abd.mintlify.site/api-docs/v2/operations/fidc/portfolio.md): `GET /fidc/portfolio`.
 - [Tranche performance](https://octo-98895abd.mintlify.site/api-docs/v2/operations/fidc/tranches.md): `GET /fidc/tranches`.
 - [Receivables aging](https://octo-98895abd.mintlify.site/api-docs/v2/operations/fidc/aging.md): `GET /fidc/aging`.
