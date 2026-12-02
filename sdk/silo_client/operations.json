@@ -3347,6 +3347,34 @@
             "label": "Net public-sector debt — % of GDP",
             "unit": "pct_gdp",
             "frequency": "monthly"
+          },
+          {
+            "value": "ICBR",
+            "code": "27574",
+            "label": "IC-Br commodity index — index level",
+            "unit": "index_level",
+            "frequency": "monthly"
+          },
+          {
+            "value": "ICBR_AGRO",
+            "code": "27575",
+            "label": "IC-Br agriculture — index level",
+            "unit": "index_level",
+            "frequency": "monthly"
+          },
+          {
+            "value": "ICBR_METAL",
+            "code": "27576",
+            "label": "IC-Br metals — index level",
+            "unit": "index_level",
+            "frequency": "monthly"
+          },
+          {
+            "value": "ICBR_ENERGIA",
+            "code": "27577",
+            "label": "IC-Br energy — index level",
+            "unit": "index_level",
+            "frequency": "monthly"
           }
         ],
         "example": "CDI"
