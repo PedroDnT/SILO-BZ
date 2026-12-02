@@ -58,6 +58,7 @@ from src.pipeline.ingest_fi import (
     ingest_fi_perfil,
     ingest_fi_balancete,
     ingest_fund_registry_fi,
+    ingest_fi_cad_hist,
 )
 from src.pipeline.ingest_oferta import ingest_oferta_160, ingest_oferta_400
 from src.pipeline.ingest_fidc import (
@@ -197,7 +198,7 @@ _ALL_TABLES: List[str] = [
     "cia_company", "cia_event", "cia_filing", "cia_account", "cia_ticker",
     "cia_share_count", "cia_fre_capital", "cia_fre_free_float",
     "cvm_fre_outro_valor_mobiliario",
-    "cvm_fund_registry", "cvm_etf_registry",
+    "cvm_fund_registry", "cvm_etf_registry", "cvm_fi_cad_hist",
     "cvm_oferta_distrib_160", "cvm_oferta_distrib_400",
 ]
 # The daily scope. oferta (#1005) is backfill-only until the owner approves it
@@ -1668,6 +1669,33 @@ class CVMIngestor:
             raise CVMSliceError(failed)
         return total
 
+    async def ingest_fi_cad_hist(self) -> int:
+        """Ingest the legacy FI registry history (cad_fi_hist.zip, #1287).
+
+        One slice and one cvm_ingest_log row per member (attribute); all come
+        from one download, which the on-disk cache serves after the first. A
+        failed member does not stop the others; the call raises once, after all
+        ran. Feeds the point-in-time class, benchmark and fees of the fund
+        performance job.
+        """
+        from src.parsers.field_maps.fi_cad_hist import MEMBERS
+
+        total = 0
+        failed: List[SliceFailure] = []
+        for attribute in MEMBERS:
+            doc_type = f"cad_hist_{attribute}"
+
+            async def work(doc_type: str = doc_type, attribute: str = attribute):
+                raw_rows = await self._fetch_all_pages("fi", doc_type, None, None)
+                return ingest_fi_cad_hist(self._supabase, raw_rows, attribute), len(raw_rows)
+            try:
+                total += await self._audited("fi", doc_type, None, None, work)
+            except CVMSliceError as exc:
+                failed.extend(exc.failures)
+        if failed:
+            raise CVMSliceError(failed)
+        return total
+
     # ------------------------------------------------------------------
     # ETF registry — curated ticker->CNPJ seed enriched from cad_fi
     # ------------------------------------------------------------------
@@ -2137,6 +2165,10 @@ class CVMIngestor:
         # -- CVM-175 unified registry (active universe, all fund families) --
         if _want("fi") and doc_type_filter is None:
             totals["cvm_fund_registry"] += await self._isolated(self.ingest_fund_registry_cvm175())
+
+        # Legacy FI registry history (point-in-time class, benchmark, fees; #1287)
+        if _want("fi") and doc_type_filter is None:
+            totals["cvm_fi_cad_hist"] += await self._isolated(self.ingest_fi_cad_hist())
 
         # -- ETF registry (distinct entity: curated seed, self-fetches cad_fi) --
         if _want("etf"):
@@ -2732,6 +2764,10 @@ class CVMIngestor:
         # CVM-175 unified registry refresh (active universe, all fund families)
         if "fi" in daily_entities:
             totals["cvm_fund_registry"] += await self._isolated(self.ingest_fund_registry_cvm175())
+
+        # Legacy FI registry history (point-in-time class, benchmark, fees; #1287)
+        if "fi" in daily_entities:
+            totals["cvm_fi_cad_hist"] += await self._isolated(self.ingest_fi_cad_hist())
 
         # ETF registry refresh (distinct entity: curated seed, self-fetches cad_fi)
         if "etf" in daily_entities:

@@ -711,3 +711,35 @@ def ingest_fund_registry_fi(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
         transform=_prepare,
         upsert=upsert_rows,
     )
+
+
+def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str) -> int:
+    """Parse and upsert one member of the legacy FI registry history (#1287).
+
+    One call per member of cad_fi_hist.zip; ``attribute`` names the member
+    (see ``field_maps.fi_cad_hist.MEMBERS``). Values are kept as published text.
+    A row without a 14-digit CNPJ or a parseable start date is dropped and
+    counted, never repaired.
+
+    Returns:
+        number of rows upserted
+    """
+    from src.parsers.field_maps import fi_cad_hist as _hist
+
+    def _valid(row: Dict[str, Any]) -> bool:
+        return validate_cnpj(row.get("CNPJ_FUNDO"))
+
+    return ingest_mapped_rows(
+        conn,
+        raw_rows,
+        field_map=_hist.field_map(attribute),
+        table=_hist.TABLE,
+        conflict=_hist.CONFLICT,
+        dataset=f"fi/cad_hist_{attribute}",
+        required=_hist.REQUIRED_COLUMNS,
+        extra_fields={"attribute": attribute},
+        validate=_valid,
+        require_truthy=("cnpj",),
+        require_not_none=("dt_ini",),
+        upsert=upsert_rows,
+    )

@@ -284,7 +284,7 @@ async def test_daily_update_does_not_schedule_garantia(monkeypatch):
     monkeypatch.setenv("CVM_DAILY_SCOPE", "fidc")
     ing = CVMIngestor.__new__(CVMIngestor)
     for name in (
-        "ingest_fund_registry", "ingest_fund_registry_cvm175", "ingest_etf_registry",
+        "ingest_fund_registry", "ingest_fund_registry_cvm175", "ingest_fi_cad_hist", "ingest_etf_registry",
         "ingest_fidc_mensal", "ingest_fidc_tranche", "ingest_fidc_tranche_flows",
         "ingest_fidc_aging", "ingest_fidc_setor", "ingest_fidc_scr",
         "ingest_fidc_sacado", "ingest_fidc_cedente", "ingest_fidc_garantia",

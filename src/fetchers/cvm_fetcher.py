@@ -580,14 +580,21 @@ class CVMFetcher:
             csv_file = self._select_zip_member(zf.namelist(), expected)
             return zf.read(csv_file).decode(self.encoding)
 
-    def _parse_csv(self, csv_content: str) -> List[Dict[str, Any]]:
+    def _parse_csv(self, csv_content: str, *, quote_none: bool = False) -> List[Dict[str, Any]]:
         # Some CVM CSVs have very long fields (e.g. FI perfil_mensal).
         # Raise the Python csv module's default 128KB limit.
         try:
             csv.field_size_limit(sys.maxsize)
         except OverflowError:
             csv.field_size_limit(2 ** 31 - 1)
-        reader = csv.DictReader(io.StringIO(csv_content), delimiter=self.separator)
+        # quote_none: a dataset whose file never quotes a field but has literal
+        # '"' inside values (cad_fi_hist: fund names like 'CREDIT SUISSE "S" FIA').
+        # Default quoting reads such a '"' as an opening quote and folds the
+        # following lines into one field, so rows vanish without an error.
+        reader = csv.DictReader(
+            io.StringIO(csv_content), delimiter=self.separator,
+            quoting=csv.QUOTE_NONE if quote_none else csv.QUOTE_MINIMAL,
+        )
         rows: List[Dict[str, Any]] = []
         for row in reader:
             cleaned = {
@@ -625,7 +632,7 @@ class CVMFetcher:
         else:
             csv_text = content.decode(self.encoding)
 
-        rows = self._parse_csv(csv_text)
+        rows = self._parse_csv(csv_text, quote_none=ds.get("quote_none", False))
         logger.info(f"CVM parse: {entity}/{doc_type} -> {len(rows)} rows in {time.time() - started:.1f}s")
         return rows
 

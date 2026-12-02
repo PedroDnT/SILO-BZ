@@ -121,6 +121,18 @@ informe diário, lâmina and CDA. `classe_cotas` is `Classe_Cotas` S/N as TRUE/F
 FIF classes; another value fails the slice). Each member is one `cvm_ingest_log` row
 (`fi` / `registro_*`).
 
+**The legacy registry history** (migration 92, #1287): `cvm_fi_cad_hist` holds 11 members of
+`cad_fi_hist.zip` (classe, sit, fic, exclusivo, condom, rentab, publico_alvo, denom_social, gestor,
+taxa_adm, taxa_perfm) as one long table: `attribute`, the published `value` and `detail` (gestor
+CPF or CNPJ, `INF_TAXA_ADM`, `DS_TAXA_PERFM`, all text), and the validity dates `dt_ini` / `dt_fim`
+(NULL while open; the fee members publish no end date, so a fee is valid until the next `dt_ini`).
+Read a past month as of its date, never with today's `cvm_fund_registry`. The key includes `dt_reg`
+and `dt_fim`: some funds carry two rows that differ only in `dt_fim`, both as filed. Values are not
+cleaned: `taxa_adm.value` holds junk up to 12,000 next to 0.05, so a reader parses and caps it. The
+file never quotes a field but names hold a literal `"`, so these datasets parse with
+`quote_none` (default quoting lost 12,662 name and 6,870 fee rows on 2026-12-02). The history stops
+when a fund moved to the CVM 175 registry. Each member is one `cvm_ingest_log` row (`fi` / `cad_hist_*`).
+
 **The disclosed fee in the registry** (migration 64): `cvm_fund_registry.taxa_adm`,
 `taxa_perfm`, `inf_taxa_adm`, `inf_taxa_perfm`, `dt_ini_exerc`, `dt_fim_exerc` are
 `cad_fi.csv`'s columns as filed; CVM's meta states no unit (values read as percent). Only
