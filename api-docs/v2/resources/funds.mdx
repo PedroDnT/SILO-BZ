@@ -1,0 +1,71 @@
+---
+title: "/v2/funds"
+description: "What is this fund and how is it doing? Profile, NAV, holdings, debentures, FII properties, FI investor profile."
+keywords: ["funds", "resource", "API", "MCP"]
+---
+
+What is this fund and how is it doing? Profile, NAV, holdings, debentures, FII properties, FI investor profile.
+
+`GET /v2/funds` serves 6 kinds; the default is `profile`.
+Every parameter, kind and default: `GET /v2/funds?help=all`.
+
+## What it returns
+
+| Kind | Returns | Operation page |
+| --- | --- | --- |
+| `profile` (default) | api.fund_profile: one row per family the CNPJ files under. With no id: the api.funds registry view, ordered by cnpj, paged with order + limit + offset. | [Fund profiles](/api-docs/v2/operations/funds/profile) |
+| `nav` | api.fund_nav: monthly NAV, quota, quotaholders and flows, oldest first. With no to, the series ends at the family's latest complete period. Refuses above 1000 rows: narrow from, or pin family. | [NAV and flows](/api-docs/v2/operations/funds/nav) |
+| `holdings` | api.fund_holdings: the listed equities a fund holds (CDA), or with holding the funds that hold a ticker. Paged by date windows. | [Equity holdings](/api-docs/v2/operations/funds/holdings) |
+| `debentures` | api.fund_debentures: the debentures a fund holds, or with holding the funds that hold an issuer's paper. Paged by date windows. | [Debenture holdings](/api-docs/v2/operations/funds/debentures) |
+| `properties` | api.fii_property_history: an FII's properties, every filed version, newest first. | [Property holdings](/api-docs/v2/operations/funds/properties) |
+| `investors` | api.fund_investors: one FI fund's monthly investor profile (CVM PERFIL_MENSAL), oldest first. holders_&lt;type> is a headcount and pl_pct_&lt;type> a share of PL in percent, for 16 investor types, as filed; largest_holder_pl_pct as filed (CVM files 0 for most funds). NULL is a blank, never zero. FI only, from 2019-01. Paged by date windows. | [Investor profile](/api-docs/v2/operations/funds/investors) |
+
+## Main parameters
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `id` | none | By kind: profile, nav, holdings, debentures, properties take a 14-digit fund CNPJ (punctuation allowed); investors takes a 14-digit fund CNPJ (punctuation allowed; FI funds only). Required for kinds nav, properties, investors. Kind holdings: id or holding is required. Kind debentures: id or holding is required. With no id, kind profile reads api.funds (what SILO holds). |
+| `kind` | profile | profile: one fund's registry row and AUM (with no id: the fund registry). nav: the monthly NAV and flows series. holdings: the listed equities it holds (CDA). debentures: the debentures it holds. properties: an FII's real estate. investors: an FI fund's monthly investor profile, holder counts and shares of PL by investor type, as filed. |
+| `family` | all | One fund family. kind=nav: the series filed under that family (one CNPJ can file under two). With no id: the registry rows of that family. |
+
+With no `from`, a windowed kind reads the 36 months up to `to`.
+
+## Tier limits
+
+| Limit | Anonymous | Signed in | Pro |
+| --- | --- | --- | --- |
+| Rows per page (`limit` maximum) | 10 | 100 | 1,000 |
+| Rows per call, across pages | 50 | 1,000 | no limit |
+| Requests per minute | 10 | 30 | 300 |
+
+A call over a limit is refused or reports `meta.tier_cap_reached`; it is never cut silently. See [authentication](/api-docs/v2/authentication) for the tiers.
+
+## Example call
+
+```bash
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/funds/profile?limit=1' \
+  --header "Authorization: Bearer $SILO_TOKEN"
+```
+
+The same resource in its generic form: `GET /v2/funds?id=33000167000101&kind=nav`.
+
+## Example response
+
+Successful response from a Pro request on 2026-11-13. This excerpt omits fields and pagination links.
+
+```json
+{
+  "data": [
+    {
+      "cnpj": "00017024000153",
+      "entity_type": "fi",
+      "fund_name": "FIF - CLASSE DE INVESTIMENTO   RENDA FIXA EXPONENCIAL - RESP LIMITADA",
+      "status": "Em Funcionamento Normal",
+      "fund_class": "Classes de Cotas de Fundos FIF"
+    }
+  ],
+  "meta": {
+    "tier": "pro"
+  }
+}
+```

@@ -1,0 +1,67 @@
+---
+title: "/v2/search"
+description: "What is this name or id? Companies, funds and listed shares, with their stable ids (CNPJ, ISIN)."
+keywords: ["search", "resource", "API", "MCP"]
+---
+
+What is this name or id? Companies, funds and listed shares, with their stable ids (CNPJ, ISIN).
+
+`GET /v2/search` serves 4 kinds; the default is `any`.
+Every parameter, kind and default: `GET /v2/search?help=all`.
+
+## What it returns
+
+| Kind | Returns | Operation page |
+| --- | --- | --- |
+| `any` (default) | Resolve a name or id across companies, funds and tickers. | [Resolve an identifier](/api-docs/v2/operations/search/any) |
+| `company` | The company rows (id_type cd_cvm) of the lookup answer; truncated still says when more than 20 entries matched. | [Find companies](/api-docs/v2/operations/search/company) |
+| `fund` | Fund name or CNPJ search, largest latest NAV first. Refuses (over_limit) when more match than the SQL's tier ceiling: narrow q. | [Find funds](/api-docs/v2/operations/search/fund) |
+| `universe` | The research universe: one row per ticker+ISIN pair of listed shares and units. | [Listed universe](/api-docs/v2/operations/search/universe) |
+
+## Main parameters
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `q` | empty: list the research universe (kind any or company) or every fund (kind fund, which refuses above its tier ceiling) | A ticker, ISIN, CNPJ, CVM code, or words of a company or fund name (every word must match, accents and case ignored). |
+| `kind` | any | any: exact ids, then companies, then funds (at most 20 rows). company: the company rows of that answer. fund: fund search, largest latest NAV first. universe: every listed share and unit since 2019-01-02. |
+| `family` | all | Narrows kind=fund to one fund family. |
+
+## Tier limits
+
+| Limit | Anonymous | Signed in | Pro |
+| --- | --- | --- | --- |
+| Rows per page (`limit` maximum) | 10 | 100 | 1,000 |
+| Rows per call, across pages | 50 | 1,000 | no limit |
+| Requests per minute | 10 | 30 | 300 |
+
+A call over a limit is refused or reports `meta.tier_cap_reached`; it is never cut silently. See [authentication](/api-docs/v2/authentication) for the tiers.
+
+## Example call
+
+```bash
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/search/any?q=PETR4&limit=1' \
+  --header "Authorization: Bearer $SILO_TOKEN"
+```
+
+The same resource in its generic form: `GET /v2/search?q=petrobras`.
+
+## Example response
+
+Successful response from a Pro request on 2026-11-13. This excerpt omits fields and pagination links.
+
+```json
+{
+  "data": [
+    {
+      "id": "PETR4",
+      "id_type": "ticker",
+      "asset_class": "equity",
+      "name": "PETROBRAS",
+      "isin": "BRPETRACNPR6"
+    }
+  ],
+  "meta": {
+    "tier": "pro"
+  }
+}
+```
