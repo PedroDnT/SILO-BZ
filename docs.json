@@ -38,6 +38,25 @@
             ]
           },
           {
+            "group": "Resources",
+            "pages": [
+              "api-docs/v2/resources/search",
+              "api-docs/v2/resources/prices",
+              "api-docs/v2/resources/statements",
+              "api-docs/v2/resources/funds",
+              "api-docs/v2/resources/fidc",
+              "api-docs/v2/resources/derivatives",
+              "api-docs/v2/resources/curves",
+              "api-docs/v2/resources/macro",
+              "api-docs/v2/resources/positioning",
+              "api-docs/v2/resources/events",
+              "api-docs/v2/resources/screens",
+              "api-docs/v2/resources/panel",
+              "api-docs/v2/resources/portfolio",
+              "api-docs/v2/resources/coverage"
+            ]
+          },
+          {
             "group": "Browse operations",
             "pages": [
               {

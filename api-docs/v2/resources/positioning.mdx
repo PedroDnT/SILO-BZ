@@ -1,0 +1,70 @@
+---
+title: "/v2/positioning"
+description: "Who is short, lending or flowing in? Short interest, lending trades and brokers, investor flow."
+keywords: ["positioning", "resource", "API", "MCP"]
+---
+
+Who is short, lending or flowing in? Short interest, lending trades and brokers, investor flow.
+
+`GET /v2/positioning` serves 5 kinds; the default is `short_interest`.
+Every parameter, kind and default: `GET /v2/positioning?help=all`.
+
+## What it returns
+
+| Kind | Returns | Operation page |
+| --- | --- | --- |
+| `short_interest` (default) | api.short_interest (a GET view), newest first. With no id, every ticker, paged with order + limit + offset. | [Short interest](/api-docs/v2/operations/positioning/short_interest) |
+| `short_by_sector` | api.short_interest_by_sector (a GET view), newest first. | [Short by sector](/api-docs/v2/operations/positioning/short_by_sector) |
+| `lending` | api.lending_trades (a GET view): count, quantity, rates and how many brokers stood on each leg, newest first. | [Lending](/api-docs/v2/operations/positioning/lending) |
+| `lending_brokers` | api.lending_participants (a GET view): per broker, quantity lent, borrowed and net, and how much it crossed its own clients, newest first. | [Lending brokers](/api-docs/v2/operations/positioning/lending_brokers) |
+| `investor_flow` | api.investor_flow (a GET view): buy, sell and net by investor type, newest first. | [Investor flow](/api-docs/v2/operations/positioning/investor_flow) |
+
+## Main parameters
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `id` | none | By kind: short_interest takes a B3 ticker (none: every ticker); lending, lending_brokers take a B3 ticker. Kinds short_by_sector, investor_flow take no id. |
+| `kind` | short_interest | short_interest: the short balance per ticker and session, with % of float and days to cover. short_by_sector: the short balance by B3 sector. lending: daily lending trades per ticker. lending_brokers: per ticker, session and broker, quantity lent and borrowed. investor_flow: daily net flow by investor type. |
+
+With no `from`, a windowed kind reads the 3 months up to `to`.
+
+## Tier limits
+
+| Limit | Anonymous | Signed in | Pro |
+| --- | --- | --- | --- |
+| Rows per page (`limit` maximum) | 10 | 100 | 1,000 |
+| Rows per call, across pages | 50 | 1,000 | no limit |
+| Widest `from`..`to` on `short_interest`, `short_by_sector`, `lending`, `lending_brokers`, `investor_flow` | 3 months | 24 months | no limit |
+| Requests per minute | 10 | 30 | 300 |
+
+A call over a limit is refused or reports `meta.tier_cap_reached`; it is never cut silently. See [authentication](/api-docs/v2/authentication) for the tiers.
+
+## Example call
+
+```bash
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/positioning/short-interest?limit=1' \
+  --header "Authorization: Bearer $SILO_TOKEN"
+```
+
+The same resource in its generic form: `GET /v2/positioning?id=PETR4`.
+
+## Example response
+
+Successful response from a Pro request on 2026-11-13. This excerpt omits fields and pagination links.
+
+```json
+{
+  "data": [
+    {
+      "trade_date": "2026-11-12",
+      "ticker": "A1AP34",
+      "asset_name": "ADVANCE AUTO PARTS INC",
+      "isin": "BRA1APBDR001",
+      "sector": null
+    }
+  ],
+  "meta": {
+    "tier": "pro"
+  }
+}
+```
