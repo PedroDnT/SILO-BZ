@@ -133,6 +133,10 @@ def _cda_sibling_blocks(members: List[str], expected: str) -> List[str]:
     return out
 
 
+# Key set on a parsed row whose field count differs from the header (quote_none only).
+RAGGED_ROW = "__ragged_row__"
+
+
 class CVMFetcher:
     """Fetch + parse CVM datasets. No storage, no HTTP API surface."""
 
@@ -602,6 +606,12 @@ class CVMFetcher:
                 for k, v in row.items()
                 if k
             }
+            # A row with fewer or more fields than the header. DictReader fills
+            # a missing field with None, which the cleaning above makes look
+            # like a blank cell. Marked (quote_none datasets only, whose readers
+            # check it) so a truncated line is rejected, not read as blanks.
+            if quote_none and (None in row or any(v is None for k, v in row.items() if k)):
+                cleaned[RAGGED_ROW] = True
             if cleaned:
                 rows.append(cleaned)
         return rows

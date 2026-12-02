@@ -13,7 +13,11 @@ from src.pipeline.ingest_fi import ingest_fi_cad_hist
 
 
 def _capture(rows, attribute):
-    captured = {}
+    captured = {"upserted": []}
+
+    def _fake_upsert(conn, table, recs, conflict_columns=None, **kw):
+        captured["upserted"].extend(recs)
+        return len(recs)
 
     def _fake_replace(conn, table, recs, conflict_columns, **kw):
         captured["table"] = table
@@ -22,7 +26,8 @@ def _capture(rows, attribute):
         captured["kw"] = kw
         return len(recs)
 
-    with patch("src.pipeline.ingest_fi.replace_scoped_rows", side_effect=_fake_replace):
+    with patch("src.pipeline.ingest_fi.replace_scoped_rows", side_effect=_fake_replace), \
+            patch("src.pipeline.ingest_fi.upsert_rows", side_effect=_fake_upsert):
         n = ingest_fi_cad_hist(object(), rows, attribute)
     return n, captured
 
@@ -52,7 +57,9 @@ def test_classe_rows_keep_validity_dates_and_drop_bad_keys():
     assert cap["conflict"] in (",".join(fi_cad_hist.CONFLICT), fi_cad_hist.CONFLICT)
     # full snapshot: each fund's rows of the attribute are replaced
     assert cap["kw"] == {"nulls_distinct": False, "scope_columns": ("cnpj", "attribute")}
-    open_row, closed_row = cap["recs"]
+    (open_row,) = cap["recs"]
+    # 00.017.024 had a rejected row (no start), so its valid row is upserted only
+    (closed_row,) = cap["upserted"]
     assert open_row["cnpj"] == "00000432000100"
     assert open_row["attribute"] == "classe"
     assert open_row["value"] == "Multimercado"
@@ -116,7 +123,45 @@ def test_malformed_dates_drop_the_row_instead_of_opening_it():
     ]
     n, cap = _capture(rows, "classe")
     assert n == 1
+    # the fund had rejected rows: its kept row is upserted, never replaced, so a
+    # stored interval the bad line stood for is not deleted
+    assert "recs" not in cap
+    assert len(cap["upserted"]) == 1 and cap["upserted"][0]["dt_fim"] is None
+
+
+def test_clean_funds_are_replaced_and_funds_with_rejects_only_upserted():
+    rows = [
+        {"CNPJ_FUNDO": "00.000.432/0001-00", "DT_REG": "2005-03-31",
+         "CLASSE": "Multimercado", "DT_INI_CLASSE": "2005-03-31", "DT_FIM_CLASSE": ""},
+        {"CNPJ_FUNDO": "00.017.024/0001-53", "DT_REG": "2005-03-31",
+         "CLASSE": "Renda Fixa", "DT_INI_CLASSE": "2005-03-18", "DT_FIM_CLASSE": "2010-01-04"},
+        {"CNPJ_FUNDO": "00.017.024/0001-53", "DT_REG": "2005-03-31",
+         "CLASSE": "Ações", "DT_INI_CLASSE": "", "DT_FIM_CLASSE": ""},   # no start: rejected
+    ]
+    n, cap = _capture(rows, "classe")
+    assert n == 2
+    assert [r["cnpj"] for r in cap["recs"]] == ["00000432000100"]
+    assert [r["cnpj"] for r in cap["upserted"]] == ["00017024000153"]
+
+
+def test_truncated_line_is_rejected_not_read_as_open():
+    from src.fetchers.cvm_fetcher import CVMFetcher
+
+    text = (
+        "CNPJ_FUNDO;DT_REG;CLASSE;DT_INI_CLASSE;DT_FIM_CLASSE\n"
+        "00.000.432/0001-00;2005-03-31;Multimercado;2005-03-31;2009-01-01\n"
+        "00.000.432/0001-00;2005-03-31;Ações;2009-01-01\n"          # end-date field missing
+        "00.017.024/0001-53;2005-03-31;Renda Fixa;2005-03-18;\n"    # blank end date: open
+    )
+    fetcher = CVMFetcher.__new__(CVMFetcher)
+    fetcher.separator = ";"
+    rows = fetcher._parse_csv(text, quote_none=True)
+    n, cap = _capture(rows, "classe")
+    assert n == 2
+    assert [r["cnpj"] for r in cap["recs"]] == ["00017024000153"]
     assert cap["recs"][0]["dt_fim"] is None
+    assert [r["value"] for r in cap["upserted"]] == ["Multimercado"]
+    assert all("__ragged_row__" not in (r.get("raw") or {}) for r in cap["recs"] + cap["upserted"])
 
 
 def test_migration_and_schema_define_the_table():

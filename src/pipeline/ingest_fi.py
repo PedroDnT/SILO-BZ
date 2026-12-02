@@ -719,34 +719,59 @@ def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str
     One call per member of cad_fi_hist.zip; ``attribute`` names the member
     (see ``field_maps.fi_cad_hist.MEMBERS``). Values are kept as published text.
     A row is dropped and counted, never repaired, when its CNPJ is not 14
-    digits or a non-empty date (DT_REG, start, end) does not parse: a bad end
-    date must not become an open interval. Every mapped column must be in the
-    header. The file is a full snapshot, so each fund's rows of this attribute
-    are replaced (``replace_scoped_rows`` on (cnpj, attribute)); a fund absent
-    from the file keeps its rows.
+    digits, a non-empty date (DT_REG, start, end) does not parse, or the line
+    has more or fewer fields than the header (a truncated end date must not
+    become an open interval). Every mapped column must be in the header.
+
+    The file is a full snapshot, so each fund's rows of this attribute are
+    replaced (``replace_scoped_rows`` on (cnpj, attribute)). A fund with any
+    rejected row is only upserted, never replaced: its stored rows stay, so a
+    malformed line can not delete an interval stored before. A fund absent from
+    the file keeps its rows.
 
     Returns:
         number of rows written
     """
+    from src.fetchers.cvm_fetcher import RAGGED_ROW
     from src.parsers.field_maps import fi_cad_hist as _hist
     from src.parsers.mapping import coerce
 
     date_cols = _hist.raw_date_columns(attribute)
+    ini_col = _hist.MEMBERS[attribute][2]
+    rejected_funds: set = set()
 
     def _valid(row: Dict[str, Any]) -> bool:
-        if not validate_cnpj(row.get("CNPJ_FUNDO")):
+        raw_cnpj = row.get("CNPJ_FUNDO")
+        if not validate_cnpj(raw_cnpj):
             return False
+        ok = not row.get(RAGGED_ROW) and bool((row.get(ini_col) or "").strip())
         for col in date_cols:
             cell = (row.get(col) or "").strip()
             if cell and coerce(cell, "date") is None:
-                return False
-        return True
+                ok = False
+        if not ok:
+            rejected_funds.add(coerce(raw_cnpj, "cnpj"))
+        return ok
 
-    def _replace(conn_: Any, table: str, records: List[Dict[str, Any]], conflict_columns: Any) -> int:
-        return replace_scoped_rows(
-            conn_, table, records, conflict_columns,
-            nulls_distinct=False, scope_columns=_hist.SCOPE,
-        )
+    def _drop_marker(typed: Dict[str, Any], _residual: Dict[str, Any], _row: Dict[str, Any]) -> Dict[str, Any]:
+        if isinstance(typed.get("raw"), dict):
+            typed["raw"].pop(RAGGED_ROW, None)
+        return typed
+
+    def _store(conn_: Any, table: str, records: List[Dict[str, Any]], conflict_columns: Any) -> int:
+        clean = [r for r in records if r["cnpj"] not in rejected_funds]
+        partial = [r for r in records if r["cnpj"] in rejected_funds]
+        n = 0
+        if clean:
+            n += replace_scoped_rows(
+                conn_, table, clean, conflict_columns,
+                nulls_distinct=False, scope_columns=_hist.SCOPE,
+            )
+        if partial:
+            logger.warning("fi/cad_hist_%s: %d fund(s) had rejected rows; their rows are "
+                           "upserted, not replaced", attribute, len(rejected_funds))
+            n += upsert_rows(conn_, table, partial, conflict_columns=conflict_columns)
+        return n
 
     return ingest_mapped_rows(
         conn,
@@ -760,5 +785,6 @@ def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str
         validate=_valid,
         require_truthy=("cnpj",),
         require_not_none=("dt_ini",),
-        upsert=_replace,
+        transform=_drop_marker,
+        upsert=_store,
     )
