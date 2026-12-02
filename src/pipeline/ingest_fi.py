@@ -713,9 +713,14 @@ def ingest_fund_registry_fi(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     )
 
 
-def ingest_fi_cad_hist(
-    conn: Any, raw_rows: List[Dict[str, Any]], attribute: str, *, allow_replace: bool = True,
-) -> int:
+def _cad_hist_stored_rows(conn: Any, attribute: str) -> int:
+    """Rows of one attribute already in cvm_fi_cad_hist (indexed, filtered count)."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM cvm_fi_cad_hist WHERE attribute = %s", (attribute,))
+        return int(cur.fetchone()[0])
+
+
+def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str) -> int:
     """Parse and store one member of the legacy FI registry history (#1287).
 
     One call per member of cad_fi_hist.zip; ``attribute`` names the member
@@ -731,8 +736,10 @@ def ingest_fi_cad_hist(
     malformed line can not delete an interval stored before. A row with a
     damaged CNPJ cannot be tied to a fund, so then no fund is replaced in that
     run. A fund absent from the file keeps its rows. An empty member raises.
-    With ``allow_replace`` False (the caller saw the member shrink against its
-    last load, so the file may end early) every row is upserted, nothing deleted.
+    The history only grows, so when the file yields fewer distinct rows than
+    the table holds for the attribute, the file may end early (cut at a line
+    break): every row is upserted, nothing deleted. Rows are compared with rows
+    (after validation and key dedup), not lines with rows.
 
     Returns:
         number of rows written
@@ -782,7 +789,10 @@ def ingest_fi_cad_hist(
         return typed
 
     def _store(conn_: Any, table: str, records: List[Dict[str, Any]], conflict_columns: Any) -> int:
-        if bad_cnpj["seen"] or not allow_replace:
+        keys = {tuple(r.get(c) for c in _hist.CONFLICT) for r in records}
+        stored = _cad_hist_stored_rows(conn_, attribute)
+        shrunk = len(keys) < stored
+        if bad_cnpj["seen"] or shrunk:
             clean, partial = [], list(records)
         else:
             clean = [r for r in records if r["cnpj"] not in rejected_funds]
@@ -795,8 +805,8 @@ def ingest_fi_cad_hist(
             )
         if partial:
             logger.warning("fi/cad_hist_%s: %d row(s) upserted, not replaced (rejected rows: "
-                           "%d fund(s), damaged CNPJ: %s, replace allowed: %s)", attribute, len(partial),
-                           len(rejected_funds), bad_cnpj["seen"], allow_replace)
+                           "%d fund(s), damaged CNPJ: %s, %d file rows vs %d stored)", attribute,
+                           len(partial), len(rejected_funds), bad_cnpj["seen"], len(keys), stored)
             n += upsert_rows(conn_, table, partial, conflict_columns=conflict_columns)
         return n
 

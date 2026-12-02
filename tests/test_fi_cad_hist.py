@@ -12,7 +12,7 @@ from src.parsers.field_maps import fi_cad_hist
 from src.pipeline.ingest_fi import ingest_fi_cad_hist
 
 
-def _capture(rows, attribute, **kwargs):
+def _capture(rows, attribute, stored=0):
     captured = {"upserted": []}
 
     def _fake_upsert(conn, table, recs, conflict_columns=None, **kw):
@@ -27,8 +27,9 @@ def _capture(rows, attribute, **kwargs):
         return len(recs)
 
     with patch("src.pipeline.ingest_fi.replace_scoped_rows", side_effect=_fake_replace), \
-            patch("src.pipeline.ingest_fi.upsert_rows", side_effect=_fake_upsert):
-        n = ingest_fi_cad_hist(object(), rows, attribute, **kwargs)
+            patch("src.pipeline.ingest_fi.upsert_rows", side_effect=_fake_upsert), \
+            patch("src.pipeline.ingest_fi._cad_hist_stored_rows", return_value=stored):
+        n = ingest_fi_cad_hist(object(), rows, attribute)
     return n, captured
 
 
@@ -254,10 +255,10 @@ async def test_each_member_is_one_audited_slice_and_a_failure_does_not_stop_the_
     ingestor._log_start = MagicMock()
     ingestor._log_finish = MagicMock(side_effect=lambda run_id, rows, msg=None, **kw: "error" if msg else "ok")
     ingestor._previous_ok_rows = MagicMock(return_value=None)
-    ingestor._largest_ok_rows = MagicMock(return_value=None)
     # _log_finish is mocked, so it records no failure; seed the one _audited re-raises.
     ingestor._failures = ["fi/cad_hist_sit"]
-    with patch("src.pipeline.ingest_fi.replace_scoped_rows", side_effect=lambda c, t, recs, cc, **k: len(recs)):
+    with patch("src.pipeline.ingest_fi.replace_scoped_rows", side_effect=lambda c, t, recs, cc, **k: len(recs)), \
+            patch("src.pipeline.ingest_fi._cad_hist_stored_rows", return_value=0):
         with pytest.raises(CVMSliceError):
             await ingestor.ingest_fi_cad_hist()
     started = [c.args[2] for c in ingestor._log_start.call_args_list]
@@ -265,53 +266,25 @@ async def test_each_member_is_one_audited_slice_and_a_failure_does_not_stop_the_
     assert ingestor._fetch_all_pages.await_count == 11
 
 
-def test_a_shrunk_member_is_upserted_and_deletes_nothing():
+@pytest.mark.parametrize("stored, replaced", [(0, True), (1, True), (2, False)])
+def test_a_file_with_fewer_rows_than_stored_deletes_nothing(stored, replaced):
     rows = [{"CNPJ_FUNDO": "00.000.432/0001-00", "DT_REG": "2005-03-31",
+             "CLASSE": "Multimercado", "DT_INI_CLASSE": "2005-03-31", "DT_FIM_CLASSE": ""},
+            # a duplicate line counts once
+            {"CNPJ_FUNDO": "00.000.432/0001-00", "DT_REG": "2005-03-31",
              "CLASSE": "Multimercado", "DT_INI_CLASSE": "2005-03-31", "DT_FIM_CLASSE": ""}]
-    n, cap = _capture(rows, "classe", allow_replace=False)
-    assert n == 1
-    assert "recs" not in cap
-    assert [r["value"] for r in cap["upserted"]] == ["Multimercado"]
+    _, cap = _capture(rows, "classe", stored=stored)
+    assert ("recs" in cap) is replaced
+    assert bool(cap["upserted"]) is not replaced
 
 
-@pytest.mark.parametrize("previous, replaced", [(None, True), (1, True), (2, False)])
-async def test_the_member_loop_refuses_to_replace_after_a_shrink(previous, replaced):
-    from src.pipeline.cvm_pipeline import CVMIngestor
-
-    row = {"CNPJ_FUNDO": "00.000.432/0001-00", "DT_REG": "2005-03-31",
-           "CLASSE": "X", "DT_INI_CLASSE": "2005-03-31", "DT_FIM_CLASSE": ""}
-    ingestor = CVMIngestor.__new__(CVMIngestor)
-    ingestor._supabase = None
-    ingestor._fetch_all_pages = AsyncMock(return_value=[row])
-    ingestor._log_start = MagicMock()
-    ingestor._log_finish = MagicMock(return_value="ok")
-    ingestor._previous_ok_rows = MagicMock(return_value=None)
-    ingestor._largest_ok_rows = MagicMock(return_value=previous)
-    with patch("src.pipeline.cvm_pipeline.ingest_fi_cad_hist", return_value=1) as ingest:
-        await ingestor.ingest_fi_cad_hist()
-    assert {c.kwargs["allow_replace"] for c in ingest.call_args_list} == {replaced}
-
-
-def test_the_guard_reads_the_largest_ok_load_not_the_latest():
-    from src.pipeline.cvm_pipeline import CVMIngestor
+def test_the_stored_count_is_a_filtered_count():
+    from src.pipeline.ingest_fi import _cad_hist_stored_rows
 
     cur = MagicMock()
     cur.fetchone.return_value = (1000,)
     conn = MagicMock()
     conn.cursor.return_value.__enter__.return_value = cur
-    ingestor = CVMIngestor.__new__(CVMIngestor)
-    ingestor._supabase = conn
-    assert ingestor._largest_ok_rows("fi", "cad_hist_classe") == 1000
-    sql = cur.execute.call_args.args[0]
-    assert "max(rows_upserted)" in sql and "status='ok'" in sql
-
-
-def test_a_failed_guard_lookup_fails_the_slice_instead_of_replacing():
-    from src.pipeline.cvm_pipeline import CVMIngestor
-
-    conn = MagicMock()
-    conn.cursor.return_value.__enter__.return_value.execute.side_effect = RuntimeError("db down")
-    ingestor = CVMIngestor.__new__(CVMIngestor)
-    ingestor._supabase = conn
-    with pytest.raises(RuntimeError):
-        ingestor._largest_ok_rows("fi", "cad_hist_classe")
+    assert _cad_hist_stored_rows(conn, "classe") == 1000
+    sql, params = cur.execute.call_args.args
+    assert "WHERE attribute = %s" in sql and params == ("classe",)
