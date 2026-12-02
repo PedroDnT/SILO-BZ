@@ -46,6 +46,7 @@ this pipeline reads (`src/fetchers/cvm_config.py:293-367`).
 | `fca_valor_mobiliario` | 1 member of the FCA ZIP | `cia_ticker`                                              | current year daily; backfill           |
 | `fre_outro_valor_mobiliario` | 1 member of the FRE ZIP | `cvm_fre_outro_valor_mobiliario` (debt issues; rate only as free text) | current year daily; 2010+ backfill |
 | (derived) FRE debt terms | `caracteristicas_divida`, read by a model | `cvm_fre_debt_terms_extracted` + `cvm_fre_debt_terms_run` (rate and indexer spans, gated, internal; #1212) | manual `fre_debt_terms.yml` |
+| (derived) escritura debt terms | `cia_event` escrituras (`link_download` PDF text layer, no OCR), read by a model | `cia_escritura_debt_terms_extracted` + `cia_escritura_debt_terms_run` (same gates, keyed on the IPE protocol, internal; #1228) | manual `fre_debt_terms.yml`, `source=escritura` |
 | `itr` / `dfp`          | yearly ZIP, 19 CSVs     | `cia_filing` (header) + `cia_account` (16 scoped members) | current year daily; previous year daily, new documents only; **2019+** backfill |
 
 The previous year is read for a DFP filed in January and for a restated
