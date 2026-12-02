@@ -136,8 +136,9 @@ damaged file can add rows but never remove history. When CVM closes an interval,
 stored beside the old open one: a reader drops an open row (`dt_fim` NULL) that has a closed row
 with the same `cnpj`, `attribute`, `dt_ini` and `value`. A row CVM removes from the file stays
 stored. A damaged CNPJ, a non-empty date that does not parse, a blank start or a line with the wrong
-field count drops the row (never an open interval). An empty member and a missing mapped column fail
-the slice.
+field count drops the row (never an open interval); a date must be exactly YYYY-MM-DD, so a cut cell
+such as `2010-01-2` is dropped too. An empty member, a missing mapped column and a 404 on the
+archive fail the slice.
 Each member is one `cvm_ingest_log` row (`fi` / `cad_hist_*`).
 
 **The disclosed fee in the registry** (migration 64): `cvm_fund_registry.taxa_adm`,

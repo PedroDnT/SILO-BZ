@@ -1686,7 +1686,17 @@ class CVMIngestor:
             doc_type = f"cad_hist_{attribute}"
 
             async def work(doc_type: str = doc_type, attribute: str = attribute):
-                raw_rows = await self._fetch_all_pages("fi", doc_type, None, None)
+                try:
+                    raw_rows = await self._fetch_all_pages("fi", doc_type, None, None)
+                except Exception as exc:
+                    # A static archive is always published: a 404 or a missing
+                    # member is a moved URL or a renamed file, never a period
+                    # CVM has not released yet. Reword it so it is not 'skipped'.
+                    if any(m in str(exc) for m in _NOT_PUBLISHED_MARKERS):
+                        raise RuntimeError(
+                            f"fi/{doc_type}: the history archive or its member is missing"
+                        ) from exc
+                    raise
                 rows = ingest_fi_cad_hist(self._supabase, raw_rows, attribute)
                 return rows, len(raw_rows)
             try:

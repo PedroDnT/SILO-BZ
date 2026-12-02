@@ -234,3 +234,30 @@ async def test_each_member_is_one_audited_slice_and_a_failure_does_not_stop_the_
     started = [c.args[2] for c in ingestor._log_start.call_args_list]
     assert started == [f"cad_hist_{a}" for a in fi_cad_hist.MEMBERS]
     assert ingestor._fetch_all_pages.await_count == 11
+
+
+@pytest.mark.parametrize("cut", ["2010-01-2", "2010-1-29", "2010-01-29 00:00"])
+def test_a_cut_or_odd_date_drops_the_row(cut):
+    base = {"CNPJ_FUNDO": "00.000.432/0001-00", "DT_REG": "2005-03-31",
+            "CLASSE": "Multimercado", "DT_INI_CLASSE": "2005-03-31", "DT_FIM_CLASSE": cut}
+    n, cap = _capture([base, dict(base, DT_FIM_CLASSE="2010-01-29")], "classe")
+    assert n == 1 and str(cap["recs"][0]["dt_fim"]) == "2010-01-29"
+
+
+async def test_a_404_on_the_history_archive_is_an_error_not_a_skip():
+    from src.pipeline.cvm_pipeline import CVMIngestor, _classify_finish
+
+    ingestor = CVMIngestor.__new__(CVMIngestor)
+    ingestor._supabase = None
+    ingestor._fetch_all_pages = AsyncMock(side_effect=RuntimeError("Data not found: 404"))
+    ingestor._log_start = MagicMock()
+    messages = []
+
+    def _finish(run_id, rows, msg=None, **kw):
+        messages.append(msg)
+        return "ok"
+    ingestor._log_finish = MagicMock(side_effect=_finish)
+    ingestor._previous_ok_rows = MagicMock(return_value=None)
+    await ingestor.ingest_fi_cad_hist()
+    assert len(messages) == 11
+    assert all(_classify_finish(m, None, 0)[0] == "error" for m in messages)

@@ -10,6 +10,7 @@ field maps — the only difference is in how the fetcher constructs the URL.
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date as _date
 from typing import Any, Dict, List, Optional
 
@@ -713,6 +714,9 @@ def ingest_fund_registry_fi(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     )
 
 
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
 def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str) -> int:
     """Parse and store one member of the legacy FI registry history (#1287).
 
@@ -750,7 +754,9 @@ def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str
         ok = not row.get(RAGGED_ROW) and bool((row.get(ini_col) or "").strip())
         for col in date_cols:
             cell = (row.get(col) or "").strip()
-            if cell and coerce(cell, "date") is None:
+            # Exactly YYYY-MM-DD: a cut cell such as '2010-01-2' would parse as
+            # another day.
+            if cell and (not _ISO_DATE.fullmatch(cell) or coerce(cell, "date") is None):
                 ok = False
         return ok
 
