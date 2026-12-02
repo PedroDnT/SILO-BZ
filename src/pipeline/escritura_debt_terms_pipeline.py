@@ -59,8 +59,13 @@ RUN_CONFLICT = "protocolo,versao,prompt_version"
 #: The FRE prompt and gates, read over escritura clause windows. A change to the
 #: windows (src/parsers/escritura_debt_terms.py) bumps the suffix.
 PROMPT_VERSION = f"{T.PROMPT_VERSION}-escritura.1"
-#: A forced reread removes the filing's earlier spans under this prompt version, in
-#: the same transaction that writes the new ones and the run row.
+#: One filing's write, in one transaction: lock the filing (two runs never write it at
+#: once), re-check that no other run recorded it (unless forced), delete its earlier
+#: spans under this prompt version, then upsert the new spans and the run row. So a
+#: filing always holds exactly one reading.
+LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext(%s || ':' || %s::text))"
+DONE_SQL = (f"SELECT 1 FROM {RUN_TABLE} WHERE protocolo = %s AND versao = %s "
+            "AND prompt_version = %s")
 REPLACE_SQL = f"DELETE FROM {TABLE} WHERE protocolo = %s AND versao = %s AND prompt_version = %s"
 RAD_HOST = "www.rad.cvm.gov.br"
 DOWNLOAD_ATTEMPTS = 2
@@ -73,7 +78,8 @@ SELECT e.cd_cvm, e.cnpj_cia, e.protocolo, e.versao, e.assunto, e.link_download
    AND e.protocolo IS NOT NULL AND e.versao IS NOT NULL
    AND coalesce(e.link_download, '') <> ''
    AND (%(cnpjs)s::text[] IS NULL OR e.cnpj_cia = ANY(%(cnpjs)s::text[]))
-   AND (%(protocolos)s::text[] IS NULL OR e.protocolo = ANY(%(protocolos)s::text[]))
+   AND (%(protocolos)s::text[] IS NULL OR e.protocolo = ANY(%(protocolos)s::text[])
+        OR substring(e.link_download from '(?i)[?&]numProtocolo=([0-9]+)') = ANY(%(protocolos)s::text[]))
    AND (%(force)s OR NOT EXISTS (
         SELECT 1 FROM cia_escritura_debt_terms_run r
          WHERE r.protocolo = e.protocolo AND r.versao = e.versao
@@ -91,18 +97,28 @@ class DownloadError(RuntimeError):
 
 
 class OffHost(DownloadError):
-    """A link, or a redirect hop, that leaves the RAD host. Never retried."""
+    """A link, or a redirect hop, that leaves https on the RAD host. Never retried."""
 
 
 def _check_rad(url: str) -> None:
     u = urllib.parse.urlparse(url)
-    if u.hostname != RAD_HOST or u.scheme not in ("http", "https"):
-        raise OffHost(f"not a RAD link: {u.hostname}")
+    if u.hostname != RAD_HOST or u.scheme != "https":
+        raise OffHost(f"not an https RAD link: {u.scheme}://{u.hostname}")
+
+
+def _upgrade(url: str) -> str:
+    """A stored ``http://`` link on the exact RAD host, fetched as ``https://``."""
+    u = urllib.parse.urlparse(url)
+    if u.scheme == "http" and u.hostname == RAD_HOST and not u.port:
+        return urllib.parse.urlunparse(u._replace(scheme="https"))
+    return url
 
 
 def rad_downloader(timeout: float = 120.0, client: Any = None) -> Downloader:
-    """GET a RAD link. Only CVM's RAD host, at every redirect hop (redirects are followed
-    by hand, at most ``MAX_REDIRECTS``); a hop off the host raises ``OffHost``. A non-200,
+    """GET a RAD link over https only, on CVM's RAD host only, at every redirect hop
+    (redirects are followed by hand, at most ``MAX_REDIRECTS``). A stored ``http://``
+    RAD link is upgraded to ``https://`` before the fetch; a redirect to http or to
+    another host raises ``OffHost``. A non-200,
     an empty body, a body shorter than its Content-Length or an HTML page raises (the
     filing is retried next run). ``client`` is an ``httpx.Client`` (tests pass a mock)."""
     import httpx
@@ -121,6 +137,7 @@ def rad_downloader(timeout: float = 120.0, client: Any = None) -> Downloader:
         raise DownloadError(f"more than {MAX_REDIRECTS} redirects")
 
     def get(url: str) -> tuple[bytes, str]:
+        url = _upgrade(url)
         _check_rad(url)
         last: Optional[BaseException] = None
         for attempt in range(DOWNLOAD_ATTEMPTS):
@@ -179,7 +196,7 @@ class EscrituraDebtTermsExtractor:
         status_count: dict[str, int] = {}
         dropped: dict[str, int] = {}
         failed: list[str] = []
-        truncated = kept = 0
+        truncated = kept = raced = 0
         for cd_cvm, cnpj_cia, proto, versao, assunto, link in rows:
             tag = f"{proto}v{versao}"
             keys = {"cd_cvm": cd_cvm, "cnpj_cia": cnpj_cia, "protocolo": proto, "versao": versao,
@@ -242,18 +259,29 @@ class EscrituraDebtTermsExtractor:
                 kept += 1
                 logger.warning("%s: forced reread got %s; earlier reading kept", tag, status)
                 continue
+            n = gone = 0
             with transaction(self.conn) as cur:
-                gone = 0
-                if force:
+                cur.execute(LOCK_SQL, (proto, versao))
+                done = False
+                if not force:
+                    cur.execute(DONE_SQL, (proto, versao, PROMPT_VERSION))
+                    done = cur.fetchone() is not None
+                if done:
+                    raced += 1
+                    logger.warning("%s: another run recorded it first; its reading kept", tag)
+                else:
                     cur.execute(REPLACE_SQL, (proto, versao, PROMPT_VERSION))
                     gone = max(cur.rowcount or 0, 0)
-                n = execute_upsert(cur, TABLE, data, conflict_columns=CONFLICT)
-                execute_upsert(cur, RUN_TABLE, [run_row], conflict_columns=RUN_CONFLICT)
+                    n = execute_upsert(cur, TABLE, data, conflict_columns=CONFLICT)
+                    execute_upsert(cur, RUN_TABLE, [run_row], conflict_columns=RUN_CONFLICT)
             stored += n
             replaced += gone
         note = (f"read {len(rows)} filings {json.dumps(status_count, sort_keys=True)}, stored {stored} "
                 f"extractions, model {self.model_id}, prompt v{PROMPT_VERSION}, clause cap hit {truncated}, "
-                f"replaced {replaced}, force kept {kept}, dropped {json.dumps(dropped, sort_keys=True)}")
+                f"replaced {replaced}, force kept {kept}, read by another run {raced}, dropped {json.dumps(dropped, sort_keys=True)}")
+        if not rows and (cnpj or protocolo):
+            return ingest_log.Outcome(0, "error", f"{note}; the --cnpj/--protocolo filter selected no "
+                                      "pending filing (no match, or already read under this prompt version)")
         if failed:
             return ingest_log.Outcome(stored, "error",
                                       f"{note}; {len(failed)} filings failed: {'; '.join(failed[:10])}")
@@ -272,7 +300,8 @@ def main(argv: Optional[list[str]] = None) -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--limit", type=int, default=None, help="At most this many filings")
     p.add_argument("--cnpj", default=None, help="One company or a comma-separated list (14 digits each)")
-    p.add_argument("--protocolo", default=None, help="One IPE protocol or a comma-separated list")
+    p.add_argument("--protocolo", default=None, help="IPE protocols, comma-separated: the numProtocolo of the RAD link "
+                   "(e.g. 1283787) or the full cia_event.protocolo")
     p.add_argument("--force", action="store_true", help="Re-read filings already done under this prompt version")
     p.add_argument("--dry-run", action="store_true", help="Print what would be stored; write nothing")
     p.add_argument("--model", default=os.environ.get("FRE_TERMS_MODEL", T.DEFAULT_MODEL))

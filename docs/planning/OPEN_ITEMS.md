@@ -967,6 +967,7 @@ an IPCA bond); the escritura names it. `src/pipeline/escritura_debt_terms_pipeli
 reads the `cia_event` escrituras (4,004 filings, 507 companies), their PDF text
 layer only, with the #1212 gates, into `cia_escritura_debt_terms_extracted`
 (migration 91), keyed on the IPE protocol. Next: the owner dispatches
-`fre_debt_terms.yml` with `source=escritura`, `protocolo=1283787,1291974`,
-`dry_run=true` (ELET16), then a `limit` run; the share of scans (`no_text`)
+`fre_debt_terms.yml` with `source=escritura`, `protocolo=1283787,1291974`
+(ELET16's RAD `numProtocolo` values; the full `cia_event.protocolo` also matches;
+a filter that selects nothing ends `error`), `dry_run=true`, then a `limit` run; the share of scans (`no_text`)
 and the cost per filing are measured then.

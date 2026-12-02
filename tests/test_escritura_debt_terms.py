@@ -123,6 +123,9 @@ class FakeCursor:
     def fetchall(self):
         return self.rows
 
+    def fetchone(self):
+        return None
+
 
 class FakeConn:
     def __init__(self, rows):
@@ -236,7 +239,7 @@ def test_filters_limit_and_force_replace():
     deletes = [e for e in conn.cur.executed if e[0] == P.REPLACE_SQL]
     assert len(deletes) == 1 and deletes[0][1] == ("1283787", 1, P.PROMPT_VERSION)
     # delete, spans and run row in one transaction
-    assert sqls[1:] == ["BEGIN", P.REPLACE_SQL, "COMMIT"]
+    assert sqls[1:] == ["BEGIN", P.LOCK_SQL, P.REPLACE_SQL, "COMMIT"]
     assert [c[0] for c in calls] == [P.TABLE, P.RUN_TABLE]
 
 
@@ -344,7 +347,7 @@ def test_a_failed_run_row_write_rolls_back_the_spans_and_the_delete():
         P.EscrituraDebtTermsExtractor(conn=conn, extractor=extractor, downloader=downloader).run(force=True)
     sqls = [e[0] for e in conn.cur.executed]
     assert calls == [P.TABLE, P.RUN_TABLE]
-    assert sqls[1:] == ["BEGIN", P.REPLACE_SQL, "ROLLBACK"] and "COMMIT" not in sqls
+    assert sqls[1:] == ["BEGIN", P.LOCK_SQL, P.REPLACE_SQL, "ROLLBACK"] and "COMMIT" not in sqls
 
 
 def test_pg_transaction_commits_or_rolls_back():
@@ -369,3 +372,73 @@ def test_clause_headings_wrapped_across_lines():
         assert len(windows) == 1, heading
         a, b = windows[0]
         assert "6,8770%" in text[a:b]
+
+
+# -- review round 3 (#1280) -----------------------------------------------------
+
+def test_http_rad_link_is_fetched_over_https():
+    import httpx
+    seen = []
+
+    def handler(request):
+        seen.append(str(request.url))
+        return httpx.Response(200, content=ESCRITURA, headers={"content-type": "application/pdf"})
+
+    get = P.rad_downloader(client=httpx.Client(transport=httpx.MockTransport(handler)))
+    get("http://www.rad.cvm.gov.br/ENET/frmDownloadDocumento.aspx?numProtocolo=9")
+    assert seen == ["https://www.rad.cvm.gov.br/ENET/frmDownloadDocumento.aspx?numProtocolo=9"]
+    with pytest.raises(P.OffHost):
+        get("http://rad.cvm.gov.br.evil.example/x.pdf")
+
+
+def test_redirect_to_http_is_refused():
+    import httpx
+    start = LINK.format(3)
+    plain = "http://www.rad.cvm.gov.br/ENET/doc.pdf"
+    calls = []
+
+    def downgraded():
+        calls.append(1)
+        return httpx.Response(200, content=ESCRITURA)
+
+    get = P.rad_downloader(client=mock_client({
+        start: lambda: httpx.Response(302, headers={"location": plain}),
+        plain: downgraded,
+    }))
+    with pytest.raises(P.OffHost):
+        get(start)
+    assert calls == []
+
+
+def test_protocolo_matches_the_link_number_too():
+    sql = P.PENDING_SQL
+    assert "e.protocolo = ANY(%(protocolos)s::text[])" in sql
+    assert "numProtocolo=([0-9]+)" in sql
+
+
+def test_a_filter_that_selects_nothing_ends_error():
+    out, calls, _ = run([], protocolo="1283787")
+    assert out.status == "error" and "selected no pending filing" in out.error and calls == []
+    out, _, _ = run([])
+    assert out.status == "ok"
+
+
+def test_filing_write_order_and_a_run_that_lost_the_race():
+    out, calls, conn = run(SRC[:1])
+    sqls = [e[0] for e in conn.cur.executed]
+    assert sqls[1:] == ["BEGIN", P.LOCK_SQL, P.DONE_SQL, P.REPLACE_SQL, "COMMIT"]
+    assert conn.cur.executed[2][1] == ("1283787", 1)
+    assert [c[0] for c in calls] == [P.TABLE, P.RUN_TABLE]
+
+    class Done(FakeCursor):
+        def fetchone(self):
+            return (1,)
+
+    conn = FakeConn(SRC[:1])
+    conn.cur = Done(SRC[:1])
+    written = []
+    with patch.object(P, "execute_upsert", lambda c, t, d, conflict_columns=None: written.append(t)):
+        out = P.EscrituraDebtTermsExtractor(conn=conn, extractor=extractor, downloader=downloader).run()
+    sqls = [e[0] for e in conn.cur.executed]
+    assert sqls[1:] == ["BEGIN", P.LOCK_SQL, P.DONE_SQL, "COMMIT"] and written == []
+    assert "read by another run 1" in out.error and out.rows == 0

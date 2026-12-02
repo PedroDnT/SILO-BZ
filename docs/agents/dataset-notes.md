@@ -304,7 +304,9 @@ table, read from the escritura PDFs filed on IPE (`cia_event`, category
   what happened to each filing: `read`, `no_text` (a scan; skipped, never
   guessed), `no_clause` (no rate clause found; no model call) or `not_pdf`. A
   failed or cut download is not recorded, so the next run retries it.
-  `--force` replaces a reading only with a new `read`.
+  `--force` replaces a reading only with a new `read`. A filing's writes are one
+  transaction under an advisory lock, so it holds exactly one reading. Downloads
+  are https on the RAD host only. `--protocolo` takes the link's `numProtocolo`.
 - The model sees only windows around "atualização monetária", "juros
   remuneratórios" and "remuneração" that hold a `%` or an index name (at most
   24,000 characters per filing); the FRE gates then run on the whole text.
