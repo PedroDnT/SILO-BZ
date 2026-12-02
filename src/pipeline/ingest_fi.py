@@ -749,13 +749,14 @@ def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str
     # published names; a header spelled another way would bypass them.
     expected = {src for sources, _ in _hist.field_map(attribute).values() for src in sources}
     header = set(raw_rows[0])
-    # Normalize as the mapper does (case, spaces); a column it would accept
-    # under another spelling fails here. One absent in every form is left to
-    # the mapper's own check.
-    normalized = {_norm_header(h) for h in header}
-    respelled = sorted(c for c in expected if c not in header and _norm_header(c) in normalized)
-    if respelled:
-        raise ValueError(f"fi/cad_hist_{attribute}: header spells column(s) {respelled} differently")
+    # Normalize as the mapper does (case, spaces). A column absent in every
+    # form is left to the mapper's own check.
+    # Each mapped column must appear once, spelled exactly: no other spelling,
+    # and no second column the mapper would read in its place.
+    spellings = {c: [h for h in header if _norm_header(h) == _norm_header(c)] for c in expected}
+    odd = sorted(c for c, found in spellings.items() if found and found != [c])
+    if odd:
+        raise ValueError(f"fi/cad_hist_{attribute}: header spells column(s) {odd} differently or twice")
 
     date_cols = _hist.raw_date_columns(attribute)
     ini_col = _hist.MEMBERS[attribute][2]

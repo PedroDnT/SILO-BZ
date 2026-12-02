@@ -270,3 +270,11 @@ def test_a_header_spelled_another_way_fails_the_slice(spelled):
     with patch("src.pipeline.ingest_fi.upsert_rows", side_effect=AssertionError("no write")):
         with pytest.raises(ValueError, match="DT_FIM_CLASSE"):
             ingest_fi_cad_hist(object(), [row], "classe")
+
+
+def test_a_column_present_twice_in_two_spellings_fails_the_slice():
+    row = {"CNPJ_FUNDO": "00.000.432/0001-00", "DT_REG": "2005-03-31", "CLASSE": "Multimercado",
+           "DT_INI_CLASSE": "2005-03-31", "DT_FIM_CLASSE": "2010-01-29", "dt_fim_classe": "2010-01-2"}
+    with patch("src.pipeline.ingest_fi.upsert_rows", side_effect=AssertionError("no write")):
+        with pytest.raises(ValueError, match="twice"):
+            ingest_fi_cad_hist(object(), [row], "classe")
