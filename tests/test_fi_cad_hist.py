@@ -254,6 +254,7 @@ async def test_each_member_is_one_audited_slice_and_a_failure_does_not_stop_the_
     ingestor._log_start = MagicMock()
     ingestor._log_finish = MagicMock(side_effect=lambda run_id, rows, msg=None, **kw: "error" if msg else "ok")
     ingestor._previous_ok_rows = MagicMock(return_value=None)
+    ingestor._largest_ok_rows = MagicMock(return_value=None)
     # _log_finish is mocked, so it records no failure; seed the one _audited re-raises.
     ingestor._failures = ["fi/cad_hist_sit"]
     with patch("src.pipeline.ingest_fi.replace_scoped_rows", side_effect=lambda c, t, recs, cc, **k: len(recs)):
@@ -284,7 +285,33 @@ async def test_the_member_loop_refuses_to_replace_after_a_shrink(previous, repla
     ingestor._fetch_all_pages = AsyncMock(return_value=[row])
     ingestor._log_start = MagicMock()
     ingestor._log_finish = MagicMock(return_value="ok")
-    ingestor._previous_ok_rows = MagicMock(return_value=previous)
+    ingestor._previous_ok_rows = MagicMock(return_value=None)
+    ingestor._largest_ok_rows = MagicMock(return_value=previous)
     with patch("src.pipeline.cvm_pipeline.ingest_fi_cad_hist", return_value=1) as ingest:
         await ingestor.ingest_fi_cad_hist()
     assert {c.kwargs["allow_replace"] for c in ingest.call_args_list} == {replaced}
+
+
+def test_the_guard_reads_the_largest_ok_load_not_the_latest():
+    from src.pipeline.cvm_pipeline import CVMIngestor
+
+    cur = MagicMock()
+    cur.fetchone.return_value = (1000,)
+    conn = MagicMock()
+    conn.cursor.return_value.__enter__.return_value = cur
+    ingestor = CVMIngestor.__new__(CVMIngestor)
+    ingestor._supabase = conn
+    assert ingestor._largest_ok_rows("fi", "cad_hist_classe") == 1000
+    sql = cur.execute.call_args.args[0]
+    assert "max(rows_upserted)" in sql and "status='ok'" in sql
+
+
+def test_a_failed_guard_lookup_fails_the_slice_instead_of_replacing():
+    from src.pipeline.cvm_pipeline import CVMIngestor
+
+    conn = MagicMock()
+    conn.cursor.return_value.__enter__.return_value.execute.side_effect = RuntimeError("db down")
+    ingestor = CVMIngestor.__new__(CVMIngestor)
+    ingestor._supabase = conn
+    with pytest.raises(RuntimeError):
+        ingestor._largest_ok_rows("fi", "cad_hist_classe")

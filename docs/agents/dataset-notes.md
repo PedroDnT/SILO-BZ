@@ -135,7 +135,7 @@ when a fund moved to the CVM 175 registry. The file is a full snapshot: a load r
 an interval the stale open row goes; a fund absent from the file keeps its rows. A non-empty date that
 does not parse, a blank start or a line with the wrong field count drops the row (never an open
 interval), and a fund with a dropped row is only upserted that day, so nothing stored is deleted for
-it. A damaged CNPJ, or a member with fewer lines than its last 'ok' load wrote (the file may end
+it. A damaged CNPJ, or a member with fewer lines than the largest 'ok' load of the last 30 days wrote (the file may end
 early), turns off the replace for that member: every row is upserted, nothing deleted. An empty
 member and a missing mapped column fail the slice.
 Each member is one `cvm_ingest_log` row (`fi` / `cad_hist_*`).

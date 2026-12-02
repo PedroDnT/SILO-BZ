@@ -974,6 +974,25 @@ class CVMIngestor:
                 entity, doc_type, year, month, _describe(e),
             )
 
+    def _largest_ok_rows(self, entity: str, doc_type: str) -> Optional[int]:
+        """Most rows any 'ok' load of this yearless slice wrote in the lookback.
+
+        The cad_fi_hist replace guard (#1287) compares against the largest load,
+        not the latest, so a shrunk file loaded twice still deletes nothing.
+        None when there is none. A failed lookup raises: the guard must not
+        turn into "replace" because the log could not be read.
+        """
+        with self._supabase.cursor() as cur:
+            cur.execute(
+                "SELECT max(rows_upserted) FROM cvm_ingest_log"
+                " WHERE entity=%s AND doc_type=%s AND status='ok'"
+                " AND started_at > now() - make_interval(days => %s)",
+                (entity, doc_type, _SHRINK_LOOKBACK_DAYS),
+            )
+            row = cur.fetchone()
+        value = row[0] if row else None
+        return value if isinstance(value, int) else None
+
     def _previous_ok_rows(
         self, entity: str, doc_type: str, year: Optional[int], month: Optional[int],
     ) -> Optional[int]:
@@ -1688,11 +1707,14 @@ class CVMIngestor:
             async def work(doc_type: str = doc_type, attribute: str = attribute):
                 raw_rows = await self._fetch_all_pages("fi", doc_type, None, None)
                 # The history only grows. A member with fewer lines than the
-                # rows its last 'ok' load wrote may end early (cut at a line
-                # break), so it is upserted only and deletes nothing. The shrink
-                # check in _audited runs after the writes, too late to guard them.
-                previous = self._previous_ok_rows("fi", doc_type, None, None)
-                allow = previous is None or len(raw_rows) >= previous
+                # largest 'ok' load in the lookback wrote may end early (cut at
+                # a line break), so it is upserted only and deletes nothing; the
+                # largest, not the latest, so a second load of the same short
+                # file deletes nothing either. The shrink check in _audited runs
+                # after the writes, too late to guard them. A first load (no
+                # 'ok' row yet) replaces, which deletes nothing stored.
+                largest = self._largest_ok_rows("fi", doc_type)
+                allow = largest is None or len(raw_rows) >= largest
                 rows = ingest_fi_cad_hist(self._supabase, raw_rows, attribute, allow_replace=allow)
                 return rows, len(raw_rows)
             try:
