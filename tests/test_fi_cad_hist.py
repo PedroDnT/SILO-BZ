@@ -46,8 +46,6 @@ def test_classe_rows_keep_validity_dates_and_drop_bad_keys():
          "CLASSE": "Multimercado", "DT_INI_CLASSE": "2005-03-31", "DT_FIM_CLASSE": ""},
         {"CNPJ_FUNDO": "00.017.024/0001-53", "DT_REG": "2005-03-31",
          "CLASSE": "Renda Fixa", "DT_INI_CLASSE": "2005-03-18", "DT_FIM_CLASSE": "2010-01-04"},
-        {"CNPJ_FUNDO": "123", "DT_REG": "2005-03-31",  # bad CNPJ: dropped
-         "CLASSE": "Ações", "DT_INI_CLASSE": "2005-03-31", "DT_FIM_CLASSE": ""},
         {"CNPJ_FUNDO": "00.017.024/0001-53", "DT_REG": "2005-03-31",  # no start: dropped
          "CLASSE": "Ações", "DT_INI_CLASSE": "", "DT_FIM_CLASSE": ""},
     ]
@@ -204,3 +202,57 @@ def test_literal_quotes_do_not_swallow_rows():
     assert rows[2]["DENOM_SOCIAL"] == 'FUNDO "PRÓPRIO'
     for attribute in fi_cad_hist.MEMBERS:
         assert DatasetConfig.FI_DATASETS[f"cad_hist_{attribute}"]["quote_none"] is True
+
+
+def test_a_damaged_cnpj_turns_off_replacement_for_the_whole_file():
+    rows = [
+        {"CNPJ_FUNDO": "00.000.432/0001-00", "DT_REG": "2005-03-31",
+         "CLASSE": "Multimercado", "DT_INI_CLASSE": "2005-03-31", "DT_FIM_CLASSE": ""},
+        {"CNPJ_FUNDO": "00.000.432/0001-0", "DT_REG": "2005-03-31",    # damaged
+         "CLASSE": "Ações", "DT_INI_CLASSE": "2001-01-02", "DT_FIM_CLASSE": "2005-03-31"},
+    ]
+    n, cap = _capture(rows, "classe")
+    assert n == 1
+    assert "recs" not in cap                       # nothing replaced, nothing deleted
+    assert [r["value"] for r in cap["upserted"]] == ["Multimercado"]
+
+
+def test_an_empty_member_raises():
+    with pytest.raises(ValueError, match="no rows"):
+        ingest_fi_cad_hist(object(), [], "classe")
+
+
+@pytest.mark.asyncio
+async def test_each_member_is_one_audited_slice_and_a_failure_does_not_stop_the_rest():
+    from unittest.mock import AsyncMock, MagicMock
+
+    from src.pipeline.cvm_pipeline import CVMIngestor, CVMSliceError
+
+    good = {"CNPJ_FUNDO": "00.000.432/0001-00", "DT_REG": "2005-03-31"}
+
+    def _rows(entity, doc_type, year, month):
+        attribute = doc_type.removeprefix("cad_hist_")
+        if attribute == "sit":
+            raise RuntimeError("download failed")
+        value, detail, ini, fim = fi_cad_hist.MEMBERS[attribute]
+        row = dict(good, **{value: "X", ini: "2005-03-31"})
+        if detail:
+            row[detail] = "d"
+        if fim:
+            row[fim] = ""
+        return [row]
+
+    ingestor = CVMIngestor.__new__(CVMIngestor)
+    ingestor._supabase = None
+    ingestor._fetch_all_pages = AsyncMock(side_effect=_rows)
+    ingestor._log_start = MagicMock()
+    ingestor._log_finish = MagicMock(side_effect=lambda run_id, rows, msg=None, **kw: "error" if msg else "ok")
+    ingestor._previous_ok_rows = MagicMock(return_value=None)
+    # _log_finish is mocked, so it records no failure; seed the one _audited re-raises.
+    ingestor._failures = ["fi/cad_hist_sit"]
+    with patch("src.pipeline.ingest_fi.replace_scoped_rows", side_effect=lambda c, t, recs, cc, **k: len(recs)):
+        with pytest.raises(CVMSliceError):
+            await ingestor.ingest_fi_cad_hist()
+    started = [c.args[2] for c in ingestor._log_start.call_args_list]
+    assert started == [f"cad_hist_{a}" for a in fi_cad_hist.MEMBERS]
+    assert ingestor._fetch_all_pages.await_count == 11

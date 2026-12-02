@@ -726,8 +726,9 @@ def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str
     The file is a full snapshot, so each fund's rows of this attribute are
     replaced (``replace_scoped_rows`` on (cnpj, attribute)). A fund with any
     rejected row is only upserted, never replaced: its stored rows stay, so a
-    malformed line can not delete an interval stored before. A fund absent from
-    the file keeps its rows.
+    malformed line can not delete an interval stored before. A row with a
+    damaged CNPJ cannot be tied to a fund, so then no fund is replaced in that
+    run. A fund absent from the file keeps its rows. An empty member raises.
 
     Returns:
         number of rows written
@@ -736,13 +737,23 @@ def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str
     from src.parsers.field_maps import fi_cad_hist as _hist
     from src.parsers.mapping import coerce
 
+    if not raw_rows:
+        # The registry history is never empty; an empty member (a header-only
+        # file, or a renamed member) must not log a successful no-op.
+        raise ValueError(f"fi/cad_hist_{attribute}: the member has no rows")
+
     date_cols = _hist.raw_date_columns(attribute)
     ini_col = _hist.MEMBERS[attribute][2]
     rejected_funds: set = set()
 
+    # A row whose CNPJ is damaged belongs to a fund we cannot name, so no fund
+    # may be replaced in that run: everything is upserted, nothing deleted.
+    bad_cnpj = {"seen": False}
+
     def _valid(row: Dict[str, Any]) -> bool:
         raw_cnpj = row.get("CNPJ_FUNDO")
         if not validate_cnpj(raw_cnpj):
+            bad_cnpj["seen"] = True
             return False
         ok = not row.get(RAGGED_ROW) and bool((row.get(ini_col) or "").strip())
         for col in date_cols:
@@ -767,8 +778,11 @@ def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str
         return typed
 
     def _store(conn_: Any, table: str, records: List[Dict[str, Any]], conflict_columns: Any) -> int:
-        clean = [r for r in records if r["cnpj"] not in rejected_funds]
-        partial = [r for r in records if r["cnpj"] in rejected_funds]
+        if bad_cnpj["seen"]:
+            clean, partial = [], list(records)
+        else:
+            clean = [r for r in records if r["cnpj"] not in rejected_funds]
+            partial = [r for r in records if r["cnpj"] in rejected_funds]
         n = 0
         if clean:
             n += replace_scoped_rows(
@@ -776,8 +790,9 @@ def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str
                 nulls_distinct=False, scope_columns=_hist.SCOPE,
             )
         if partial:
-            logger.warning("fi/cad_hist_%s: %d fund(s) had rejected rows; their rows are "
-                           "upserted, not replaced", attribute, len(rejected_funds))
+            logger.warning("fi/cad_hist_%s: %d row(s) upserted, not replaced (rejected rows: "
+                           "%d fund(s), damaged CNPJ: %s)", attribute, len(partial),
+                           len(rejected_funds), bad_cnpj["seen"])
             n += upsert_rows(conn_, table, partial, conflict_columns=conflict_columns)
         return n
 
