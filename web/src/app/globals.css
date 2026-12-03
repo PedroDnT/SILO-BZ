@@ -1,0 +1,133 @@
+@import "tailwindcss";
+
+/*
+  SILO design tokens. Inspired by the LayerZero Builder UI Kit (black and
+  white, flat field blocks, mono controls, five small accents), not copied.
+  Dark is the default; light follows the system setting.
+*/
+:root {
+  --paper: #000000;
+  --panel: #131313;
+  --field: #1d1d1d;
+  --field-hover: #272727;
+  --ink: #f2f2f2;
+  --ink-2: #b4b4b4;
+  --ink-3: #878787;
+  --rule: #262626;
+  --ipe: #f2f2f2;
+  --ipe-soft: #272727;
+  --up: #8ae06c;
+  --down: #f56868;
+  --line-1: #f2f2f2;
+  --line-2: #a77dff;
+  --line-3: #ed8b00;
+  --accent-1: #a77dff;
+  --accent-2: #f56868;
+  --accent-3: #ed8b00;
+  --accent-4: #f1df38;
+  --accent-5: #8ae06c;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --paper: #ffffff;
+    --panel: #f5f5f5;
+    --field: #e0e0e0;
+    --field-hover: #d6d6d6;
+    --ink: #000000;
+    --ink-2: #3f3f3f;
+    --ink-3: #707070;
+    --rule: #e0e0e0;
+    --ipe: #000000;
+    --ipe-soft: #ececec;
+    --up: #2f8f1f;
+    --down: #d93a3a;
+    --line-1: #000000;
+    --line-2: #7a4fe0;
+    --line-3: #c26f00;
+  }
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-panel: var(--panel);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-rule: var(--rule);
+  --color-ipe: var(--ipe);
+  --color-ipe-soft: var(--ipe-soft);
+  --color-up: var(--up);
+  --color-down: var(--down);
+  --color-field: var(--field);
+  --color-field-hover: var(--field-hover);
+  --color-accent-1: var(--accent-1);
+  --color-accent-4: var(--accent-4);
+  --color-accent-5: var(--accent-5);
+  --font-sans: var(--font-inter-tight);
+  --font-display: var(--font-inter-tight);
+  --font-mono: var(--font-plex-mono);
+}
+
+html {
+  background: var(--paper);
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-inter-tight), system-ui, sans-serif;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+}
+
+::selection {
+  background: var(--ipe-soft);
+}
+
+:focus-visible {
+  outline: 1px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.num {
+  font-variant-numeric: tabular-nums lining-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Dense data table: right-aligned numbers, quiet rules, sticky header. */
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-plex-mono), ui-monospace, monospace;
+  font-size: 0.75rem;
+}
+.data-table th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  color: var(--ink-3);
+  font-weight: 500;
+  text-align: left;
+  padding: 0.375rem 0.75rem;
+  border-bottom: 1px solid var(--rule);
+}
+.data-table td {
+  padding: 0.3125rem 0.75rem;
+  border-bottom: 1px solid var(--rule);
+}
+.data-table tbody tr:hover td {
+  background: var(--field);
+}
+.data-table th.num {
+  text-align: right;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

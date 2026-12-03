@@ -1,5 +1,10 @@
 # Consumers (read-only, query Supabase directly)
 
+**New: `web/`** is a Next.js dashboard that reads only API v2 from the browser
+(no database credentials). It is the replacement for `dashboard/`, which is
+abandoned: add no new Evidence pages. Pages, calls and deploy steps:
+`web/README.md`. Not deployed yet.
+
 Both are **Evidence.dev** projects (Node-based: `npm install && npm run sources && npm run dev`
 → localhost:3000; `npm run build` → `build/`). They connect to the same Supabase Postgres via
 `@evidence-dev/postgres` and only read — never write.
