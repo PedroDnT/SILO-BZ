@@ -618,7 +618,9 @@ class CVMFetcher:
             # a missing field with None, which the cleaning above makes look
             # like a blank cell. Marked (quote_none datasets only, whose readers
             # check it) so a truncated line is rejected, not read as blanks.
-            if quote_none and (None in row or any(v is None for k, v in row.items() if k)):
+            # A column with an empty header counts too: a line short only by
+            # that field is still truncated.
+            if quote_none and (None in row or any(v is None for k, v in row.items() if k is not None)):
                 cleaned[RAGGED_ROW] = True
             if cleaned:
                 rows.append(cleaned)
