@@ -1,5 +1,5 @@
 -- Executed checks for api.share_counts and api.free_float
--- (41_api_share_counts.sql, catalog v86, #1161). The Python tests pin the SQL
+-- (41_api_share_counts.sql, catalog v86, #1161; unit evidence v94, #1284). The Python tests pin the SQL
 -- text; this proves the functions DO the right thing on rows. A synthetic
 -- company (CVM code 99901), inside a transaction that is rolled back:
 --
@@ -122,6 +122,100 @@ BEGIN
     END;
 
     RAISE NOTICE 'share_counts and free_float OK';
+END $$;
+
+-- unit_evidence / unit_basis (#1284, catalog v94). A second synthetic company
+-- (CVM code 99902). Its FRE has two 2025 reference dates: the newest
+-- (2025-12-31, 1,000,000 shares) is the 2025 reference, not 2025-01-01.
+-- CVM lists a second code for the same CNPJ (99903); the 2025-09-30 accounts
+-- sit under it, and the evidence must still read them when 99902 is asked.
+INSERT INTO cia_company (cd_cvm, cnpj_cia, denom_cia, raw)
+VALUES ('99902', '11444777000161', 'UNIT SA', '{}'),
+       ('99903', '11444777000161', 'UNIT SA', '{}');
+INSERT INTO cia_fre_capital
+    (cnpj_cia, data_refer, versao, id_capital_social, tipo_capital, dt_autorizacao,
+     qt_ordin, qt_pref, qt_total)
+VALUES
+    ('11444777000161', '2025-01-01', 1, 'u1', 'Capital Integralizado', '2024-06-01', 5000000, 0, 5000000),
+    ('11444777000161', '2025-12-31', 1, 'u2', 'Capital Integralizado', '2025-06-01', 1000000, 0, 1000000),
+    ('11444777000161', '2026-12-31', 1, 'u3', 'Capital Integralizado', '2026-06-01', 1000000, 0, 1000000);
+INSERT INTO cia_share_count (cnpj_cia, doc_type, dt_refer, versao, qt_total)
+VALUES
+    ('11444777000161', 'itr', '2025-03-31', 1, 1000000),  -- FRE 1x, no EPS: shares
+    ('11444777000161', 'itr', '2025-06-30', 1, 1000),     -- FRE 1/1000x, EPS agrees: thousands
+    ('11444777000161', 'itr', '2025-09-30', 1, 1000000),  -- FRE 1x, EPS fits neither: NULL
+    ('11444777000161', 'dfp', '2025-12-31', 1, 1000),     -- FRE 1/1000x, EPS says shares: NULL
+    ('11444777000161', 'dfp', '2024-12-31', 1, 1000000),  -- no 2024 FRE: NULL
+    ('11444777000161', 'itr', '2026-03-31', 1, 3000000);  -- FRE 3x, fits neither: NULL
+-- Net income (reais) and basic EPS. 2025-06-30: the consolidated pair agrees
+-- (2,000,000 / 2.00 = 1,000,000 shares); the individual pair would say
+-- otherwise, and consolidated comes first.
+INSERT INTO cia_account
+    (cd_cvm, cnpj_cia, doc_type, grupo, escopo, dt_refer, ordem_exerc, dt_ini_exerc,
+     cd_conta, vl_conta, versao)
+VALUES
+    -- 2025-03-31: only a NEWER version (2) of the accounts than the served
+    -- count (1); its EPS would veto, but a different version never judges.
+    ('99902', '11444777000161', 'itr', 'DRE', 'con', '2025-03-31', 'ÚLTIMO', '2025-01-01', '3.11', 2000000, 2),
+    ('99902', '11444777000161', 'itr', 'DRE', 'con', '2025-03-31', 'ÚLTIMO', '2025-01-01', '3.99.01.01', 2000, 2),
+    ('99902', '11444777000161', 'itr', 'DRE', 'con', '2025-06-30', 'ÚLTIMO', '2025-01-01', '3.11', 2000000, 1),
+    ('99902', '11444777000161', 'itr', 'DRE', 'con', '2025-06-30', 'ÚLTIMO', '2025-01-01', '3.99.01.01', 2.00, 1),
+    ('99902', '11444777000161', 'itr', 'DRE', 'ind', '2025-06-30', 'ÚLTIMO', '2025-01-01', '3.11', 2000000, 1),
+    ('99902', '11444777000161', 'itr', 'DRE', 'ind', '2025-06-30', 'ÚLTIMO', '2025-01-01', '3.99.01.01', 2000, 1),
+    ('99903', '11444777000161', 'itr', 'DRE', 'con', '2025-09-30', 'ÚLTIMO', '2025-01-01', '3.11', 2000000, 1),
+    ('99903', '11444777000161', 'itr', 'DRE', 'con', '2025-09-30', 'ÚLTIMO', '2025-01-01', '3.99.01.01', 2000, 1),
+    ('99902', '11444777000161', 'dfp', 'DRE', 'con', '2025-12-31', 'ÚLTIMO', '2025-01-01', '3.11', 2000000, 1),
+    ('99902', '11444777000161', 'dfp', 'DRE', 'con', '2025-12-31', 'ÚLTIMO', '2025-01-01', '3.99', 2000, 1);
+
+DO $$
+DECLARE
+    r RECORD;
+BEGIN
+    SELECT * INTO r FROM api.share_counts('99902') WHERE reference_date = '2025-03-31';
+    IF r.unit_evidence IS DISTINCT FROM 'shares' OR r.unit_basis IS DISTINCT FROM 'fre_match'
+       OR r.shares_total <> 1000000 THEN
+        RAISE EXCEPTION 'unit: FRE match without EPS wrong: %', r;
+    END IF;
+    SELECT * INTO r FROM api.share_counts('99902') WHERE reference_date = '2025-06-30';
+    IF r.unit_evidence IS DISTINCT FROM 'thousands' OR r.unit_basis IS DISTINCT FROM 'fre_match;eps_agrees'
+       OR r.shares_total <> 1000 THEN
+        RAISE EXCEPTION 'unit: thousands (never rescaled) wrong: %', r;
+    END IF;
+    SELECT * INTO r FROM api.share_counts('99902') WHERE reference_date = '2025-09-30';
+    IF r.unit_evidence IS NOT NULL OR r.unit_basis IS NOT NULL THEN
+        RAISE EXCEPTION 'unit: EPS fitting neither unit did not veto: %', r;
+    END IF;
+    SELECT * INTO r FROM api.share_counts('99903') WHERE reference_date = '2025-09-30';
+    IF r.unit_evidence IS NOT NULL THEN
+        RAISE EXCEPTION 'unit: the second CVM code changed the evidence: %', r;
+    END IF;
+    SELECT * INTO r FROM api.share_counts('99902') WHERE reference_date = '2025-12-31' AND source = 'cvm_dfp';
+    IF r.unit_evidence IS NOT NULL OR r.unit_basis IS NOT NULL THEN
+        RAISE EXCEPTION 'unit: EPS contradicting the FRE did not veto: %', r;
+    END IF;
+    SELECT * INTO r FROM api.share_counts('99902') WHERE reference_date = '2024-12-31';
+    IF r.unit_evidence IS NOT NULL OR r.unit_basis IS NOT NULL THEN
+        RAISE EXCEPTION 'unit: no same-year FRE was guessed: %', r;
+    END IF;
+    SELECT * INTO r FROM api.share_counts('99902') WHERE reference_date = '2026-03-31';
+    IF r.unit_evidence IS NOT NULL OR r.unit_basis IS NOT NULL THEN
+        RAISE EXCEPTION 'unit: FRE mismatch was guessed: %', r;
+    END IF;
+    IF EXISTS (SELECT 1 FROM api.share_counts('99902')
+               WHERE source = 'cvm_fre' AND (unit_evidence IS NOT NULL OR unit_basis IS NOT NULL)) THEN
+        RAISE EXCEPTION 'unit: a cvm_fre row carries unit evidence';
+    END IF;
+    -- The window does not change a row's unit: the 2025 FRE (2025-12-31) is
+    -- outside this window and still decides.
+    SELECT * INTO r FROM api.share_counts('99902', '2025-03-01', '2025-06-30') WHERE reference_date = '2025-03-31';
+    IF r.unit_evidence IS DISTINCT FROM 'shares' THEN
+        RAISE EXCEPTION 'unit: changed with the window: %', r;
+    END IF;
+    -- The first company has no same-year FRE at all: every unit is NULL.
+    IF EXISTS (SELECT 1 FROM api.share_counts('11222333000181') WHERE unit_evidence IS NOT NULL) THEN
+        RAISE EXCEPTION 'unit: 99901 has no same-year FRE but got a unit';
+    END IF;
+    RAISE NOTICE 'share_counts unit evidence OK';
 END $$;
 
 -- The page edge refuses (22023) instead of trimming.

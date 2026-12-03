@@ -193,6 +193,15 @@ never guessed) and `parser_version` (`PARSER_VERSION` in `src/pipeline/ingest_lo
 bump it only when a parser or field map changes what a stored value means).
 `api.coverage()` exposes `landed_git_sha`, the commit of the run that set `landed_at`.
 
+**Listed-company share counts have no unit** (`cia_share_count`, #1284). The ITR / DFP
+composição do capital has no scale column: companies file it in shares or in thousands
+of shares, and the unit belongs to the filing, not the company (19 companies switched
+between two 2026 quarters). Stored and served as filed, never rescaled.
+`api.share_counts` (v94) adds `unit_evidence` (`shares` | `thousands` | NULL) and
+`unit_basis`, an inference per ITR / DFP row: the same-year FRE Capital Integralizado
+total decides (0.5–2× or 0.0005–0.002×), net income ÷ filed EPS may only veto. `cvm_fre`
+rows stay NULL. Rule and measurement: #1284.
+
 **Listed-company statement values** (`cia_account.vl_conta`, #1115): a money line is
 stored in absolute reais, the published value times its `escala_moeda` factor (MIL =
 1,000). The per-share accounts, `cd_conta` `3.99` and everything under `3.99.` (earnings

@@ -364,6 +364,14 @@ through time, as filed with CVM. v2: `/v2/statements?kind=shares&id=PETR4` and
   and PETR4 return the same rows. `p_id` resolves as `api.financials` resolves it.
 - `p_from` / `p_to` bound the reference date; NULL is unbounded. Raise-only above
   one page. Executed check: `tests/sql/share_counts_behaviour.sql`.
+- Units (v94, #1284): the ITR / DFP counts carry no unit and are filed in shares
+  or in thousands of shares, varying by filing. `unit_evidence` is the one inferred
+  field: `shares` when `shares_total` is 0.5–2× the same-year FRE Capital
+  Integralizado total, `thousands` when 0.0005–0.002×, and only when net income ÷
+  filed basic EPS does not contradict it (EPS only vetoes); otherwise NULL.
+  `unit_basis` names the evidence (`fre_match`, `fre_match;eps_agrees`). Both are
+  NULL on `cvm_fre` rows and do not change with `p_from` / `p_to`. The counts are
+  never rescaled.
 
 ### Debt issues of a listed company (catalog v88)
 
