@@ -786,14 +786,15 @@ def test_a_changed_ofr_value_keeps_the_stored_one_as_its_first_release():
 
 
 # ---------------------------------------------------------------------------
-# IC-Br rides the SGS fetch without joining api.macro_series' registry
+# IC-Br rides the SGS fetch and is in api.macro_series' registry (#1283)
 # ---------------------------------------------------------------------------
 
-def test_icbr_is_fetched_with_sgs_but_kept_out_of_the_served_registry():
+def test_icbr_is_fetched_with_sgs_and_served_by_the_registry():
     from src.pipeline import bacen_pipeline as bp
 
-    assert set(bp.RESEARCH_SGS_SERIES.values()) == {27574, 27575, 27576, 27577}
-    assert not set(bp.RESEARCH_SGS_SERIES) & set(bp.SGS_SERIES)
+    assert set(bp.COMMODITY_SERIES.values()) == {27574, 27575, 27576, 27577}
+    assert all(bp.SGS_SERIES[k] == v for k, v in bp.COMMODITY_SERIES.items())
+    assert not set(bp.COMMODITY_SERIES) & set(bp.INFLATION_SERIES)
     with patch.object(bp, "get_pg_client"), patch.object(bp, "upsert_rows", return_value=0), \
          patch.object(bp.BacenIngestor, "_last_sgs_landing", return_value=None):
         ing = bp.BacenIngestor()

@@ -40,7 +40,7 @@ DEFAULT_ANON_KEY = "sb_publishable__yfFQsykAglrvc9GS6_PYw_B24ex437"
 #: differ the client warns once — a newer server has endpoints, metrics or
 #: limits this client does not know, an older one lacks some this client
 #: wraps. Neither is an error, both are worth knowing before a long run.
-KNOWN_CATALOG_VERSION = 92  # v92: api.fund_investors (#1090); history in serve.catalog.py.
+KNOWN_CATALOG_VERSION = 93  # v93: the IC-Br series in api.macro_series (#1283); history in serve.catalog.py.
 
 #: How many times prices() / quote_history_all() restart a retrieval whose
 #: pages came back with different data revisions before giving up.
@@ -1594,7 +1594,8 @@ class SiloClient:
         change in the month, POUPANCA the old-rule return over the month
         starting that anniversary day, USDBRL / EURBRL BRL per unit, PIB R$
         millions, DBGG_PIB / DLSP_PIB / NFSP_PRIMARIO_12M / NFSP_NOMINAL_12M % of GDP
-        (NFSP positive = deficit). An IPCA code is refused (use `inflation`); an unknown series
+        (NFSP positive = deficit), ICBR / ICBR_AGRO / ICBR_METAL / ICBR_ENERGIA
+        the IC-Br commodity index level as published (index_level, monthly). An IPCA code is refused (use `inflation`); an unknown series
         is a `SiloError` (22023) listing what exists. Default window 12 months
         (daily series) or 120 (monthly). No cursor: narrow the window.
         """
