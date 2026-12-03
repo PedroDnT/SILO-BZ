@@ -103,6 +103,29 @@ class DatasetConfig:
             "is_zip": False,
             "description": "FI fund registry — DENOM_SOCIAL, SIT, DT_REG, DT_CANCEL (static file, no year/month)",
         },
+        # Legacy FI registry history (cad_fi_hist.zip): one CSV per attribute,
+        # each row an attribute value with its validity dates (DT_INI_*, DT_FIM_*).
+        # The members read by the fund performance method (#1287) are listed in
+        # src/parsers/field_maps/fi_cad_hist.py; one doc_type per member, all from
+        # one download (the on-disk cache serves the zip after the first member).
+        **{
+            f"cad_hist_{attr}": {
+                "url_pattern": "{base_url}/FI/CAD/DADOS/cad_fi_hist.zip",
+                "is_zip": True,
+                "csv_name_pattern": f"cad_fi_hist_{member}.csv",
+                # The file never quotes a field, but values hold literal '"'
+                # (12,662 name, 6,561 and 309 fee rows on 2026-12-02 were lost
+                # to default quoting). See CVMFetcher._parse_csv.
+                "quote_none": True,
+                "description": f"FI registry history, {attr}: value with DT_INI/DT_FIM validity dates (legacy funds)",
+            }
+            for attr, member in (
+                ("classe", "classe"), ("sit", "sit"), ("fic", "fic"),
+                ("exclusivo", "exclusivo"), ("condom", "condom"), ("rentab", "rentab"),
+                ("publico_alvo", "publico_alvo"), ("denom_social", "denom_social"),
+                ("gestor", "gestor"), ("taxa_adm", "taxa_adm"), ("taxa_perfm", "taxa_perfm"),
+            )
+        },
         # CVM-175 unified registry (registro_fundo_classe.zip): the post-2023
         # active universe across ALL fund families (FIF/FII/FIDC/FIP/FIAGRO/…).
         # cad_fi.csv is now ~99% cancelled legacy funds, so these supply the

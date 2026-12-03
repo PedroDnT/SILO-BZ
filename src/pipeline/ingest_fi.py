@@ -10,6 +10,7 @@ field maps — the only difference is in how the fetcher constructs the URL.
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date as _date
 from typing import Any, Dict, List, Optional
 
@@ -710,4 +711,96 @@ def ingest_fund_registry_fi(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
         require_truthy=("cnpj",),
         transform=_prepare,
         upsert=upsert_rows,
+    )
+
+
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str) -> int:
+    """Parse and store one member of the legacy FI registry history (#1287).
+
+    One call per member of cad_fi_hist.zip; ``attribute`` names the member
+    (see ``field_maps.fi_cad_hist.MEMBERS``). Values are kept as published text.
+    A row is dropped and counted, never repaired, when its CNPJ is not 14
+    digits, a non-empty date (DT_REG, start, end) does not parse, or the line
+    has more or fewer fields than the header (a truncated end date must not
+    become an open interval). Every mapped column must be in the header.
+
+    Upsert only, never a delete: a truncated or damaged file can add rows but
+    never remove stored history. When CVM closes an interval (fills the end
+    date), the closed row is added beside the open one; a reader drops an open
+    row (dt_fim NULL) that has a closed row with the same cnpj, attribute,
+    dt_ini and value. An empty member raises.
+
+    Returns:
+        number of rows written
+    """
+    from src.fetchers.cvm_fetcher import RAGGED_ROW
+    from src.parsers.field_maps import fi_cad_hist as _hist
+    from src.parsers.mapping import _norm as _norm_header, coerce
+
+    if not raw_rows:
+        # The registry history is never empty; an empty member (a header-only
+        # file, or a renamed member) must not log a successful no-op.
+        raise ValueError(f"fi/cad_hist_{attribute}: the member has no rows")
+
+    # The mapper matches headers loosely, but the checks below read the exact
+    # published names; a header spelled another way would bypass them.
+    expected = {src for sources, _ in _hist.field_map(attribute).values() for src in sources}
+    header = set(raw_rows[0])
+    # Normalize as the mapper does (case, spaces). A column absent in every
+    # form is left to the mapper's own check.
+    # Each mapped column must appear once, spelled exactly: no other spelling,
+    # and no second column the mapper would read in its place.
+    spellings = {c: [h for h in header if _norm_header(h) == _norm_header(c)] for c in expected}
+    odd = sorted(c for c, found in spellings.items() if found and found != [c])
+    if odd:
+        raise ValueError(f"fi/cad_hist_{attribute}: header spells column(s) {odd} differently or twice")
+
+    date_cols = _hist.raw_date_columns(attribute)
+    ini_col = _hist.MEMBERS[attribute][2]
+
+    def _valid(row: Dict[str, Any]) -> bool:
+        if not validate_cnpj(row.get("CNPJ_FUNDO")):
+            return False
+        ok = not row.get(RAGGED_ROW) and bool((row.get(ini_col) or "").strip())
+        for col in date_cols:
+            cell = (row.get(col) or "").strip()
+            # Exactly YYYY-MM-DD: a cut cell such as '2010-01-2' would parse as
+            # another day.
+            if cell and (not _ISO_DATE.fullmatch(cell) or coerce(cell, "date") is None):
+                ok = False
+        return ok
+
+    value_col, detail_col = _hist.MEMBERS[attribute][0], _hist.MEMBERS[attribute][1]
+
+    def _as_published(typed: Dict[str, Any], _residual: Dict[str, Any], row: Dict[str, Any]) -> Dict[str, Any]:
+        # value and detail are kept verbatim: the "text" coercion maps tokens
+        # such as '-' or 'N/A' (943 and 7 DS_TAXA_PERFM / INF_TAXA_ADM cells on
+        # 2026-12-02) to NULL, and both columns are in the key.
+        typed["value"] = (row.get(value_col) or "").strip() or None
+        if detail_col:
+            typed["detail"] = (row.get(detail_col) or "").strip() or None
+        if isinstance(typed.get("raw"), dict):
+            typed["raw"].pop(RAGGED_ROW, None)
+        return typed
+
+    def _store(conn_: Any, table: str, records: List[Dict[str, Any]], conflict_columns: Any) -> int:
+        return upsert_rows(conn_, table, records, conflict_columns=conflict_columns)
+
+    return ingest_mapped_rows(
+        conn,
+        raw_rows,
+        field_map=_hist.field_map(attribute),
+        table=_hist.TABLE,
+        conflict=_hist.CONFLICT,
+        dataset=f"fi/cad_hist_{attribute}",
+        required=_hist.required_columns(attribute),
+        extra_fields={"attribute": attribute},
+        validate=_valid,
+        require_truthy=("cnpj",),
+        require_not_none=("dt_ini",),
+        transform=_as_published,
+        upsert=_store,
     )
