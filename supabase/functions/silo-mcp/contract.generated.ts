@@ -11,7 +11,7 @@ export interface ContractEntry {
   inputSchema: Record<string, unknown>;
 }
 
-export const CONTRACT_VERSION = "93";
+export const CONTRACT_VERSION = "94";
 
 // The MCP tool names: every api.* function and view granted to anon /
 // authenticated in src/store/analytical/NN_*.sql (serve/endpoint_manifest.py).
@@ -5144,7 +5144,7 @@ export const CONTRACT: Record<string, ContractEntry> = {
   "share_counts": {
     "kind": "rpc",
     "path": "/rpc/share_counts",
-    "description": "A listed company's issued share count through time, as filed with CVM: ON, PN and total, plus treasury shares where the form has them. source = cvm_itr / cvm_dfp (composição do capital, quarterly, from 2020) or cvm_fre (FRE capital social, Capital Integralizado, yearly, from 2010; no treasury count, those columns NULL). The newest version of each period is served, which is not point-in-time. Nothing is derived or filled forward; an empty value stays NULL. Counts are per company, not per ticker. p_id is required and resolves as api.financials resolves it (ticker through CVM's FCA map, 14-digit CNPJ or CVM code, never a name); an id that resolves to nothing returns no rows. p_from / p_to bound the reference date (NULL = no bound). Newest period first. More than 1000 rows RAISES 22023 (never trimmed).",
+    "description": "A listed company's issued share count through time, as filed with CVM: ON, PN and total, plus treasury shares where the form has them. source = cvm_itr / cvm_dfp (composição do capital, quarterly, from 2020) or cvm_fre (FRE capital social, Capital Integralizado, yearly, from 2010; no treasury count, those columns NULL). The newest version of each period is served, which is not point-in-time. No count is derived, rescaled or filled forward; an empty value stays NULL. The ITR / DFP counts carry no unit and are filed in shares or in thousands of shares, varying by filing. unit_evidence is the one inferred field, never a filed value: on an ITR / DFP row, shares when shares_total is 0.5-2x the FRE Capital Integralizado total of the same calendar year, thousands when 0.0005-0.002x, and only when net income / filed basic EPS does not contradict it (EPS only vetoes); otherwise NULL. unit_basis names the evidence (fre_match or fre_match;eps_agrees), NULL when unit_evidence is. Both are NULL on cvm_fre rows and do not depend on p_from / p_to. Never rescaled: multiply a thousands row by 1000 yourself. Counts are per company, not per ticker. p_id is required and resolves as api.financials resolves it (ticker through CVM's FCA map, 14-digit CNPJ or CVM code, never a name); an id that resolves to nothing returns no rows. p_from / p_to bound the reference date (NULL = no bound). Newest period first. More than 1000 rows RAISES 22023 (never trimmed).",
     "inputSchema": {
       "type": "object",
       "properties": {
