@@ -145,7 +145,9 @@ BEGIN
 
     SELECT cda_codes INTO got FROM vw_fre_debt_terms_cda_indexer
      WHERE cnpj_cia = '99900000000011' AND data_vencimento = '2037-01-15';
-    IF got.cda_codes IS DISTINCT FROM ARRAY['(none)', 'DI1'] THEN
+    -- Order follows the database collation, so compare as sets.
+    IF cardinality(got.cda_codes) <> 2
+       OR NOT (got.cda_codes @> ARRAY['(none)', 'DI1']) THEN
         RAISE EXCEPTION 'cda indexer: cda_codes should show what was filed, got %', got.cda_codes;
     END IF;
 
