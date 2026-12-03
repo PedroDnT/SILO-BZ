@@ -296,6 +296,12 @@ COMMENT ON FUNCTION api.share_counts(TEXT, DATE, DATE) IS
 -- ---------------------------------------------------------------------------
 -- api.free_float — shares in circulation, newest reference date first
 -- ---------------------------------------------------------------------------
+-- v95 (#1292) widened holders_corporate to BIGINT: migration 93 made
+-- n_acionistas_pj BIGINT because 2010 FRE rows file values above INT. CREATE
+-- OR REPLACE cannot change a RETURNS TABLE, so the old function is dropped
+-- first (same transaction). The ::bigint cast keeps the function valid on a
+-- database where migration 93 has not run yet; it never narrows a value.
+DROP FUNCTION IF EXISTS api.free_float(TEXT, DATE, DATE);
 CREATE OR REPLACE FUNCTION api.free_float(
     p_id   TEXT,                  -- ticker (FCA map, active listings), 14-digit CNPJ or CVM code
     p_from DATE DEFAULT NULL,     -- first reference date; NULL = no lower bound
@@ -314,7 +320,7 @@ RETURNS TABLE (
     float_total           NUMERIC,   -- shares in circulation, total
     float_total_pct       NUMERIC,   -- percent of all shares, as filed
     holders_individual    INT,       -- shareholders who are individuals
-    holders_corporate     INT,       -- shareholders who are legal entities
+    holders_corporate     BIGINT,    -- shareholders who are legal entities, as filed (some 2010 rows exceed INT)
     holders_institutional INT,       -- institutional investors
     last_meeting_date     DATE,      -- the last shareholders' meeting
     source                TEXT       -- cvm_fre
@@ -354,7 +360,7 @@ BEGIN
     SELECT ref.cd_cvm, ref.cnpj, ref.company, g.data_refer, g.versao,
            g.qt_ordin_circ, g.pct_ordin_circ, g.qt_pref_circ, g.pct_pref_circ,
            g.qt_total_circ, g.pct_total_circ, g.n_acionistas_pf,
-           g.n_acionistas_pj, g.n_acionistas_inst, g.dt_ultima_assembleia,
+           g.n_acionistas_pj::bigint, g.n_acionistas_inst, g.dt_ultima_assembleia,
            'cvm_fre'::text
     FROM page g CROSS JOIN ref
     WHERE api.assert_row_cap((SELECT count(*) FROM page), FALSE, 'free_float')

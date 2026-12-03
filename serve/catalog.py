@@ -680,7 +680,11 @@ __all__ = [
 # fre_match;eps_agrees | NULL): the ITR / DFP counts carry no unit, so this is
 # our per-filing inference from the same-year FRE count, with the filed EPS as
 # a veto only. The filed counts are never rescaled; cvm_fre rows are NULL.
-CATALOG_VERSION = 94
+# v95: #1292 (2026-12-03). api.free_float's holders_corporate is BIGINT (was
+# INT): migration 93 widens cia_fre_free_float.n_acionistas_pj because three
+# 2010 FRE rows file values above INT. Served as filed, never clamped. Same
+# signature and column names; one column's type widens.
+CATALOG_VERSION = 95
 
 B3_CASH_ASSET_CLASSES = [
     "equity",

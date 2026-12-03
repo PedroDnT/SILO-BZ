@@ -3602,7 +3602,7 @@ CREATE TABLE IF NOT EXISTS cia_fre_free_float (
     versao               INT,
     id_documento         TEXT,
     n_acionistas_pf      INT,
-    n_acionistas_pj      INT,
+    n_acionistas_pj      BIGINT,      -- migration 93 (#1292): 2010 FRE rows file values above INT
     n_acionistas_inst    INT,
     qt_ordin_circ        NUMERIC(20, 0),
     pct_ordin_circ       NUMERIC(12, 6),

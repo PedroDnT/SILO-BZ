@@ -1,5 +1,6 @@
 -- Executed checks for api.share_counts and api.free_float
--- (41_api_share_counts.sql, catalog v86, #1161; unit evidence v94, #1284). The Python tests pin the SQL
+-- (41_api_share_counts.sql, catalog v86, #1161; unit evidence v94, #1284;
+-- BIGINT holders_corporate v95, #1292). The Python tests pin the SQL
 -- text; this proves the functions DO the right thing on rows. A synthetic
 -- company (CVM code 99901), inside a transaction that is rolled back:
 --
@@ -47,7 +48,9 @@ INSERT INTO cia_fre_free_float
 VALUES
     ('11222333000181', '2025-12-31', 1, 10, 2, 1, 40, 40.0, 20, 40.0, 60, 40.0, '2025-04-30'),
     ('11222333000181', '2025-12-31', 2, 11, 2, 1, 44, 40.0, 20, 40.0, 64, 40.0, '2025-04-30'),
-    ('11222333000181', '2015-01-01', 1, 5, 1, 0, 30, 42.857143, NULL, NULL, 30, 30.0, NULL);
+    ('11222333000181', '2015-01-01', 1, 5, 1, 0, 30, 42.857143, NULL, NULL, 30, 30.0, NULL),
+    -- #1292: a 2010 FRE files a shareholder count above INT; stored and served as filed.
+    ('11222333000181', '2010-01-01', 3, 0, 203934060011, 0, 0, 0.0, 0, 0.0, 0, 0.0, '2010-03-31');
 
 DO $$
 DECLARE
@@ -88,7 +91,11 @@ BEGIN
 
     -- free_float: newest version per date, newest first, NULL stays NULL.
     SELECT count(*) INTO n FROM api.free_float('SHRA3');
-    IF n <> 2 THEN RAISE EXCEPTION 'free_float: expected 2 rows, got %', n; END IF;
+    IF n <> 3 THEN RAISE EXCEPTION 'free_float: expected 3 rows, got %', n; END IF;
+    SELECT * INTO r FROM api.free_float('SHRA3') WHERE reference_date = '2010-01-01';
+    IF r.holders_corporate IS DISTINCT FROM 203934060011 THEN
+        RAISE EXCEPTION 'free_float: the 2010 count above INT was not served as filed: %', r;
+    END IF;
     SELECT * INTO r FROM api.free_float('SHRA3') LIMIT 1;
     IF r.reference_date <> '2025-12-31' OR r.version <> 2 OR r.float_total <> 64
        OR r.holders_individual <> 11 OR r.float_total_pct <> 40.0 OR r.source <> 'cvm_fre' THEN

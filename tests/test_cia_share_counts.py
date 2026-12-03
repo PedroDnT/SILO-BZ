@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from pathlib import Path
 
 import pytest
@@ -150,3 +151,74 @@ def test_schema_and_migration_carry_the_same_named_constraints():
     for name in ("uq_cia_share_count", "uq_cia_fre_capital", "uq_cia_fre_free_float"):
         assert f"CONSTRAINT {name} UNIQUE NULLS NOT DISTINCT" in schema
         assert f"CONSTRAINT {name} UNIQUE NULLS NOT DISTINCT" in mig
+
+
+# #1292: real lines of fre_cia_aberta_distribuicao_capital_2010.csv (read
+# offline 2026-12-03). Quantidade_Acionistas_PJ is above INT (2,147,483,647);
+# it is stored as filed, so the column is BIGINT (migration 93).
+_FRE_FLOAT_2010_ABOVE_INT = (
+    "CNPJ_Companhia;Data_Referencia;Versao;ID_Documento;Nome_Companhia;Quantidade_Acionistas_PF;"
+    "Quantidade_Acionistas_PJ;Quantidade_Acionistas_Investidores_Institucionais;"
+    "Quantidade_Acoes_Ordinarias_Circulacao;Percentual_Acoes_Ordinarias_Circulacao;"
+    "Quantidade_Acoes_Preferenciais_Circulacao;Percentual_Acoes_Preferenciais_Circulacao;"
+    "Quantidade_Total_Acoes_Circulacao;Percentual_Total_Acoes_Circulacao;Data_Ultima_Assembleia\n"
+    "60.444.437/0001-46;2010-01-01;3;5017;LIGHT SERVICOS DE ELETRICIDADE S.A.;0;203934060011;0;0;"
+    "0.000000;0;0.000000;0;0.000000;2010-03-31\n"
+    "61.084.984/0001-20;2010-01-01;2;9441;BRASMOTOR SA;60890075;2797304441;5838664;986060042;"
+    "100.000000;1878384068;100.000000;2864444110;100.000000;2010-04-27\n"
+)
+
+_INT_MAX = 2_147_483_647
+_MIGRATION_93 = ROOT / "src/store/migrations/93_cia_fre_free_float_bigint.sql"
+
+
+def test_fre_free_float_keeps_a_count_above_int_as_filed(monkeypatch):
+    cap_ = _capture(monkeypatch)
+    n = ingest_cia.ingest_cia_fre_free_float(object(), _rows(_FRE_FLOAT_2010_ABOVE_INT))
+    assert n == 2, "a count above INT is a filed value: never dropped"
+    by_cnpj = {r["cnpj_cia"]: r for r in cap_["records"]}
+    assert by_cnpj["60444437000146"]["n_acionistas_pj"] == 203934060011
+    assert by_cnpj["61084984000120"]["n_acionistas_pj"] == 2797304441
+    assert all(r["n_acionistas_pj"] > _INT_MAX for r in by_cnpj.values()), "never clamped"
+    assert by_cnpj["61084984000120"]["n_acionistas_pf"] == 60890075
+
+
+def _column_type(sql: str, table: str, column: str) -> str:
+    block = sql[sql.index(f"CREATE TABLE IF NOT EXISTS {table} ("):]
+    block = block[: block.index(");")]
+    m = re.search(rf"^\s*{column}\s+(\w+)", block, re.M)
+    assert m, f"{table}.{column} not declared"
+    return m.group(1).upper()
+
+
+def test_schema_declares_n_acionistas_pj_bigint_and_the_others_int():
+    schema = (ROOT / "src/store/schema.sql").read_text(encoding="utf-8")
+    assert _column_type(schema, "cia_fre_free_float", "n_acionistas_pj") == "BIGINT"
+    assert _column_type(schema, "cia_fre_free_float", "n_acionistas_pf") == "INT"
+    assert _column_type(schema, "cia_fre_free_float", "n_acionistas_inst") == "INT"
+
+
+def test_migration_93_widens_only_n_acionistas_pj_and_is_guarded():
+    assert [p.name for p in (ROOT / "src/store/migrations").glob("93_*.sql")] == [_MIGRATION_93.name]
+    body = "\n".join(line for line in _MIGRATION_93.read_text(encoding="utf-8").splitlines()
+                     if not line.lstrip().startswith("--"))
+    alters = re.findall(r"ALTER\s+COLUMN\s+(\w+)\s+TYPE\s+(\w+)\s*;", body, re.I)
+    assert alters == [("n_acionistas_pj", "bigint")], alters
+    for clause in ("table_name   = 'cia_fre_free_float'", "column_name  = 'n_acionistas_pj'",
+                   "data_type    = 'integer'"):
+        assert clause in body, clause
+    assert body.index("IF EXISTS") < body.index("ALTER TABLE")
+    for word in ("USING", "UPDATE", "DELETE", "INSERT", "DROP"):
+        assert not re.search(rf"\b{word}\b", body, re.I), word
+    # The historical migration is untouched.
+    mig87 = (ROOT / "src/store/migrations/87_cia_share_counts.sql").read_text(encoding="utf-8")
+    assert _column_type(mig87, "cia_fre_free_float", "n_acionistas_pj") == "INT"
+
+
+def test_api_free_float_serves_holders_corporate_as_bigint():
+    sql = (ROOT / "src/store/analytical/41_api_share_counts.sql").read_text(encoding="utf-8")
+    start = sql.index("CREATE OR REPLACE FUNCTION api.free_float(")
+    fn = sql[start: sql.index("$fn$;", start)]
+    assert re.search(r"holders_corporate\s+BIGINT,", fn)
+    assert "g.n_acionistas_pj::bigint" in fn and "n_acionistas_pj::int" not in fn
+    assert sql.index("DROP FUNCTION IF EXISTS api.free_float(TEXT, DATE, DATE);") < start

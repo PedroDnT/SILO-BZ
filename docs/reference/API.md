@@ -372,6 +372,9 @@ through time, as filed with CVM. v2: `/v2/statements?kind=shares&id=PETR4` and
   `unit_basis` names the evidence (`fre_match`, `fre_match;eps_agrees`). Both are
   NULL on `cvm_fre` rows and do not change with `p_from` / `p_to`. The counts are
   never rescaled.
+- `free_float.holders_corporate` is BIGINT (v95, #1292; migration 93). Some 2010
+  FRE rows file a legal-entity shareholder count above the INT ceiling; it is
+  served as filed, never clamped.
 
 ### Debt issues of a listed company (catalog v88)
 
