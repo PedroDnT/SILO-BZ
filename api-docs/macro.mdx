@@ -1,6 +1,6 @@
 ---
 title: "Macro series and PTAX"
-description: "BACEN's policy rate, CDI, IGP-M, INPC, poupança, the SGS dollar and euro, monthly GDP and the PTAX exchange rates — as published, with the unit on every row."
+description: "BACEN's policy rate, CDI, IGP-M, INPC, poupança, the SGS dollar and euro, monthly GDP, fiscal series, the IC-Br commodity index and the PTAX exchange rates — as published, with the unit on every row."
 icon: "landmark"
 ---
 
@@ -45,9 +45,17 @@ arithmetic.
 | `DLSP_PIB` | 4513 | `pct_gdp` | monthly | consolidated public sector net debt, % of GDP |
 | `NFSP_PRIMARIO_12M` | 5793 | `pct_gdp` | monthly | public sector borrowing requirement, primary, 12 months, % of GDP |
 | `NFSP_NOMINAL_12M` | 5727 | `pct_gdp` | monthly | the same, nominal result (interest included) |
+| `ICBR` | 27574 | `index_level` | monthly | Índice de Commodities - Brasil (IC-Br), total |
+| `ICBR_AGRO` | 27575 | `index_level` | monthly | IC-Br, agriculture |
+| `ICBR_METAL` | 27576 | `index_level` | monthly | IC-Br, metals |
+| `ICBR_ENERGIA` | 27577 | `index_level` | monthly | IC-Br, energy |
+
+The IC-Br series are BACEN's monthly commodity price indices in reais: each value
+is the published index level (`index_level`), not a change, and is never rebased.
+Month M is dated the 1st of M and published early in the following month.
 
 An IPCA label or code is refused with a pointer to `inflation`; anything else
-unknown raises `22023` listing the thirteen. Default window: 12 months for the daily
+unknown raises `22023` listing the seventeen. Default window: 12 months for the daily
 series, 120 for the monthly ones.
 
 ### Four series that are easy to misread

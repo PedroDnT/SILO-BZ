@@ -253,7 +253,7 @@ async def test_once_the_host_answers_the_days_missed_are_fetched_and_stored(monk
         BacenHostUnresolved("SGS SELIC_META (432): failed after 4 attempts: Name or service not known"),
         records,
         [],  # the lagged fiscal set, fetched in its own call
-        [],  # the held research set, fetched last in its own call
+        [],  # the commodity set, fetched last in its own call
     ])
     ing = _ingestor(last_ok=last_ok, fetch=fetch)
     stored: List[Dict[str, Any]] = []
@@ -317,18 +317,19 @@ def test_the_fiscal_set_is_served_and_the_lookback_outlasts_the_delay():
 
 
 @pytest.mark.asyncio
-async def test_a_failed_research_series_does_not_stop_the_served_ones(monkeypatch):
+async def test_a_failed_commodity_series_does_not_stop_the_others(monkeypatch):
     """#1031: BCB answered ICBR_ENERGIA (27577) with its HTML page and the whole
-    SGS source raised before the fiscal group ran. A failure in the held
-    research group lands every served row and ends the audit row `error`
-    with the failure named; a served-group failure still raises."""
-    from src.pipeline.bacen_pipeline import RESEARCH_SGS_SERIES
+    SGS source raised before the fiscal group ran. A failure in the commodity
+    group (IC-Br, its own last call) lands every other row and ends the audit
+    row `error` with the failure named; a failure in the first two groups still
+    raises."""
+    from src.pipeline.bacen_pipeline import COMMODITY_SERIES
 
     monkeypatch.delenv("BACEN_SGS_CATCHUP_MAX_DAYS", raising=False)
     month = _ago(70).replace(day=1).isoformat()
 
     async def fetch(codes, start, end):
-        if codes is RESEARCH_SGS_SERIES:
+        if codes is COMMODITY_SERIES:
             raise BacenFetchError("SGS ICBR_ENERGIA (27577): response is not JSON: <html>")
         if codes is FISCAL_SERIES:
             return [{"date": month, "DBGG_PIB": 82.87}]
@@ -346,15 +347,19 @@ async def test_a_failed_research_series_does_not_stop_the_served_ones(monkeypatc
     assert isinstance(out, Outcome)
     assert (out.rows, out.status) == (2, "error")
     assert "ICBR_ENERGIA" in out.error and "BacenFetchError" in out.error
+    # The isolation holds only while no IC-Br label rides an earlier, fatal call.
+    earlier = [c.kwargs["codes"] for c in ing._client.get_sgs_series.await_args_list
+               if c.kwargs["codes"] is not COMMODITY_SERIES]
+    assert len(earlier) == 2 and not any(set(codes) & set(COMMODITY_SERIES) for codes in earlier)
 
 
 @pytest.mark.asyncio
-async def test_a_failed_served_group_still_raises_and_skips_research(monkeypatch):
-    from src.pipeline.bacen_pipeline import RESEARCH_SGS_SERIES
+async def test_a_failed_first_group_still_raises_and_skips_the_commodity_set(monkeypatch):
+    from src.pipeline.bacen_pipeline import COMMODITY_SERIES
 
     async def fetch(codes, start, end):
-        if codes is RESEARCH_SGS_SERIES:
-            raise AssertionError("research must not be fetched after a served failure")
+        if codes is COMMODITY_SERIES:
+            raise AssertionError("the commodity set must not be fetched after an earlier failure")
         raise BacenFetchError("SGS CDI (12): HTTP 500")
 
     ing = _ingestor(last_ok=_ago(1), fetch=AsyncMock(side_effect=fetch))
