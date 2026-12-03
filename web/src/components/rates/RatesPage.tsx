@@ -52,7 +52,7 @@ function Curves() {
   // Anonymous visitors get 10 rows a page and 10 requests a minute: 3 pages
   // each reach the short end only. Signed in, 2 pages of 100 hold the curve.
   const win = useDailyWindow();
-  const pages = win.signedIn ? 2 : 3;
+  const pages = win.full ? 2 : 3;
   const pre = useApi(`/curves${qs({ kind: "snapshot", curve: "PRE" })}`, pages);
   const dpl = useApi(`/curves${qs({ kind: "snapshot", curve: "DPL" })}`, pages);
 
@@ -62,7 +62,7 @@ function Curves() {
   return (
     <>
       <Section title="The curve today" path="Curves" aside={date ? `Session ${date}. % a year, 252-day basis.` : undefined}>
-        {!win.signedIn && <ShortEndNotice />}
+        {!win.full && <ShortEndNotice />}
         <DataState state={pre} empty="No curve for the last session.">
           {() => <CurveChart curves={[nominal, real].filter((c) => c.points.length > 0)} unit="%" />}
         </DataState>
@@ -106,7 +106,7 @@ function CurveHistory() {
           {() => <TimeChart series={hist} valueFormat={(v) => `${num(v)}%`} />}
         </DataState>
         <p className="mt-2 font-mono text-[11px] text-ink-3">
-          {win.signedIn ? "Last 24 months." : "About 2 months. Sign in for 24 months."} The gap between the lines is roughly the inflation the market expects.
+          {win.label}. The gap between the lines is roughly the inflation the market expects.
         </p>
       </Section>
   );
@@ -164,7 +164,7 @@ function Fx() {
   const s = useMemo(() => [{ name: "USD/BRL", points: rows.map((r) => ({ time: String(r.reference_date), value: Number(r.sell_rate) })) }], [rows]);
   const last = rows[rows.length - 1];
   return (
-    <Section title="PTAX dollar, sell rate" path="FX" aside={win.signedIn ? "Last 24 months" : "About 2 months. Sign in for 24 months."}>
+    <Section title="PTAX dollar, sell rate" path="FX" aside={win.label}>
       {last && (
         <div className="mb-6 grid max-w-md grid-cols-2 gap-px">
           <Figure label="Sell" value={num(last.sell_rate, 4)} sub={String(last.reference_date)} />

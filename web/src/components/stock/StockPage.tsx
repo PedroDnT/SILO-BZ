@@ -74,7 +74,7 @@ export function StockPage({ params }: { params: Promise<{ ticker: string }> }) {
           <Section
             title="Price, split-adjusted"
             path="Prices"
-            aside={win.signedIn ? "24 months" : "About 2 months. Sign in for 24 months."}
+            aside={win.label}
           >
             <DataState state={history} empty="No sessions in this window.">
               {() => <TimeChart series={series} area valueFormat={(v) => num(v)} />}

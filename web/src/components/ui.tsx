@@ -2,6 +2,7 @@
 import type { ReactNode } from "react";
 import type { ApiState } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
+import { VIA_SERVER } from "@/lib/config";
 import type { Meta } from "@/lib/api";
 
 /** A page section: a hairline, a small path label, then the title. */
@@ -72,7 +73,7 @@ export function DataState<T>({
         {e.code === "rate_limited"
           ? `Too many requests this minute. Try again in ${e.retryAfter ?? 60} seconds.`
           : e.message}
-        {e.code === "rate_limited" && !session && (
+        {e.code === "rate_limited" && !session && !VIA_SERVER && (
           <>
             {" "}
             <button className="font-semibold underline" onClick={signIn}>
@@ -99,7 +100,7 @@ export function TierNote() {
   return (
     <p className="mt-2 font-mono text-[11px] text-ink-3">
       More rows exist than this view loads.
-      {!session ? (
+      {!session && !VIA_SERVER ? (
         <>
           {" "}
           <button className="font-semibold text-ink underline" onClick={signIn}>

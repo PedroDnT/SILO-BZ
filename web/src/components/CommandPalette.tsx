@@ -2,6 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchRows, qs } from "@/lib/api";
+import { VIA_SERVER } from "@/lib/config";
 import { useAuth } from "@/lib/auth";
 import { hrefFor, labelFor, type SearchHit } from "@/lib/entities";
 
@@ -54,7 +55,7 @@ function Palette({ close }: { close: () => void }) {
     if (term.length < 2 || searchCache.has(termKey)) return;
     const ctrl = new AbortController();
     const t = setTimeout(() => {
-      fetchRows<SearchHit>(`/search${qs({ q: term })}`, session?.access_token ?? null, { signal: ctrl.signal })
+      fetchRows<SearchHit>(`/search${qs({ q: term })}`, VIA_SERVER ? null : (session?.access_token ?? null), { signal: ctrl.signal })
         .then((r) => {
           searchCache.set(termKey, r.rows);
           setTick((n) => n + 1);

@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/auth";
+import { VIA_SERVER } from "@/lib/config";
 import { CommandPalette, useCommandPalette } from "./CommandPalette";
 
 const NAV = [
@@ -42,6 +43,7 @@ export function SiteHeader() {
           <kbd className="hidden bg-paper px-1.5 py-0.5 text-[10px] sm:inline">⌘K</kbd>
         </button>
         {ready &&
+          !VIA_SERVER &&
           (session ? (
             <button type="button" onClick={signOut} className="font-mono text-xs text-ink-3 underline underline-offset-4 hover:text-ink">
               Sign out

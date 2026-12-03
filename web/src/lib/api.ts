@@ -1,6 +1,8 @@
-// API v2 client. The browser calls the API itself, with the visitor's own
-// token when signed in, so every visitor has their own rate-limit bucket and
-// tier. A server-side proxy would put all visitors in one anonymous bucket.
+// API v2 client. Two modes (see config.ts):
+// - server mode: the browser calls this site's /api/v2 route, which holds the
+//   integration key, so every visitor gets the Pro tier;
+// - direct mode: the browser calls the API itself, with the visitor's own
+//   token when signed in, so each visitor has their own tier and bucket.
 //
 // Rows pass through as the API returns them: nothing is filled, null stays
 // null. A refused call surfaces its error text verbatim.

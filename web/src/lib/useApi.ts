@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { ApiError, fetchRows, type Result, type Row } from "./api";
 import { useAuth } from "./auth";
+import { VIA_SERVER } from "./config";
 
 export interface ApiState<T> {
   data: Result<T> | null;
@@ -16,7 +17,8 @@ const cache = new Map<string, Result<Row>>();
 /** Fetch one API v2 path. Pass null to skip. Waits until auth is known. */
 export function useApi<T = Row>(path: string | null, maxPages = 1): ApiState<T> {
   const { session, ready } = useAuth();
-  const token = session?.access_token ?? null;
+  // Server mode: the site's route holds the key, so no visitor token is sent.
+  const token = VIA_SERVER ? null : (session?.access_token ?? null);
   const key = path ? `${token ? "u" : "a"}|${maxPages}|${path}` : null;
   const [done, setDone] = useState<{ key: string; error: ApiError | Error | null } | null>(null);
 
@@ -46,19 +48,23 @@ export const NO_ROWS: Row[] = [];
 
 /**
  * How far back a daily series can go for this visitor, and how many pages to
- * follow. Anonymous: 50 rows a call, oldest first, so start ~65 days back to
- * reach today. Signed in: 24 months, 100 rows a page. Pro sees more, but the
- * page asks for 24 months either way to keep the request count low.
+ * follow. Server mode (Pro key): 5 years, 1,000 rows a page. Signed in: 24
+ * months, 100 rows a page. Anonymous: 50 rows a call, oldest first, so start
+ * ~65 days back to reach today.
  */
-export function useDailyWindow(): { from: string; pages: number; signedIn: boolean } {
+export function useDailyWindow(): { from: string; pages: number; full: boolean; label: string } {
   const { session } = useAuth();
   const d = new Date();
+  if (VIA_SERVER) {
+    d.setFullYear(d.getFullYear() - 5);
+    return { from: d.toISOString().slice(0, 10), pages: 2, full: true, label: "Last 5 years" };
+  }
   if (session) {
     d.setMonth(d.getMonth() - 24);
-    return { from: d.toISOString().slice(0, 10), pages: 6, signedIn: true };
+    return { from: d.toISOString().slice(0, 10), pages: 6, full: true, label: "Last 24 months" };
   }
   d.setDate(d.getDate() - 65);
-  return { from: d.toISOString().slice(0, 10), pages: 5, signedIn: false };
+  return { from: d.toISOString().slice(0, 10), pages: 5, full: false, label: "About 2 months. Sign in for 24 months." };
 }
 
 export function daysAgo(n: number): string {
