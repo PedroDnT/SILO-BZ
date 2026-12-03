@@ -6,8 +6,9 @@ import { NO_ROWS, useApi, useDailyWindow } from "@/lib/useApi";
 import { DataState, Figure, Figures, Section, Source } from "@/components/ui";
 import { PageHead, Tabs } from "@/components/ui-tabs";
 import { TimeChart } from "@/components/TimeChart";
+import { RiskTab } from "./RiskTab";
 
-type Tab = "overview" | "statements" | "dividends" | "shares";
+type Tab = "overview" | "risk" | "statements" | "dividends" | "shares";
 
 export function StockPage({ params }: { params: Promise<{ ticker: string }> }) {
   const { ticker: raw } = use(params);
@@ -63,6 +64,7 @@ export function StockPage({ params }: { params: Promise<{ ticker: string }> }) {
         onChange={setTab}
         tabs={[
           { value: "overview", label: "Overview" },
+          { value: "risk", label: "Risk" },
           { value: "statements", label: "Income statement" },
           { value: "dividends", label: "Dividends" },
           { value: "shares", label: "Share count" },
@@ -87,6 +89,7 @@ export function StockPage({ params }: { params: Promise<{ ticker: string }> }) {
           </Section>
         </>
       )}
+      {tab === "risk" && <RiskTab ticker={ticker} />}
       {tab === "statements" && <IncomeTab ticker={ticker} />}
       {tab === "dividends" && <DividendsTab ticker={ticker} />}
       {tab === "shares" && <SharesTab ticker={ticker} />}

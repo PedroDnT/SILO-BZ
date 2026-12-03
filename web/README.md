@@ -9,7 +9,7 @@ The new SILO dashboard: a Next.js app that reads only API v2
 | Path | What it shows | API v2 calls |
 | --- | --- | --- |
 | `/` | Ibovespa, Selic target, IPCA 12 months, PTAX dollar, data freshness, example links | `prices?kind=index`, `macro?kind=series`, `macro?kind=inflation`, `macro?kind=fx`, `coverage?kind=freshness` |
-| `/stock/[ticker]` | Latest quote, split-adjusted price chart, headline figures; tabs for the quarterly income statement, cash dividends and share count | `prices?kind=latest`, `prices?kind=history`, `statements?kind=headline`, `statements?kind=income`, `events?kind=dividends`, `statements?kind=shares` |
+| `/stock/[ticker]` | Latest quote, split-adjusted price chart, headline figures; tabs for the risk split, the quarterly income statement, cash dividends and share count | `prices?kind=latest`, `prices?kind=history`, `statements?kind=headline`, `statements?kind=income`, `events?kind=dividends`, `statements?kind=shares`, `prices?kind=risk` |
 | `/fund/[cnpj]` | Profile, quota or net-asset chart, quota return, monthly filings; listed holdings for FI; tranches and aging for FIDC | `funds?kind=profile`, `funds?kind=nav`, `funds?kind=holdings`, `fidc?kind=tranches`, `fidc?kind=aging` |
 | `/rates` | PRE and DI x IPCA curves today and at one tenor over time, IPCA, PTAX dollar, Focus medians | `curves?kind=snapshot`, `curves?kind=history`, `macro?kind=inflation`, `macro?kind=fx`, `macro?kind=expectations` |
 
