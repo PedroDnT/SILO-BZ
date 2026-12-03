@@ -82,3 +82,76 @@ def test_migration_and_schema_define_the_table():
                  (root / "schema.sql").read_text()):
         assert "CREATE TABLE IF NOT EXISTS cvm_fi_month_end_hist" in text
         assert "CONSTRAINT uq_fi_month_end_hist UNIQUE (cnpj, competencia)" in text
+
+
+def test_non_finite_or_negative_values_drop_the_row():
+    rows = _rows(
+        "00.000.432/0001-00;2012-06-28;110.00;11.0;110.00;0;0;12",
+        "00.000.432/0001-00;2012-06-29;110.00;NaN;110.00;0;0;12",      # quota NaN
+        "00.017.024/0001-53;2012-06-28;50.00;5.0;50.00;0;0;3",
+        "00.017.024/0001-53;2012-06-29;50.00;inf;50.00;0;0;3",         # quota infinite
+        "00.000.746/0001-03;2012-06-28;50.00;2.0;50.00;0;0;3",
+        "00.000.746/0001-03;2012-06-29;50.00;2.1;-50.00;0;0;3",        # negative net assets
+    )
+    recs, dropped = reduce_fi_month_end(rows, 2012, 6)
+    assert dropped == 3
+    by = {r["cnpj"]: r for r in recs}
+    # The earlier valid report stays the month-end; the bad one never replaces it.
+    assert {k: by[k]["dt_comptc_last"] for k in by} == {
+        "00000432000100": date(2012, 6, 28), "00017024000153": date(2012, 6, 28),
+        "00000746000103": date(2012, 6, 28)}
+    assert by["00000746000103"]["vl_patrim_liq"] == Decimal("50.00")
+
+
+def test_the_year_gate_needs_all_twelve_month_end_months():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location(
+        "gate", Path(__file__).resolve().parents[1] / "scripts/backfill_fi_year_gate.py")
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    cov = {"counts": {"inf_diario_month_end": 11}, "yearly_status": None, "diario_rows": None}
+    skip, msg = gate.decide(2012, "inf_diario_month_end", repair_gaps=False, months="",
+                            force=False, coverage=cov)
+    assert not skip and "incomplete" in msg
+    cov["counts"]["inf_diario_month_end"] = 12
+    skip, _ = gate.decide(2012, "inf_diario_month_end", repair_gaps=False, months="",
+                          force=False, coverage=cov)
+    assert skip
+
+
+def test_a_year_tries_all_twelve_months_and_raises_after_them():
+    import asyncio
+    from src.pipeline.cvm_pipeline import CVMIngestor, CVMSliceError
+
+    ingestor = CVMIngestor.__new__(CVMIngestor)
+    ingestor._supabase = object()
+    audited, fetched = [], []
+
+    async def fake_fetch(entity, doc_type, year, month):
+        fetched.append(month)
+        if month == 3:
+            raise RuntimeError("boom")
+        return _rows(f"00.000.432/0001-00;{year}-{month:02d}-10;1;1.5;10;0;0;1")
+
+    async def fake_store(fn, conn, raw, year, month):
+        return len(raw)
+
+    async def fake_audited(entity, doc_type, year, month, work):
+        audited.append((entity, doc_type, year, month))
+        try:
+            n, _fetched = await work()
+            return n
+        except Exception as exc:
+            from src.pipeline.cvm_pipeline import SliceFailure
+            raise CVMSliceError([SliceFailure(entity, doc_type, year, month, str(exc))]) from exc
+
+    ingestor._fetch_all_pages = fake_fetch
+    ingestor._store = fake_store
+    ingestor._audited = fake_audited
+    with pytest.raises(CVMSliceError) as err:
+        asyncio.run(ingestor.ingest_fi_month_end_hist(2012))
+    assert fetched == list(range(1, 13))
+    assert [a[3] for a in audited] == list(range(1, 13))
+    assert {a[:3] for a in audited} == {("fi", "inf_diario_month_end", 2012)}
+    assert [f.month for f in err.value.failures] == [3]

@@ -50,6 +50,9 @@ MONTHLY_DOC_TYPES = (
     "lamina",
 )
 
+# Doc types loaded only for closed past years: every month must be ok.
+FULL_YEAR_DOC_TYPES = ("inf_diario_month_end",)
+
 _OK_MONTHS_SQL = """
     SELECT COUNT(DISTINCT period_month)
     FROM cvm_ingest_log
@@ -139,7 +142,10 @@ def decide(
         n = counts.get(requested_doc)
         if n is None:
             return False, f"RUN: {year} {requested_doc} (no coverage rule — not skipping)"
-        if n >= 11:
+        # A historical load holds all twelve months; the daily tables allow one
+        # month still unpublished. inf_diario_month_end covers 2005-2018 only.
+        need = 12 if requested_doc in FULL_YEAR_DOC_TYPES else 11
+        if n >= need:
             return True, f"SKIP: {year} {requested_doc} complete ({n} ok months)"
         yearly_status = coverage.get("yearly_status")
         if year <= 2022 and yearly_status in ("ok", "skipped"):

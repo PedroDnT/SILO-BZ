@@ -10,6 +10,7 @@ field maps — the only difference is in how the fetcher constructs the URL.
 from __future__ import annotations
 
 import logging
+import math
 import re
 from datetime import date as _date
 from typing import Any, Dict, List, Optional, Tuple
@@ -806,6 +807,17 @@ def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str
     )
 
 
+_ME_NUMERIC = ("vl_quota", "vl_patrim_liq", "vl_total", "nr_cotst", "captc_dia", "resg_dia")
+_ME_NON_NEGATIVE = ("vl_patrim_liq", "vl_total", "nr_cotst")
+
+
+def _finite(v: Any) -> bool:
+    try:
+        return math.isfinite(float(v))
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
 def reduce_fi_month_end(
     raw_rows: List[Dict[str, Any]], year: int, month: int,
 ) -> Tuple[List[Dict[str, Any]], int]:
@@ -814,8 +826,9 @@ def reduce_fi_month_end(
     Keeps, per CNPJ, the report with the latest DT_COMPTC as filed (quota, net
     assets, total, holders) and sums the month's inflows and redemptions over
     the reports that carry them (NULL when none does). A row is dropped and
-    counted when its CNPJ is not 14 digits, its date does not parse, or its date
-    falls outside (year, month). A report whose quota is missing or not above
+    counted when its CNPJ is not 14 digits, its date does not parse, its date
+    falls outside (year, month), a number is not finite, or its net assets,
+    total or holders are negative. A report whose quota is missing or not above
     zero is not a price (an empty vehicle) and is left out before the reduction,
     as the fund performance method does (fundlib.read_inf_diario_csv), so it
     cannot hide an earlier valid month-end quota. Nothing is filled.
@@ -833,6 +846,13 @@ def reduce_fi_month_end(
         cnpj, day = typed.get("cnpj"), typed.get("dt_comptc")
         raw_cnpj = row.get("CNPJ_FUNDO_CLASSE") or row.get("CNPJ_FUNDO")
         if not cnpj or not validate_cnpj(raw_cnpj) or day is None or (day.year, day.month) != (year, month):
+            dropped += 1
+            continue
+        # A value that does not parse to a finite number (NaN, Infinity) or a
+        # negative net asset, total or holder count fails validation: the
+        # row is dropped and counted, never stored as the month-end.
+        if any(typed.get(c) is not None and not _finite(typed.get(c)) for c in _ME_NUMERIC) or any(
+                typed.get(c) is not None and typed.get(c) < 0 for c in _ME_NON_NEGATIVE):
             dropped += 1
             continue
         quota = typed.get("vl_quota")
