@@ -10,29 +10,38 @@
 
 BEGIN;
 
--- FRE rows the extractor read. zqi1 is the newest document; zqi0 is an older
+-- FRE debenture rows. zqi1 is the newest document; zqi0 is an older
 -- one of the same company and must be ignored (else p1 would be ambiguous).
 INSERT INTO public.cvm_fre_outro_valor_mobiliario
-    (cnpj_cia, data_refer, versao, id_documento, row_hash, identificacao, data_vencimento)
-VALUES
-    ('99900000000011','2026-01-01',1,'zqi1','r1', 'p1',  '2030-01-15'),
-    ('99900000000011','2026-01-01',1,'zqi1','r2', 'p2',  '2031-01-15'),
-    ('99900000000011','2026-01-01',1,'zqi1','r3', 'p3',  '2032-01-15'),
-    ('99900000000011','2026-01-01',1,'zqi1','r4a','p4a', '2033-01-15'),
-    ('99900000000011','2026-01-01',1,'zqi1','r4b','p4b', '2033-01-15'),
-    ('99900000000011','2026-01-01',1,'zqi1','r5', 'p5',  '2034-01-15'),
-    ('99900000000011','2026-01-01',1,'zqi1','r6', 'p6',  '2035-01-15'),
-    ('99900000000011','2026-01-01',1,'zqi1','r7', 'p7',  '2036-01-15'),
-    ('99900000000011','2026-01-01',1,'zqi1','r8', 'p8',  '2037-01-15'),
-    ('99900000000011','2026-01-01',1,'zqi1','r9', 'p9',  '2038-01-15'),
-    ('99900000000011','2026-01-01',1,'zqi1','r10','p10', '2039-01-15'),
-    ('99900000000011','2026-01-01',1,'zqi1','r11','p11', '2040-01-15'),
-    ('99900000000011','2025-01-01',1,'zqi0','r0', 'old', '2030-01-15');
+    (cnpj_cia, data_refer, versao, id_documento, row_hash, identificacao, data_vencimento, valor_mobiliario)
+SELECT v.cnpj_cia, v.data_refer::date, v.versao, v.id_documento, v.row_hash, v.identificacao,
+       v.data_vencimento::date, COALESCE(v.vm, 'Debêntures')
+  FROM (VALUES
+    ('99900000000011','2026-01-01',1,'zqi1','r1', 'p1',  '2030-01-15', NULL),
+    ('99900000000011','2026-01-01',1,'zqi1','r2', 'p2',  '2031-01-15', NULL),
+    ('99900000000011','2026-01-01',1,'zqi1','r3', 'p3',  '2032-01-15', NULL),
+    ('99900000000011','2026-01-01',1,'zqi1','r4a','p4a', '2033-01-15', NULL),
+    ('99900000000011','2026-01-01',1,'zqi1','r4b','p4b', '2033-01-15', NULL),
+    ('99900000000011','2026-01-01',1,'zqi1','r5', 'p5',  '2034-01-15', NULL),
+    ('99900000000011','2026-01-01',1,'zqi1','r6', 'p6',  '2035-01-15', NULL),
+    ('99900000000011','2026-01-01',1,'zqi1','r7', 'p7',  '2036-01-15', NULL),
+    ('99900000000011','2026-01-01',1,'zqi1','r8', 'p8',  '2037-01-15', NULL),
+    ('99900000000011','2026-01-01',1,'zqi1','r9', 'p9',  '2038-01-15', NULL),
+    ('99900000000011','2026-01-01',1,'zqi1','r10','p10', '2039-01-15', NULL),
+    ('99900000000011','2026-01-01',1,'zqi1','r11','p11', '2040-01-15', NULL),
+    ('99900000000011','2025-01-01',1,'zqi0','r0', 'old', '2030-01-15', NULL),
+    ('99900000000011','2026-01-01',1,'zqi1','r12','p12', '2041-01-15', NULL),
+    -- not read by the extractor: a second debenture at p12's maturity, and a
+    -- commercial note at p1's maturity (not a debenture, so no ambiguity)
+    ('99900000000011','2026-01-01',1,'zqi1','u12','p12b','2041-01-15', NULL),
+    ('99900000000011','2026-01-01',1,'zqi1','u1', 'np',  '2030-01-15', 'Notas Comerciais')
+) v(cnpj_cia, data_refer, versao, id_documento, row_hash, identificacao, data_vencimento, vm);
 
 INSERT INTO public.cvm_fre_debt_terms_run
     (cnpj_cia, data_refer, versao, id_documento, row_hash, prompt_version, model_id, proposed, accepted)
 SELECT cnpj_cia, data_refer, versao, id_documento, row_hash, '2', 'test', 1, 1
-  FROM public.cvm_fre_outro_valor_mobiliario WHERE cnpj_cia = '99900000000011';
+  FROM public.cvm_fre_outro_valor_mobiliario
+ WHERE cnpj_cia = '99900000000011' AND row_hash NOT IN ('u12', 'u1');
 -- An older prompt version of r2 that read IPCA: the newest version (2) decides.
 INSERT INTO public.cvm_fre_debt_terms_run
     (cnpj_cia, data_refer, versao, id_documento, row_hash, prompt_version, model_id, proposed, accepted)
@@ -58,6 +67,7 @@ FROM (VALUES
     ('2026-01-01','zqi1','r10','2','indexador',0,'1',  'IPCA',true),   -- conflict only
     ('2026-01-01','zqi1','r10','2','indexador',5,'1',  'PRE', true),
     ('2026-01-01','zqi1','r11','2','indexador',0,'1',  'DI',  false),
+    ('2026-01-01','zqi1','r12','2','indexador',0,'1',  'DI',  false),
     ('2025-01-01','zqi0','r0', '2','indexador',0,'1',  'IPCA',false)
 ) v(dr, doc, h, pv, cls, s, serie, idx, conflict);
 
@@ -79,7 +89,9 @@ INSERT INTO zq_cda VALUES
     (2, '2039-01-15', '99800000000001', 'S', 'IAP'),   -- model: conflict only
     (2, '2039-01-15', '99800000000001', 'S', 'IAP'),   -- same fund, second row
     (1, '2040-01-15', '99800000000001', 'S', 'DI1'),   -- only in the partial month
-    (1, '2045-01-15', '99800000000003', 'S', 'DI1');
+    (2, '2041-01-15', '99800000000001', 'S', 'DI1'),   -- FRE: an unread second row
+    (1, '2045-01-15', '99800000000003', 'S', 'DI1'),
+    (40, '2030-01-15', '99800000000001', 'S', 'IAP');  -- older than the 27-month window
 -- filler: 30 rows a month for months 2..14 back, for the completeness rule
 INSERT INTO zq_cda
 SELECT m, '2045-01-15', lpad((99800000000100 + k)::text, 14, '0'), 'S', 'DI1'
@@ -105,8 +117,8 @@ DECLARE
     n    int;
 BEGIN
     SELECT count(*) INTO n FROM vw_fre_debt_terms_cda_indexer WHERE cnpj_cia = '99900000000011';
-    IF n <> 11 THEN
-        RAISE EXCEPTION 'cda indexer: expected 11 FRE pairs (older document ignored), got %', n;
+    IF n <> 12 THEN
+        RAISE EXCEPTION 'cda indexer: expected 12 FRE pairs (older document ignored), got %', n;
     END IF;
 
     FOR want IN SELECT * FROM (VALUES
@@ -121,7 +133,8 @@ BEGIN
         ('2037-01-15'::date, false, 'DI',   NULL,    NULL,  2, 2),  -- one row names none
         ('2038-01-15'::date, false, 'IPCA', NULL,    NULL,  1, 1),  -- IPC is not mapped
         ('2039-01-15'::date, false, NULL,   'IPCA',  NULL,  2, 1),  -- conflict spans only
-        ('2040-01-15'::date, false, 'DI',   NULL,    NULL,  0, 0)   -- not held in M
+        ('2040-01-15'::date, false, 'DI',   NULL,    NULL,  0, 0),  -- not held in M
+        ('2041-01-15'::date, true,  'DI',   NULL,    NULL,  1, 1)   -- unread second debenture
     ) w(venc, amb, model, cda, agrees, nrows, nfunds)
     LOOP
         SELECT * INTO got FROM vw_fre_debt_terms_cda_indexer
@@ -160,12 +173,22 @@ BEGIN
         RAISE EXCEPTION 'cda indexer: month setting not applied, got % % %',
             got.cda_month, got.cda_indexer, got.agrees_with_model;
     END IF;
+    -- A month set older than the 27-month window is still read.
+    PERFORM set_config('silo.fre_cda_indexer_month',
+        (date_trunc('month', current_date) - INTERVAL '40 months')::date::text, true);
+    SELECT * INTO got FROM vw_fre_debt_terms_cda_indexer
+     WHERE cnpj_cia = '99900000000011' AND data_vencimento = '2030-01-15';
+    IF got.cda_rows IS DISTINCT FROM 1::bigint OR got.cda_indexer IS DISTINCT FROM 'IPCA'
+       OR got.agrees_with_model IS NOT FALSE THEN
+        RAISE EXCEPTION 'cda indexer: an old month set was not read, got % % %',
+            got.cda_rows, got.cda_indexer, got.agrees_with_model;
+    END IF;
     PERFORM set_config('silo.fre_cda_indexer_month', '', true);
 
     IF has_table_privilege('anon', 'vw_fre_debt_terms_cda_indexer', 'SELECT') THEN
         RAISE EXCEPTION 'cda indexer: anon can read the internal view';
     END IF;
-    RAISE NOTICE 'vw_fre_debt_terms_cda_indexer: 11 pairs, month rule and setting pass';
+    RAISE NOTICE 'vw_fre_debt_terms_cda_indexer: 12 pairs, month rule and setting pass';
 END
 $$;
 

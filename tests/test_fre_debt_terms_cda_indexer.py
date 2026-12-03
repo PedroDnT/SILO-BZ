@@ -46,6 +46,8 @@ def test_reads_base_tables_only():
 def test_one_cda_month_through_the_issuer_index():
     assert "d.cpf_cnpj_emissor IN (i.cnpj_fmt, i.cnpj_cia)" in BODY
     assert "INTERVAL '27 months'" in BODY
+    # a month that is set is read even outside the window (Codex, #1294)
+    assert "AND d.period <= COALESCE(s.period, 'infinity'::date)" in BODY
     assert "current_setting('silo.fre_cda_indexer_month', true)" in BODY
     assert "0.9 * (" in BODY
     assert "JOIN cda_month m ON c.period = m.period" in BODY
@@ -62,6 +64,8 @@ def test_only_a_unanimous_mapped_code_sets_the_indexer():
 
 def test_ambiguity_on_either_side_is_null():
     assert "(p.fre_source_rows > 1 OR p.fre_series > 1)" in BODY
+    # every debenture row of the document counts, read by the extractor or not (Codex, #1294)
+    assert "o.valor_mobiliario ILIKE 'deb%'" in BODY
     assert "CASE WHEN NOT j.fre_ambiguous THEN j.cda_unanimous_indexer END" in BODY
     assert "CASE WHEN cardinality(p.model_indexers) = 1 THEN p.model_indexers[1] END" in BODY
     assert "AND NOT e.conflict" in BODY

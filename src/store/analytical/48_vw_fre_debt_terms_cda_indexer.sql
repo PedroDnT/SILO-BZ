@@ -22,8 +22,9 @@
 --     before it (the /holdings rule, counted on rows of this slice). The
 --     newest months fill in late: on 2026-12-02, 2026-09 and 2026-10 held
 --     589 and 472 rows against 4,190 for 2026-08.
---   Only the last 27 months of the FRE issuers' rows are read, through
---   idx_fi_cda_deb_emissor (CDA files the issuer CNPJ with punctuation).
+--   Only the month set, or else the last 27 months, of the FRE issuers' rows
+--   is read, through idx_fi_cda_deb_emissor (CDA files the issuer CNPJ with
+--   punctuation).
 --
 -- FRE SIDE. The rows the extractor read (cvm_fre_debt_terms_run): per source
 -- row its newest prompt_version, and per company its newest FRE document read.
@@ -32,8 +33,9 @@
 -- only, leave it NULL.
 --
 -- RULES (null stays null, nothing is guessed):
---   * fre_ambiguous: more than one source row, or more than one series label,
---     at the same maturity. Then cda_indexer is NULL.
+--   * fre_ambiguous: more than one debenture source row of the document
+--     (read by the extractor or not), or more than one series label, at the
+--     same maturity. Then cda_indexer is NULL.
 --   * cda_indexer: set only when EVERY CDA row of the pair in the month files
 --     the same code and that code maps to the model's vocabulary
 --     (DI1 -> DI, IAP -> IPCA, PRE -> PRE, IGM -> IGP-M; each checked against
@@ -80,7 +82,15 @@ fre_rows AS (
 ),
 fre_pair AS (
     SELECT fr.cnpj_cia, fr.data_vencimento,
-           count(*)                                        AS fre_source_rows,
+           -- every debenture row of the document at this maturity, read or not:
+           -- a row the extractor skipped (short text) is still a second series
+           (SELECT count(*)
+              FROM public.cvm_fre_outro_valor_mobiliario o
+              JOIN fre_doc d
+                ON d.cnpj_cia = o.cnpj_cia AND d.data_refer = o.data_refer AND d.versao = o.versao
+             WHERE o.cnpj_cia = fr.cnpj_cia
+               AND o.data_vencimento = fr.data_vencimento
+               AND o.valor_mobiliario ILIKE 'deb%')        AS fre_source_rows,
            (SELECT count(DISTINCT e.serie)
               FROM public.cvm_fre_debt_terms_extracted e
               JOIN fre_rows x
@@ -105,20 +115,25 @@ issuers AS (
            substr(p.cnpj_cia, 13, 2)                       AS cnpj_fmt
       FROM fre_pair p
 ),
+month_setting AS (
+    SELECT date_trunc('month', NULLIF(current_setting('silo.fre_cda_indexer_month', true), '')::date)::date AS period
+),
 cda_recent AS MATERIALIZED (
-    -- the FRE issuers' holdings over the last 27 months, by index
+    -- the FRE issuers' holdings, by index: the month set, else the last 27 months
     SELECT i.cnpj_cia, d.period, d.cnpj, d.dt_venc, d.cd_indexador_posfx
       FROM issuers i
+      CROSS JOIN month_setting s
       JOIN public.cvm_fi_cda_debentures d
         ON d.cpf_cnpj_emissor IN (i.cnpj_fmt, i.cnpj_cia)
-       AND d.period >= (date_trunc('month', current_date) - INTERVAL '27 months')::date
+       AND d.period >= COALESCE(s.period, (date_trunc('month', current_date) - INTERVAL '27 months')::date)
+       AND d.period <= COALESCE(s.period, 'infinity'::date)
 ),
 month_rows AS (
     SELECT c.period, count(*) AS n_rows FROM cda_recent c GROUP BY c.period
 ),
 cda_month AS (
     SELECT COALESCE(
-               date_trunc('month', NULLIF(current_setting('silo.fre_cda_indexer_month', true), '')::date)::date,
+               (SELECT s.period FROM month_setting s),
                (SELECT max(m.period)
                   FROM month_rows m
                  WHERE m.n_rows >= 0.9 * (
