@@ -32,8 +32,13 @@ def test_runs_in_one_transaction_with_a_timeout():
 
 def test_never_reads_the_rate_fields():
     # The CDA rates are each fund's own purchase or mark rate (#1281).
-    for col in ("pr_indexador_posfx", "pr_cupom_posfx", "pr_taxa_prefx", "titulo_posfx"):
+    for col in ("pr_indexador_posfx", "pr_cupom_posfx", "pr_taxa_prefx"):
         assert col not in BODY
+
+
+def test_non_floating_flag_only_blanks_the_indexer():
+    # titulo_posfx = 'N' blanks the code; it never marks a row fixed-rate (#1294 review).
+    assert "CASE WHEN d.titulo_posfx = 'N' THEN NULL ELSE d.cd_indexador_posfx END" in BODY
 
 
 def test_reads_base_tables_only():

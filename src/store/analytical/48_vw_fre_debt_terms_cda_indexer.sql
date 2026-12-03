@@ -10,9 +10,9 @@
 -- INDEXER ONLY, NEVER THE RATE. The CDA rate fields hold each fund's own
 -- purchase or mark rate, not the issue coupon (#1281: rows of one fund for
 -- one debenture differ in rate in 207 of 207 pairs), so this view never reads
--- them. A row with titulo_posfx = 'N' files no indexer code and is NOT read
--- as fixed-rate: #1281 found funds that put a floating spread in the fixed-
--- rate field.
+-- them. A row with titulo_posfx = 'N' names no indexer (its code is read as
+-- NULL) and is NOT read as fixed-rate: #1281 found funds that put a floating
+-- spread in the fixed-rate field.
 --
 -- THE CDA MONTH. One month, never every month:
 --   * the setting silo.fre_cda_indexer_month (any day of the month), when set:
@@ -120,7 +120,9 @@ month_setting AS (
 ),
 cda_recent AS MATERIALIZED (
     -- the FRE issuers' holdings, by index: the month set, else the last 27 months
-    SELECT i.cnpj_cia, d.period, d.cnpj, d.dt_venc, d.cd_indexador_posfx
+    SELECT i.cnpj_cia, d.period, d.cnpj, d.dt_venc,
+           -- a row flagged non-floating names no indexer, even if a code is filed
+           CASE WHEN d.titulo_posfx = 'N' THEN NULL ELSE d.cd_indexador_posfx END AS cd_indexador_posfx
       FROM issuers i
       CROSS JOIN month_setting s
       JOIN public.cvm_fi_cda_debentures d
