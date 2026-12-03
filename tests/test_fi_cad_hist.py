@@ -290,3 +290,19 @@ def test_a_repeated_header_refuses_the_file(second):
     fetcher.separator = ";"
     with pytest.raises(ValueError, match="repeats"):
         fetcher._parse_csv(text, quote_none=True)
+
+
+def test_a_row_short_only_in_an_empty_header_column_is_ragged():
+    # The header ends with an empty column name. A line that stops before that
+    # field is truncated, so it must carry the ragged marker.
+    from src.fetchers.cvm_fetcher import RAGGED_ROW, CVMFetcher
+    text = (
+        "CNPJ_FUNDO;DT_REG;CLASSE;\n"
+        "00.000.432/0001-00;2005-03-31;Multimercado;\n"
+        "00.000.432/0001-00;2005-03-31;Multimercado\n"
+    )
+    fetcher = CVMFetcher.__new__(CVMFetcher)
+    fetcher.separator = ";"
+    rows = fetcher._parse_csv(text, quote_none=True)
+    assert RAGGED_ROW not in rows[0]
+    assert rows[1][RAGGED_ROW] is True
