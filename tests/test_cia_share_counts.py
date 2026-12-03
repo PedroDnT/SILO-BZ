@@ -208,6 +208,12 @@ def test_migration_93_widens_only_n_acionistas_pj_and_is_guarded():
                    "data_type    = 'integer'"):
         assert clause in body, clause
     assert body.index("IF EXISTS") < body.index("ALTER TABLE")
+    # Codex P1 on #1300: the daily run applies migrations before analytics, so
+    # the column widens only once api.free_float returns BIGINT (or is absent).
+    for clause in ("p.proname = 'free_float'", "a.arg_name = 'holders_corporate'",
+                   "a.arg_type <> 'bigint'::regtype"):
+        assert clause in body, clause
+    assert body.index("'bigint'::regtype") < body.index("ALTER TABLE")
     for word in ("USING", "UPDATE", "DELETE", "INSERT", "DROP"):
         assert not re.search(rf"\b{word}\b", body, re.I), word
     # The historical migration is untouched.

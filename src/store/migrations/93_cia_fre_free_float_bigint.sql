@@ -20,15 +20,25 @@
 -- any CIA backfill.
 --
 -- READER — api.free_float (41_api_share_counts.sql) returns this column as
--- holders_corporate. Its RETURNS TABLE moves to BIGINT in the same change; a
--- plpgsql RETURN QUERY with a BIGINT column under an INT declaration errors on
--- every call, so re-apply the analytical layer right after this migration.
+-- holders_corporate. A plpgsql RETURN QUERY with a BIGINT column under an INT
+-- declaration errors on every call, and the daily run applies migrations
+-- BEFORE the analytical layer, so widening first would break the endpoint
+-- until the analytical apply. So the widening WAITS: it runs only when
+-- api.free_float is absent (a fresh database) or already declares
+-- holders_corporate BIGINT. The v95 function selects n_acionistas_pj::bigint,
+-- so it works on the INT column too. Order on a live database:
+--   1. schema apply: this migration sees the INT-returning function, skips
+--      (NOTICE) and changes nothing;
+--   2. analytical apply: api.free_float now returns BIGINT;
+--   3. the next schema apply (the next daily run, or a backfill's
+--      apply-schema job): this migration widens the column.
+-- The endpoint never sees a mismatch. Re-run the 2010 slice after step 3.
 --
 -- Guarded: a replay finds the column already BIGINT and does nothing.
 
 DO $$
 BEGIN
-    IF EXISTS (
+    IF NOT EXISTS (
         SELECT 1
         FROM information_schema.columns
         WHERE table_schema = 'public'
@@ -36,6 +46,22 @@ BEGIN
           AND column_name  = 'n_acionistas_pj'
           AND data_type    = 'integer'
     ) THEN
-        ALTER TABLE public.cia_fre_free_float ALTER COLUMN n_acionistas_pj TYPE bigint;
+        RETURN;  -- already widened (or no table): nothing to do
     END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+        CROSS JOIN LATERAL unnest(p.proargnames, p.proallargtypes) AS a(arg_name, arg_type)
+        WHERE n.nspname = 'api'
+          AND p.proname = 'free_float'
+          AND a.arg_name = 'holders_corporate'
+          AND a.arg_type <> 'bigint'::regtype
+    ) THEN
+        RAISE NOTICE 'migration 93: api.free_float still returns holders_corporate as INT; apply the analytical layer, then re-apply the schema to widen cia_fre_free_float.n_acionistas_pj';
+        RETURN;
+    END IF;
+
+    ALTER TABLE public.cia_fre_free_float ALTER COLUMN n_acionistas_pj TYPE bigint;
 END $$;
