@@ -907,6 +907,12 @@ jobs:
       - name: fre_debt_terms_ticker behaves (executed, not just compiled)
         run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/fre_debt_terms_ticker_behaviour.sql
 
+      # vw_fre_debt_terms_cda_indexer (48, #1289) on a synthetic issuer: agree,
+      # disagree, fill, ambiguity on either side, the 'N' flag, an unmapped
+      # code, the completeness rule and the month setting. Rolled back.
+      - name: fre_debt_terms_cda_indexer behaves (executed, not just compiled)
+        run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/fre_debt_terms_cda_indexer_behaviour.sql
+
       - name: identical index replay preserves indexes; required widening still applies
         run: |
           python3 scripts/guard_noop_ddl.py tests/sql/guard_index_replay_behaviour.sql > /tmp/guard-index-test.sql
