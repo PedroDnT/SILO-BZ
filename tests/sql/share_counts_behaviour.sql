@@ -154,6 +154,10 @@ INSERT INTO cia_account
     (cd_cvm, cnpj_cia, doc_type, grupo, escopo, dt_refer, ordem_exerc, dt_ini_exerc,
      cd_conta, vl_conta, versao)
 VALUES
+    -- 2025-03-31: only a NEWER version (2) of the accounts than the served
+    -- count (1); its EPS would veto, but a different version never judges.
+    ('99902', '11444777000161', 'itr', 'DRE', 'con', '2025-03-31', 'ÚLTIMO', '2025-01-01', '3.11', 2000000, 2),
+    ('99902', '11444777000161', 'itr', 'DRE', 'con', '2025-03-31', 'ÚLTIMO', '2025-01-01', '3.99.01.01', 2000, 2),
     ('99902', '11444777000161', 'itr', 'DRE', 'con', '2025-06-30', 'ÚLTIMO', '2025-01-01', '3.11', 2000000, 1),
     ('99902', '11444777000161', 'itr', 'DRE', 'con', '2025-06-30', 'ÚLTIMO', '2025-01-01', '3.99.01.01', 2.00, 1),
     ('99902', '11444777000161', 'itr', 'DRE', 'ind', '2025-06-30', 'ÚLTIMO', '2025-01-01', '3.11', 2000000, 1),

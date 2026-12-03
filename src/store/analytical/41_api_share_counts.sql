@@ -36,8 +36,8 @@
 --                 Capital Integralizado total of the same calendar year,
 --   * 'thousands' when it is 0.0005 to 0.002 times that total,
 --   * and only when the filed EPS does not contradict it: net income (3.11)
---     / basic EPS (first non-zero of 3.99.01.01, 3.99.01, 3.99; same filing,
---     consolidated first) must then fit the same unit (0.33 to 3, or 0.00033
+--     / basic EPS (first non-zero of 3.99.01.01, 3.99.01, 3.99; same filing
+--     and version as the served count, consolidated first) must then fit the same unit (0.33 to 3, or 0.00033
 --     to 0.003). EPS only vetoes: an EPS that fits the other unit, or
 --     neither, makes the row NULL. It never sets or flips a unit, because some
 --     issuers file the EPS per thousand shares too.
@@ -185,16 +185,20 @@ BEGIN
         WHERE c.cnpj_cia = (SELECT ref.cnpj FROM ref)
     ),
     eps AS (
-        SELECT DISTINCT ON (e.cd_cvm, e.doc_type, e.dt_refer, e.escopo, e.dt_ini_exerc, e.versao) e.*
+        -- One EPS line per statement column: the same key net income joins on.
+        SELECT DISTINCT ON (e.cd_cvm, e.doc_type, e.dt_refer, e.escopo, e.grupo,
+                            e.dt_ini_exerc, e.coluna_df, e.versao) e.*
         FROM acc e
         WHERE e.cd_conta LIKE '3.99%'
-        ORDER BY e.cd_cvm, e.doc_type, e.dt_refer, e.escopo, e.dt_ini_exerc, e.versao,
+        ORDER BY e.cd_cvm, e.doc_type, e.dt_refer, e.escopo, e.grupo,
+                 e.dt_ini_exerc, e.coluna_df, e.versao,
                  CASE e.cd_conta WHEN '3.99.01.01' THEN 1 WHEN '3.99.01' THEN 2 ELSE 3 END
     ),
     implied AS (
-        -- Net income / EPS: the share count the EPS implies, one per filing.
-        SELECT DISTINCT ON (n.doc_type, n.dt_refer)
-               n.doc_type, n.dt_refer, n.vl_conta / e.vl_conta AS shares
+        -- Net income / EPS: the share count the EPS implies, one per filing
+        -- version (judged joins it to the served count's own version).
+        SELECT DISTINCT ON (n.doc_type, n.dt_refer, n.versao)
+               n.doc_type, n.dt_refer, n.versao, n.vl_conta / e.vl_conta AS shares
         FROM acc n
         JOIN eps e
           ON e.cd_cvm = n.cd_cvm
@@ -205,7 +209,7 @@ BEGIN
          AND e.versao = n.versao
         WHERE n.cd_conta = '3.11'
           AND sign(n.vl_conta) = sign(e.vl_conta)
-        ORDER BY n.doc_type, n.dt_refer, n.versao DESC,
+        ORDER BY n.doc_type, n.dt_refer, n.versao,
                  CASE n.escopo WHEN 'con' THEN 1 ELSE 2 END, n.dt_ini_exerc,
                  n.cd_cvm
     ),
@@ -223,6 +227,7 @@ BEGIN
         LEFT JOIN fre_year fy ON fy.yr = date_part('year', q.dt_refer)
         LEFT JOIN implied i
           ON 'cvm_' || i.doc_type = q.src AND i.dt_refer = q.dt_refer
+         AND i.versao IS NOT DISTINCT FROM q.versao
     ),
     unit AS (
         SELECT j.dt_refer, j.src,
