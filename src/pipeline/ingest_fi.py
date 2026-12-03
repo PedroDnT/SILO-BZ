@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import re
 from datetime import date as _date
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from src.parsers.mapping import apply_map, assert_map_matches, derive_is_active, row_hash
 from src.parsers.field_maps import fi_diario as _diario
@@ -804,3 +804,66 @@ def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str
         transform=_as_published,
         upsert=_store,
     )
+
+
+def reduce_fi_month_end(
+    raw_rows: List[Dict[str, Any]], year: int, month: int,
+) -> Tuple[List[Dict[str, Any]], int]:
+    """Reduce one month of FI daily reports to one row per fund (#1286 step 3).
+
+    Keeps, per CNPJ, the report with the latest DT_COMPTC as filed (quota, net
+    assets, total, holders) and sums the month's inflows and redemptions over
+    the reports that carry them (NULL when none does). A row is dropped and
+    counted when its CNPJ is not 14 digits, its date does not parse, or its date
+    falls outside (year, month). A report whose quota is missing or not above
+    zero is not a price (an empty vehicle) and is left out before the reduction,
+    as the fund performance method does (fundlib.read_inf_diario_csv), so it
+    cannot hide an earlier valid month-end quota. Nothing is filled.
+
+    Returns:
+        (records, dropped)
+    """
+    assert_map_matches(raw_rows, _diario.FIELD_MAP, dataset="fi/inf_diario_month_end",
+                       required=("cnpj", "dt_comptc", "vl_quota"))
+    first = _date(year, month, 1)
+    by_cnpj: Dict[str, Dict[str, Any]] = {}
+    dropped = 0
+    for row in raw_rows:
+        typed, _ = apply_map(row, _diario.FIELD_MAP)
+        cnpj, day = typed.get("cnpj"), typed.get("dt_comptc")
+        raw_cnpj = row.get("CNPJ_FUNDO_CLASSE") or row.get("CNPJ_FUNDO")
+        if not cnpj or not validate_cnpj(raw_cnpj) or day is None or (day.year, day.month) != (year, month):
+            dropped += 1
+            continue
+        quota = typed.get("vl_quota")
+        if quota is None or quota <= 0:
+            continue
+        acc = by_cnpj.get(cnpj)
+        if acc is None:
+            acc = by_cnpj[cnpj] = {
+                "cnpj": cnpj, "competencia": first, "dt_comptc_last": None,
+                "vl_quota": None, "vl_patrim_liq": None, "vl_total": None, "nr_cotst": None,
+                "captc_mes": None, "resg_mes": None, "n_reports": 0,
+            }
+        acc["n_reports"] += 1
+        for src, dst in (("captc_dia", "captc_mes"), ("resg_dia", "resg_mes")):
+            v = typed.get(src)
+            if v is not None:
+                acc[dst] = v if acc[dst] is None else acc[dst] + v
+        if acc["dt_comptc_last"] is None or day >= acc["dt_comptc_last"]:
+            acc["dt_comptc_last"] = day
+            for col in ("vl_quota", "vl_patrim_liq", "vl_total", "nr_cotst"):
+                acc[col] = typed.get(col)
+    return list(by_cnpj.values()), dropped
+
+
+def ingest_fi_month_end_hist(conn: Any, raw_rows: List[Dict[str, Any]], year: int, month: int) -> int:
+    """Upsert one month of pre-2019 FI month-end rows into cvm_fi_month_end_hist."""
+    records, dropped = reduce_fi_month_end(raw_rows, year, month)
+    if dropped:
+        logger.warning("fi/inf_diario_month_end %d-%02d: dropped %d of %d rows",
+                       year, month, dropped, len(raw_rows))
+    if not records:
+        return 0
+    return upsert_rows(conn, "cvm_fi_month_end_hist", records,
+                       conflict_columns="cnpj,competencia")

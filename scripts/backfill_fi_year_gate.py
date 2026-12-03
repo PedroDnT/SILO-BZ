@@ -40,6 +40,7 @@ from src.store import pg_client  # noqa: E402
 # (about 10 MB; years before 2021 are skipped inside the ingest).
 MONTHLY_DOC_TYPES = (
     "inf_diario",
+    "inf_diario_month_end",
     "perfil_mensal",
     "balancete",
     "cda",
