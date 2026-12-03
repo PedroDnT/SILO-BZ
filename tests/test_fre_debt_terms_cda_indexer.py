@@ -80,3 +80,9 @@ def test_behaviour_file_runs_in_ci():
     assert (ROOT / "tests" / "sql" / "fre_debt_terms_cda_indexer_behaviour.sql").exists()
     wf = (ROOT / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8")
     assert "tests/sql/fre_debt_terms_cda_indexer_behaviour.sql" in wf
+
+
+def test_default_month_has_a_full_baseline():
+    # 27-month window minus a 12-month baseline: a candidate is never older than 15 months.
+    assert "INTERVAL '27 months'" in BODY
+    assert "INTERVAL '15 months'" in BODY

@@ -138,7 +138,10 @@ cda_month AS (
                (SELECT s.period FROM month_setting s),
                (SELECT max(m.period)
                   FROM month_rows m
-                 WHERE m.n_rows >= 0.9 * (
+                 -- only a month whose whole 12-month baseline lies inside the
+                 -- 27-month read window (#1294 review)
+                 WHERE m.period >= (date_trunc('month', current_date) - INTERVAL '15 months')::date
+                   AND m.n_rows >= 0.9 * (
                        SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY p.n_rows)
                          FROM month_rows p
                         WHERE p.period < m.period
