@@ -34,6 +34,7 @@ INSERT INTO fund_perf_member (run_id, cnpj, strategy_id, entry_month, last_month
     ('00000000-0000-0000-0000-00000000000b', '11222333000181', 'S1', '2015-01-01', '2026-09-01', 'Ações'),
     ('00000000-0000-0000-0000-00000000000b', '44555666000177', 'S1', '2016-01-01', '2026-09-01', 'Ações'),
     ('00000000-0000-0000-0000-00000000000b', '99888777000166', 'S2', '2018-01-01', '2026-09-01', 'Multimercado'),
+    ('00000000-0000-0000-0000-00000000000b', '77666555000144', 'S1', '2015-01-01', '2024-03-01', 'Ações'),
     ('00000000-0000-0000-0000-00000000000a', '11222333000181', 'OLD', '2015-01-01', '2026-08-01', 'Ações'),
     ('00000000-0000-0000-0000-00000000000c', '11222333000181', 'LIVE', '2015-01-01', '2026-10-01', 'Ações');
 
@@ -45,9 +46,13 @@ INSERT INTO fund_perf_trailing (run_id, strategy_id, horizon_y, category, benchm
     ('00000000-0000-0000-0000-00000000000c', 'LIVE', 1, 'Ações', 'IBOV', 8, 8, 0, 1, 1);
 
 -- Alpha for S1 only: S2 must come back with NULL alpha columns.
+-- S1 also carries an MM4 row tagged Multimercado: it must never attach to
+-- S1's Ações rows (no duplicate horizon, no alpha from another category).
 INSERT INTO fund_perf_alpha (run_id, strategy_id, model, category, n_months, alpha_m, alpha_ann, t_alpha_nw, p_alpha, r2, bh_skilled, betas) VALUES
     ('00000000-0000-0000-0000-00000000000b', 'S1', 'C4+IML', 'Ações', 120, 0.001, 0.012, 2.5, 0.012, 0.9, TRUE,
-     '{"MKT": 0.95, "SMB": 0.1, "HML": 0.0, "WML": 0.05, "IML": -0.02}');
+     '{"MKT": 0.95, "SMB": 0.1, "HML": 0.0, "WML": 0.05, "IML": -0.02}'),
+    ('00000000-0000-0000-0000-00000000000b', 'S1', 'MM4', 'Multimercado', 60, 0.01, 0.12, 9, 0, 0.5, TRUE,
+     '{"MKT": 0.1}');
 
 INSERT INTO fund_perf_scorecard (run_id, category, horizon_y, benchmark_kind, fee_basis, start_month, end_month, n_start, pct_underperform, survivorship) VALUES
     ('00000000-0000-0000-0000-00000000000b', 'Ações', 1, 'category', 'net', '2025-09-01', '2026-09-01', 300, 0.7, 0.95),
@@ -86,6 +91,11 @@ BEGIN
     IF r.ret_ann IS DISTINCT FROM 0.11 OR r.alpha_model IS NOT NULL OR r.bh_skilled IS NOT NULL THEN
         RAISE EXCEPTION 'fund_performance: missing alpha not NULL: %', r;
     END IF;
+
+    -- A clone that stopped reporting before the run's end: no rows, even
+    -- though its strategy is alive through another class.
+    SELECT count(*) INTO n FROM api.fund_performance('77666555000144');
+    IF n IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'fund_performance: a dead clone borrowed live numbers'; END IF;
 
     -- A class outside the run: no rows.
     SELECT count(*) INTO n FROM api.fund_performance('12345678000195');

@@ -25,8 +25,9 @@
 --
 -- RANKS ARE PRECOMPUTED. rank (1 = best ret_ann) and n_ranked are the job's,
 -- inside the category, for strategies with every month of the window. A
--- strategy with a missing month has no row for that horizon; a strategy not
--- alive at the run's end month has no rows at all. The API ranks nothing.
+-- strategy with a missing month has no row for that horizon; a class that did
+-- not report in the run's end month has no rows at all, even when a clone
+-- still reports. The API ranks nothing.
 --
 -- ALPHA. One factor model per category: C4+IML (NEFIN market, size, value,
 -- momentum, illiquidity, over the NEFIN risk-free rate) for Ações; MM4 (market,
@@ -114,12 +115,15 @@ BEGIN
                a.model, a.n_months, a.alpha_ann, a.t_alpha_nw, a.p_alpha,
                a.r2, a.bh_skilled, a.betas
         FROM run
+        -- The class itself must report in the run's last month: a clone that
+        -- stopped never borrows a live sibling's numbers.
         JOIN public.fund_perf_member m
-          ON m.run_id = run.run_id AND m.cnpj = v_cnpj
+          ON m.run_id = run.run_id AND m.cnpj = v_cnpj AND m.last_month = run.end_month
         JOIN public.fund_perf_trailing t
           ON t.run_id = run.run_id AND t.strategy_id = m.strategy_id
+        -- Alpha only from the model of the category the row is ranked in.
         LEFT JOIN public.fund_perf_alpha a
-          ON a.run_id = run.run_id AND a.strategy_id = m.strategy_id
+          ON a.run_id = run.run_id AND a.strategy_id = m.strategy_id AND a.category = t.category
         ORDER BY t.horizon_y
         LIMIT 1001
     )
@@ -136,7 +140,7 @@ GRANT EXECUTE ON FUNCTION api.fund_performance(TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION api.fund_performance(TEXT) TO silo_api;
 
 COMMENT ON FUNCTION api.fund_performance(TEXT) IS
-    'One fund class''s trailing performance from the newest complete run of the monthly fund performance job: one row per horizon (1, 3, 5, 10, 15 years) with a full window, shortest first. ret_ann, bench_ann and excess_ann are compound annual rates as fractions (0.12 = 12%), net of all fees, against the category benchmark (IBOV for Ações, CDI for Multimercado and Renda Fixa, USD for Cambial). rank (1 = best) and n_ranked are precomputed inside the category. Clone classes are grouped into one strategy (strategy_id), so clones return the same numbers. Alpha columns repeat on every row: one factor model per category (C4+IML for Ações, MM4 for Multimercado; NULL for other categories or under 36 months), alpha_ann = 12 x monthly alpha, t_alpha_nw Newey-West, bh_skilled = Benjamini-Hochberg at q = 10% with positive alpha, betas the loadings; raw factor values are not served. A class outside the universe (entry filters, category), not alive at the run''s end, or with no complete run yet returns no rows. run_end_month and method_version say which run. More than 1000 rows RAISES 22023 (never trimmed).';
+    'One fund class''s trailing performance from the newest complete run of the monthly fund performance job: one row per horizon (1, 3, 5, 10, 15 years) with a full window, shortest first. ret_ann, bench_ann and excess_ann are compound annual rates as fractions (0.12 = 12%), net of all fees, against the category benchmark (IBOV for Ações, CDI for Multimercado and Renda Fixa, USD for Cambial). rank (1 = best) and n_ranked are precomputed inside the category. Clone classes are grouped into one strategy (strategy_id), so clones return the same numbers. Alpha columns repeat on every row: one factor model per category (C4+IML for Ações, MM4 for Multimercado; NULL for other categories or under 36 months), alpha_ann = 12 x monthly alpha, t_alpha_nw Newey-West, bh_skilled = Benjamini-Hochberg at q = 10% with positive alpha, betas the loadings; raw factor values are not served. A class outside the universe (entry filters, category), a class that did not report in the run''s last month (even when a clone still does), or no complete run yet returns no rows. Alpha comes only from the model of the category the row is ranked in, else NULL. run_end_month and method_version say which run. More than 1000 rows RAISES 22023 (never trimmed).';
 
 CREATE OR REPLACE FUNCTION api.fund_scorecard(
     p_category TEXT DEFAULT NULL  -- Ações, Multimercado, Renda Fixa CDI, Renda Fixa outros, Cambial; NULL = all
