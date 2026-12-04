@@ -11,7 +11,7 @@ export interface ContractEntry {
   inputSchema: Record<string, unknown>;
 }
 
-export const CONTRACT_VERSION = "95";
+export const CONTRACT_VERSION = "96";
 
 // The MCP tool names: every api.* function and view granted to anon /
 // authenticated in src/store/analytical/NN_*.sql (serve/endpoint_manifest.py).
@@ -51,10 +51,12 @@ export const ENDPOINT_NAMES: string[] = [
   "fund_holdings",
   "fund_investors",
   "fund_nav",
+  "fund_performance",
   "fund_profile",
   "fund_quotas",
   "fund_restatement_diff",
   "fund_restatements",
+  "fund_scorecard",
   "funds",
   "future_curve",
   "future_nth_series",
@@ -3232,6 +3234,26 @@ export const CONTRACT: Record<string, ContractEntry> = {
       "additionalProperties": false
     }
   },
+  "fund_performance": {
+    "kind": "rpc",
+    "path": "/rpc/fund_performance",
+    "description": "One fund class's trailing performance from the newest complete run of the monthly fund performance job: one row per horizon (1, 3, 5, 10, 15 years) with a full window, shortest first. ret_ann, bench_ann and excess_ann are compound annual rates as fractions (0.12 = 12%), net of all fees, against the category benchmark (IBOV for Ações, CDI for Multimercado and Renda Fixa, USD for Cambial). rank (1 = best) and n_ranked are precomputed inside the category. Clone classes are grouped into one strategy (strategy_id), so clones return the same numbers. Alpha columns repeat on every row: one factor model per category (C4+IML for Ações, MM4 for Multimercado; NULL for other categories or under 36 months), alpha_ann = 12 x monthly alpha, t_alpha_nw Newey-West, bh_skilled = Benjamini-Hochberg at q = 10% with positive alpha, betas the loadings; raw factor values are not served. A class outside the universe (entry filters, category), not alive at the run's end, or with no complete run yet returns no rows. run_end_month and method_version say which run. More than 1000 rows RAISES 22023 (never trimmed).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "p_cnpj": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "p_cnpj"
+      ],
+      "additionalProperties": false
+    }
+  },
   "fund_profile": {
     "kind": "rpc",
     "path": "/rpc/fund_profile",
@@ -3340,6 +3362,25 @@ export const CONTRACT: Record<string, ContractEntry> = {
           "default": null
         },
         "p_tipo_fundo": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Defaults to `NULL::text`.",
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "fund_scorecard": {
+    "kind": "rpc",
+    "path": "/rpc/fund_scorecard",
+    "description": "The active-versus-benchmark scorecard from the newest complete run of the monthly fund performance job: one row per category, horizon (1, 3, 5, 10, 15 years), benchmark_kind (category: the category benchmark; declared: the benchmark the fund declares, where SILO holds that series) and fee_basis (net: CVM quota returns; gross_mgmt_fee: the management fee added back). The cohort is every eligible fund alive at start_month, in its category at that month. pct_underperform is the fraction that did not beat the benchmark over (start_month, end_month]; a fund that died counts as not beating it. survivorship and style_consistency are fractions of the cohort and of its survivors. ew_ann, aw_ann (PL-weighted), benchmark_ann and the quartiles q75 / q50 / q25 of the survivors are compound annual returns as fractions (0.12 = 12%). p_category filters one category; accents and case do not matter; NULL returns all. No complete run yet: no rows. More than 1000 rows RAISES 22023 (never trimmed).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "p_category": {
           "type": [
             "string",
             "null"

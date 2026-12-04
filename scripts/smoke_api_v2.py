@@ -98,6 +98,10 @@ CASES: dict[str, Case] = {
     "/funds/debentures": Case({"cnpj": FUND}),
     "/funds/properties": Case({"cnpj": FII}),
     "/funds/investors": Case({"cnpj": PERFIL_FUND}),
+    # Empty until the first complete fund performance run, and for a class
+    # outside the performance universe.
+    "/funds/performance": Case({"cnpj": FUND}, empty_ok=True),
+    "/funds/scorecard": Case({"category": "Ações"}, empty_ok=True),
     "/fidc/portfolio": Case({"cnpj": FIDC}),
     "/fidc/tranches": Case({"cnpj": FIDC}),
     "/fidc/aging": Case({"cnpj": FIDC}),

@@ -1,0 +1,62 @@
+---
+title: "Performance"
+description: "A fund class's trailing returns, category rank and factor alpha, from the newest complete monthly run."
+keywords: ["funds", "performance", "API", "MCP"]
+openapi: "api-docs/v2/specs/funds-performance.json GET /funds/performance"
+---
+
+
+
+## Overview
+
+A fund class's trailing returns, category rank and factor alpha, from the newest complete monthly run.
+
+
+## Coverage
+
+Coverage varies by dataset and date. [Check current dataset coverage](/api-docs/v2/operations/coverage/freshness) before drawing conclusions from missing data.
+
+## Try the API
+
+
+import { OperationQuery } from "/snippets/operation-query.jsx";
+
+<OperationQuery operation={{"body": [], "description": "A fund class's trailing returns, category rank and factor alpha, from the newest complete monthly run.", "group": "Funds and holdings", "kind": "performance", "method": "GET", "parameters": [{"advanced": false, "description": "Fund class CNPJ (14 digits).", "name": "cnpj", "required": true, "schema": {"type": "string"}, "target": "id"}, {"advanced": true, "description": "Rows per page, subject to your tier.", "name": "limit", "required": false, "schema": {"minimum": 1, "type": "integer"}, "target": "limit"}, {"advanced": true, "description": "Cursor from the next page URL.", "name": "cursor", "required": false, "schema": {"type": "string"}, "target": "cursor"}], "path": "/funds/performance", "resource": "funds", "title": "Performance"}} />
+
+[Request and response schema](/api-docs/v2/specs/funds-performance.json)
+
+## Example
+
+```bash
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/funds/performance?cnpj=05943661000174&limit=1' \
+  --header "Authorization: Bearer $SILO_TOKEN"
+```
+
+## Example response
+
+No complete fund performance run existed when this page was built, so the endpoint returned no rows. This excerpt omits pagination links.
+
+```json
+{
+  "data": [],
+  "meta": {
+    "tier": "pro"
+  }
+}
+```
+
+## FAQ
+
+<Accordion title="How do I check for more results?">
+
+When present, follow `next_page_url` to request the next page. See [pagination and errors](/api-docs/v2/responses).
+
+</Accordion>
+
+<Accordion title="Can an agent use this data?">
+
+Yes. Connect an agent through the [MCP server](/api-docs/v2/mcp).
+
+</Accordion>
+
+[Python DataFrames](/api-docs/v2/python)
