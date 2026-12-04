@@ -12,7 +12,7 @@ testing).
 | 2 | [`02_spiva_scorecard`](02_spiva_scorecard.ipynb) | What share of active funds failed to beat its benchmark over 1 to 15 years? Do winners persist? |
 | 3 | [`03_factor_alpha`](03_factor_alpha.ipynb) | After market, size, value, momentum, illiquidity, rate and FX factors, is there alpha, and is it more than luck? |
 
-`fundlib.py` holds the shared code in plain pandas and numpy (the Newey-West
+`fundlib.py` (now `src/fund_performance/fundlib.py`; the file here re-exports it, so the monthly job and the notebooks share one method) holds the shared code in plain pandas and numpy (the Newey-West
 estimator, the SPIVA counts, the Fama-French 2010 bootstrap, the false
 discovery split). `tests/test_fund_performance.py` tests it offline.
 

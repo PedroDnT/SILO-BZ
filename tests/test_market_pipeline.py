@@ -710,12 +710,17 @@ def _daily_fetchers(b3, mkt):
 
     async def vix():
         return (FIX / "cboe_vix_history_sample.csv").read_text()
+
+    async def nefin():
+        return ("year,month,Rm_minus_Rf,SMB,HML,WML,IML,Risk_Free\n"
+                "2026,1,0.01,0.02,0.03,0.04,0.05,0.006\n")
     b3.fetch_price_report.side_effect = not_published
     b3.fetch_taxa_swap.side_effect = not_published
     mkt.fetch_treasury_year.side_effect = treasury
     mkt.fetch_eia_brent.side_effect = eia
     mkt.fetch_ofr_fsi.side_effect = ofr
     mkt.fetch_cboe_vix.side_effect = vix
+    mkt.fetch_nefin_monthly.side_effect = nefin
 
 
 def test_the_daily_run_never_fetches_vix_without_a_licence(monkeypatch):

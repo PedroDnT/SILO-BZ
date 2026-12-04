@@ -46,6 +46,7 @@ TREASURY_URL = (
 CBOE_VIX_URL = "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv"
 EIA_SPOT_URL = "https://api.eia.gov/v2/petroleum/pri/spt/data/"
 EIA_PAGE = 5000
+NEFIN_MONTHLY_URL = "https://nefin.com.br/nefindata/risk-factors/nefin_factors_monthly.csv"
 OFR_FSI_URL = "https://www.financialresearch.gov/financial-stress-index/data/fsi.csv"
 OFR_FSI_REVISIONS_URL = ("https://www.financialresearch.gov/financial-stress-index/files/"
                          "FSI_Revision_History_2023-06-27.xlsx")
@@ -98,6 +99,9 @@ class GlobalMarketFetcher:
 
     async def fetch_ofr_fsi(self) -> str:
         return await self._get(OFR_FSI_URL, label="OFR fsi.csv")
+
+    async def fetch_nefin_monthly(self) -> str:
+        return await self._get(NEFIN_MONTHLY_URL, label="NEFIN monthly factors")
 
     async def fetch_ofr_fsi_revisions(self) -> bytes:
         return await self._get(OFR_FSI_REVISIONS_URL, label="OFR FSI revision history", binary=True)

@@ -50,13 +50,14 @@ on:
           - etf
           - all
       fi_doc_type:
-        description: "FI only: fill one document type, or all. Use balancete to repair the known balance-sheet gap without re-fetching diario/CDA/perfil; cda_acoes / cda_cotas / cda_debentures fill the holdings tables without touching the aggregate cda table."
+        description: "FI only: fill one document type, or all. Use balancete to repair the known balance-sheet gap without re-fetching diario/CDA/perfil; cda_acoes / cda_cotas / cda_debentures fill the holdings tables without touching the aggregate cda table. inf_diario_month_end loads 2005-2018 as month-end rows only (cvm_fi_month_end_hist)."
         type: choice
         default: all
         options:
           - all
           - balancete
           - inf_diario
+          - inf_diario_month_end
           - cda
           - cda_acoes
           - cda_cotas

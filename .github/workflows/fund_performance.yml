@@ -1,0 +1,63 @@
+name: Fund Performance
+
+# Fund performance results (#1286 step 4): the scorecard and factor alpha of
+# src/fund_performance/job.py into the fund_perf_* tables (migration 95). One
+# cvm_ingest_log row (fund_perf/results). The rows are calculated from SILO's
+# own tables; nothing is fetched from outside.
+#
+# Monthly on day 10 at 09:00 UTC-3 (12:00 UTC), after that day's 06:00 UTC
+# daily ingest. The default end month is two months back (CVM late filers).
+# A dispatch can set the end month and the bootstrap size.
+on:
+  schedule:
+    - cron: "0 12 10 * *"
+  workflow_dispatch:
+    inputs:
+      end:
+        description: "Last month, YYYY-MM. Blank: two months before today (Brasília)."
+        required: false
+        default: ""
+      sims:
+        description: "Bootstrap simulations"
+        required: false
+        default: "1000"
+
+# Same writer group as daily_ingest.yml and backfill.yml: one writer at a time.
+concurrency:
+  group: supabase-ingest
+  cancel-in-progress: false
+
+jobs:
+  apply-schema:
+    name: "Apply schema"
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Apply schema + migrations
+        uses: ./.github/actions/apply-schema
+        with:
+          postgres-url: ${{ secrets.POSTGRES_URL }}
+
+  compute:
+    name: "Compute fund performance"
+    needs: [apply-schema]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Compute
+        env:
+          POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
+          END: ${{ inputs.end }}
+          SIMS: ${{ inputs.sims }}
+          TZ: America/Sao_Paulo
+        run: |
+          args=(--sims "${SIMS:-1000}")
+          if [ -n "$END" ]; then args+=(--end "$END"); fi
+          python -m src.fund_performance.job "${args[@]}"

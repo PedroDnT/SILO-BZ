@@ -10,6 +10,7 @@ docs/reference/research/dustin_br_data_sources.md.
     us_treasury        mkt_series              one calendar year
     eia_brent          mkt_series              one date window
     ofr_fsi            mkt_series              one fetch (window-filtered)
+    nefin_factors      mkt_series              one fetch (window-filtered), internal only
     cboe_vix           mkt_series              one fetch (window-filtered), LICENSED ONLY
 
 Cboe's terms of use require its advance approval and a signed licence for
@@ -64,12 +65,13 @@ logger = logging.getLogger(__name__)
 
 LOG_ENTITY = "market"
 SOURCES: Tuple[str, ...] = (
-    "b3_price_report", "b3_reference_rate", "us_treasury", "eia_brent", "ofr_fsi", "cboe_vix",
+    "b3_price_report", "b3_reference_rate", "us_treasury", "eia_brent", "ofr_fsi", "cboe_vix", "nefin_factors",
 )
 # First date each source has anything to give (measured, research doc §3/§6).
 EARLIEST = {
     "b3_price_report": date(2018, 1, 2),
     "b3_reference_rate": date(2008, 1, 2),
+    "nefin_factors": date(2001, 1, 1),
 }
 
 
@@ -325,6 +327,20 @@ class MarketIngestor:
             return n, note
         return await self._slice("ofr_fsi", f"OFR FSI {start}..{end}", start, work)
 
+    async def ingest_nefin_factors(self, start: date, end: date) -> int:
+        """NEFIN's monthly value-weighted factors for the months in [start, end]
+        (#1286 step 2). Internal: mkt_series has no client grant, and the API
+        serves fund alphas and betas, never these series (owner, 2026-12-02).
+        The file holds complete months only, so a month is first stored after
+        NEFIN publishes it; a later change is counted as a revision."""
+        async def work():
+            rows, counts = gm.parse_nefin_monthly_csv(await self._mkt.fetch_nefin_monthly())
+            rows = [r for r in rows if start <= r["observation_date"] <= end]
+            if not rows:
+                raise gm.MarketFormatError(f"NEFIN: no month in {start}..{end}")
+            return self._store_series(rows, counts)
+        return await self._slice("nefin_factors", f"NEFIN factors {start}..{end}", start, work)
+
     # ── orchestration ────────────────────────────────────────────────────
     async def backfill(self, sources: Iterable[str], start: date, end: date) -> Dict[str, int]:
         sources = list(sources)
@@ -357,6 +373,8 @@ class MarketIngestor:
                 n += await self.ingest_eia_brent(lo, end)
             elif source == "ofr_fsi":
                 n += await self.ingest_ofr_fsi(lo, end, revisions=True)
+            elif source == "nefin_factors":
+                n += await self.ingest_nefin_factors(lo, end)
             totals[source] = n
         return totals
 
@@ -380,6 +398,10 @@ class MarketIngestor:
             totals["us_treasury"] += await self.ingest_treasury_year(year)
         totals["eia_brent"] = await self.ingest_eia_brent(today - timedelta(days=45), today)
         totals["ofr_fsi"] = await self.ingest_ofr_fsi(today - timedelta(days=30), today)
+        # NEFIN publishes complete months with a lag of a few months, and may
+        # restate recent ones: re-read the last 13.
+        totals["nefin_factors"] = await self.ingest_nefin_factors(
+            date(today.year - 1, today.month, 1), today)
         if vix_licensed():
             totals["cboe_vix"] = await self.ingest_cboe_vix(today - timedelta(days=30), today)
         else:

@@ -4,8 +4,8 @@ These are decisions the repository already records. Each row links to its
 source. A new decision that is hard to reverse gets its own file in
 [`docs/adr/`](../adr/).
 
-| Decision                                                                                  | Why                                                                                                                      | Source                                                  |
-| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| Decision | Why | Source |
+| --- | --- | --- |
 | A failed fetch raises; nothing is fabricated | Fake data corrupts every downstream metric (`b3_calc_api` was deleted) | [AGENTS.md](../../AGENTS.md), integrity rules |
 | Upsert on a named natural key; migrations are append-only | Every run can be repeated safely | [AGENTS.md](../../AGENTS.md) |
 | No ingest HTTP API, no Docker or Alembic, no fake quote API | Scheduled jobs; Supabase is the only state | [README](../../README.md#what-is-intentionally-not-here) |
@@ -28,3 +28,4 @@ source. A new decision that is hard to reverse gets its own file in
 | Dashboard npm alerts that need a server, dev server or test runner are accepted; patch fixes are taken | The site is static output; Evidence pins kit, vite and svelte | [ADR 0007](../adr/0007-dashboard-npm-alerts-accepted-build-time-risk.md) |
 | One reducer over HTTP: `api.risk_decompose` | Owner asked, 2026-11-26; one fixed method, inputs in the row | [API](../reference/API.md) |
 | Times are shown in UTC-3 | The owner reads Brasília time; storage unchanged | [AGENTS.md](../../AGENTS.md) |
+| A monthly job stores fund performance results by run | Bootstrap and NW fits need Python; a run is read once complete | [#1286](https://github.com/PedroDnT/SILO-BZ/issues/1286) |
