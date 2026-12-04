@@ -21,6 +21,8 @@ import socket
 import sys
 import time
 import zipfile
+
+from src.parsers.streaming import iter_csv_stream, iter_zip_csv_rows, strict_decode
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -582,7 +584,7 @@ class CVMFetcher:
         expected = csv_name_pattern.format(year=year or "", month=month or "")
         with zipfile.ZipFile(io.BytesIO(zip_content)) as zf:
             csv_file = self._select_zip_member(zf.namelist(), expected)
-            return zf.read(csv_file).decode(self.encoding)
+            return strict_decode(zf.read(csv_file), self.encoding)
 
     def _parse_csv(self, csv_content: str, *, quote_none: bool = False) -> List[Dict[str, Any]]:
         # Some CVM CSVs have very long fields (e.g. FI perfil_mensal).
@@ -647,12 +649,29 @@ class CVMFetcher:
         started = time.time()
         content = await self._download(url)
 
+        quote_none = ds.get("quote_none", False)
         if ds["is_zip"]:
-            csv_text = self._extract_csv_from_zip(content, ds["csv_name_pattern"], year, month)
+            expected = ds["csv_name_pattern"].format(year=year or "", month=month or "")
+            with zipfile.ZipFile(io.BytesIO(content)) as zf:
+                csv_file = self._select_zip_member(zf.namelist(), expected)
+            rows = list(
+                iter_zip_csv_rows(
+                    content,
+                    csv_file,
+                    encoding=self.encoding,
+                    separator=self.separator,
+                    quote_none=quote_none,
+                )
+            )
         else:
-            csv_text = content.decode(self.encoding)
-
-        rows = self._parse_csv(csv_text, quote_none=ds.get("quote_none", False))
+            rows = list(
+                iter_csv_stream(
+                    io.BytesIO(content),
+                    encoding=self.encoding,
+                    separator=self.separator,
+                    quote_none=quote_none,
+                )
+            )
         logger.info(f"CVM parse: {entity}/{doc_type} -> {len(rows)} rows in {time.time() - started:.1f}s")
         return rows
 
