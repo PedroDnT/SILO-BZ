@@ -430,3 +430,36 @@ def test_v1_model_error_retains_reserve_and_stops_without_rewriting_old_spend(mo
     assert record["cases"][0]["estimated_usd"] == .1
     assert record["cases"][0]["observed_usage_estimate_usd"] == 0
     assert ledger["entries"][1]["model"] == agent_eval.MODEL
+
+
+def test_published_demo_access_reads_quickstart_mdx():
+    url, key = agent_eval._published_demo_access()
+    assert url.startswith("https://")
+    assert not url.endswith("/rest/v1")
+    assert key.startswith("sb_publishable_")
+
+
+def test_published_demo_access_falls_back_to_agents_mdx(monkeypatch, tmp_path):
+    docs = tmp_path / "api-docs"
+    docs.mkdir()
+    (docs / "quickstart.mdx").write_text("# no exports here\n", encoding="utf-8")
+    (docs / "agents.mdx").write_text(
+        'export SILO_URL="https://example.invalid/rest/v1"\n'
+        'export SILO_ANON_KEY="sb_publishable_fallback"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(agent_eval, "ROOT", tmp_path)
+    assert agent_eval._published_demo_access() == (
+        "https://example.invalid",
+        "sb_publishable_fallback",
+    )
+
+
+def test_published_demo_access_raises_when_absent_from_both(monkeypatch, tmp_path):
+    docs = tmp_path / "api-docs"
+    docs.mkdir()
+    (docs / "quickstart.mdx").write_text("empty\n", encoding="utf-8")
+    (docs / "agents.mdx").write_text("empty\n", encoding="utf-8")
+    monkeypatch.setattr(agent_eval, "ROOT", tmp_path)
+    with pytest.raises(RuntimeError, match="quickstart.mdx and api-docs/agents.mdx"):
+        agent_eval._published_demo_access()

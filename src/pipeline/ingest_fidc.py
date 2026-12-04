@@ -17,11 +17,21 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 from collections import Counter
-from typing import Any, Dict, List
+from datetime import date, datetime, timezone
+from typing import Any, Dict, List, Sequence
 
 from src import cnpj as cnpj_text
-from src.parsers.mapping import _norm, apply_map, assert_map_matches, coerce
+from src.parsers.mapping import (
+    _NULLISH,
+    FieldMapMismatch,
+    _norm,
+    apply_map,
+    assert_map_matches,
+    coerce,
+    row_hash,
+)
 from src.parsers.field_maps import fidc_garantia as _garantia
 from src.parsers.field_maps import fidc_mensal as _mensal
 from src.parsers.field_maps import fidc_tranche as _tranche
@@ -38,6 +48,205 @@ from src.store.pg_client import upsert_rows
 logger = logging.getLogger(__name__)
 
 _validator = DataValidator()
+
+# RCVM 175 subclass identifier headers that are NOT part of cvm_fidc_* natural
+# keys yet. If CVM introduces and populates any of these columns in FIDC monthly
+# tabs, upserting on (cnpj, period[, ...]) would silently collide across
+# subclasses. Fail loudly with SubclassDriftError instead.
+_SUBCLASS_HEADERS = frozenset({"id_subclasse", "cd_subclasse", "cnpj_subclasse"})
+_PIT_TABLE = "cvm_fidc_pit_revision"
+_PIT_CONFLICT = (
+    "source_table",
+    "cnpj",
+    "period",
+    "natural_key_extra",
+    "payload_sha256",
+)
+
+
+class SubclassDriftError(FieldMapMismatch):
+    """CVM FIDC source introduced subclass-level rows that would collide on natural keys."""
+
+
+def assert_no_fidc_subclass_drift(
+    rows: Sequence[Dict[str, Any]] | None,
+    *,
+    dataset: str,
+) -> None:
+    """Guard against CVM RCVM 175 adding populated subclass columns to FIDC tabs.
+
+    - Absent header: no-op.
+    - Present header with all blank/nullish values: log a warning so operators
+      prepare a schema migration before CVM starts populating subclasses.
+    - Present header with any populated value: raise SubclassDriftError so
+      multiple subclasses never silently overwrite each other on
+      ON CONFLICT (cnpj, period[, ...]) DO UPDATE.
+    """
+    if not rows:
+        return
+
+    matched_cols: List[str] = []
+    seen_norm: set[str] = set()
+    for row in rows[:10]:
+        for key in row.keys():
+            nk = _norm(key)
+            if nk in _SUBCLASS_HEADERS and nk not in seen_norm:
+                seen_norm.add(nk)
+                matched_cols.append(key)
+
+    if not matched_cols:
+        return
+
+    populated_samples: List[str] = []
+    populated_rows = 0
+    for row in rows:
+        row_has_value = False
+        for col in matched_cols:
+            raw_val = row.get(col)
+            if raw_val is None:
+                continue
+            cleaned = str(raw_val).strip()
+            if cleaned and cleaned.upper() not in _NULLISH:
+                row_has_value = True
+                if len(populated_samples) < 5 and cleaned not in populated_samples:
+                    populated_samples.append(cleaned)
+        if row_has_value:
+            populated_rows += 1
+
+    if populated_rows > 0:
+        raise SubclassDriftError(
+            f"{dataset}: detected populated RCVM 175 subclass column(s) {matched_cols} "
+            f"on {populated_rows} row(s) (samples={populated_samples}). "
+            f"cvm_fidc_* natural keys do not include id_subclasse yet; refusing to "
+            f"silently collide on ON CONFLICT. Add an id_subclasse migration first."
+        )
+
+    logger.warning(
+        "%s: source header introduced subclass column(s) %s (all blank in this slice) — "
+        "prepare id_subclasse natural-key migration before CVM populates subclasses",
+        dataset,
+        matched_cols,
+    )
+
+
+def assert_no_conflicting_key_collisions(
+    records: Sequence[Dict[str, Any]],
+    conflict_cols: Sequence[str],
+    *,
+    dataset: str,
+    ignore_cols: Sequence[str] = ("raw", "fetched_at"),
+) -> None:
+    """Fail loudly if two rows in one batch share a natural key with different values.
+
+    Exact duplicates (such as CVM's occasional identical 'Fundo' + 'Classe' pair
+    on tab_X_7) are permitted and deduplicated by upsert_rows. Differing payloads
+    under the same natural key indicate multi-subclass or grain drift and raise
+    SubclassDriftError rather than silently overwriting the earlier row.
+    """
+    seen: Dict[tuple, Dict[str, Any]] = {}
+    ignored = set(ignore_cols)
+    for rec in records:
+        key = tuple(rec.get(c) for c in conflict_cols)
+        comparable = {k: v for k, v in rec.items() if k not in ignored}
+        prev = seen.get(key)
+        if prev is None:
+            seen[key] = comparable
+        elif prev != comparable:
+            diff_cols = sorted(
+                k for k in set(prev) | set(comparable) if prev.get(k) != comparable.get(k)
+            )
+            raise SubclassDriftError(
+                f"{dataset}: conflicting duplicate natural key {dict(zip(conflict_cols, key))} "
+                f"differs on columns {diff_cols[:8]} — refusing to silently overwrite"
+            )
+
+
+def _pit_tracking_enabled(track_pit: bool | None) -> bool:
+    if track_pit is not None:
+        return bool(track_pit)
+    return os.environ.get("SILO_FIDC_PIT_TRACKING", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+
+
+def _json_safe_value(value: Any) -> Any:
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    return value
+
+
+def build_pit_revision_records(
+    source_table: str,
+    records: Sequence[Dict[str, Any]],
+    *,
+    extra_key_cols: Sequence[str] = (),
+    ingested_at: datetime | None = None,
+) -> List[Dict[str, Any]]:
+    """Build append-only point-in-time revision records for rolling CVM FIDC files.
+
+    Each distinct canonical payload for (source_table, cnpj, period, natural_key_extra)
+    produces a deterministic payload_sha256. Re-ingesting an unchanged file hits the
+    same conflict key (updating only last_ingested_at, preserving first_ingested_at);
+    a CVM restatement produces a new payload_sha256 and retains the prior snapshot.
+    NULL values stay NULL and are never coerced.
+    """
+    ts = ingested_at or datetime.now(timezone.utc)
+    pit_rows: List[Dict[str, Any]] = []
+    for rec in records:
+        cnpj = rec.get("cnpj")
+        period = rec.get("period")
+        if not cnpj or not period:
+            continue
+        canonical = {
+            k: _json_safe_value(v)
+            for k, v in sorted(rec.items())
+            if k not in ("raw", "fetched_at")
+        }
+        extra = "|".join(
+            "" if rec.get(c) is None else str(rec.get(c)) for c in extra_key_cols
+        )
+        pit_rows.append({
+            "source_table": source_table,
+            "cnpj": cnpj,
+            "period": period,
+            "natural_key_extra": extra,
+            "payload_sha256": row_hash(canonical),
+            "vl_patrim_liq": rec.get("vl_patrim_liq"),
+            "vl_total": rec.get("vl_total"),
+            "vl_inadimpl": rec.get("vl_inadimpl")
+            if rec.get("vl_inadimpl") is not None
+            else rec.get("vl_total_inad"),
+            "payload": canonical,
+            "last_ingested_at": ts,
+        })
+    return pit_rows
+
+
+def record_fidc_pit_revisions(
+    conn: Any,
+    source_table: str,
+    records: Sequence[Dict[str, Any]],
+    *,
+    extra_key_cols: Sequence[str] = (),
+    ingested_at: datetime | None = None,
+) -> int:
+    """Upsert point-in-time revision rows into cvm_fidc_pit_revision."""
+    pit_rows = build_pit_revision_records(
+        source_table,
+        records,
+        extra_key_cols=extra_key_cols,
+        ingested_at=ingested_at,
+    )
+    if not pit_rows:
+        return 0
+    return upsert_rows(
+        conn,
+        _PIT_TABLE,
+        pit_rows,
+        conflict_columns=",".join(_PIT_CONFLICT),
+    )
 
 
 def cedente_identifier(raw: Any) -> str | None:
@@ -123,6 +332,8 @@ def ingest_fidc_mensal(
     raw_rows: List[Dict[str, Any]],
     rows_vi: List[Dict[str, Any]] | None = None,
     rows_ii: List[Dict[str, Any]] | None = None,
+    *,
+    track_pit: bool | None = None,
 ) -> int:
     """Parse and upsert FIDC monthly snapshot (2025+ tab_IV format).
 
@@ -156,6 +367,10 @@ def ingest_fidc_mensal(
         carteira = typed_ii.get("vl_carteira")
         if carteira is not None:
             carteira_by_key[(cnpj, period)] = carteira
+
+    assert_no_fidc_subclass_drift(raw_rows, dataset="fidc/mensal")
+    assert_no_fidc_subclass_drift(rows_vi, dataset="fidc/mensal_tab_vi")
+    assert_no_fidc_subclass_drift(rows_ii, dataset="fidc/mensal_tab_ii")
 
     assert_map_matches(
         raw_rows, _mensal.FIELD_MAP, dataset="fidc/mensal",
@@ -195,12 +410,19 @@ def ingest_fidc_mensal(
     if not records:
         return 0
 
-    return upsert_rows(
+    assert_no_conflicting_key_collisions(
+        records, _mensal.CONFLICT, dataset="fidc/mensal",
+    )
+
+    count = upsert_rows(
         conn,
         _mensal.TABLE,
         records,
         conflict_columns=",".join(_mensal.CONFLICT),
     )
+    if _pit_tracking_enabled(track_pit):
+        record_fidc_pit_revisions(conn, _mensal.TABLE, records)
+    return count
 
 
 def ingest_fidc_tranche(
@@ -210,6 +432,8 @@ def ingest_fidc_tranche(
     rows_x6: List[Dict[str, Any]],
     year: int,
     month: int,
+    *,
+    track_pit: bool | None = None,
 ) -> int:
     """Join tab_X_2 + X_3 + X_6 and upsert tranche-level characteristics.
 
@@ -222,6 +446,7 @@ def ingest_fidc_tranche(
     # Every tab carries the join key; a tab whose header lost it would leave
     # its columns NULL on every tranche, so check all three before the join.
     for tab, rows in (("X_2", rows_x2), ("X_3", rows_x3), ("X_6", rows_x6)):
+        assert_no_fidc_subclass_drift(rows, dataset=f"fidc/tab_{tab}")
         assert_map_matches(
             rows, _tranche.FIELD_MAP, dataset=f"fidc/tab_{tab}",
             required=("cnpj", "period", "classe_serie"),
@@ -250,12 +475,21 @@ def ingest_fidc_tranche(
     if not records:
         return 0
 
-    return upsert_rows(
+    assert_no_conflicting_key_collisions(
+        records, _tranche.CONFLICT, dataset="fidc/tranche",
+    )
+
+    count = upsert_rows(
         conn,
         _tranche.TABLE,
         records,
         conflict_columns=",".join(_tranche.CONFLICT),
     )
+    if _pit_tracking_enabled(track_pit):
+        record_fidc_pit_revisions(
+            conn, _tranche.TABLE, records, extra_key_cols=("classe_serie",),
+        )
+    return count
 
 
 def ingest_fidc_tranche_flows(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
@@ -266,6 +500,7 @@ def ingest_fidc_tranche_flows(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     """
     records: List[Dict[str, Any]] = []
 
+    assert_no_fidc_subclass_drift(raw_rows, dataset="fidc/tab_X_4")
     assert_map_matches(
         raw_rows, _flows.FIELD_MAP, dataset="fidc/tab_X_4",
         required=("cnpj", "period", "classe_serie", "tp_oper"),
@@ -297,7 +532,12 @@ def ingest_fidc_tranche_flows(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     )
 
 
-def ingest_fidc_aging(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
+def ingest_fidc_aging(
+    conn: Any,
+    raw_rows: List[Dict[str, Any]],
+    *,
+    track_pit: bool | None = None,
+) -> int:
     """Parse and upsert FIDC delinquency aging buckets (tab_VI).
 
     Returns:
@@ -305,6 +545,7 @@ def ingest_fidc_aging(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     """
     records: List[Dict[str, Any]] = []
 
+    assert_no_fidc_subclass_drift(raw_rows, dataset="fidc/aging")
     assert_map_matches(
         raw_rows, _aging.FIELD_MAP, dataset="fidc/aging",
         required=("cnpj", "period"),
@@ -321,12 +562,19 @@ def ingest_fidc_aging(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     if not records:
         return 0
 
-    return upsert_rows(
+    assert_no_conflicting_key_collisions(
+        records, _aging.CONFLICT, dataset="fidc/aging",
+    )
+
+    count = upsert_rows(
         conn,
         _aging.TABLE,
         records,
         conflict_columns=",".join(_aging.CONFLICT),
     )
+    if _pit_tracking_enabled(track_pit):
+        record_fidc_pit_revisions(conn, _aging.TABLE, records)
+    return count
 
 
 def _ingest_fidc_wide(
@@ -336,6 +584,7 @@ def _ingest_fidc_wide(
     dataset: str,
     *,
     keep_raw: bool,
+    track_pit: bool | None = None,
 ) -> int:
     """Shared body for the one-row-per-(fund, month) FIDC tabs.
 
@@ -343,6 +592,7 @@ def _ingest_fidc_wide(
     header, a row missing either natural-key part is dropped (a NULL period
     would fail NOT NULL and roll back the month), and nothing is coerced.
     """
+    assert_no_fidc_subclass_drift(raw_rows, dataset=dataset)
     assert_map_matches(
         raw_rows, fmap.FIELD_MAP, dataset=dataset, required=("cnpj", "period"),
     )
@@ -358,9 +608,16 @@ def _ingest_fidc_wide(
     if not records:
         return 0
 
-    return upsert_rows(
+    assert_no_conflicting_key_collisions(
+        records, fmap.CONFLICT, dataset=dataset,
+    )
+
+    count = upsert_rows(
         conn, fmap.TABLE, records, conflict_columns=",".join(fmap.CONFLICT),
     )
+    if _pit_tracking_enabled(track_pit):
+        record_fidc_pit_revisions(conn, fmap.TABLE, records)
+    return count
 
 
 def ingest_fidc_setor(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
@@ -440,6 +697,7 @@ def ingest_fidc_garantia(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     Returns:
         number of rows upserted
     """
+    assert_no_fidc_subclass_drift(raw_rows, dataset="fidc/garantia")
     assert_map_matches(
         raw_rows, _garantia.FIELD_MAP, dataset="fidc/garantia",
         required=("cnpj", "period", "vl_garantia", "pr_garantia"),
@@ -468,7 +726,12 @@ def ingest_fidc_garantia(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     )
 
 
-def ingest_fidc_sacado(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
+def ingest_fidc_sacado(
+    conn: Any,
+    raw_rows: List[Dict[str, Any]],
+    *,
+    track_pit: bool | None = None,
+) -> int:
     """Parse and upsert the 25 largest sacados (tab_VIII), one row per rank.
 
     `seq` is CVM's rank as filed and is part of the key; a row without it
@@ -477,6 +740,7 @@ def ingest_fidc_sacado(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     Returns:
         number of rows upserted
     """
+    assert_no_fidc_subclass_drift(raw_rows, dataset="fidc/sacado")
     assert_map_matches(
         raw_rows, _sacado.FIELD_MAP, dataset="fidc/sacado",
         required=("cnpj", "period", "seq"),
@@ -491,9 +755,18 @@ def ingest_fidc_sacado(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     if not records:
         return 0
 
-    return upsert_rows(
+    assert_no_conflicting_key_collisions(
+        records, _sacado.CONFLICT, dataset="fidc/sacado",
+    )
+
+    count = upsert_rows(
         conn, _sacado.TABLE, records, conflict_columns=",".join(_sacado.CONFLICT),
     )
+    if _pit_tracking_enabled(track_pit):
+        record_fidc_pit_revisions(
+            conn, _sacado.TABLE, records, extra_key_cols=("seq",),
+        )
+    return count
 
 
 def ingest_fidc_cedente(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
@@ -507,6 +780,7 @@ def ingest_fidc_cedente(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     Returns:
         number of rows upserted
     """
+    assert_no_fidc_subclass_drift(raw_rows, dataset="fidc/cedente")
     assert_map_matches(
         raw_rows, _cedente.FIELD_MAP, dataset="fidc/cedente",
         required=("cnpj", "period", "cedente_a_1", "cedente_b_1"),

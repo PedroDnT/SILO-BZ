@@ -600,12 +600,18 @@ def full_rubric_pass(item: dict[str, Any], manual: dict[str, Any]) -> bool:
 
 
 def _published_demo_access() -> tuple[str, str]:
-    text = (ROOT / "api-docs" / "agents.mdx").read_text()
-    url = re.search(r'export SILO_URL="(https://[^"]+)"', text)
-    key = re.search(r'export SILO_ANON_KEY="([^"]+)"', text)
-    if not url or not key:
-        raise RuntimeError("published demo Data API access is absent from api-docs/agents.mdx")
-    return url.group(1).removesuffix("/rest/v1"), key.group(1)
+    candidates = (ROOT / "api-docs" / "quickstart.mdx", ROOT / "api-docs" / "agents.mdx")
+    for path in candidates:
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        url = re.search(r'export SILO_URL="(https://[^"]+)"', text)
+        key = re.search(r'export SILO_ANON_KEY="([^"]+)"', text)
+        if url and key:
+            return url.group(1).removesuffix("/rest/v1"), key.group(1)
+    raise RuntimeError(
+        "published demo Data API access is absent from api-docs/quickstart.mdx and api-docs/agents.mdx"
+    )
 
 
 def safe_error_detail(exc: Exception) -> str:
