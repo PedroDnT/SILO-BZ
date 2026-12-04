@@ -300,6 +300,7 @@ BEGIN
         SELECT b.reference_date AS d, b.value AS v
         FROM public.bacen_sgs b
         WHERE b.series_code = v_code
+          AND b.ativo = TRUE
           AND b.reference_date BETWEEN v_from AND v_to
         ORDER BY b.reference_date
         LIMIT 1001

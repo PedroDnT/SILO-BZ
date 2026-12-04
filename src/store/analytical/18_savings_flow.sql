@@ -108,6 +108,7 @@ WITH etf_cnpjs AS (
         bacen_sgs.value
     FROM bacen_sgs
     WHERE bacen_sgs.series_code = ANY (ARRAY[432, 12])
+      AND bacen_sgs.ativo = TRUE
     ORDER BY (date_trunc('month'::text, bacen_sgs.reference_date::timestamp with time zone)), bacen_sgs.series_code, bacen_sgs.reference_date DESC
 )
 SELECT u.month,
