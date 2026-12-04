@@ -47,6 +47,11 @@ class Params:
     n_sims: int = 1000
     bh_q: float = 0.10
 
+    def __post_init__(self) -> None:
+        # Zero simulations make the bootstrap means NaN, which JSONB refuses.
+        if self.n_sims < 1:
+            raise ValueError(f"n_sims must be at least 1, got {self.n_sims}")
+
 
 def class_months(me: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     """Month-end vehicle rows -> one row per class (CNPJ) and month, with

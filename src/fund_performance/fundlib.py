@@ -506,8 +506,9 @@ def spiva_scorecard(panel: pd.DataFrame, bench: pd.DataFrame, end: pd.Period,
     series.
 
     The opportunity set is every eligible fund alive at the start month t0,
-    in its category AT t0. A fund that is not alive at `end` counts as
-    underperforming (SPIVA's rule). A survivor beats the benchmark only if its
+    in its category AT t0, whose benchmark has every month of the window (a
+    fund whose benchmark has a missing month is left out of that row). A fund
+    that is not alive at `end` counts as underperforming (SPIVA's rule). A survivor beats the benchmark only if its
     compounded return over (t0, end] is strictly higher than the benchmark's.
     """
     p = panel.sort_values(["fund_id", "month"])
@@ -522,13 +523,21 @@ def spiva_scorecard(panel: pd.DataFrame, bench: pd.DataFrame, end: pd.Period,
         cum = window.groupby("fund_id")["ret"].apply(_compound)
         missing = window.groupby("fund_id")["ret"].apply(lambda s: int(s.isna().sum()))
         cat_end = p[p["month"] == end].set_index("fund_id")["category"]
+        bwin = bench.loc[(bench.index > t0) & (bench.index <= end)]
+        # A benchmark counts only with every month of the window: a missing
+        # month (a divisor step, a gap) would shorten the compounding.
+        bfull = {b: _compound(bwin[b]) for b in bwin.columns if bwin[b].notna().sum() == 12 * h}
         for cat, grp in start.groupby("category"):
+            # A fund whose benchmark has no full window leaves the cohort,
+            # never compared against a partial benchmark.
+            grp = grp[grp[bench_col].isin(list(bfull))]
+            if grp.empty:
+                continue
             ids = grp["fund_id"]
             bcols = grp.set_index("fund_id")[bench_col]
             survived = (last.reindex(ids) >= end).to_numpy()
             fund_cum = cum.reindex(ids).values
-            b_cum = np.array([_compound(bench.loc[(bench.index > t0) & (bench.index <= end), b])
-                              for b in bcols.values])
+            b_cum = np.array([bfull[b] for b in bcols.values])
             beat = survived & (fund_cum > b_cum)
             sv = ids[survived]
             cohort = window[window["fund_id"].isin(ids)]
@@ -545,7 +554,7 @@ def spiva_scorecard(panel: pd.DataFrame, bench: pd.DataFrame, end: pd.Period,
                 "style_consistency": (cat_end.reindex(sv) == cat).mean() if len(sv) else np.nan,
                 "funds_with_missing_months": int((missing.reindex(sv) > 0).sum()),
                 "benchmark": main_b,
-                "benchmark_ann": _annualize(_compound(bench.loc[(bench.index > t0) & (bench.index <= end), main_b]), 12 * h),
+                "benchmark_ann": _annualize(bfull[main_b], 12 * h),
                 "ew_ann": _annualize(_compound(ew), 12 * h),
                 "aw_ann": _annualize(_compound(aw), 12 * h),
                 "q75": ann.quantile(0.75), "q50": ann.quantile(0.50), "q25": ann.quantile(0.25),

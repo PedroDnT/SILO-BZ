@@ -191,6 +191,8 @@ def main(argv=None) -> None:
                     help="Last month, YYYY-MM (default: two months before today, Brasília)")
     ap.add_argument("--sims", type=int, default=B.Params.n_sims, help="Bootstrap simulations (default 1000)")
     args = ap.parse_args(argv)
+    if args.sims < 1:
+        ap.error("--sims must be at least 1: the bootstrap needs one simulation")
     start = pd.Period(args.start, "M")
     end = pd.Period(args.end, "M") if args.end else default_end()
     if end < start:

@@ -195,3 +195,92 @@ def test_trailing_ranks_only_full_windows_inside_each_category(patched):
     # Funds that died before the end month are not ranked.
     dead = {_cnpj(i + 1) for i in range(24) if i % 5 == 0}
     assert not dead & {r["strategy_id"] for r in rows}
+
+
+def test_a_benchmark_with_a_missing_month_never_scores_a_window(patched, monkeypatch):
+    bench = _inputs()[3].copy()
+    bench.loc[pd.Period("2020-06", "M"), "IBOV"] = np.nan     # e.g. a divisor step
+    monkeypatch.setattr(I, "benchmarks", lambda c, s, e: bench)
+    store = FakeStore()
+    _run(store)
+    rows = [r for r in store.tables["fund_perf_scorecard"] if r["benchmark_kind"] == "category"]
+    eq = {r["horizon_y"] for r in rows if r["category"] == "Ações"}
+    mm = {r["horizon_y"] for r in rows if r["category"] == "Multimercado"}
+    # Every Ações window ends in 2020-12, so each one holds the missing month.
+    assert eq == set() and {1, 3} <= mm
+
+
+def test_zero_simulations_are_refused():
+    with pytest.raises(ValueError, match="n_sims"):
+        B.Params(n_sims=0)
+    with pytest.raises(SystemExit):
+        J.main(["--sims", "0", "--end", "2020-12"])
+
+
+class _RoutedClient:
+    """A psycopg2-like client whose cursor answers by the first matching SQL fragment."""
+
+    def __init__(self, routes):
+        self.routes = routes
+
+    def cursor(self):
+        from contextlib import contextmanager
+        routes = self.routes
+
+        class Cur:
+            description = []
+            rows = []
+
+            def execute(self, sql, params=()):
+                for frag, fn in routes:
+                    if frag in sql:
+                        cols, rows = fn(params)
+                        self.description = [(c,) for c in cols]
+                        self.rows = rows
+                        return
+                raise AssertionError(f"unrouted SQL: {sql[:80]}")
+
+            def fetchall(self):
+                return self.rows
+
+        @contextmanager
+        def cm():
+            yield Cur()
+        return cm()
+
+
+def test_benchmarks_maps_each_source_to_monthly_returns():
+    days = pd.bdate_range("2019-11-01", "2020-03-31")
+
+    def sgs(params):
+        code = params[0]
+        if code == 12:          # CDI, percent a day
+            return ["reference_date", "value"], [(d.date(), 0.02) for d in days]
+        if code == 1:           # PTAX: 5.0 up to January, 5.5 after
+            return ["reference_date", "value"], [(d.date(), 5.0 if d < pd.Timestamp("2020-02-01") else 5.5)
+                                                 for d in days]
+        if code == 433:         # IPCA, percent a month
+            return ["reference_date", "value"], [(pd.Timestamp(m.start_time).date(), 0.5)
+                                                 for m in pd.period_range("2019-11", "2020-03", freq="M")]
+        raise AssertionError(code)
+
+    def levels(params):
+        return ["trade_date", "level", "divisor_step"], [(d.date(), 100.0 + i, False) for i, d in enumerate(days)]
+
+    client = _RoutedClient([("FROM bacen_sgs", sgs), ("FROM b3_index_level", levels)])
+    out = I.benchmarks(client, pd.Period("2020-01", "M"), pd.Period("2020-03", "M"))
+    assert list(out.index.astype(str)) == ["2020-01", "2020-02", "2020-03"]
+    assert set(out.columns) == {"CDI", "IBOV", "IBXX", "IBXL", "SMLL", "IDIV", "USD", "IPCA"}
+    jan_days = len([d for d in days if d.month == 1 and d.year == 2020])
+    assert out.loc[pd.Period("2020-01", "M"), "CDI"] == pytest.approx(1.0002 ** jan_days - 1)
+    assert out.loc[pd.Period("2020-02", "M"), "USD"] == pytest.approx(0.1)
+    assert out.loc[pd.Period("2020-01", "M"), "USD"] == pytest.approx(0.0)
+    assert out["IPCA"].tolist() == pytest.approx([0.005] * 3)
+    assert out["IBOV"].notna().all()
+
+
+def test_benchmarks_raises_when_a_source_is_empty():
+    client = _RoutedClient([("FROM bacen_sgs", lambda p: (["reference_date", "value"], [])),
+                            ("FROM b3_index_level", lambda p: (["trade_date", "level", "divisor_step"], []))])
+    with pytest.raises(RuntimeError, match="bacen_sgs 12 has no rows"):
+        I.benchmarks(client, pd.Period("2020-01", "M"), pd.Period("2020-03", "M"))
