@@ -3779,7 +3779,7 @@ BEGIN
                    THEN round((exp(sum(ln(1 + b.value / 100)) OVER w) - 1) * 100, 2)
                END AS acc_12m
         FROM api.inflation_registry() reg
-        JOIN public.bacen_sgs b ON b.series_code = reg.sgs_code
+        JOIN public.bacen_sgs b ON b.series_code = reg.sgs_code AND b.ativo = TRUE
         WINDOW w AS (PARTITION BY reg.sgs_code ORDER BY b.reference_date
                      ROWS BETWEEN 11 PRECEDING AND CURRENT ROW)
     ),
