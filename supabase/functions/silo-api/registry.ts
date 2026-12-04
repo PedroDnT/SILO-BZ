@@ -555,7 +555,7 @@ export const REGISTRY: Registry = {
     {
       "name": "funds",
       "status": "built",
-      "summary": "What is this fund and how is it doing? Profile, NAV, holdings, debentures, FII properties, FI investor profile.",
+      "summary": "What is this fund and how is it doing? Profile, NAV, holdings, debentures, FII properties, FI investor profile, performance and the category scorecard.",
       "example": "/v2/funds?id=33000167000101&kind=nav",
       "id_normalizer": "cnpj",
       "shared": ["id", "from", "to", "limit"],
@@ -576,10 +576,12 @@ export const REGISTRY: Registry = {
             "holdings",
             "debentures",
             "properties",
-            "investors"
+            "investors",
+            "performance",
+            "scorecard"
           ],
           "default": "profile",
-          "doc": "profile: one fund's registry row and AUM (with no id: the fund registry). nav: the monthly NAV and flows series. holdings: the listed equities it holds (CDA). debentures: the debentures it holds. properties: an FII's real estate. investors: an FI fund's monthly investor profile, holder counts and shares of PL by investor type, as filed."
+          "doc": "profile: one fund's registry row and AUM (with no id: the fund registry). nav: the monthly NAV and flows series. holdings: the listed equities it holds (CDA). debentures: the debentures it holds. properties: an FII's real estate. investors: an FI fund's monthly investor profile, holder counts and shares of PL by investor type, as filed. performance: a fund class's trailing returns, category rank and factor alpha. scorecard: the share of funds per category that did not beat the benchmark (no id)."
         },
         {
           "name": "family",
@@ -612,6 +614,14 @@ export const REGISTRY: Registry = {
           "default": "all",
           "null_value": "all",
           "doc": "With no id: only registry rows whose status is this, exactly as CVM publishes it (e.g. EM FUNCIONAMENTO NORMAL)."
+        },
+        {
+          "name": "category",
+          "visibility": "hidden",
+          "type": "string",
+          "default": null,
+          "default_doc": "none: every category",
+          "doc": "kind=scorecard: one category (Ações, Multimercado, Renda Fixa CDI, Renda Fixa outros, Cambial). Accents and case do not matter."
         }
       ],
       "kinds": {
@@ -705,6 +715,25 @@ export const REGISTRY: Registry = {
           "require_one_of": [
             "id"
           ]
+        },
+        "performance": {
+          "doc": "api.fund_performance: one fund class's trailing performance from the newest complete monthly run, one row per horizon (1, 3, 5, 10, 15 years) with a full window. Returns are compound annual fractions, net of fees; rank (1 = best) is inside the category. Alpha columns (C4+IML for Ações, MM4 for Multimercado) repeat on each row. Clone classes share one strategy_id. A class outside the universe returns no rows.",
+          "endpoint": "fund_performance",
+          "paging": { "method": "single_page", "reason": "api.fund_performance returns at most 5 rows for one class" },
+          "args": {
+            "id": "p_cnpj"
+          },
+          "require_one_of": [
+            "id"
+          ]
+        },
+        "scorecard": {
+          "doc": "api.fund_scorecard: the active-versus-benchmark scorecard from the newest complete monthly run, per category, horizon, benchmark kind (category or declared) and fee basis (net or gross_mgmt_fee). pct_underperform counts a fund that died as not beating the benchmark. Returns are compound annual fractions. Takes no id.",
+          "endpoint": "fund_scorecard",
+          "paging": { "method": "single_page", "reason": "api.fund_scorecard returns at most 100 rows" },
+          "args": {
+            "category": "p_category"
+          }
         }
       }
     },

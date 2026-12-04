@@ -448,6 +448,36 @@
     },
     "caption": "Built from the production cvm_fi_perfil row of 2026-10-31, mapped as api.fund_investors maps it, before the endpoint was deployed. This excerpt omits fields and pagination links."
   },
+  "/funds/performance": {
+    "status": 200,
+    "params": {
+      "cnpj": "05943661000174",
+      "limit": 1
+    },
+    "body": null,
+    "excerpt": {
+      "data": [],
+      "meta": {
+        "tier": "pro"
+      }
+    },
+    "caption": "No complete fund performance run existed when this page was built, so the endpoint returned no rows. This excerpt omits pagination links."
+  },
+  "/funds/scorecard": {
+    "status": 200,
+    "params": {
+      "category": "Ações",
+      "limit": 1
+    },
+    "body": null,
+    "excerpt": {
+      "data": [],
+      "meta": {
+        "tier": "pro"
+      }
+    },
+    "caption": "No complete fund performance run existed when this page was built, so the endpoint returned no rows. This excerpt omits pagination links."
+  },
   "/fidc/portfolio": {
     "status": 200,
     "params": {

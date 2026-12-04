@@ -166,7 +166,9 @@ as a flagged fallback, `bacen_sgs`, `b3_index_level`, NEFIN in `mkt_series` and
 complete run, the latest by `end_month`, `computed_at`. Reruns add runs and delete nothing. A
 model whose factors cover fewer than 36 months (the rate factors need the Tesouro Direto
 history backfill) is skipped and named in `fund_perf_run.notes`. Results are calculated, not
-source data; `METHOD_VERSION` in `build.py` marks a method change.
+source data; `METHOD_VERSION` in `build.py` marks a method change. `api.fund_performance` and
+`api.fund_scorecard` (v96, `49_api_fund_performance.sql`) serve the newest complete run;
+`_panel` and `_alpha_summary` are not served.
 
 **The disclosed fee in the registry** (migration 64): `cvm_fund_registry.taxa_adm`,
 `taxa_perfm`, `inf_taxa_adm`, `inf_taxa_perfm`, `dt_ini_exerc`, `dt_fim_exerc` are

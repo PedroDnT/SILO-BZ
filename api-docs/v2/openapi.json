@@ -554,7 +554,7 @@
         "tags": [
           "Companies and funds"
         ],
-        "description": "What is this fund and how is it doing? Profile, NAV, holdings, debentures, FII properties, FI investor profile.\n\nExample: `/v2/funds?id=33000167000101&kind=nav`\n\nKinds:\n\n- `profile`: api.fund_profile: one row per family the CNPJ files under. With no id: the api.funds registry view, ordered by cnpj, paged with order + limit + offset.\n- `nav`: api.fund_nav: monthly NAV, quota, quotaholders and flows, oldest first. With no to, the series ends at the family's latest complete period. Refuses above 1000 rows: narrow from, or pin family.\n- `holdings`: api.fund_holdings: the listed equities a fund holds (CDA), or with holding the funds that hold a ticker. Paged by date windows.\n- `debentures`: api.fund_debentures: the debentures a fund holds, or with holding the funds that hold an issuer's paper. Paged by date windows.\n- `properties`: api.fii_property_history: an FII's properties, every filed version, newest first.\n- `investors`: api.fund_investors: one FI fund's monthly investor profile (CVM PERFIL_MENSAL), oldest first. holders_<type> is a headcount and pl_pct_<type> a share of PL in percent, for 16 investor types, as filed; largest_holder_pl_pct as filed (CVM files 0 for most funds). NULL is a blank, never zero. FI only, from 2019-01. Paged by date windows.\n\nWith no `from`, a dated kind reads the last 36 months to `to`.\n\nid is a fund CNPJ: 14 digits, punctuation allowed. Find one with /v2/search?kind=fund&q=&lt;name&gt;.\n\nkind=nav columns are per family: a null outside the family's list is not applicable, not missing (coverage?kind=catalog, applicability).\n\nFIDC delinquency (api.fund_nav, panel) starts 2013-01 and is on every row only from 2020-11 (regime break; coverage?kind=catalog lists it under regime_breaks). Through 2020-10-31 a fund with no tab VI row that month is null, not zero and not clean books; from 2020-11-30 it is filed on every row (a fund with none files 0). Never read a pre-2020-11 null as zero or fill it, and never compare a count of reporting funds across 2020-10 -&gt; 2020-11.\n\n`GET /v2/funds?help` describes the main parameters, `?help=all` adds the hidden ones.",
+        "description": "What is this fund and how is it doing? Profile, NAV, holdings, debentures, FII properties, FI investor profile, performance and the category scorecard.\n\nExample: `/v2/funds?id=33000167000101&kind=nav`\n\nKinds:\n\n- `profile`: api.fund_profile: one row per family the CNPJ files under. With no id: the api.funds registry view, ordered by cnpj, paged with order + limit + offset.\n- `nav`: api.fund_nav: monthly NAV, quota, quotaholders and flows, oldest first. With no to, the series ends at the family's latest complete period. Refuses above 1000 rows: narrow from, or pin family.\n- `holdings`: api.fund_holdings: the listed equities a fund holds (CDA), or with holding the funds that hold a ticker. Paged by date windows.\n- `debentures`: api.fund_debentures: the debentures a fund holds, or with holding the funds that hold an issuer's paper. Paged by date windows.\n- `properties`: api.fii_property_history: an FII's properties, every filed version, newest first.\n- `investors`: api.fund_investors: one FI fund's monthly investor profile (CVM PERFIL_MENSAL), oldest first. holders_<type> is a headcount and pl_pct_<type> a share of PL in percent, for 16 investor types, as filed; largest_holder_pl_pct as filed (CVM files 0 for most funds). NULL is a blank, never zero. FI only, from 2019-01. Paged by date windows.\n- `performance`: api.fund_performance: one fund class's trailing performance from the newest complete monthly run, one row per horizon (1, 3, 5, 10, 15 years) with a full window. Returns are compound annual fractions, net of fees; rank (1 = best) is inside the category. Alpha columns (C4+IML for Ações, MM4 for Multimercado) repeat on each row. Clone classes share one strategy_id. A class outside the universe returns no rows.\n- `scorecard`: api.fund_scorecard: the active-versus-benchmark scorecard from the newest complete monthly run, per category, horizon, benchmark kind (category or declared) and fee basis (net or gross_mgmt_fee). pct_underperform counts a fund that died as not beating the benchmark. Returns are compound annual fractions. Takes no id.\n\nWith no `from`, a dated kind reads the last 36 months to `to`.\n\nid is a fund CNPJ: 14 digits, punctuation allowed. Find one with /v2/search?kind=fund&q=&lt;name&gt;.\n\nkind=nav columns are per family: a null outside the family's list is not applicable, not missing (coverage?kind=catalog, applicability).\n\nFIDC delinquency (api.fund_nav, panel) starts 2013-01 and is on every row only from 2020-11 (regime break; coverage?kind=catalog lists it under regime_breaks). Through 2020-10-31 a fund with no tab VI row that month is null, not zero and not clean books; from 2020-11-30 it is filed on every row (a fund with none files 0). Never read a pre-2020-11 null as zero or fill it, and never compare a count of reporting funds across 2020-10 -&gt; 2020-11.\n\n`GET /v2/funds?help` describes the main parameters, `?help=all` adds the hidden ones.",
         "x-mint": {
           "href": "/api-docs/v2/reference/funds"
         },
@@ -563,7 +563,7 @@
             "name": "kind",
             "in": "query",
             "required": false,
-            "description": "profile: one fund's registry row and AUM (with no id: the fund registry). nav: the monthly NAV and flows series. holdings: the listed equities it holds (CDA). debentures: the debentures it holds. properties: an FII's real estate. investors: an FI fund's monthly investor profile, holder counts and shares of PL by investor type, as filed. Default: profile.",
+            "description": "profile: one fund's registry row and AUM (with no id: the fund registry). nav: the monthly NAV and flows series. holdings: the listed equities it holds (CDA). debentures: the debentures it holds. properties: an FII's real estate. investors: an FI fund's monthly investor profile, holder counts and shares of PL by investor type, as filed. performance: a fund class's trailing returns, category rank and factor alpha. scorecard: the share of funds per category that did not beat the benchmark (no id). Default: profile.",
             "schema": {
               "type": "string",
               "enum": [
@@ -572,7 +572,9 @@
                 "holdings",
                 "debentures",
                 "properties",
-                "investors"
+                "investors",
+                "performance",
+                "scorecard"
               ],
               "default": "profile"
             },
@@ -600,7 +602,7 @@
             "name": "id",
             "in": "query",
             "required": false,
-            "description": "By kind: profile, nav, holdings, debentures, properties take a 14-digit fund CNPJ (punctuation allowed); investors takes a 14-digit fund CNPJ (punctuation allowed; FI funds only). Required for kinds nav, properties, investors. Kind holdings: id or holding is required. Kind debentures: id or holding is required. With no id, kind profile reads api.funds (what SILO holds). Default: none.",
+            "description": "By kind: profile, nav, holdings, debentures, properties take a 14-digit fund CNPJ (punctuation allowed); investors takes a 14-digit fund CNPJ (punctuation allowed; FI funds only); performance takes a 14-digit fund CNPJ (punctuation allowed; the fund class). Required for kinds nav, properties, investors, performance. Kind holdings: id or holding is required. Kind debentures: id or holding is required. With no id, kind profile reads api.funds (what SILO holds). Kind scorecard takes no id. Default: none.",
             "schema": {
               "type": "string"
             },
@@ -662,6 +664,15 @@
             "schema": {
               "type": "string",
               "default": "all"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "description": "Hidden parameter (`?help=all` lists it). kind=scorecard: one category (Ações, Multimercado, Renda Fixa CDI, Renda Fixa outros, Cambial). Accents and case do not matter. Default: none: every category.",
+            "schema": {
+              "type": "string"
             }
           }
         ],
