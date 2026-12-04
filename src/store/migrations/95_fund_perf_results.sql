@@ -83,6 +83,23 @@ CREATE TABLE IF NOT EXISTS fund_perf_scorecard (
     CONSTRAINT uq_fund_perf_scorecard UNIQUE (run_id, category, horizon_y, benchmark_kind, fee_basis)
 );
 
+-- Per strategy alive at the run's end month and horizon (years): annualized
+-- return over a window with every month present, its category benchmark's,
+-- the difference, and the rank inside the category (1 = best of n_ranked).
+CREATE TABLE IF NOT EXISTS fund_perf_trailing (
+    run_id       UUID     NOT NULL,
+    strategy_id  TEXT     NOT NULL,
+    horizon_y    INT      NOT NULL,
+    category     TEXT,
+    benchmark    TEXT,
+    ret_ann      NUMERIC,
+    bench_ann    NUMERIC,
+    excess_ann   NUMERIC,
+    rank         INT      NOT NULL,
+    n_ranked     INT      NOT NULL,
+    CONSTRAINT uq_fund_perf_trailing UNIQUE (run_id, strategy_id, horizon_y)
+);
+
 CREATE TABLE IF NOT EXISTS fund_perf_alpha (
     run_id       UUID     NOT NULL,
     strategy_id  TEXT     NOT NULL,
@@ -118,7 +135,8 @@ DO $grants$
 DECLARE t TEXT; role_name TEXT;
 BEGIN
     FOREACH t IN ARRAY ARRAY['fund_perf_run', 'fund_perf_member', 'fund_perf_panel',
-                             'fund_perf_scorecard', 'fund_perf_alpha', 'fund_perf_alpha_summary'] LOOP
+                             'fund_perf_scorecard', 'fund_perf_trailing', 'fund_perf_alpha',
+                             'fund_perf_alpha_summary'] LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
         EXECUTE format('REVOKE ALL ON %I FROM PUBLIC', t);
         FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'silo_api'] LOOP

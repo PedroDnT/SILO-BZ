@@ -89,6 +89,7 @@ def compute(client: Any, start: pd.Period, end: pd.Period, params: B.Params):
     panel["bench_ret"] = [bench.at[m, b] if isinstance(b, str) and b in bench else math.nan
                           for m, b in zip(panel["month"], panel["benchmark"])]
     scorecard = B.scorecards(panel, bench, end)
+    trailing = B.trailing(panel, bench, end)
     alpha, summary = B.alphas(panel, factors, params)
 
     notes = []
@@ -104,7 +105,7 @@ def compute(client: Any, start: pd.Period, end: pd.Period, params: B.Params):
         "tesouro": {"first": str(tesouro["date"].min().date()), "last": str(tesouro["date"].max().date())},
         "returns": ret_stats, "fees": fee_stats,
     }
-    return {"member": member, "panel": panel, "scorecard": scorecard, "alpha": alpha,
+    return {"member": member, "panel": panel, "scorecard": scorecard, "trailing": trailing, "alpha": alpha,
             "summary": summary, "inputs": inputs, "notes": notes,
             "n_classes": int(cls["fund_id"].nunique()), "n_strategies": int(panel["fund_id"].nunique())}
 
@@ -117,6 +118,8 @@ SCORECARD_COLS = ["category", "horizon_y", "benchmark_kind", "fee_basis", "start
                   "n_start", "pct_underperform", "survivorship", "style_consistency",
                   "funds_with_missing_months", "benchmark", "benchmark_ann", "ew_ann", "aw_ann",
                   "q75", "q50", "q25"]
+TRAILING_COLS = ["strategy_id", "horizon_y", "category", "benchmark", "ret_ann", "bench_ann",
+                 "excess_ann", "rank", "n_ranked"]
 ALPHA_COLS = ["strategy_id", "model", "category", "n_months", "alpha_m", "alpha_ann", "t_alpha_nw",
               "p_alpha", "r2", "bh_skilled", "betas"]
 SUMMARY_COLS = ["category", "model", "n_funds", "pi0_zero_alpha", "pi_plus_skilled",
@@ -141,6 +144,9 @@ def store(client: Any, run_id: str, res: dict) -> int:
                      conflict_columns="run_id,strategy_id,month")
     n += upsert_rows(client, "fund_perf_scorecard", _records(sc, run_id, SCORECARD_COLS),
                      conflict_columns="run_id,category,horizon_y,benchmark_kind,fee_basis")
+    if not res["trailing"].empty:
+        n += upsert_rows(client, "fund_perf_trailing", _records(res["trailing"], run_id, TRAILING_COLS),
+                         conflict_columns="run_id,strategy_id,horizon_y")
     if not alpha.empty:
         n += upsert_rows(client, "fund_perf_alpha", _records(alpha, run_id, ALPHA_COLS),
                          conflict_columns="run_id,strategy_id,model")

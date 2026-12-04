@@ -239,3 +239,40 @@ def alphas(panel: pd.DataFrame, factors: pd.DataFrame, p: Params
             "n_sims": p.n_sims,
         })
     return pd.DataFrame(fund_rows), pd.DataFrame(summary_rows)
+
+
+def trailing(panel: pd.DataFrame, bench: pd.DataFrame, end: pd.Period) -> pd.DataFrame:
+    """Per strategy alive at `end` and horizon: annualized return, its category
+    benchmark's, the difference, and the rank inside the category (1 = best).
+
+    Only a strategy with every month of the window has a return (fundlib's
+    trailing_return), so a fund with a gap is not ranked. Precomputed here so
+    the API serves rows and ranks nothing.
+    """
+    at_end = panel[panel["month"] == end].set_index("fund_id")[["category", "benchmark"]]
+    rows = []
+    for h in HORIZONS:
+        months_ = 12 * h
+        r = fl.trailing_return(panel, end, months_).reindex(at_end.index).dropna()
+        if r.empty:
+            continue
+        window = bench.loc[(bench.index > end - months_) & (bench.index <= end)]
+        df = at_end.loc[r.index].assign(cum=r)
+        df["ret_ann"] = df["cum"].map(lambda c: fl._annualize(c, months_))
+        df["bench_ann"] = df["benchmark"].map(
+            lambda b: fl._annualize(fl._compound(window[b]), months_)
+            if isinstance(b, str) and b in window and window[b].notna().sum() == months_ else np.nan)
+        df["excess_ann"] = df["ret_ann"] - df["bench_ann"]
+        g = df.groupby("category")["ret_ann"]
+        df["rank"] = g.rank(ascending=False, method="min")
+        df["n_ranked"] = g.transform("size")
+        df["horizon_y"] = h
+        rows.append(df.reset_index().rename(columns={"fund_id": "strategy_id"}))
+    if not rows:
+        return pd.DataFrame(columns=["strategy_id", "horizon_y", "category", "benchmark", "ret_ann",
+                                     "bench_ann", "excess_ann", "rank", "n_ranked"])
+    out = pd.concat(rows, ignore_index=True)
+    out["rank"] = out["rank"].astype(int)
+    out["n_ranked"] = out["n_ranked"].astype(int)
+    return out[["strategy_id", "horizon_y", "category", "benchmark", "ret_ann", "bench_ann",
+                "excess_ann", "rank", "n_ranked"]]

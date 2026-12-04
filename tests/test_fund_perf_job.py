@@ -180,3 +180,18 @@ def test_month_end_panel_raises_on_an_empty_month():
 def test_default_end_is_two_months_back():
     from datetime import datetime
     assert J.default_end(datetime(2026, 12, 3)) == pd.Period("2026-10", "M")
+
+
+def test_trailing_ranks_only_full_windows_inside_each_category(patched):
+    store = FakeStore()
+    _run(store)
+    rows = store.tables["fund_perf_trailing"]
+    assert {r["horizon_y"] for r in rows} == {1, 3, 5}      # 6 years of data: no 10y window
+    for (cat, h) in {(r["category"], r["horizon_y"]) for r in rows}:
+        grp = sorted((r for r in rows if r["category"] == cat and r["horizon_y"] == h),
+                     key=lambda r: r["rank"])
+        assert grp[0]["rank"] == 1 and all(r["n_ranked"] == len(grp) for r in grp)
+        assert all(a["ret_ann"] >= b["ret_ann"] for a, b in zip(grp, grp[1:]))
+    # Funds that died before the end month are not ranked.
+    dead = {_cnpj(i + 1) for i in range(24) if i % 5 == 0}
+    assert not dead & {r["strategy_id"] for r in rows}

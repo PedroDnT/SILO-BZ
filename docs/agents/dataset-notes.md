@@ -161,7 +161,7 @@ from 2001. A changed header or a ragged row fails the slice.
 to `src/fund_performance/`) over SILO tables only: month-end quotas (the month-end table to
 2018, `cvm_fi_diario` from 2019), `cvm_fi_cad_hist` with the reader rule, the CVM 175 snapshot
 as a flagged fallback, `bacen_sgs`, `b3_index_level`, NEFIN in `mkt_series` and
-`tesouro_direto_daily`. It writes `fund_perf_member`, `_panel`, `_scorecard`, `_alpha` and
+`tesouro_direto_daily`. It writes `fund_perf_member`, `_panel`, `_scorecard`, `_trailing` (returns and category ranks per horizon, so the API ranks nothing), `_alpha` and
 `_alpha_summary` under one `run_id`, then sets `fund_perf_run.status = 'complete'`; read only a
 complete run, the latest by `end_month`, `computed_at`. Reruns add runs and delete nothing. A
 model whose factors cover fewer than 36 months (the rate factors need the Tesouro Direto
