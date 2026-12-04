@@ -26,6 +26,12 @@ Os ZIPs primários foram conferidos independentemente com `csv`, `zipfile` e `De
 
 As chaves `CD_CVM` no CSV de Q2 vêm à esquerda com zeros (`009512` e `001023`). Os SHA-256 dos ZIPs consultados são `63e9b8dea9970b1b513df0ab1d8e45918dd772b85049d3295575c8c33ab15f3a` (DFP) e `88135a821e9bca6c509c821835a5fbf05dc123928fe399cd2dd05c78fb0a87cc` (imóveis).
 
+### Conferência dos PDFs em 04/12/2026
+
+O PyMuPDF 1.26.6 extraiu as tabelas da página 1 do informe de setembro e do boletim Focus. A extração preservou a coluna de 2025 e o recorte `Hoje` da linha do IPCA no boletim. O PDF de dezembro é digitalizado. Foi usado Tesseract apenas na página 1, a 225 dpi, e os números, inclusive o sinal da participação nas receitas, foram conferidos no formulário estruturado. [Informe de setembro](https://fnet.bmfbovespa.com.br/fnet/publico/exibirDocumento?cvm=true&id=1039263) · [Informe de dezembro](https://fnet.bmfbovespa.com.br/fnet/publico/exibirDocumento?cvm=true&id=1105642) · [Boletim Focus](https://www.bcb.gov.br/content/focus/focus/R20241227.pdf#page=1)
+
+A primeira página do PDF anterior de junho identifica o Memorial Office, CNPJ `01.633.741/0001-72`. O guia agora aponta para o informe estruturado 970871, cujo cabeçalho confirma o Via Parque, CNPJ `00.332.266/0001-31`, e a data de 30/06/2025. A comparação por CNPJ, data e versão entre os quatro formulários e o CSV primário confirmou área, unidades e os três percentuais com `Decimal`. A correção do link preserva a evidência utilizada na matriz. [PDF anteriormente indicado](https://www.hedgeinvest.com.br/arquivos/FVPQ/Informe_Trimestral/2025_2T_FVPQ_Informe_Trimestral.pdf#page=1) · [Informe correto de junho](https://fnet.bmfbovespa.com.br/fnet/publico/exibirDocumento?cvm=true&id=970871)
+
 ## Controles e alterações
 
 A [referência de revisão](../../../research_examples/eval_reference_v2.json) contém as alterações de escopo sustentadas pelas verificações. As variantes sintéticas ficam nos [testes](../../../tests/test_eval_review.py). Os campos estruturados dos controles representam a leitura feita pelo revisor. O pytest verifica as consequências observáveis dessa leitura e não classifica texto livre.
