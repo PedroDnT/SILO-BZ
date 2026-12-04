@@ -156,6 +156,18 @@ file into `mkt_series` (source `nefin`, series `NEFIN_VW_M_MKT`, `_SMB`, `_HML`,
 Docs cite NEFIN. The daily run re-reads the last 13 months; a backfill uses source `nefin_factors`
 from 2001. A changed header or a ragged row fails the slice.
 
+**Fund performance results** (migration 95, #1286 step 4): `src/fund_performance/job.py`
+(workflow `fund_performance.yml`, monthly) runs the notebooks' method (`fundlib.py`, moved
+to `src/fund_performance/`) over SILO tables only: month-end quotas (the month-end table to
+2018, `cvm_fi_diario` from 2019), `cvm_fi_cad_hist` with the reader rule, the CVM 175 snapshot
+as a flagged fallback, `bacen_sgs`, `b3_index_level`, NEFIN in `mkt_series` and
+`tesouro_direto_daily`. It writes `fund_perf_member`, `_panel`, `_scorecard`, `_trailing` (returns and category ranks per horizon, so the API ranks nothing), `_alpha` and
+`_alpha_summary` under one `run_id`, then sets `fund_perf_run.status = 'complete'`; read only a
+complete run, the latest by `end_month`, `computed_at`. Reruns add runs and delete nothing. A
+model whose factors cover fewer than 36 months (the rate factors need the Tesouro Direto
+history backfill) is skipped and named in `fund_perf_run.notes`. Results are calculated, not
+source data; `METHOD_VERSION` in `build.py` marks a method change.
+
 **The disclosed fee in the registry** (migration 64): `cvm_fund_registry.taxa_adm`,
 `taxa_perfm`, `inf_taxa_adm`, `inf_taxa_perfm`, `dt_ini_exerc`, `dt_fim_exerc` are
 `cad_fi.csv`'s columns as filed; CVM's meta states no unit (values read as percent). Only
