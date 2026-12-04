@@ -141,6 +141,21 @@ such as `2010-01-2` is dropped too. An empty member, a missing mapped column and
 archive fail the slice.
 Each member is one `cvm_ingest_log` row (`fi` / `cad_hist_*`).
 
+**FI month-ends before 2019** (migration 94, #1286): `cvm_fi_month_end_hist` holds one row per
+fund and month for 2005 to 2018, reduced from the HIST daily archives: the last report of the month
+with a quota above zero (its own `dt_comptc_last`, quota, net assets, total, holders) and the month's
+summed flows over `n_reports` priced reports. `cvm_fi_diario` keeps daily rows from 2019 only (owner,
+2026-12-02). Load it with the FI backfill, `fi_doc_type=inf_diario_month_end`, years 2005-2018; one
+`cvm_ingest_log` row per month. Checked against `fundlib.month_end` on 2005-12, 2012-06 and 2018-06:
+same funds, quotas and dates.
+
+**NEFIN factors** (#1286 step 2): the market ingest reads NEFIN-USP's monthly value-weighted factor
+file into `mkt_series` (source `nefin`, series `NEFIN_VW_M_MKT`, `_SMB`, `_HML`, `_WML`, `_IML`,
+`_RF`, unit `fraction`, `observation_date` = first day of the month). Internal only (owner,
+2026-12-02): no client grant, and the API will serve fund alphas and betas, never these series.
+Docs cite NEFIN. The daily run re-reads the last 13 months; a backfill uses source `nefin_factors`
+from 2001. A changed header or a ragged row fails the slice.
+
 **The disclosed fee in the registry** (migration 64): `cvm_fund_registry.taxa_adm`,
 `taxa_perfm`, `inf_taxa_adm`, `inf_taxa_perfm`, `dt_ini_exerc`, `dt_fim_exerc` are
 `cad_fi.csv`'s columns as filed; CVM's meta states no unit (values read as percent). Only

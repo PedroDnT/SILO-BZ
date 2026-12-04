@@ -45,6 +45,7 @@ SOURCE_TREASURY = "us_treasury"
 SOURCE_CBOE = "cboe"
 SOURCE_EIA = "eia"
 SOURCE_OFR = "ofr"
+SOURCE_NEFIN = "nefin"
 
 # Treasury CSV header → series_id. Every header ever seen goes here; an
 # unknown one raises (see module docstring).
@@ -85,6 +86,9 @@ _BOUNDS = {
     "usd_per_bbl": (Decimal("0"), Decimal("1000")),
     # OFR FSI and its contributions: signed, zero is average stress.
     "index": (Decimal("-100"), Decimal("100")),
+    # NEFIN monthly factor returns as fractions (0.01 = 1%): a month outside
+    # -100%..+100% is not a factor return.
+    "fraction": (Decimal("-1"), Decimal("1")),
 }
 
 _validator = DataValidator()
@@ -318,3 +322,50 @@ def parse_ofr_fsi_revisions(payload: bytes, *, origin: str = "OFR FSI revisions"
                     out.append(_ofr_row(OFR_FIRST_RELEASE[series_id], obs, value))
         earlier |= dates
     return _finish(out, origin)
+
+
+# NEFIN-USP monthly risk factors, value weighted (#1286 step 2). Owner decision
+# 2026-12-02: internal use only (mkt_series has no client grant); the API serves
+# fund alphas and betas, never these series. Cite: NEFIN (2026). Risk Factors.
+# Center for Research in Financial Economics, University of São Paulo.
+# Header and units read from the live file on 2026-12-02: one row per complete
+# month, returns as fractions, each factor the spread of two portfolios' monthly
+# returns (not compounded daily factors).
+NEFIN_MONTHLY_HEADER: Tuple[str, ...] = (
+    "year", "month", "Rm_minus_Rf", "SMB", "HML", "WML", "IML", "Risk_Free",
+)
+NEFIN_SERIES: Dict[str, str] = {
+    "Rm_minus_Rf": "NEFIN_VW_M_MKT", "SMB": "NEFIN_VW_M_SMB", "HML": "NEFIN_VW_M_HML",
+    "WML": "NEFIN_VW_M_WML", "IML": "NEFIN_VW_M_IML", "Risk_Free": "NEFIN_VW_M_RF",
+}
+
+
+def parse_nefin_monthly_csv(text: str, *, origin: str = "nefin monthly"
+                            ) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    """NEFIN's monthly value-weighted factor file → mkt_series rows.
+
+    observation_date is the first day of the factor's month. A changed header
+    raises; a blank cell stores nothing (null stays null).
+    """
+    reader = csv.reader(io.StringIO(text.lstrip("\ufeff")))
+    header = tuple(h.strip().strip('"') for h in next(reader, []))
+    if header != NEFIN_MONTHLY_HEADER:
+        raise MarketFormatError(f"{origin}: header {list(header)}, expected {list(NEFIN_MONTHLY_HEADER)}")
+
+    def rows():
+        for rec in reader:
+            if not rec or not "".join(rec).strip():
+                continue
+            if len(rec) != len(NEFIN_MONTHLY_HEADER):
+                raise MarketFormatError(f"{origin}: row {rec[:2]} has {len(rec)} fields, header {len(NEFIN_MONTHLY_HEADER)}")
+            try:
+                obs = date(int(rec[0]), int(rec[1]), 1)
+            except ValueError as exc:
+                raise MarketFormatError(f"{origin}: unreadable month {rec[:2]!r}") from exc
+            for i, name in enumerate(NEFIN_MONTHLY_HEADER[2:], start=2):
+                value = _decimal(rec[i], origin)
+                if value is not None:
+                    yield {"source": SOURCE_NEFIN, "series_id": NEFIN_SERIES[name],
+                           "observation_date": obs, "value": value, "unit": "fraction"}
+
+    return _finish(rows(), origin)
