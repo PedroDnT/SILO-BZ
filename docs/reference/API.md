@@ -318,6 +318,21 @@ listed companies file with CVM IPE. It reads `cia_event` through the internal vi
 - Executed check: `tests/sql/rj_listed_documents_behaviour.sql` in CI's
   `sql-compile` job.
 
+### Special Situations (catalog v97)
+
+The v2 screens expose [forced sellers](/api-docs/v2/operations/screens/forced_sellers),
+[peer mark dispersion](/api-docs/v2/operations/screens/mark_dispersion) and
+[carve-out observations](/api-docs/v2/operations/screens/carveout_radar).
+The returned dates and keys identify the filed positions, flow windows or
+documents used. An explicit mark threshold requires the peer median basis.
+The par trigger reports that a comparable reference is unavailable.
+
+`api.rj_cases` returns archived notices with exact CNJ numbers and certidões.
+`api.signal_legal_fiscal_pulse` reports separate scopes for retained legal
+notices and fiscal observations. A case without a verified defendant link
+has unavailable fiscal identity. [Archive operation](/api-docs/v2/operations/events/rj_cases)
+· [Legal and fiscal operation](/api-docs/v2/operations/events/legal_fiscal_pulse)
+
 ### Cash dividends of a ticker (catalog v85)
 
 `api.dividends(p_ticker, p_from, p_to)` (`40_api_dividends.sql`, #1157) serves one
@@ -1514,6 +1529,7 @@ POST /rest/v1/rpc/quote_latest
 POST /rest/v1/rpc/rate_hit
 POST /rest/v1/rpc/research_universe
 POST /rest/v1/rpc/risk_decompose
+POST /rest/v1/rpc/rj_cases
 POST /rest/v1/rpc/rj_listed_documents
 POST /rest/v1/rpc/screen_captive_vehicles
 POST /rest/v1/rpc/screen_delinquency_drivers
@@ -1527,6 +1543,10 @@ POST /rest/v1/rpc/screen_silent_filers
 POST /rest/v1/rpc/screen_zombie_growth
 POST /rest/v1/rpc/search_funds
 POST /rest/v1/rpc/share_counts
+POST /rest/v1/rpc/signal_carveout_events
+POST /rest/v1/rpc/signal_forced_sellers
+POST /rest/v1/rpc/signal_legal_fiscal_pulse
+POST /rest/v1/rpc/signal_mark_dispersion
 POST /rest/v1/rpc/termo_history
 POST /rest/v1/rpc/trade_consolidated_history
 POST /rest/v1/rpc/treasury_direct
