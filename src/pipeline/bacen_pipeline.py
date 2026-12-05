@@ -17,9 +17,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from src.fetchers.bacen_fetcher import BacenClient, BacenFetchError, BacenHostUnresolved
 from src.pipeline.ingest_log import Outcome, PartialIngestError, audited, describe
-from src.store.pg_client import get_pg_client, upsert_rows
+from src.store.pg_client import get_pg_client, upsert_rows, upsert_sgs_versions
 
 _pg_upsert_rows = upsert_rows
+_SGS_UNCHANGED_NOTE = "SGS observations checked; stored values unchanged"
 
 logger = logging.getLogger(__name__)
 
@@ -263,97 +264,12 @@ class BacenIngestor:
             return self._pg.upsert_rows(table, rows, conflict_columns=conflict_columns)
         return upsert_rows(self._pg, table, rows, conflict_columns=conflict_columns)
 
-    @staticmethod
-    def _sgs_values_equal(a: Any, b: Any) -> bool:
-        if a is None and b is None:
-            return True
-        if a is None or b is None:
-            return False
-        from decimal import Decimal, InvalidOperation
-        try:
-            return Decimal(str(a)) == Decimal(str(b))
-        except InvalidOperation:
-            return float(a) == float(b)
-
-    def _soft_upsert_sgs(self, rows: List[Dict[str, Any]]) -> int:
-        """Soft-versioned upsert for bacen_sgs.
-
-        Compares incoming rows against currently active rows (ativo = TRUE):
-        - Unchanged value (IS NOT DISTINCT FROM): no-op (zero churn).
-        - Changed value: deactivates prior active row (ativo = FALSE) and inserts
-          the new version (ativo = TRUE, loaded_at = NOW()).
-        - New key: inserts ativo = TRUE.
-        """
-        if not rows:
-            return 0
-        if upsert_rows is not _pg_upsert_rows or not callable(
-            getattr(self._pg, "cursor", None)
-        ):
-            return self._upsert(
-                "bacen_sgs", rows,
-                conflict_columns="series_code,reference_date",
-            )
-
-        deduped: Dict[tuple[int, str], Dict[str, Any]] = {}
-        for r in rows:
-            deduped[(int(r["series_code"]), str(r["reference_date"])[:10])] = r
-
-        keys = list(deduped.keys())
-        with self._pg.cursor() as cur:
-            placeholders = ", ".join(["(%s, %s::date)"] * len(keys))
-            params = [item for k in keys for item in k]
-            cur.execute(
-                "SELECT series_code, reference_date, value "
-                "FROM bacen_sgs "
-                f"WHERE ativo = TRUE AND (series_code, reference_date) IN ({placeholders})",
-                params,
-            )
-            existing: Dict[tuple[int, str], Any] = {
-                (int(sc), str(rd)[:10]): val
-                for sc, rd, val in cur.fetchall()
-            }
-
-            to_deactivate: List[tuple[int, str]] = []
-            to_insert: List[Dict[str, Any]] = []
-            for key, row in deduped.items():
-                if key in existing:
-                    if self._sgs_values_equal(existing[key], row["value"]):
-                        continue
-                    to_deactivate.append(key)
-                to_insert.append(row)
-
-            if to_deactivate:
-                deact_ph = ", ".join(["(%s, %s::date)"] * len(to_deactivate))
-                deact_params = [item for k in to_deactivate for item in k]
-                cur.execute(
-                    "UPDATE bacen_sgs SET ativo = FALSE "
-                    f"WHERE ativo = TRUE AND (series_code, reference_date) IN ({deact_ph})",
-                    deact_params,
-                )
-
-            if to_insert:
-                ins_ph = ", ".join(["(%s, %s, %s::date, %s, TRUE, NOW())"] * len(to_insert))
-                ins_params = [
-                    val
-                    for r in to_insert
-                    for val in (r["series_code"], r["series_name"], r["reference_date"], r["value"])
-                ]
-                cur.execute(
-                    "INSERT INTO bacen_sgs "
-                    "(series_code, series_name, reference_date, value, ativo, loaded_at) "
-                    f"VALUES {ins_ph}",
-                    ins_params,
-                )
-
-        self._pg.commit()
-        return len(to_insert)
-
     # ------------------------------------------------------------------
     # SGS time series
     # ------------------------------------------------------------------
 
     def _last_sgs_landing(self) -> Optional[date]:
-        """UTC date of the newest successful SGS load that wrote rows, else None.
+        """UTC date of the newest successful SGS load with observations, else None.
 
         A failed read raises: the caller decides on a tolerance and a catch-up
         window from it, and neither may be guessed.
@@ -361,8 +277,9 @@ class BacenIngestor:
         with self._supabase.cursor() as cur:
             cur.execute(
                 "SELECT max(finished_at) FROM cvm_ingest_log"
-                " WHERE entity=%s AND doc_type='sgs' AND status='ok' AND rows_upserted > 0",
-                (LOG_ENTITY,),
+                " WHERE entity=%s AND doc_type='sgs' AND status='ok'"
+                " AND (rows_upserted > 0 OR error_msg = %s)",
+                (LOG_ENTITY, _SGS_UNCHANGED_NOTE),
             )
             (when,) = cur.fetchone()
         return when.astimezone(timezone.utc).date() if when else None
@@ -377,7 +294,8 @@ class BacenIngestor:
 
         Returns:
             Total rows upserted across all series, or an ``Outcome`` ending the
-            audit row ``skipped`` when the SGS host does not exist in DNS and the
+            audit row ``ok`` with a note when observations are unchanged,
+            ``skipped`` when the SGS host does not exist in DNS and the
             last successful load is within ``BACEN_SGS_TOLERATE_DAYS``, or
             ``error`` (rows landed, failure named in ``error_msg``) when only the
             ``COMMODITY_SERIES`` call failed (#1031).
@@ -475,10 +393,15 @@ class BacenIngestor:
                         "value":          float(value) if value is not None else None,
                     })
 
-        total = self._soft_upsert_sgs(rows)
+        if upsert_rows is _pg_upsert_rows:
+            total = upsert_sgs_versions(self._pg, rows)
+        else:
+            total = self._upsert("bacen_sgs", rows, conflict_columns="series_code,reference_date")
         logger.info("SGS done: rows=%d", total)
         if research_error:
             return Outcome(total, "error", research_error)
+        if rows and total == 0:
+            return Outcome(0, error=_SGS_UNCHANGED_NOTE)
         return total
 
     # ------------------------------------------------------------------

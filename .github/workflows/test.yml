@@ -1025,6 +1025,14 @@ jobs:
           if grep -q ' skipped' /tmp/credit-db-tests.log; then
             echo "::error::a DB test skipped"; exit 1; fi
 
+      - name: Verify SGS versioning against legacy and concurrent writes
+        run: |
+          set -euo pipefail
+          psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE silo_sgs_test;"
+          export SILO_TEST_SGS_DATABASE_URL="${POSTGRES_URL%/*}/silo_sgs_test"
+          python -m pytest -v -rs -p no:cacheprovider \
+            tests/test_bacen_sgs_soft_version.py::test_real_sgs_upgrade_concurrency_and_audit
+
   # The Edge Functions' own offline Deno tests (#1054). Before this job no
   # workflow ran supabase/functions/silo-mcp/silo_mcp_test.ts. Every function
   # directory holding a *_test.ts is tested from inside it, so its deno.json

@@ -445,7 +445,7 @@ jobs:
           # A missing or empty table makes max() NULL, $sgs_age comes back
           # non-numeric, and the guard fails rather than passing.
           sgs_age=$(q "SELECT (CURRENT_DATE - max(reference_date))::int
-                         FROM bacen_sgs WHERE series_code IN (11, 12)")
+                         FROM bacen_sgs WHERE series_code IN (11, 12) AND ativo")
           echo "bacen_sgs daily series (CDI/Selic) age: ${sgs_age:-<none>} days"
           if ! printf '%s' "${sgs_age:-}" | grep -Eq '^-?[0-9]+$'; then
             echo "FAIL: bacen_sgs did not answer for the daily series (missing table or no CDI/Selic rows)" >&2
@@ -502,6 +502,7 @@ jobs:
           missed=$(q "SELECT coalesce(string_agg(s.reference_date::text, ',' ORDER BY s.reference_date), '')
                         FROM bacen_sgs s
                        WHERE s.series_code = 12
+                         AND s.ativo
                          AND s.reference_date > CURRENT_DATE - 35
                          AND to_char(s.reference_date, 'MM-DD') NOT IN ('12-24', '12-31')
                          AND NOT EXISTS (SELECT 1 FROM b3_cotahist c WHERE c.trade_date = s.reference_date)")

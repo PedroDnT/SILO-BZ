@@ -1,176 +1,154 @@
-"""Tests for in-table soft-versioning of bacen_sgs in BacenIngestor."""
-from __future__ import annotations
+"""SGS versions keep revised data and distinguish unchanged refreshes from empty ones."""
 
-from datetime import date
-from decimal import Decimal
-from typing import Any, Dict, List, Optional, Tuple
+import os
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from pathlib import Path
+from threading import Barrier
+from unittest.mock import AsyncMock
+from urllib.parse import urlparse
 
+import psycopg2
 import pytest
 
 from src.pipeline.bacen_pipeline import BacenIngestor
+from src.pipeline.ingest_log import audited
+from src.store.pg_client import get_pg_client, upsert_sgs_versions
+from tests.fake_store import FakeStore
+
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMA = ROOT / "src/store/schema.sql"
+MIGRATION = ROOT / "src/store/migrations/96_bacen_sgs_soft_versioning.sql"
 
 
-class _FakeCursor:
-    def __init__(self, store: "_SoftVersionFakeStore") -> None:
-        self._store = store
-        self._results: List[Tuple[Any, ...]] = []
-
-    def __enter__(self) -> "_FakeCursor":
-        return self
-
-    def __exit__(self, *args: Any) -> None:
-        return None
-
-    def execute(self, sql: str, params: Any = None) -> None:
-        self._store.executed.append((sql, list(params) if params is not None else []))
-        upper = sql.strip().upper()
-        if upper.startswith("SELECT SERIES_CODE, REFERENCE_DATE, VALUE"):
-            keys = set()
-            for i in range(0, len(params), 2):
-                keys.add((int(params[i]), str(params[i + 1])[:10]))
-            self._results = [
-                (r["series_code"], r["reference_date"], r["value"])
-                for r in self._store.rows
-                if r["ativo"] and (r["series_code"], r["reference_date"]) in keys
-            ]
-        elif upper.startswith("UPDATE BACEN_SGS SET ATIVO = FALSE"):
-            keys = set()
-            for i in range(0, len(params), 2):
-                keys.add((int(params[i]), str(params[i + 1])[:10]))
-            for r in self._store.rows:
-                if r["ativo"] and (r["series_code"], r["reference_date"]) in keys:
-                    r["ativo"] = False
-        elif upper.startswith("INSERT INTO BACEN_SGS"):
-            for i in range(0, len(params), 4):
-                self._store.rows.append({
-                    "series_code": int(params[i]),
-                    "series_name": params[i + 1],
-                    "reference_date": str(params[i + 2])[:10],
-                    "value": params[i + 3],
-                    "ativo": True,
-                })
-
-    def fetchall(self) -> List[Tuple[Any, ...]]:
-        return list(self._results)
+def observation(value, series_code=12):
+    return {
+        "series_code": series_code,
+        "series_name": "fixture",
+        "reference_date": "2026-11-30",
+        "value": value,
+    }
 
 
-class _SoftVersionFakeStore:
-    def __init__(self, initial_rows: Optional[List[Dict[str, Any]]] = None) -> None:
-        self.rows: List[Dict[str, Any]] = list(initial_rows or [])
-        self.executed: List[Tuple[str, List[Any]]] = []
-        self.committed = False
+async def test_unchanged_observations_are_a_successful_noop():
+    store = FakeStore()
+    fetcher = AsyncMock()
+    fetcher.get_sgs_series.side_effect = [
+        [{"date": "2026-11-30", "CDI": 0.05}], [], [],
+        [{"date": "2026-11-30", "CDI": 0.05}], [], [],
+        [], [], [],
+    ]
+    ingest = BacenIngestor(client=store, bacen_client=fetcher)
+    await ingest.backfill(sources=["sgs"])
+    await ingest.backfill(sources=["sgs"])
+    await ingest.backfill(sources=["sgs"])
 
-    def cursor(self) -> _FakeCursor:
-        return _FakeCursor(self)
-
-    def commit(self) -> None:
-        self.committed = True
-
-
-class _LegacyFakeStore:
-    def __init__(self) -> None:
-        self.upserts: List[Tuple[str, List[Dict[str, Any]], Optional[str]]] = []
-
-    def upsert_rows(
-        self,
-        table: str,
-        rows: List[Dict[str, Any]],
-        *,
-        conflict_columns: Optional[str] = None,
-    ) -> int:
-        self.upserts.append((table, list(rows), conflict_columns))
-        return len(rows)
+    written, unchanged, empty = store.rows("cvm_ingest_log")
+    assert [row["status"] for row in (written, unchanged, empty)] == ["ok"] * 3
+    assert [row["rows_upserted"] for row in (written, unchanged, empty)] == [1, 0, 0]
+    assert unchanged["error_msg"] and empty["error_msg"] is None
+    assert len(store.rows("bacen_sgs")) == 1
 
 
-def test_soft_upsert_inserts_new_rows_as_active() -> None:
-    store = _SoftVersionFakeStore()
-    ingestor = BacenIngestor(client=store)
-
-    written = ingestor._soft_upsert_sgs([
-        {
-            "series_code": 433,
-            "series_name": "ipca",
-            "reference_date": "2026-01-01",
-            "value": 0.52,
-        }
-    ])
-
-    assert written == 1
-    assert store.committed is True
-    assert len(store.rows) == 1
-    assert store.rows[0]["ativo"] is True
-    assert store.rows[0]["value"] == 0.52
+@pytest.fixture
+def sgs_database(monkeypatch):
+    url = os.getenv("SILO_TEST_SGS_DATABASE_URL")
+    if not url:
+        pytest.skip("requires a disposable loopback Postgres database")
+    destination = urlparse(url)
+    assert destination.hostname in {"localhost", "127.0.0.1", "::1"}
+    assert destination.path == "/silo_sgs_test"
+    monkeypatch.setenv("POSTGRES_URL", url)
+    monkeypatch.setenv("CVM_DB_POOL_SIZE", "2")
+    monkeypatch.setenv("CVM_UPSERT_CHUNK_SIZE", "1")
+    client = get_pg_client()
+    try:
+        yield client
+    finally:
+        client.closeall()
 
 
-def test_soft_upsert_skips_unchanged_value_with_zero_churn() -> None:
-    store = _SoftVersionFakeStore([
-        {
-            "series_code": 433,
-            "series_name": "ipca",
-            "reference_date": "2026-01-01",
-            "value": Decimal("0.52"),
-            "ativo": True,
-        }
-    ])
-    ingestor = BacenIngestor(client=store)
-
-    written = ingestor._soft_upsert_sgs([
-        {
-            "series_code": 433,
-            "series_name": "ipca",
-            "reference_date": "2026-01-01",
-            "value": 0.52,
-        }
-    ])
-
-    assert written == 0
-    assert len(store.rows) == 1
-    assert store.rows[0]["ativo"] is True
-    assert not any(sql.startswith("UPDATE") or sql.startswith("INSERT") for sql, _ in store.executed)
+def sgs_rows(client):
+    with client.cursor() as cur:
+        cur.execute(
+            "SELECT series_code, value::text, ativo, fetched_at, loaded_at "
+            "FROM bacen_sgs ORDER BY series_code, ativo, value"
+        )
+        return cur.fetchall()
 
 
-def test_soft_upsert_deactivates_prior_and_inserts_new_on_revision() -> None:
-    store = _SoftVersionFakeStore([
-        {
-            "series_code": 433,
-            "series_name": "ipca",
-            "reference_date": "2026-01-01",
-            "value": Decimal("0.52"),
-            "ativo": True,
-        }
-    ])
-    ingestor = BacenIngestor(client=store)
+async def test_real_sgs_upgrade_concurrency_and_audit(sgs_database):
+    client = sgs_database
+    with client.cursor() as cur:
+        # A populated table with the old constraint and without either new
+        # column. Bootstrap runs before migration 96, just as in daily ingest.
+        cur.execute("SELECT to_regclass('public.bacen_sgs')")
+        assert cur.fetchone() == (None,)
+        cur.execute("""
+            CREATE TABLE public.bacen_sgs (
+                series_code INT NOT NULL,
+                series_name TEXT NOT NULL,
+                reference_date DATE NOT NULL,
+                value NUMERIC(28,8),
+                fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                CONSTRAINT uq_bacen_sgs UNIQUE (series_code, reference_date)
+            );
+            INSERT INTO public.bacen_sgs
+                (series_code, series_name, reference_date, value, fetched_at)
+            VALUES (12, 'CDI', '2026-11-30', 1, '2026-12-01T00:00:00Z');
+        """)
+        cur.execute(SCHEMA.read_text())
+        cur.execute(MIGRATION.read_text())
 
-    written = ingestor._soft_upsert_sgs([
-        {
-            "series_code": 433,
-            "series_name": "ipca",
-            "reference_date": "2026-01-01",
-            "value": 0.55,
-        }
-    ])
+    old = sgs_rows(client)[0]
+    assert old[:3] == (12, "1.00000000", True)
+    assert old[3] == datetime(2026, 12, 1, tzinfo=timezone.utc)
+    assert upsert_sgs_versions(client, [observation(1.000000001)]) == 0
+    assert sgs_rows(client) == [old]
 
-    assert written == 1
-    assert len(store.rows) == 2
-    assert store.rows[0]["ativo"] is False
-    assert store.rows[0]["value"] == Decimal("0.52")
-    assert store.rows[1]["ativo"] is True
-    assert store.rows[1]["value"] == 0.55
+    start = Barrier(2)
 
+    def revise():
+        start.wait(timeout=10)
+        # A changed key and a key that has no previous row, even with a retry
+        # on the same payload. The batch boundary must not commit either early.
+        return upsert_sgs_versions(client, [
+            observation(2),
+            observation(0, series_code=433),
+            observation(None, series_code=433),
+        ])
 
-def test_soft_upsert_falls_back_for_legacy_fake_store() -> None:
-    store = _LegacyFakeStore()
-    ingestor = BacenIngestor(client=store)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = [executor.submit(revise), executor.submit(revise)]
+        assert sorted(result.result(timeout=20) for result in results) == [0, 2]
 
-    written = ingestor._soft_upsert_sgs([
-        {
-            "series_code": 433,
-            "series_name": "ipca",
-            "reference_date": "2026-01-01",
-            "value": 0.52,
-        }
-    ])
+    revised = sgs_rows(client)
+    assert [row[:3] for row in revised] == [
+        (12, "1.00000000", False), (12, "2.00000000", True), (433, None, True),
+    ]
+    assert revised[0][3:] == old[3:]
 
-    assert written == 1
-    assert len(store.upserts) == 1
-    assert store.upserts[0][0] == "bacen_sgs"
+    with pytest.raises(psycopg2.errors.NumericValueOutOfRange):
+        upsert_sgs_versions(client, [observation(3), observation(10**25, series_code=433)])
+    assert sgs_rows(client) == revised
+
+    with client.cursor() as cur:
+        cur.execute(SCHEMA.read_text())
+        cur.execute(MIGRATION.read_text())
+    assert sgs_rows(client) == revised
+
+    fetcher = AsyncMock()
+    fetcher.get_sgs_series.side_effect = [[{"date": "2026-11-30", "CDI": 2}], [], []]
+    ingest = BacenIngestor(client=client, bacen_client=fetcher)
+
+    async def refresh():
+        return await ingest.ingest_sgs("2026-11-30")
+
+    # An empty success is neither a historical landing nor a verified no-op.
+    async def empty():
+        return 0
+
+    assert await audited(client, "bacen", "sgs", empty) == 0
+    assert ingest._last_sgs_landing() is None
+    assert await audited(client, "bacen", "sgs", refresh) == 0
+    assert ingest._last_sgs_landing() == datetime.now(timezone.utc).date()
