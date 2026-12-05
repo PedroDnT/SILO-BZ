@@ -363,12 +363,17 @@ table, read from the escritura PDFs filed on IPE (`cia_event`, category
   guessed), `no_clause` (no rate clause found; no model call) or `not_pdf`. A
   failed or cut download is not recorded, so the next run retries it.
   `--force` replaces a reading only with a new `read`. A filing's writes are one
-  transaction under an advisory lock, so it holds exactly one reading. Downloads
-  are https on the RAD host only. `--protocolo` takes the link's `numProtocolo`.
+  transaction under an advisory lock, so it holds one reading per prompt version.
+  Downloads are https on the RAD host only. `--protocolo` takes the link's
+  `numProtocolo`. Explicitly empty `--protocolo` or `--cnpj` filters fail before
+  any filing is selected or downloaded.
 - The model sees only windows around "atualização monetária", "juros
   remuneratórios" and "remuneração" that hold a `%` or an index name (at most
-  24,000 characters per filing); the FRE gates then run on the whole text.
-  Offsets index that whole text; `text_sha256` pins it.
+  24,000 characters per filing). The FRE gates use the whole text for span context
+  and associate an unnamed rate with index evidence from the same window. Offsets
+  index the whole text, and `text_sha256` pins it.
 - `emissao` is the number printed before "emissão" in `assunto`, else null
   (also null for "3ª e 4ª Emissões"). No link to a series is made.
-- `prompt_version` is the FRE version plus `-escritura.N`; a window change bumps N.
+- `prompt_version` is the FRE version plus `-escritura.N`. The suffix advances when
+  window selection or escritura-specific gates change a reading. A new version
+  can read a filing again and preserves earlier versions.
