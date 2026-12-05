@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from scripts.gen_v2_operation_docs import load_tiers
+
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / "dashboard" / "static" / "signin.html"
 SKILL = ROOT / "skill.md"
@@ -78,31 +80,41 @@ def test_auth_library_is_pinned_to_an_exact_version(html: str):
 
 
 def test_the_expiry_is_stated_not_buried(html: str):
-    """The token dies in ~1h and the failure mode is genuinely confusing.
-
-    An expired token does not produce an auth error — the caller silently drops
-    to the anonymous tier and a 4-id panel starts raising 22023. The page has to
-    say so, because nothing else will.
-    """
+    """Explain the v2 authorization failure and keep the live expiry countdown."""
     assert "expires" in html.lower()
-    assert "22023" in html, "the page must name the symptom an expired token produces"
+    assert "HTTP 401" in html
     assert "renderExpiry" in html, "there must be a live countdown, not just prose"
 
 
-def test_rows_per_response_is_not_advertised_as_a_tier_benefit(html: str):
-    """db-max-rows is server-wide; claiming otherwise would be a lie on the page.
-
-    Signing in raises ids, page sizes and the timeout — never rows per response.
-    """
-    assert re.search(r"Rows per response.*?1000.*?1000", html, re.S), (
-        "the tier table must show 1000 rows for BOTH tiers"
-    )
-
-
 def test_tier_numbers_match_the_contract(html: str):
-    """These are the ceilings enforced by api.assert_panel_ids and the clamps."""
-    for value in ("3", "50", "25", "200", "2000"):
-        assert f">{value}<" in html, f"tier limit {value} is missing from the page's table"
+    tiers = load_tiers()
+    rows = {
+        "Ids per panel call": "panel_ids",
+        "Rows per page": "page_max",
+        "Rows per call": "rows_per_call",
+        "Months of daily data per request": "daily_window_months",
+        "Requests per minute": "requests_per_minute",
+    }
+    rendered = {
+        re.sub(r"<[^>]+>", "", label).strip(): (int(anonymous), int(signed_in))
+        for label, anonymous, signed_in in re.findall(
+            r"<tr>\s*<td>(.*?)</td>\s*<td[^>]*>\s*(\d+)\s*</td>"
+            r"\s*<td[^>]*>\s*(\d+)\s*</td>\s*</tr>", html, re.S,
+        )
+    }
+    for label, key in rows.items():
+        assert rendered[label] == (tiers["anonymous"][key], tiers["signed_in"][key])
+
+
+def test_copied_command_uses_the_v2_panel_with_the_user_token(html: str):
+    command = html.split("function curlFor(token) {", 1)[1].split("function renderExpiry", 1)[0]
+    assert "curl -sS --get" in command
+    assert "/functions/v1/silo-api/v2/panel" in command
+    assert "Authorization: Bearer " in command
+    assert "apikey" not in command
+    assert "/rest/v1/rpc/" not in html
+    for query in ("id=PETR4,VALE3", "metric=close", "freq=month"):
+        assert f'--data-urlencode "{query}"' in command
 
 
 def test_redirect_target_is_stable(html: str):
