@@ -29,8 +29,12 @@ is always a row that function already serves.
   30), newest restatement group first. What the cap or budget leaves stays in
   the queue for the next run, and the log says how many.
 * A failed download does not abandon the rest: the run moves on, then raises
-  ``FnetDiffIncomplete`` naming every failure, so the audit row is ``error``.
-  Three failures in a row stop the run early (FNET down is not 200 timeouts).
+  ``FnetDiffIncomplete`` naming every failure. Routine runs can defer a pair
+  when every attempt to download one of its bodies returns HTML or empty
+  content with HTTP 200. The audit note names the pair and the failed body,
+  and the pair stays in the queue. Three failures in a row, including
+  deferrals, stop the run early and leave an ``error`` audit row. An unavailable
+  body is retried on the next run and counts once per consecutive streak.
 
 One ``cvm_ingest_log`` row per run, entity ``fnet``, doc_type ``diff``, period
 = the window's start month.
@@ -52,9 +56,9 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from src.fetchers.fnet_fetcher import FnetFetcher
+from src.fetchers.fnet_fetcher import FnetDocumentUnavailable, FnetFetcher
 from src.parsers import fnet_xml
-from src.pipeline.ingest_log import audited
+from src.pipeline.ingest_log import Outcome, audited
 from src.store.pg_client import get_pg_client, upsert_rows
 
 logger = logging.getLogger(__name__)
@@ -293,11 +297,19 @@ class FnetDiffIngestor:
 
     # ── one document ─────────────────────────────────────────────────────
 
-    async def _body(self, http: Any, fnet_id: int) -> Body:
+    async def _body(self, http: Any, fnet_id: int,
+                    unavailable_bodies: Optional[Dict[int, str]]) -> Body:
         if fnet_id in self._cache:
             self._cache.move_to_end(fnet_id)
             return self._cache[fnet_id]
-        content, ctype, filename = await self._fetcher.download(http, fnet_id)
+        if unavailable_bodies is not None and fnet_id in unavailable_bodies:
+            raise FnetDocumentUnavailable(fnet_id, unavailable_bodies[fnet_id])
+        try:
+            content, ctype, filename = await self._fetcher.download(http, fnet_id)
+        except FnetDocumentUnavailable as exc:
+            if unavailable_bodies is not None:
+                unavailable_bodies[fnet_id] = str(exc)
+            raise
         sha = hashlib.sha256(content).hexdigest()
         parsed = fnet_xml.parse_body(content, ctype)
         stored = self._stored_sha(fnet_id)
@@ -315,10 +327,11 @@ class FnetDiffIngestor:
             self._cache.popitem(last=False)
         return body
 
-    async def compare(self, http: Any, cand: Dict[str, Any]) -> str:
+    async def compare(self, http: Any, cand: Dict[str, Any], *,
+                      unavailable_bodies: Optional[Dict[int, str]] = None) -> str:
         """Download, judge and store one pairable document. Returns its status."""
-        new = await self._body(http, cand["fnet_id"])
-        prev = await self._body(http, cand["prev_fnet_id"])
+        new = await self._body(http, cand["fnet_id"], unavailable_bodies)
+        prev = await self._body(http, cand["prev_fnet_id"], unavailable_bodies)
         status, detail, diffs = judge(cand["cnpj"], cand["reference_raw"], new, prev)
         cols: Dict[str, Any] = {"detail": detail, "compared_at": datetime.now(timezone.utc)}
         if status == "compared":
@@ -338,6 +351,9 @@ class FnetDiffIngestor:
 
     async def run(self, start: date, end: date) -> int:
         """Work the queue for delivery days ``start..end``. Returns rows stored."""
+        return (await self._run(start, end, defer_unavailable=False)).rows
+
+    async def _run(self, start: date, end: date, *, defer_unavailable: bool) -> Outcome:
         self._stored = 0
         waiting: List[Dict[str, Any]] = []
         work: List[Dict[str, Any]] = []
@@ -366,6 +382,9 @@ class FnetDiffIngestor:
         deadline = self._clock() + self._budget
         statuses: Dict[str, int] = {}
         failed: List[str] = []
+        deferred: List[str] = []
+        unavailable_bodies: Optional[Dict[int, str]] = {} if defer_unavailable else None
+        consecutive_unavailable: set[int] = set()
         streak = 0
         done = 0
         async with self._fetcher.client() as http:
@@ -374,36 +393,49 @@ class FnetDiffIngestor:
                     logger.warning("FNET diff: the %.0f-minute budget is spent", self._budget / 60)
                     break
                 try:
-                    status = await self.compare(http, c)
-                except Exception as exc:  # re-raised below, after the other documents
-                    failed.append(f"{c['fnet_id']}: {exc!r}")
-                    streak += 1
-                    logger.error("FNET diff %s (prev %s) failed: %r", c["fnet_id"], c["prev_fnet_id"], exc)
+                    status = await self.compare(http, c, unavailable_bodies=unavailable_bodies)
+                except Exception as exc:
+                    pair = f"{c['fnet_id']} (prev {c['prev_fnet_id']})"
+                    if defer_unavailable and isinstance(exc, FnetDocumentUnavailable):
+                        deferred.append(f"{pair}: {exc}")
+                        logger.warning("FNET diff %s deferred: %s", pair, exc)
+                        if exc.fnet_id not in consecutive_unavailable:
+                            consecutive_unavailable.add(exc.fnet_id)
+                            streak += 1
+                    else:
+                        failed.append(f"{pair}: {exc!r}")
+                        logger.error("FNET diff %s failed: %r", pair, exc)
+                        streak += 1
                     if streak >= MAX_CONSECUTIVE_FAILURES:
                         logger.error("FNET diff: %d failures in a row; stopping this run", streak)
                         break
                     continue
                 streak = 0
+                consecutive_unavailable.clear()
                 done += 1
                 statuses[status] = statuses.get(status, 0) + 1
         left = len(work) - done
         logger.info(
-            "FNET diff %s..%s: %d waiting (%s), %d pairable, %d judged %s, %d failed, %d left in the queue",
+            "FNET diff %s..%s: %d waiting (%s), %d pairable, %d judged %s, "
+            "%d failed, %d deferred, %d left in the queue",
             start, end, len(waiting),
             ", ".join(f"{s} {sum(1 for w in waiting if w['status'] == s)}" for s in WAITING),
-            len(work), done, statuses, len(failed), left)
-        if failed:
+            len(work), done, statuses, len(failed), len(deferred), left)
+        deferred_note = f"Deferred {len(deferred)} pair(s): " + "; ".join(deferred) if deferred else None
+        if failed or streak >= MAX_CONSECUTIVE_FAILURES:
+            messages = failed + ([deferred_note] if deferred_note else [])
             raise FnetDiffIncomplete(
-                f"FNET diff {start}..{end}: {len(failed)} document(s) failed "
-                f"({self._stored} rows stored from the rest; {left} left in the queue). " + "; ".join(failed),
+                f"FNET diff {start}..{end}: {len(failed) + len(deferred)} document(s) failed "
+                f"({self._stored} rows stored from the rest; {left} left in the queue). " + "; ".join(messages),
                 rows=self._stored,
             )
-        return self._stored
+        return Outcome(rows=self._stored, error=deferred_note)
 
-    async def update(self, start: date, end: date) -> int:
-        """``run`` under its one audit row (entity fnet, doc_type diff)."""
+    async def update(self, start: date, end: date, *, defer_unavailable: bool = False) -> int:
+        """Work the queue under one audit row (entity fnet, doc_type diff)."""
         return await audited(
-            self._pg, LOG_ENTITY, DOC_DIFF, lambda: self.run(start, end),
+            self._pg, LOG_ENTITY, DOC_DIFF,
+            lambda: self._run(start, end, defer_unavailable=defer_unavailable),
             period_year=start.year, period_month=start.month, upsert=upsert_rows,
         )
 
@@ -442,7 +474,11 @@ async def _main(argv: Optional[Sequence[str]] = None) -> None:
         "FNET_DIFF_BUDGET_MINUTES", DEFAULT_BUDGET_MINUTES, float)
     if max_docs < 0 or budget <= 0:
         raise SystemExit("--max-docs must be >= 0 and --budget-minutes > 0")
-    rows = await FnetDiffIngestor(max_docs=max_docs, budget_minutes=budget).update(start, end)
+    # Daily ingest and the watchdog use the default window. Backfills name an
+    # explicit range and still fail on every unavailable download.
+    rows = await FnetDiffIngestor(max_docs=max_docs, budget_minutes=budget).update(
+        start, end, defer_unavailable=args.start is None and args.end is None,
+    )
     logger.info("FNET diff done: %d rows stored", rows)
 
 
