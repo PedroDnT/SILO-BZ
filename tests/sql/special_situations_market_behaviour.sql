@@ -149,10 +149,12 @@ RESET ROLE;
 
 DO $privileges$
 BEGIN
-    IF has_function_privilege('anon', 'api.signal_forced_sellers(text,numeric,integer)', 'EXECUTE')
-       OR has_function_privilege('anon', 'api.signal_mark_dispersion(text,numeric,integer,text)', 'EXECUTE')
-       OR has_function_privilege('anon', 'api.signal_carveout_events(text,integer,integer)', 'EXECUTE')
-       OR has_table_privilege('anon', 'public.special_situations_positions_cache', 'SELECT')
+    IF NOT has_function_privilege('anon', 'api.signal_forced_sellers(text,numeric,integer)', 'EXECUTE')
+       OR NOT has_function_privilege('anon', 'api.signal_mark_dispersion(text,numeric,integer,text)', 'EXECUTE')
+       OR NOT has_function_privilege('anon', 'api.signal_carveout_events(text,integer,integer)', 'EXECUTE') THEN
+        RAISE EXCEPTION 'Read-only market signal RPC grants are missing';
+    END IF;
+    IF has_table_privilege('anon', 'public.special_situations_positions_cache', 'SELECT')
        OR has_table_privilege('anon', 'public.special_situations_flows_cache', 'SELECT') THEN
         RAISE EXCEPTION 'Private Special Situations sources became accessible to anon';
     END IF;

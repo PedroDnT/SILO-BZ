@@ -11,7 +11,7 @@ export interface ContractEntry {
   inputSchema: Record<string, unknown>;
 }
 
-export const CONTRACT_VERSION = "96";
+export const CONTRACT_VERSION = "97";
 
 // The MCP tool names: every api.* function and view granted to anon /
 // authenticated in src/store/analytical/NN_*.sql (serve/endpoint_manifest.py).
@@ -93,6 +93,7 @@ export const ENDPOINT_NAMES: string[] = [
   "reference_rate",
   "research_universe",
   "risk_decompose",
+  "rj_cases",
   "rj_listed_documents",
   "screen_captive_vehicles",
   "screen_delinquency_drivers",
@@ -108,6 +109,10 @@ export const ENDPOINT_NAMES: string[] = [
   "share_counts",
   "short_interest",
   "short_interest_by_sector",
+  "signal_carveout_events",
+  "signal_forced_sellers",
+  "signal_legal_fiscal_pulse",
+  "signal_mark_dispersion",
   "termo_history",
   "trade_consolidated_history",
   "treasury_direct",
@@ -4666,6 +4671,52 @@ export const CONTRACT: Record<string, ContractEntry> = {
       "additionalProperties": false
     }
   },
+  "rj_cases": {
+    "kind": "rpc",
+    "path": "/rpc/rj_cases",
+    "description": "Archived official judicial notices with exact process number, filed class, publication date and certificate link. Default 90 days, up to 366 inclusive. The explicit limit selects the newest rows.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "p_process": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Defaults to `NULL::text`.",
+          "default": null
+        },
+        "p_from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Defaults to `NULL::date`.",
+          "default": null
+        },
+        "p_to": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Defaults to `NULL::date`.",
+          "default": null
+        },
+        "p_limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "Defaults to `15`.",
+          "default": 15
+        }
+      },
+      "additionalProperties": false
+    }
+  },
   "rj_listed_documents": {
     "kind": "rpc",
     "path": "/rpc/rj_listed_documents",
@@ -5217,6 +5268,185 @@ export const CONTRACT: Record<string, ContractEntry> = {
       "required": [
         "p_id"
       ],
+      "additionalProperties": false
+    }
+  },
+  "signal_carveout_events": {
+    "kind": "rpc",
+    "path": "/rpc/signal_carveout_events",
+    "description": "Reports FNET metadata matches, two or more distinct linked re-filings in 90 days, a >150 bps FIDC month-to-month increase in >90-day overdue receivables as a share of filed NAV, or the latest CVM CRI, CRA or OTS status. Exact FNET document and filing keys. Optional focus fii, fidc, cri, cra, ots, fnet, fidc_delinquency or securit. Returns a top list with recent events from each observed event type.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "p_focus": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Defaults to `NULL::text`.",
+          "default": null,
+          "enum": [
+            "fii",
+            "fidc",
+            "cri",
+            "cra",
+            "ots",
+            "fnet",
+            "fidc_delinquency",
+            "securit",
+            null
+          ]
+        },
+        "p_days_back": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "Defaults to `90`.",
+          "default": 90
+        },
+        "p_limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "Defaults to `15`.",
+          "default": 15
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "signal_forced_sellers": {
+    "kind": "rpc",
+    "path": "/rpc/signal_forced_sellers",
+    "description": "Shows filed credit positions for which at least 30% of identified same-period fund-held units sit in classes crossing p_min_outflow_pct in either of the preceding 15 or 30 calendar days. Folds subclasses before summing subscriptions, redemptions and NAV. Uses each window first observed class NAV and requires filings on all CVM dates with at least 80% of the trailing 45-calendar-day median class coverage. Unassessed holders remain in the denominator. The ratio describes identifiable CDA holdings. The holder and flow dates, source archives and native keys accompany each observation.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "p_asset_type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Defaults to `NULL::text`.",
+          "default": null,
+          "enum": [
+            "debenture",
+            "cri",
+            "cra",
+            "fidc_quota",
+            null
+          ]
+        },
+        "p_min_outflow_pct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Defaults to `3.0`.",
+          "default": 3.0
+        },
+        "p_limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "Defaults to `15`.",
+          "default": 15
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "signal_legal_fiscal_pulse": {
+    "kind": "rpc",
+    "path": "/rpc/signal_legal_fiscal_pulse",
+    "description": "Official notice observations by exact CNJ or corporate identifier and scoped fiscal velocity by CNPJ root. A corporate mention establishes no party role or solvency. Fiscal data is unavailable for a case number without verified defendant identity. The limit applies to each evidence list.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "p_identifier": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "p_days_back": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "Defaults to `90`.",
+          "default": 90
+        },
+        "p_limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "Defaults to `15`.",
+          "default": 15
+        }
+      },
+      "required": [
+        "p_identifier"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "signal_mark_dispersion": {
+    "kind": "rpc",
+    "path": "/rpc/signal_mark_dispersion",
+    "description": "Descriptive CVM filing unit marks for exact ISINs held across at least three identifiable classes in one CDA snapshot. Range in bps is (maximum - minimum) / median * 10000. Omit min_dispersion_bps for diagnostics or explicitly select basis=peer_median to filter by that measure. Par trigger status is reference_unavailable. The endpoint uses CDA filings only.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "p_asset_type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Defaults to `NULL::text`.",
+          "default": null,
+          "enum": [
+            "debenture",
+            "cri",
+            "cra",
+            null
+          ]
+        },
+        "p_min_dispersion_bps": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Defaults to `NULL::numeric`.",
+          "default": null
+        },
+        "p_limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "Defaults to `15`.",
+          "default": 15
+        },
+        "p_basis": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Defaults to `NULL::text`.",
+          "default": null
+        }
+      },
       "additionalProperties": false
     }
   },

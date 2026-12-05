@@ -130,6 +130,27 @@ Failed fetches raise and write `cvm_ingest_log`; they are not auto-retried. Re-r
 
 ## Working on the code
 
+### Special Situations source runs
+
+Generate a certificate-debtor watchlist without connecting to Postgres.
+
+```bash
+python -m src.pipeline.ingest_credit_entities --asset cri --as-of 2026-09-30 --watchlist > debtor_roots.txt
+```
+
+Validate one official archive before an authorized ingest. Choose `fgts`, `sida`
+or `divida`. A fiscal comparison uses adjacent snapshots for the same root and
+includes the source release evidence.
+
+```bash
+python -m src.pipeline.ingest_pgfn --year 2026 --quarter 3 --system fgts --watchlist debtor_roots.txt --dry-run
+python -m src.pipeline.ingest_qsa --snapshot 2026-11 --watchlist debtor_roots.txt --shards 0 --dry-run
+```
+
+Remove `--shards` to read all ten shareholder files. A QSA edge records the
+filed shareholder relationship and preserves which side of the edge the
+watchlist matched. It provides no percentage or control inference.
+
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt   # the ingest's requirements.txt plus what only the tests import

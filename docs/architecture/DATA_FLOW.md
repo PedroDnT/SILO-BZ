@@ -8,7 +8,7 @@ parser / field map       typed rows; a bad row is dropped, never guessed
    ▼
 pipeline slice           audit start → upsert ON CONFLICT (natural key) → audit finish
    ▼
-landing table            public: cvm_, b3_, bacen_, cia_, fnet_, mkt_, ibge_, anbima_, etf_, rj_, tesouro_*
+landing table            source tables, including legal_*, pgfn_* and credit_entity_graph
    ▼
 normalizing views        pick the filing version, market, instrument type, identity
    ▼

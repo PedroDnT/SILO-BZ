@@ -86,6 +86,9 @@ export const TOOL_TITLES: ToolSpec[] = [
   t("screen_restatements", "Screen: restatements (FNET)", SCREEN_LEAD()),
   t("screen_late_filers", "Screen: late filers (FNET)", SCREEN_LEAD()),
   t("screen_silent_filers", "Screen: silent filers", SCREEN_LEAD()),
+  t("signal_forced_sellers", "Filed credit holdings and fund outflows"),
+  t("signal_mark_dispersion", "Peer dispersion in filed credit marks"),
+  t("signal_carveout_events", "Fund filings and securitization observations"),
   // Listed companies.
   t("financials", "Financial statement lines"),
   t("company_financials", "Company headline financials"),
@@ -97,6 +100,8 @@ export const TOOL_TITLES: ToolSpec[] = [
   t("cash_flow_statements", "Cash flow statements"),
   t("company_events", "Company IPE filings (fatos relevantes)"),
   t("rj_listed_documents", "Listed companies' recuperação judicial documents filed with CVM (IPE RJ category and Fatos Relevantes)"),
+  t("rj_cases", "Archived judicial notices with official certificates"),
+  t("signal_legal_fiscal_pulse", "Public judicial notices and scoped corporate fiscal observations"),
   t("dividends", "A ticker's cash dividends, JCP and rendimentos (B3): value per share, ex-date, payment date"),
   t("share_counts", "A company's issued and treasury share counts through time (CVM ITR/DFP from 2020, FRE from 2010)"),
   t("free_float", "A company's free float through time (CVM FRE, yearly from 2010): shares in circulation and percent"),

@@ -225,7 +225,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.signal_carveout_events(TEXT, INTEGER, INTEGER) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION api.signal_carveout_events(TEXT, INTEGER, INTEGER) TO silo_api;
+GRANT EXECUTE ON FUNCTION api.signal_carveout_events(TEXT, INTEGER, INTEGER) TO anon, authenticated, silo_api;
 
 COMMENT ON FUNCTION api.signal_carveout_events(TEXT, INTEGER, INTEGER) IS
     'Reports FNET metadata matches, two or more distinct linked re-filings in 90 days, a >150 bps FIDC month-to-month increase in >90-day overdue receivables as a share of filed NAV, or the latest CVM CRI, CRA or OTS status. Exact FNET document and filing keys. Optional focus fii, fidc, cri, cra, ots, fnet, fidc_delinquency or securit. Returns a top list with recent events from each observed event type.';
@@ -527,7 +527,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.signal_forced_sellers(TEXT, NUMERIC, INTEGER) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION api.signal_forced_sellers(TEXT, NUMERIC, INTEGER) TO silo_api;
+GRANT EXECUTE ON FUNCTION api.signal_forced_sellers(TEXT, NUMERIC, INTEGER) TO anon, authenticated, silo_api;
 
 COMMENT ON FUNCTION api.signal_forced_sellers(TEXT, NUMERIC, INTEGER) IS
     'Shows filed credit positions for which at least 30% of identified same-period fund-held units sit in classes crossing p_min_outflow_pct in either of the preceding 15 or 30 calendar days. Folds subclasses before summing subscriptions, redemptions and NAV. Uses each window first observed class NAV and requires filings on all CVM dates with at least 80% of the trailing 45-calendar-day median class coverage. Unassessed holders remain in the denominator. The ratio describes identifiable CDA holdings. The holder and flow dates, source archives and native keys accompany each observation.';
@@ -632,7 +632,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.signal_mark_dispersion(TEXT, NUMERIC, INTEGER, TEXT) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION api.signal_mark_dispersion(TEXT, NUMERIC, INTEGER, TEXT) TO silo_api;
+GRANT EXECUTE ON FUNCTION api.signal_mark_dispersion(TEXT, NUMERIC, INTEGER, TEXT) TO anon, authenticated, silo_api;
 
 COMMENT ON FUNCTION api.signal_mark_dispersion(TEXT, NUMERIC, INTEGER, TEXT) IS
     'Descriptive CVM filing unit marks for exact ISINs held across at least three identifiable classes in one CDA snapshot. Range in bps is (maximum - minimum) / median * 10000. Omit min_dispersion_bps for diagnostics or explicitly select basis=peer_median to filter by that measure. Par trigger status is reference_unavailable. The endpoint uses CDA filings only.';

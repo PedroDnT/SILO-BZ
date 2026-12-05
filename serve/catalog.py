@@ -689,7 +689,7 @@ __all__ = [
 # complete run of the monthly fund performance job (fund_perf_* tables,
 # migration 95). Trailing returns, category ranks and factor alpha per fund
 # class; the active-versus-benchmark scorecard per category. Capped count +2.
-CATALOG_VERSION = 96
+CATALOG_VERSION = 97
 
 B3_CASH_ASSET_CLASSES = [
     "equity",
@@ -1842,6 +1842,45 @@ REGIME_BREAKS = [
 # params to the SQL DEFAULTs and to the dashboard sources, and every row the
 # function returns carries `screen` and `params` beside its own columns.
 SCREENS: Dict[str, Dict[str, Any]] = {
+    "forced_sellers": {
+        "function": "signal_forced_sellers",
+        "family": "credit",
+        "source": "CVM FI daily flow filings and identifiable CDA positions",
+        "grain": "one credit instrument and, when filed, quota subclass for the selected holdings month",
+        "params": {"p_asset_type": None, "p_min_outflow_pct": 3.0, "p_limit": 15},
+        "bounds": {"p_min_outflow_pct": "0..100 as percent of opening NAV", "p_limit": "1..1000"},
+        "meaning": (
+            "At least 30% of identifiable fund-held units were filed by funds with net outflows "
+            "strictly above the requested threshold in either the 15-day or 30-day window. "
+            "Holdings and flows have separate dates. The rows show a liquidity exposure lead."
+        ),
+    },
+    "mark_dispersion": {
+        "function": "signal_mark_dispersion",
+        "family": "credit",
+        "source": "CVM CDA, exact filed ISIN and position quantity",
+        "grain": "one instrument and holdings month",
+        "params": {"p_asset_type": None, "p_min_dispersion_bps": None, "p_limit": 15, "p_basis": None},
+        "bounds": {"p_basis": "peer_median when a threshold is supplied", "p_limit": "1..1000"},
+        "meaning": (
+            "Compares unit marks filed by different funds for the same instrument. The spread is "
+            "scaled by the peer median and checks for mark dispersion. Comparable par and an "
+            "approved indicative benchmark are unavailable in this result."
+        ),
+    },
+    "carveout_radar": {
+        "function": "signal_carveout_events",
+        "family": "fii / fidc / securitization",
+        "source": "FNET filing metadata and CVM periodic filings",
+        "grain": "one source-backed filing observation, refiling count or period comparison",
+        "params": {"p_focus": None, "p_days_back": 90, "p_limit": 15},
+        "bounds": {"p_days_back": "1..90 calendar days", "p_limit": "1..1000"},
+        "meaning": (
+            "Flags filing metadata terms, repeated linked refilings, a jump in overdue receivables "
+            "as a share of NAV, and recent securitization statuses as filed. Read each observation "
+            "with its source date, exact record key and coverage."
+        ),
+    },
     "zombie_growth": {
         "function": "screen_zombie_growth",
         "family": "fidc",
@@ -2215,6 +2254,9 @@ def catalog_payload() -> Dict[str, Any]:
             "screen_restatements": "POST /rest/v1/rpc/screen_restatements",
             "screen_late_filers": "POST /rest/v1/rpc/screen_late_filers",
             "screen_silent_filers": "POST /rest/v1/rpc/screen_silent_filers",
+            "signal_forced_sellers": "POST /rest/v1/rpc/signal_forced_sellers",
+            "signal_mark_dispersion": "POST /rest/v1/rpc/signal_mark_dispersion",
+            "signal_carveout_events": "POST /rest/v1/rpc/signal_carveout_events",
             # FIDC structure (v32): tranches and the aging ladder, 2013-01 on (v58).
             "fidc_tranches": "POST /rest/v1/rpc/fidc_tranches",
             "fidc_aging": "POST /rest/v1/rpc/fidc_aging",
@@ -2245,6 +2287,8 @@ def catalog_payload() -> Dict[str, Any]:
             "credit_implied_rate": "POST /rest/v1/rpc/credit_implied_rate",
             # RJ documents of listed companies (v75, #842).
             "rj_listed_documents": "POST /rest/v1/rpc/rj_listed_documents",
+            "rj_cases": "POST /rest/v1/rpc/rj_cases",
+            "signal_legal_fiscal_pulse": "POST /rest/v1/rpc/signal_legal_fiscal_pulse",
             # One ticker's cash distributions (v85, #1157).
             "dividends": "POST /rest/v1/rpc/dividends",
             # A company's share counts and free float (v86, #1161).

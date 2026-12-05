@@ -6513,7 +6513,7 @@ STABLE
 AS $fn$
 SELECT $json${
   "kind": "catalog",
-  "version": 96,
+  "version": 97,
   "primitive": "panel",
   "agent": "You are querying Silo, a Brazilian public-markets warehouse (CVM funds, B3 COTAHIST cash quotes, options and termo, the B3 securities-lending and investor-flow group, B3's DI1 and dollar futures and reference-rate curves, and Brazilian inflation — BACEN's IPCA series and IBGE's item tree with weights). Call catalog once and cache it. Resolve names with lookup, then fetch a panel. The primitive is a panel (id, date, metric, value). Correlation, ranking, spreads, regressions and other relations are reductions of that panel — compute them in the notebook. Do not fabricate ids, fills, or ticker-CNPJ matches. TWO SURFACES, AND THEY DIFFER: the DEPLOYED api is Supabase PostgREST — POST /rest/v1/rpc/<function> with a JSON body of p_-prefixed named arguments (arrays stay arrays), views at GET /rest/v1/<view>, header `apikey`. The /v1/* routes in `endpoints` are an optional local Flask adapter (serve/app.py) that is not necessarily deployed; its query-string form and its `format=wide` envelope exist ONLY there. Prefer the postgrest section unless you know the /v1 adapter is running. Read the row-cap constraint: EVERY function REFUSES (SQLSTATE 22023) a window over 1000 rows instead of trimming it — page panel, quote_history and fund_nav with p_after, narrow the rest. fund_nav also needs p_entity_type to page. The GET views still cut at 1000 and keep the OLDEST rows, so READ THE Content-Range RESPONSE HEADER on those: `0-999/*` is the only thing that tells you. BEFORE READING A NULL AS A GAP, call coverage() and metric_coverage(): a null outside a family's column set is not applicable, and a metric absent from metric_coverage() is one that family never files. coverage().as_of is the newest ELAPSED period; newest_period can sit in the future when a family files forward-dated (FIP is keyed 31-December), so never read it as freshness. PRICE IS THE DEFAULT, everything else is opt-in: panel with no p_metrics returns `close_adj` (split-, grouping- and bonus-adjusted) for share and unit tickers, `close` for other tickers and `nav` for CNPJs, and quote_history with no p_fields returns ticker, trade_date and close_adj; that is the call to make unless you actually need another measure — name metrics or fields explicitly only when you will use them (p_fields=['close'] for the raw close). A close_adj window SILO cannot adjust is refused with the cause, never served raw. The wide endpoints are the exception and behave the other way round: quote_latest and the views return their full OHLCV/identity row every time, so trim them with PostgREST `?select=` (e.g. `?select=ticker,trade_date,close`) rather than pulling 22 columns to read one. See `defaults`.",
   "defaults": {
@@ -7760,6 +7760,55 @@ SELECT $json${
     }
   ],
   "screens": {
+    "forced_sellers": {
+      "function": "signal_forced_sellers",
+      "family": "credit",
+      "source": "CVM FI daily flow filings and identifiable CDA positions",
+      "grain": "one credit instrument and, when filed, quota subclass for the selected holdings month",
+      "params": {
+        "p_asset_type": null,
+        "p_min_outflow_pct": 3.0,
+        "p_limit": 15
+      },
+      "bounds": {
+        "p_min_outflow_pct": "0..100 as percent of opening NAV",
+        "p_limit": "1..1000"
+      },
+      "meaning": "At least 30% of identifiable fund-held units were filed by funds with net outflows strictly above the requested threshold in either the 15-day or 30-day window. Holdings and flows have separate dates. The rows show a liquidity exposure lead."
+    },
+    "mark_dispersion": {
+      "function": "signal_mark_dispersion",
+      "family": "credit",
+      "source": "CVM CDA, exact filed ISIN and position quantity",
+      "grain": "one instrument and holdings month",
+      "params": {
+        "p_asset_type": null,
+        "p_min_dispersion_bps": null,
+        "p_limit": 15,
+        "p_basis": null
+      },
+      "bounds": {
+        "p_basis": "peer_median when a threshold is supplied",
+        "p_limit": "1..1000"
+      },
+      "meaning": "Compares unit marks filed by different funds for the same instrument. The spread is scaled by the peer median and checks for mark dispersion. Comparable par and an approved indicative benchmark are unavailable in this result."
+    },
+    "carveout_radar": {
+      "function": "signal_carveout_events",
+      "family": "fii / fidc / securitization",
+      "source": "FNET filing metadata and CVM periodic filings",
+      "grain": "one source-backed filing observation, refiling count or period comparison",
+      "params": {
+        "p_focus": null,
+        "p_days_back": 90,
+        "p_limit": 15
+      },
+      "bounds": {
+        "p_days_back": "1..90 calendar days",
+        "p_limit": "1..1000"
+      },
+      "meaning": "Flags filing metadata terms, repeated linked refilings, a jump in overdue receivables as a share of NAV, and recent securitization statuses as filed. Read each observation with its source date, exact record key and coverage."
+    },
     "zombie_growth": {
       "function": "screen_zombie_growth",
       "family": "fidc",
@@ -8150,6 +8199,9 @@ SELECT $json${
     "screen_restatements": "POST /rest/v1/rpc/screen_restatements",
     "screen_late_filers": "POST /rest/v1/rpc/screen_late_filers",
     "screen_silent_filers": "POST /rest/v1/rpc/screen_silent_filers",
+    "signal_forced_sellers": "POST /rest/v1/rpc/signal_forced_sellers",
+    "signal_mark_dispersion": "POST /rest/v1/rpc/signal_mark_dispersion",
+    "signal_carveout_events": "POST /rest/v1/rpc/signal_carveout_events",
     "fidc_tranches": "POST /rest/v1/rpc/fidc_tranches",
     "fidc_aging": "POST /rest/v1/rpc/fidc_aging",
     "fund_documents": "POST /rest/v1/rpc/fund_documents",
@@ -8170,6 +8222,8 @@ SELECT $json${
     "credit_market_history": "POST /rest/v1/rpc/credit_market_history",
     "credit_implied_rate": "POST /rest/v1/rpc/credit_implied_rate",
     "rj_listed_documents": "POST /rest/v1/rpc/rj_listed_documents",
+    "rj_cases": "POST /rest/v1/rpc/rj_cases",
+    "signal_legal_fiscal_pulse": "POST /rest/v1/rpc/signal_legal_fiscal_pulse",
     "dividends": "POST /rest/v1/rpc/dividends",
     "share_counts": "POST /rest/v1/rpc/share_counts",
     "free_float": "POST /rest/v1/rpc/free_float",
