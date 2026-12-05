@@ -36,5 +36,6 @@ SELECT series_name,
          ELSE 'unclassified'
        END                                                   AS cadence
   FROM bacen_sgs
+ WHERE ativo
  GROUP BY series_name, series_code
  ORDER BY age_days DESC, series_name;

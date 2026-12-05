@@ -167,10 +167,10 @@ class CreditImpliedIngestor:
         wanted = codes or sorted(bonds)
         trades = self._trades(start, end, wanted) if wanted else []
         cdi = {d: float(v) for d, v in self._rows(
-            "SELECT reference_date, value FROM bacen_sgs WHERE series_code = 12 AND reference_date >= %s",
+            "SELECT reference_date, value FROM bacen_sgs WHERE ativo AND series_code = 12 AND reference_date >= %s",
             (start - timedelta(days=CDI_LOOKBACK_DAYS),)) if v is not None}
         ipca = {(d.year, d.month): float(v) for d, v in self._rows(
-            "SELECT reference_date, value FROM bacen_sgs WHERE series_code = 433 AND reference_date >= '2000-01-01'",
+            "SELECT reference_date, value FROM bacen_sgs WHERE ativo AND series_code = 433 AND reference_date >= '2000-01-01'",
             None) if v is not None}
 
         skipped: Counter = Counter()

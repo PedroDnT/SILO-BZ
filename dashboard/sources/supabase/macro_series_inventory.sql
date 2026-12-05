@@ -77,10 +77,10 @@ left join lateral (
     max(b.reference_date) as last_obs,
     (select v.value
        from bacen_sgs v
-      where v.series_code = c.series_code
+      where v.ativo and v.series_code = c.series_code
       order by v.reference_date desc
       limit 1)            as last_value
   from bacen_sgs b
-  where b.series_code = c.series_code
+  where b.ativo and b.series_code = c.series_code
 ) s on true
 order by c.series_code

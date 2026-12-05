@@ -149,6 +149,19 @@ summed flows over `n_reports` priced reports. `cvm_fi_diario` keeps daily rows f
 `cvm_ingest_log` row per month. Checked against `fundlib.month_end` on 2005-12, 2012-06 and 2018-06:
 same funds, quotas and dates.
 
+**SGS revisions** (migration 96, #1304): `bacen_sgs` keeps one active observation per
+series and date (`ativo`) and retains superseded values. Current-value readers filter on
+`ativo`. `fetched_at` preserves the original timestamp of existing rows. An unchanged
+refresh with observations records a successful check with zero rows written, so it still
+advances the outage catch-up window.
+
+The first schema apply retains the old unique key, so SGS can load new observations
+and confirm unchanged values. A load containing a revision fails and rolls back
+until the analytical apply removes the key. Rerun a failed historical backfill
+after activation. Daily runs fetch from the last successful load. Let jobs using
+older SQL finish before rollout, and keep the active-only reader definitions when
+rolling back after the first revision.
+
 **NEFIN factors** (#1286 step 2): the market ingest reads NEFIN-USP's monthly value-weighted factor
 file into `mkt_series` (source `nefin`, series `NEFIN_VW_M_MKT`, `_SMB`, `_HML`, `_WML`, `_IML`,
 `_RF`, unit `fraction`, `observation_date` = first day of the month). Internal only (owner,

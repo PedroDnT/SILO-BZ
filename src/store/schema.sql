@@ -1409,8 +1409,17 @@ CREATE TABLE IF NOT EXISTS bacen_sgs (
     reference_date DATE         NOT NULL,
     value          NUMERIC,
     fetched_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    ativo          BOOLEAN      NOT NULL DEFAULT TRUE,
+    loaded_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_bacen_sgs UNIQUE (series_code, reference_date)
 );
+-- This file runs before migrations, also on databases with the original table.
+ALTER TABLE bacen_sgs
+    ADD COLUMN IF NOT EXISTS ativo BOOLEAN NOT NULL DEFAULT TRUE,
+    ADD COLUMN IF NOT EXISTS loaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+CREATE UNIQUE INDEX IF NOT EXISTS uq_bacen_sgs_active
+    ON bacen_sgs (series_code, reference_date)
+    WHERE ativo;
 CREATE INDEX IF NOT EXISTS idx_sgs_code_date ON bacen_sgs (series_code, reference_date DESC);
 CREATE INDEX IF NOT EXISTS idx_sgs_name_date ON bacen_sgs (series_name, reference_date DESC);
 

@@ -151,7 +151,7 @@ def registro_snapshot(client: Any) -> pd.DataFrame:
 def _sgs(client: Any, code: int, start, end) -> pd.Series:
     df = _query(client, "SELECT reference_date, value FROM bacen_sgs "
                         "WHERE series_code = %s AND reference_date BETWEEN %s AND %s "
-                        "AND value IS NOT NULL ORDER BY reference_date", (code, start, end))
+                        "AND ativo AND value IS NOT NULL ORDER BY reference_date", (code, start, end))
     if df.empty:
         raise RuntimeError(f"fund performance: bacen_sgs {code} has no rows in {start}..{end}")
     return pd.Series(df["value"].astype(float).values, index=pd.to_datetime(df["reference_date"]))
