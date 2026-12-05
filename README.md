@@ -148,8 +148,8 @@ python -m src.pipeline.ingest_qsa --snapshot 2026-11 --watchlist debtor_roots.tx
 ```
 
 Remove `--shards` to read all ten shareholder files. A QSA edge records the
-filed shareholder relationship and preserves which side of the edge the
-watchlist matched. It provides no percentage or control inference.
+filed shareholder relationship and preserves both corporate identifiers.
+The source supplies neither ownership percentages nor proof of control.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
