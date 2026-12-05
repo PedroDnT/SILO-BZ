@@ -1,0 +1,71 @@
+"""Ingest one complete official PGFN quarterly release for exact corporate roots.
+
+A watchlist is a UTF-8 file with one CNPJ or eight-digit root per nonblank line.
+Dry-run checks the full release and prints scope counts without connecting to Postgres.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+from pathlib import Path
+
+from src.fetchers.pgfn import ARCHIVE_NAMES, download_archive
+from src.parsers.pgfn import parse_archive, watchlist_roots
+from src.pipeline.ingest_log import PartialIngestError, audited
+from src.store.pg_client import get_pg_client, upsert_rows
+
+LOGGER = logging.getLogger(__name__)
+TABLE = "pgfn_group_arrears"
+CONFLICT = "cnpj_root,system,release_year,release_quarter,archive_sha256"
+
+
+def collect(year: int, quarter: int, system: str, roots: set[str]) -> tuple[list[dict], dict]:
+    with download_archive(year, quarter, system) as (path, url, sha256):
+        records, counts = parse_archive(
+            path, roots, system=system, year=year, quarter=quarter, url=url, sha256=sha256,
+        )
+    summary = {**counts, "scoped_roots": len(roots), "complete_roots": len(records), "source_url": url}
+    LOGGER.info("PGFN %s %sQ%s: %s", system, year, quarter, json.dumps(summary, sort_keys=True))
+    return records, summary
+
+
+async def ingest(client, year: int, quarter: int, system: str, roots: set[str]) -> int:
+    async def work() -> int:
+        records, summary = await asyncio.to_thread(collect, year, quarter, system, roots)
+        # A root only becomes visible when its whole upstream archive was parsed.
+        written = await asyncio.to_thread(upsert_rows, client, TABLE, records, CONFLICT) if records else 0
+        if summary["incomplete_roots"]:
+            raise PartialIngestError(
+                f"PGFN {system}: {summary['incomplete_roots']} scoped roots withheld "
+                f"({summary.get('invalid_scoped', 0)} invalid, {summary.get('conflicting_scoped', 0)} conflicts)",
+                rows=written,
+            )
+        return written
+
+    return await audited(client, "pgfn", system, work, period_year=year, period_month=quarter * 3)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--year", required=True, type=int)
+    parser.add_argument("--quarter", required=True, type=int, choices=range(1, 5))
+    parser.add_argument("--system", required=True, choices=sorted(ARCHIVE_NAMES))
+    parser.add_argument("--watchlist", required=True, type=Path)
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO)
+    roots = watchlist_roots([line for line in args.watchlist.read_text().splitlines() if line.strip()])
+    if args.dry_run:
+        _, summary = collect(args.year, args.quarter, args.system, roots)
+        print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
+        if summary["incomplete_roots"]:
+            raise SystemExit(1)
+    else:
+        asyncio.run(ingest(get_pg_client(), args.year, args.quarter, args.system, roots))
+
+
+if __name__ == "__main__":
+    main()

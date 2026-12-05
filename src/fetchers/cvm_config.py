@@ -644,6 +644,15 @@ class DatasetConfig:
     }
 
     SECURIT_DATASETS: Dict[str, Dict] = {
+        **{
+            f"{kind}_cedente_devedor": {
+                "url_pattern": f"{{base_url}}/SECURIT/DOC/INF_MENSAL_{kind.upper()}/DADOS/inf_mensal_{kind}_{{year}}.zip",
+                "is_zip": True,
+                "csv_name_pattern": f"inf_mensal_{kind}_cedente_devedor_{{year}}.csv",
+                "description": f"{kind.upper()} disclosed cedente and debtor identities",
+            }
+            for kind in ("cri", "cra", "ots")
+        },
         "cra_mensal": {
             "url_pattern": "{base_url}/SECURIT/DOC/INF_MENSAL_CRA/DADOS/inf_mensal_cra_{year}.zip",
             "is_zip": True,
