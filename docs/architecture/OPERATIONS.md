@@ -24,17 +24,18 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 
 ## A red day
 
-- Landed rows stay. After a failed `run_daily`, ANALYZE, the apply and deploy
-  hook still run. Matviews, `api.panel`, the dashboard may be partly stale; run is red.
-  `landed_at`, `api.coverage()` show freshness by source.
+- If `run_daily` fails, landed rows stay and ANALYZE, apply and deploy still run.
+  Matviews, `api.panel` and dashboard may lag. Source freshness is in `landed_at`
+  and `api.coverage()`.
 - Schema/apply failures hold publication until a successful run or
   `mode=analytics-only` with `rebuild_dashboard=true`.
 - Plain views (quotes, short interest) show new data at once, not their
   matview-fed columns: `days_to_cover` joins `mv_b3_adtv_21`;
   `fund_type` in `api.fund_quotas` falls back to `mv_b3_isin_subtype`.
-- A "Daily ingest is failing" / "DB Health is failing" issue opens or updates.
-- Watchdog heals data only: no analytical apply, no deploy hook. It and health
-  count errors only in slices the daily run re-reads (`src/pipeline/daily_window.py`).
+- Red ingest or DB Health opens or updates its failure issue.
+- Watchdog heals data without apply or deploy. It and DB Health count errors
+  in `src/pipeline/daily_window.py` slices.
+- Routine restatement diffs [defer unavailable downloads](../planning/DOCUMENTS.md#44-audit).
 
 ## Changes
 
