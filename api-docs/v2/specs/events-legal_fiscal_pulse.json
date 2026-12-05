@@ -45,7 +45,7 @@
         },
         "parameters": [
           {
-            "name": "identifier",
+            "name": "cnpj_or_root_or_process",
             "in": "query",
             "required": true,
             "description": "Full CNPJ, eight-digit CNPJ root, or full 20-digit CNJ process number. Standard punctuation is accepted.",

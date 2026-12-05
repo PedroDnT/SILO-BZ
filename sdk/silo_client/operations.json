@@ -4620,7 +4620,7 @@
     "description": "Look up documented legal and fiscal observations by exact CNPJ, CNPJ root or CNJ case number. The legal and fiscal status fields describe source coverage for the identifier. A CNPJ mention records a mention and leaves party role unconfirmed.",
     "parameters": [
       {
-        "name": "identifier",
+        "name": "cnpj_or_root_or_process",
         "target": "identifier",
         "description": "Full CNPJ, eight-digit CNPJ root, or full 20-digit CNJ process number. Standard punctuation is accepted.",
         "schema": {

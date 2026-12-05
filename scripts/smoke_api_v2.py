@@ -136,7 +136,7 @@ CASES: dict[str, Case] = {
     "/events/restatement-diff": Case({"cnpj": FUND}, empty_ok=True),
     "/events/judicial-recovery": Case(),
     "/events/dividends": Case({"identifier": "PETR4"}),
-    "/events/legal-fiscal-pulse": Case({"identifier": RJ_PROCESS}),
+    "/events/legal-fiscal-pulse": Case({"cnpj_or_root_or_process": RJ_PROCESS}),
     "/events/rj-cases": Case({"process_number": RJ_PROCESS, "from": "2026-10-01", "to": "2026-10-16"}),
     "/screens/list": Case(),
     "/screens/captive-vehicles": Case(),

@@ -1937,7 +1937,7 @@
   },
   "/events/legal-fiscal-pulse": {
     "params": {
-      "identifier": "00010288220268160159",
+      "cnpj_or_root_or_process": "00010288220268160159",
       "days_back": 90
     },
     "status": 200,

@@ -92,7 +92,7 @@ Deno.test("Special Situations operations pass bounds and preserve source evidenc
     ["/screens/carveout-radar?focus=securit&days_back=42&limit=3", "signal_carveout_events", {
       p_focus: "securit", p_days_back: 42, p_limit: 3,
     }],
-    ["/events/legal-fiscal-pulse?identifier=00010288220268160159&days_back=90&limit=7", "signal_legal_fiscal_pulse", {
+    ["/events/legal-fiscal-pulse?cnpj_or_root_or_process=00010288220268160159&days_back=90&limit=7", "signal_legal_fiscal_pulse", {
       p_identifier: "00010288220268160159", p_days_back: 90, p_limit: 7,
     }],
     ["/events/rj-cases?process_number=00010288220268160159&to=2026-10-16", "rj_cases", {
