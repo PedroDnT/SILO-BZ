@@ -1,9 +1,8 @@
 """Pins the `needs:` graph of daily_ingest.yml (#868).
 
-The post-hook work (B3 events, rates/market, the FNET register, the ETF
-snapshot) is four jobs that need `ingest`, not steps at its tail: the worst case
-is the longest job (75 min) instead of the sum. `fnet-diff` needs only the FNET
-register, and `notify-failure` must see every job or a red one files no issue.
+The post-hook jobs need only `ingest`. The indicative price matrix runs its
+asset families in series. `fnet-diff` needs only the FNET register, and
+`notify-failure` must see every job or a red one files no issue.
 A change to this graph fails here, so it is made on purpose.
 """
 from __future__ import annotations
@@ -21,6 +20,7 @@ POST_HOOK = {
     "market-data": 30,
     "fnet-register": 60,
     "etf-market": 60,
+    "anbima-indicative": 120,
 }
 
 
@@ -72,12 +72,17 @@ def test_post_hook_timeouts_keep_the_old_caps(name, minutes):
     assert _spec()["jobs"][name]["timeout-minutes"] == minutes
 
 
-def test_worst_case_post_hook_wall_time_is_the_longest_job():
+def test_post_hook_jobs_do_not_wait_for_sibling_jobs():
     jobs = _spec()["jobs"]
-    caps = [jobs[n]["timeout-minutes"] for n in POST_HOOK]
-    assert max(caps) == 75
-    # Parallel: nothing among them waits for a sibling.
     assert all(_needs(jobs[n]) == ["ingest"] for n in POST_HOOK)
+
+
+def test_indicative_price_capture_runs_both_families_one_at_a_time():
+    job = _spec()["jobs"]["anbima-indicative"]
+    assert job["strategy"] == {
+        "max-parallel": 1, "fail-fast": False, "matrix": {"asset": ["debentures", "cri_cra"]},
+    }
+    assert any("--all-priced --pages precos" in step.get("run", "") for step in job["steps"])
 
 
 def test_the_run_stays_in_the_supabase_ingest_group_and_never_cancels():
