@@ -155,6 +155,10 @@ series and date (`ativo`) and retains superseded values. Current-value readers f
 refresh with observations records a successful check with zero rows written, so it still
 advances the outage catch-up window.
 
+For the first rollout, let in-flight daily and backfill jobs finish before merging.
+Then run `daily_ingest` in `analytics-only` mode and verify one current value per
+date in the macro API before a daily or backfill job uses the versioned writer.
+
 **NEFIN factors** (#1286 step 2): the market ingest reads NEFIN-USP's monthly value-weighted factor
 file into `mkt_series` (source `nefin`, series `NEFIN_VW_M_MKT`, `_SMB`, `_HML`, `_WML`, `_IML`,
 `_RF`, unit `fraction`, `observation_date` = first day of the month). Internal only (owner,
