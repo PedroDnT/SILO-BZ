@@ -333,6 +333,9 @@ lineage columns from migration 44.
   The audit note (`error_msg`) records the pair, the failed document ID and
   the reason. The pair stays queued for the next run, with no terminal status.
   Pairs that share an unavailable document share its download attempt budget.
+- A routine run that defers pairs without judging any records `error` and
+  exits normally, keeping the watchdog's retry active. When a routine run
+  judges a pair and has only deferrals otherwise, it records `ok` with the note.
 - A run with three consecutive failures stops and logs `error`. Each unavailable
   document counts once in a consecutive streak, even when several pairs use it.
   Other fetch failures, storage failures and unavailable downloads in explicit

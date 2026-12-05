@@ -389,9 +389,14 @@ async def test_a_failed_download_does_not_stop_the_others_but_fails_the_run():
     (b"", "text/xml", "empty body"),
     (b"<html>wait</html>", "text/html", "HTML body"),
 ])
-async def test_routine_diff_audits_an_unavailable_predecessor_and_retries_next_run(body, content_type, reason):
+@pytest.mark.parametrize("has_healthy_pair", [True, False], ids=["mixed", "deferred-only"])
+async def test_routine_diff_audits_an_unavailable_predecessor_and_retries_next_run(
+    body, content_type, reason, has_healthy_pair,
+):
     deferred_pair = _cand(857292, 828381)
-    queue = [deferred_pair, _cand(609333, 584347, ref="12/2023")]
+    queue = [deferred_pair]
+    if has_healthy_pair:
+        queue.append(_cand(609333, 584347, ref="12/2023"))
     ing, pg, fetcher, captured, up = _ingestor(queue, fetcher=_fetcher())
     seen = []
     available = False
@@ -405,12 +410,14 @@ async def test_routine_diff_audits_an_unavailable_predecessor_and_retries_next_r
 
     with up, patch.object(fetcher, "client", side_effect=lambda: _client(handler)):
         rows = await ing.update(date(2026, 1, 1), date(2026, 12, 5), defer_unavailable=True)
-        assert seen == [857292, 828381, 828381, 828381, 609333, 584347]
-        assert [p["fnet_id"] for p in captured[fd.PAIR_TABLE]] == [609333]
+        assert seen == [857292, 828381, 828381, 828381] + ([609333, 584347] if has_healthy_pair else [])
+        pair_ids = [pair["fnet_id"] for pair in captured.get(fd.PAIR_TABLE, [])]
+        assert pair_ids == ([609333] if has_healthy_pair else [])
         assert 828381 not in [b["fnet_id"] for b in captured[fd.BODY_TABLE]]
         running, finished = captured["cvm_ingest_log"]
         assert running["run_id"] == finished["run_id"]
-        assert finished["status"] == "ok" and finished["rows_upserted"] == rows > 0
+        assert finished["status"] == ("ok" if has_healthy_pair else "error")
+        assert finished["rows_upserted"] == rows > 0
         assert "857292" in finished["error_msg"] and "download id=828381" in finished["error_msg"]
         assert "failed after 3 attempts" in finished["error_msg"] and reason in finished["error_msg"]
 
@@ -420,6 +427,16 @@ async def test_routine_diff_audits_an_unavailable_predecessor_and_retries_next_r
 
     assert captured[fd.PAIR_TABLE][-1]["fnet_id"] == 857292
     assert captured[fd.PAIR_TABLE][-1]["status"] == "compared"
+    assert captured["cvm_ingest_log"][-1]["status"] == "ok"
+    assert captured["cvm_ingest_log"][-1]["error_msg"] is None
+
+
+async def test_routine_diff_audits_an_empty_queue_as_success():
+    ing, _, _, captured, up = _ingestor([])
+    with up:
+        assert await ing.update(date(2026, 1, 1), date(2026, 12, 5), defer_unavailable=True) == 0
+
+    assert captured["cvm_ingest_log"][-1]["status"] == "ok"
     assert captured["cvm_ingest_log"][-1]["error_msg"] is None
 
 

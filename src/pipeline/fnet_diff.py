@@ -429,7 +429,9 @@ class FnetDiffIngestor:
                 f"({self._stored} rows stored from the rest; {left} left in the queue). " + "; ".join(messages),
                 rows=self._stored,
             )
-        return Outcome(rows=self._stored, error=deferred_note)
+        # A run with only deferrals must keep the watchdog's error visible.
+        audit_status = "error" if deferred and done == 0 else "ok"
+        return Outcome(rows=self._stored, status=audit_status, error=deferred_note)
 
     async def update(self, start: date, end: date, *, defer_unavailable: bool = False) -> int:
         """Work the queue under one audit row (entity fnet, doc_type diff)."""
