@@ -439,6 +439,32 @@ serves one FI fund's monthly investor profile, CVM's PERFIL_MENSAL
   NULL is unbounded. Raise-only above one page; one fund holds about 12 rows a
   year. Executed check: `tests/sql/fund_investors_behaviour.sql`.
 
+### Fund performance and the scorecard (catalog v96)
+
+`api.fund_performance(p_cnpj)` and `api.fund_scorecard(p_category)`
+(`49_api_fund_performance.sql`, #1286) read the newest complete run of the
+monthly fund performance job (`fund_perf_*`, migration 95). v2:
+`/v2/funds?kind=performance&id=<cnpj>` and `/v2/funds?kind=scorecard`
+(optional `category`).
+
+- One run only: the newest `fund_perf_run` row with `status = 'complete'`, by
+  `end_month`, then `computed_at`. Every row carries `run_end_month` and
+  `method_version`. With no complete run, both return no rows.
+- All returns are fractions (0.12 = 12%), compound annual, net of all fees.
+- `fund_performance`: one row per horizon (1, 3, 5, 10, 15 years) with a full
+  window. `ret_ann`, `bench_ann` (category benchmark), `excess_ann`, and `rank`
+  (1 = best) among `n_ranked` strategies of the category, precomputed by the
+  job. Clone classes share one `strategy_id`. The alpha columns repeat on each
+  row: C4+IML for Ações, MM4 for Multimercado, NULL elsewhere or under 36
+  months. `alpha_ann` is 12 x the monthly alpha. Raw factor values are not
+  served. A class outside the universe returns no rows.
+- `fund_scorecard`: one row per category, horizon, `benchmark_kind` (`category`
+  or `declared`) and `fee_basis` (`net` or `gross_mgmt_fee`).
+  `pct_underperform` counts a fund that died as not beating the benchmark.
+  `p_category` ignores accents and case; NULL returns every category.
+- Raise-only above one page (a class has at most 5 rows, the scorecard at most
+  100). Executed check: `tests/sql/fund_performance_behaviour.sql`.
+
 ### The research universe (catalog v43)
 
 `api.research_universe()` (`28_api_research.sql`; research-seam spec
@@ -1265,7 +1291,7 @@ cannot be paged" — that stopped being true two catalog versions ago. **`panel`
 page with a `p_after` cursor**; the others
 (`option_history`, `termo_history`, `financials`, `company_financials`,
 `anbima_classes`, `inflation`, `inflation_items`, `fidc_tranches`, `fidc_aging`,
-`fund_investors`, `fund_documents`, `fund_restatements`, `fund_restatement_diff`,
+`fund_investors`, `fund_performance`, `fund_scorecard`, `fund_documents`, `fund_restatements`, `fund_restatement_diff`,
 `company_events`, `macro_series`, `ptax`, `future_curve`, `future_series`,
 `curve`, `curve_history`, `research_universe`, `portfolio_resolve`, `portfolio_fees`,
 `portfolio_lookthrough`, `portfolio_movement`, `portfolio_instruments`, `portfolio_fund_terms`,
@@ -1452,9 +1478,11 @@ POST /rest/v1/rpc/fund_documents
 POST /rest/v1/rpc/fund_holdings
 POST /rest/v1/rpc/fund_investors
 POST /rest/v1/rpc/fund_nav
+POST /rest/v1/rpc/fund_performance
 POST /rest/v1/rpc/fund_profile
 POST /rest/v1/rpc/fund_restatement_diff
 POST /rest/v1/rpc/fund_restatements
+POST /rest/v1/rpc/fund_scorecard
 POST /rest/v1/rpc/future_curve
 POST /rest/v1/rpc/future_nth_series
 POST /rest/v1/rpc/future_series

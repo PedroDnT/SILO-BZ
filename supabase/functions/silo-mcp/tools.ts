@@ -61,6 +61,8 @@ export const TOOL_TITLES: ToolSpec[] = [
   t("fund_profile", "Fund profile"),
   t("fund_nav", "Fund NAV series"),
   t("fund_investors", "FI fund investor profile: monthly holder counts and PL shares by investor type, as filed"),
+  t("fund_performance", "Fund class performance: trailing returns, category rank and factor alpha"),
+  t("fund_scorecard", "Fund scorecard: share of funds per category that did not beat the benchmark"),
   t("fund_holdings", "Fund holdings (CDA)"),
   t("fund_debentures", "Fund debentures (CDA block 6)"),
   // FIDC structure and concentration.

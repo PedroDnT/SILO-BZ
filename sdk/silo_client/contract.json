@@ -308,6 +308,14 @@
     "p_cnpj"
    ]
   },
+  "fund_performance": {
+   "params": [
+    "p_cnpj"
+   ],
+   "required": [
+    "p_cnpj"
+   ]
+  },
   "fund_profile": {
    "params": [
     "p_cnpj"
@@ -332,6 +340,12 @@
     "p_from",
     "p_tipo_fundo",
     "p_to"
+   ],
+   "required": []
+  },
+  "fund_scorecard": {
+   "params": [
+    "p_category"
    ],
    "required": []
   },

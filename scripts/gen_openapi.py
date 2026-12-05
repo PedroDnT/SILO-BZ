@@ -677,7 +677,7 @@ _TAGS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"^quote_"), "Quotes"),
     (re.compile(r"^(trade_consolidated_history|credit_market_history|credit_implied_rate)$"), "Quotes"),
     (re.compile(r"^(option_|termo_)"), "Derivatives"),
-    (re.compile(r"^(funds|fund_nav|fund_profile|fund_investors|search_funds)$"), "Funds"),
+    (re.compile(r"^(funds|fund_nav|fund_profile|fund_investors|fund_performance|fund_scorecard|search_funds)$"), "Funds"),
     (re.compile(r"^(fund_holdings|fund_debentures)$"), "Holdings"),
     (re.compile(r"^fidc_"), "FIDC"),
     (re.compile(r"^(fund_documents|fund_restatements|fund_restatement_diff)$"), "FNET documents"),
@@ -875,12 +875,12 @@ privilege set for which objects exist at all. It is not hand-maintained, and
 
 Reading one for the other is the most expensive mistake on this API.
 
-* **The row cap refuses.** Sixty-seven set-returning functions raise SQLSTATE
+* **The row cap refuses.** Sixty-nine set-returning functions raise SQLSTATE
   `22023` when the window they were handed would produce more than 1000 rows.
   Nothing is trimmed, and the error says why and how to fix it (the message,
   plus PostgREST's `details` and `hint`). Five of them (`panel`,
   `quote_history`, `fund_nav`, `index_history`, `trade_consolidated_history`)
-  take a `p_after` cursor so you can walk the series; the other sixty-two ask you to narrow the window. `fund_nav` paging
+  take a `p_after` cursor so you can walk the series; the other sixty-four ask you to narrow the window. `fund_nav` paging
   additionally REQUIRES `p_entity_type` — its cursor is a bare period, which
   is unique only within one family, and CNPJs that file under both `fi` and
   `fidc` in the same month would otherwise be ambiguous.

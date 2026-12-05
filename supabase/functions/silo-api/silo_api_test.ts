@@ -371,7 +371,7 @@ Deno.test("funds kind=nav: id, the 3-year window back from to, family -> p_entit
   assert(calls[1].url.endsWith("/rpc/lookup"));
   assert(calls[0].url.endsWith("/rpc/fund_nav"));
   assertEquals(body(calls[0]), { p_cnpj: CNPJ, p_from: "2023-09-30", p_to: "2026-09-30", p_entity_type: "fi", p_after: "" }, "a family: fund_nav's own cursor");
-  assertEquals(json.meta.request, { kind: "nav", family: "fi", holding: null, status: "all", id: CNPJ, from: "2023-09-30", to: "2026-09-30", limit: 10 });
+  assertEquals(json.meta.request, { kind: "nav", family: "fi", holding: null, status: "all", category: null, id: CNPJ, from: "2023-09-30", to: "2026-09-30", limit: 10 });
   assertEquals(json.meta.endpoint, "api.fund_nav");
 });
 
@@ -501,6 +501,17 @@ Deno.test("funds refuses a missing id, a non-CNPJ id and a misplaced hidden para
   const noId = await get("/v2/funds?kind=investors");
   assertEquals(noId.json.error.target, "id");
   assertEquals(noId.calls.length, 0);
+
+  const perf = await get(`/v2/funds?id=${CNPJ}&kind=performance`);
+  assert(perf.calls[0].url.endsWith("/rpc/fund_performance"));
+  assertEquals(body(perf.calls[0]), { p_cnpj: CNPJ });
+  const perfNoId = await get("/v2/funds?kind=performance");
+  assertEquals(perfNoId.json.error.target, "id");
+  assertEquals(perfNoId.calls.length, 0);
+
+  const card = await get(`/v2/funds?kind=scorecard&category=Multimercado`);
+  assert(card.calls[0].url.endsWith("/rpc/fund_scorecard"));
+  assertEquals(body(card.calls[0]), { p_category: "Multimercado" });
 });
 
 Deno.test("fidc maps one kind per fidc_* function with a 2-year window, and hidden params to their p_ args", async () => {
