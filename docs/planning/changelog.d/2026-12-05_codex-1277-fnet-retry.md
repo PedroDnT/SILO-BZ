@@ -1,0 +1,1 @@
+| 2026-12-05 | `codex/1277-fnet-retry` | Restatement diffs keep temporarily unavailable document pairs queued and record their IDs and failure reasons in the audit log (#1277). Other download or storage failures and three consecutive failures still fail the routine job. Pairs with the same unavailable document share one download budget per run. |
