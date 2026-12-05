@@ -834,13 +834,20 @@ def _upsert_sgs_versions(client: Any, rows: List[Dict[str, Any]]) -> int:
     # Compare against the same numeric precision the migrations persist. A
     # value rounded by storage should not create a revision on every refresh.
     template = "(%s, %s, %s::date, %s::numeric(28,8))"
-    deactivate = """
+    incoming = "(VALUES %s) AS incoming(series_code, series_name, reference_date, value)"
+    revision = """
+        current.ativo
+        AND current.series_code = incoming.series_code
+        AND current.reference_date = incoming.reference_date
+        AND current.value IS DISTINCT FROM incoming.value
+    """
+    find_revision = f"""
+        SELECT 1 FROM public.bacen_sgs AS current JOIN {incoming} ON {revision} LIMIT 1
+    """
+    deactivate = f"""
         UPDATE public.bacen_sgs AS current SET ativo = FALSE
-        FROM (VALUES %s) AS incoming(series_code, series_name, reference_date, value)
-        WHERE current.ativo
-          AND current.series_code = incoming.series_code
-          AND current.reference_date = incoming.reference_date
-          AND current.value IS DISTINCT FROM incoming.value
+        FROM {incoming}
+        WHERE {revision}
     """
     insert = """
         INSERT INTO public.bacen_sgs AS current (series_code, series_name, reference_date, value)
@@ -852,6 +859,9 @@ def _upsert_sgs_versions(client: Any, rows: List[Dict[str, Any]]) -> int:
     chunk_size = _get_upsert_chunk_size()
     written = 0
     with transaction(client) as cur:
+        # Serialize SGS writers and prevent analytical activation from changing
+        # the active key constraint mid-load. Readers can still use the table.
+        cur.execute("LOCK TABLE public.bacen_sgs IN SHARE ROW EXCLUSIVE MODE")
         cur.execute("""
             SELECT EXISTS (
                 SELECT 1 FROM pg_catalog.pg_constraint
@@ -859,15 +869,17 @@ def _upsert_sgs_versions(client: Any, rows: List[Dict[str, Any]]) -> int:
                   AND conname = 'uq_bacen_sgs'
             )
         """)
-        if cur.fetchone()[0]:
-            raise SgsVersioningNotReady("SGS refresh deferred until the analytical readers are applied")
-        # This lock admits SELECTs but serializes table writes, including
-        # concurrent loads whose new keys have no row to lock yet. The UPDATE
-        # retires each revision first, so only unchanged rows can conflict.
-        cur.execute("LOCK TABLE public.bacen_sgs IN SHARE ROW EXCLUSIVE MODE")
+        legacy_key = cur.fetchone()[0]
         for offset in range(0, len(values), chunk_size):
             batch = values[offset:offset + chunk_size]
-            psycopg2.extras.execute_values(cur, deactivate, batch, template, page_size=chunk_size)
+            if legacy_key:
+                psycopg2.extras.execute_values(cur, find_revision, batch, template, page_size=chunk_size)
+                if cur.fetchone() is not None:
+                    raise SgsVersioningNotReady(
+                        "SGS load contains a revision. Retry after applying the analytical readers."
+                    )
+            else:
+                psycopg2.extras.execute_values(cur, deactivate, batch, template, page_size=chunk_size)
             psycopg2.extras.execute_values(cur, insert, batch, template, page_size=chunk_size)
             written += cur.rowcount
     return written

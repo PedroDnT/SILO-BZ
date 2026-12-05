@@ -155,11 +155,12 @@ series and date (`ativo`) and retains superseded values. Current-value readers f
 refresh with observations records a successful check with zero rows written, so it still
 advances the outage catch-up window.
 
-The first schema apply retains the old unique key. SGS refreshes defer with a
-`skipped` audit until the analytical apply succeeds and removes that key. The next
-daily run fetches from the last successful load. Rerun any deferred historical
-backfill. Let jobs using older SQL finish before rollout, and keep the active-only
-reader definitions when rolling back after the first revision.
+The first schema apply retains the old unique key, so SGS can load new observations
+and confirm unchanged values. A load containing a revision fails and rolls back
+until the analytical apply removes the key. Rerun a failed historical backfill
+after activation. Daily runs fetch from the last successful load. Let jobs using
+older SQL finish before rollout, and keep the active-only reader definitions when
+rolling back after the first revision.
 
 **NEFIN factors** (#1286 step 2): the market ingest reads NEFIN-USP's monthly value-weighted factor
 file into `mkt_series` (source `nefin`, series `NEFIN_VW_M_MKT`, `_SMB`, `_HML`, `_WML`, `_IML`,

@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from src.fetchers.bacen_fetcher import BacenClient, BacenFetchError, BacenHostUnresolved
 from src.pipeline.ingest_log import Outcome, PartialIngestError, audited, describe
-from src.store.pg_client import SgsVersioningNotReady, get_pg_client, upsert_rows, upsert_sgs_versions
+from src.store.pg_client import get_pg_client, upsert_rows, upsert_sgs_versions
 
 _pg_upsert_rows = upsert_rows
 _SGS_UNCHANGED_NOTE = "SGS observations checked; stored values unchanged"
@@ -295,10 +295,13 @@ class BacenIngestor:
         Returns:
             Total rows upserted across all series, or an ``Outcome`` ending the
             audit row ``ok`` with a note when observations are unchanged,
-            ``skipped`` during the analytical rollout or when the SGS host does
-            not resolve and its last success is within the allowed outage window, or
+            ``skipped`` when the SGS host does not resolve and its last success
+            is within the allowed outage window, or
             ``error`` (rows landed, failure named in ``error_msg``) when only the
             ``COMMODITY_SERIES`` call failed (#1031).
+
+        A revision raises before the analytical readers are activated. No
+        observations from that load are committed.
 
         The window starts at the last successful load when that is older than
         ``start`` (``sgs_catchup_start``), so the days missed during an outage
@@ -394,13 +397,7 @@ class BacenIngestor:
                     })
 
         if upsert_rows is _pg_upsert_rows:
-            try:
-                total = upsert_sgs_versions(self._pg, rows)
-            except SgsVersioningNotReady as exc:
-                logger.warning("%s", exc)
-                if research_error:
-                    return Outcome(0, "error", f"{exc}; {research_error}")
-                return Outcome(0, "skipped", str(exc))
+            total = upsert_sgs_versions(self._pg, rows)
         else:
             total = self._upsert("bacen_sgs", rows, conflict_columns="series_code,reference_date")
         logger.info("SGS done: rows=%d", total)
