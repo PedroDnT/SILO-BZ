@@ -1,0 +1,80 @@
+---
+title: "Special Situations filing radar"
+description: "Read linked fund assemblies, notices and repeated filings, FIDC aging changes relative to NAV, and filed CRI, CRA and OTS statuses. Each observation carries the date and the original filing or public notice link."
+keywords: ["screens", "carveout_radar", "API", "MCP"]
+openapi: "api-docs/v2/specs/screens-carveout_radar.json GET /screens/carveout-radar"
+---
+
+
+
+## Overview
+
+Read linked fund assemblies, notices and repeated filings, FIDC aging changes relative to NAV, and filed CRI, CRA and OTS statuses. Each observation carries the date and the original filing or public notice link.
+
+
+## Coverage
+
+Coverage varies by dataset and date. [Check current dataset coverage](/api-docs/v2/operations/coverage/freshness) before drawing conclusions from missing data.
+
+## Try the API
+
+
+import { OperationQuery } from "/snippets/operation-query.jsx";
+
+<OperationQuery operation={{"resource": "screens", "kind": "carveout_radar", "path": "/screens/carveout-radar", "method": "GET", "title": "Special Situations filing radar", "group": "Research screens", "description": "Read linked fund assemblies, notices and repeated filings, FIDC aging changes relative to NAV, and filed CRI, CRA and OTS statuses. Each observation carries the date and the original filing or public notice link.", "parameters": [{"name": "focus", "target": "focus", "description": "Narrow to one asset family or evidence channel.", "schema": {"type": "string", "enum": ["fii", "fidc", "cri", "cra", "ots", "fnet", "fidc_delinquency", "securit"]}, "required": false, "advanced": false, "example": "fnet"}, {"name": "days_back", "target": "days_back", "description": "Days of recent evidence, including the current date. The repeated filing calculation uses a fixed 90-day window.", "schema": {"type": "integer", "minimum": 1, "maximum": 90, "default": 90}, "required": false, "advanced": true}, {"name": "limit", "target": "result_limit", "description": "Maximum rows selected by the screen.", "schema": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 15}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}], "body": []}} />
+
+[Request and response schema](/api-docs/v2/specs/screens-carveout_radar.json)
+
+## Example
+
+```bash
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/screens/carveout-radar?focus=fnet&days_back=90&limit=15' \
+  --header "Authorization: Bearer $SILO_TOKEN"
+```
+
+## Example response
+
+Read-only warehouse query on 2026-12-05. The REST route is pending live rollout. This excerpt omits fields.
+
+```json
+{
+  "data": [
+    {
+      "asset_type": "fidc",
+      "event_type": "fnet_document",
+      "entity_id": "1401219",
+      "evidence_date": "2026-12-04",
+      "source_url": "https://fnet.bmfbovespa.com.br/fnet/publico/downloadDocumento?id=1401219",
+      "details": {
+        "status": "AC",
+        "fnet_id": 1401219,
+        "species": null,
+        "version": 1,
+        "category": "Fato Relevante",
+        "fund_cnpj": null,
+        "delivered_at": "2026-12-04T08:24:00",
+        "document_type": null,
+        "reference_raw": "04/12/2026",
+        "fund_name_as_filed": "CAURIS FUNDO DE INVESTIMENTO EM COTAS DE FUNDO DE  INVESTIMENTO EM DIREITOS CREDITÓRIOS",
+        "matched_metadata_label": "fato relevante"
+      }
+    }
+  ]
+}
+```
+
+## FAQ
+
+<Accordion title="How do I check for more results?">
+
+When present, follow `next_page_url` to request the next page. See [pagination and errors](/api-docs/v2/responses).
+
+</Accordion>
+
+<Accordion title="Can an agent use this data?">
+
+Yes. Connect an agent through the [MCP server](/api-docs/v2/mcp).
+
+</Accordion>
+
+[Python DataFrames](/api-docs/v2/python)

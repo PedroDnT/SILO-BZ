@@ -1400,7 +1400,7 @@
         "tags": [
           "Companies and funds"
         ],
-        "description": "What was filed, restated or paid? Company IPE filings, fund documents, restatements, judicial recovery, cash dividends.\n\nExample: `/v2/events?id=PETR4`\n\nKinds:\n\n- `company`: api.company_events: IPE filings, newest first. Paged by date windows.\n- `fund`: api.fund_documents: FNET documents, newest first, each version its own fnet_id. Refuses above 1000 rows: narrow from or pin category.\n- `restatements`: api.fund_restatements: one row per document with versao > 1, with the version it most plausibly replaced and whether SILO diffed the pair.\n- `restatement_diff`: api.fund_restatement_diff: one row per field that changed between a restated document and its predecessor (the FIDC informe mensal for now).\n- `judicial_recovery`: api.rj_listed_documents: judicial recovery (recuperacao judicial) filings of listed companies, newest first.\n- `dividends`: api.dividends: B3's cash distributions for one ticker, newest last_date_with first: value_per_share, approved_on, last_date_with, ex_date (first session after it, tape from 2019), payment_date (B3 supplement, 2025 on; null otherwise), one row per installment. Paged by date windows.\n\nWith no `from`, a dated kind reads the last 12 months to `to`.\n\nid is a ticker, 14-digit CNPJ or CVM code for kind company and judicial_recovery, a fund CNPJ for kind fund, restatements and restatement_diff, and a B3 ticker for kind dividends.\n\nkind dividends: dates are last_date_with (the last session with the right), and the default window is 60 months. B3 publishes payment_date only since 2025; earlier rows carry null.\n\nDates are delivery days. With no to, company and judicial_recovery end today and the fund kinds have no upper bound.\n\n`GET /v2/events?help` describes the main parameters, `?help=all` adds the hidden ones.",
+        "description": "Company filings, fund documents and restatements, cash dividends, judicial notices, and corporate fiscal and legal observations.\n\nExample: `/v2/events?id=PETR4`\n\nKinds:\n\n- `company`: api.company_events: IPE filings, newest first. Paged by date windows.\n- `fund`: api.fund_documents: FNET documents, newest first, each version its own fnet_id. Refuses above 1000 rows: narrow from or pin category.\n- `restatements`: api.fund_restatements: one row per document with versao > 1, with the version it most plausibly replaced and whether SILO diffed the pair.\n- `restatement_diff`: api.fund_restatement_diff: one row per field that changed between a restated document and its predecessor (the FIDC informe mensal for now).\n- `judicial_recovery`: api.rj_listed_documents: judicial recovery (recuperacao judicial) filings of listed companies, newest first.\n- `dividends`: api.dividends: B3's cash distributions for one ticker, newest last_date_with first: value_per_share, approved_on, last_date_with, ex_date (first session after it, tape from 2019), payment_date (B3 supplement, 2025 on; null otherwise), one row per installment. Paged by date windows.\n- `legal_fiscal_pulse`: Corporate fiscal and judicial evidence with source availability by exact CNPJ, root or CNJ case number. A CNPJ mention does not establish a party role.\n- `rj_cases`: Archived judicial recovery notices with a case number, filed class, publication date and certificate link.\n\nWith no `from`, a dated kind reads the last 12 months to `to`.\n\nid is a ticker, 14-digit CNPJ or CVM code for kind company and judicial_recovery, a fund CNPJ for kind fund, restatements and restatement_diff, and a B3 ticker for kind dividends.\n\nkind dividends: dates are last_date_with (the last session with the right), and the default window is 60 months. B3 publishes payment_date only since 2025; earlier rows carry null.\n\nDates are delivery days. With no to, company and judicial_recovery end today and the fund kinds have no upper bound.\n\n`GET /v2/events?help` describes the main parameters, `?help=all` adds the hidden ones.",
         "x-mint": {
           "href": "/api-docs/v2/reference/events"
         },
@@ -1409,7 +1409,7 @@
             "name": "kind",
             "in": "query",
             "required": false,
-            "description": "company: a listed company's IPE filings (fatos relevantes, comunicados, ...). fund: a fund's FNET documents. restatements: FNET documents re-filed as a new version (with no id: every fund's). restatement_diff: field by field, what changed in a fund's restated documents. judicial_recovery: listed companies' judicial recovery filings (with no id: every company's). dividends: one ticker's cash distributions (dividends, JCP gross of tax, rendimentos) with value per share, ex-date and payment date. Default: company.",
+            "description": "company reads a listed company's IPE filings. fund reads a fund's FNET documents. restatements lists re-filed documents and restatement_diff shows their field changes. judicial_recovery reads listed companies' filings. dividends reads a ticker's cash distributions. legal_fiscal_pulse reads sourced observations for an exact identifier. rj_cases reads the archived judicial recovery notices. Default: company.",
             "schema": {
               "type": "string",
               "enum": [
@@ -1418,7 +1418,9 @@
                 "restatements",
                 "restatement_diff",
                 "judicial_recovery",
-                "dividends"
+                "dividends",
+                "legal_fiscal_pulse",
+                "rj_cases"
               ],
               "default": "company"
             }
@@ -1437,7 +1439,7 @@
             "name": "id",
             "in": "query",
             "required": false,
-            "description": "By kind: company takes a listed company's ticker, 14-digit CNPJ or CVM code; fund, restatement_diff take a 14-digit fund CNPJ (punctuation allowed); restatements takes a 14-digit fund CNPJ (punctuation allowed; none: every fund's); judicial_recovery takes a listed company's ticker, 14-digit CNPJ or CVM code (none: every company's); dividends takes a B3 ticker (PETR4, HGLG11). Required for kinds company, fund, restatement_diff, dividends. Default: none.",
+            "description": "By kind: company takes a listed company's ticker, 14-digit CNPJ or CVM code; fund, restatement_diff take a 14-digit fund CNPJ (punctuation allowed); restatements takes a 14-digit fund CNPJ (punctuation allowed; none: every fund's); judicial_recovery takes a listed company's ticker, 14-digit CNPJ or CVM code (none: every company's); dividends takes a B3 ticker (PETR4, HGLG11). Required for kinds company, fund, restatement_diff, dividends. Kinds legal_fiscal_pulse, rj_cases take no id. Default: none.",
             "schema": {
               "type": "string"
             },
@@ -1497,6 +1499,44 @@
               ],
               "default": "all"
             }
+          },
+          {
+            "name": "identifier",
+            "in": "query",
+            "required": false,
+            "description": "Hidden parameter (`?help=all` lists it). Full CNPJ, eight-digit root or full CNJ case number for legal_fiscal_pulse. Default: none, required for legal_fiscal_pulse.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "process",
+            "in": "query",
+            "required": false,
+            "description": "Hidden parameter (`?help=all` lists it). Exact full CNJ case number for rj_cases. Default: all archived processes in the window.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "days_back",
+            "in": "query",
+            "required": false,
+            "description": "Hidden parameter (`?help=all` lists it). Recent judicial notice window for legal_fiscal_pulse, 1..90 calendar days. Default: the SQL default (90).",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "result_limit",
+            "in": "query",
+            "required": false,
+            "description": "Hidden parameter (`?help=all` lists it). Maximum observations selected by legal_fiscal_pulse within each evidence category or by rj_cases overall, 1..1000. Default: the SQL default (15).",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
@@ -1530,7 +1570,7 @@
         "tags": [
           "Research"
         ],
-        "description": "Which funds look odd? Forensic screens: signals, not verdicts.\n\nExample: `/v2/screens`\n\nKinds:\n\n- `list`: The screens, one line each, with the family each reads and its SQL defaults (from api.catalog().screens).\n- `captive_vehicles`: FIIs whose NAV peaked above min_aum while the quotaholder count never reached max_investors.\n- `delinquency_drivers`: FIDC delinquency, first vs last observation in BRL and in points of NAV, the move classified (driver). No window before 2025-01.\n- `dormant_funds`: FI classes that filed every month of the window with zero subscriptions and zero redemptions (empty_shell, parked_capital).\n- `dormant_trend`: dormant_funds counted at every month-end: funds filing, empty shells, parked capital and its NAV.\n- `evergreen_aging`: FIDCs whose receivables overdue more than 1080 days stay a large, nearly constant share of delinquency.\n- `late_filers`: FIIs and FIDCs whose monthly informe reached FNET at least min_days_late days after the cited deadline, in at least min_late months.\n- `overdue_securit`: CRI, CRA and other series past their filed maturity whose newest filing still reports a non-terminal status.\n- `restatements`: Funds whose FNET re-filings (versao > 1) in the window reach min_restatements and min_rate_pct of their documents.\n- `silent_filers`: Funds CVM still lists as active whose last periodic informe is min_silent_months to max_silent_months behind their family.\n- `zombie_growth`: FIDCs with delinquency above min_delinq_pct of NAV while NAV stays above min_aum, in one aging month.\n\nSignal, not a verdict: a screen lists a pattern worth a look. Legal funds match every screen (exclusive vehicles, wind-downs, distressed mandates, routine corrections). Every response repeats this in meta.signal.\n\nEach threshold is hidden and defaults to the SQL function's own default; meta.request echoes the value applied. A threshold the chosen screen does not take is bad_request.\n\n`GET /v2/screens?help` describes the main parameters, `?help=all` adds the hidden ones.",
+        "description": "Which funds look odd? Forensic screens: signals, not verdicts.\n\nExample: `/v2/screens`\n\nKinds:\n\n- `list`: The screens, one line each, with the family each reads and its SQL defaults (from api.catalog().screens).\n- `captive_vehicles`: FIIs whose NAV peaked above min_aum while the quotaholder count never reached max_investors.\n- `delinquency_drivers`: FIDC delinquency, first vs last observation in BRL and in points of NAV, the move classified (driver). No window before 2025-01.\n- `dormant_funds`: FI classes that filed every month of the window with zero subscriptions and zero redemptions (empty_shell, parked_capital).\n- `dormant_trend`: dormant_funds counted at every month-end: funds filing, empty shells, parked capital and its NAV.\n- `evergreen_aging`: FIDCs whose receivables overdue more than 1080 days stay a large, nearly constant share of delinquency.\n- `late_filers`: FIIs and FIDCs whose monthly informe reached FNET at least min_days_late days after the cited deadline, in at least min_late months.\n- `overdue_securit`: CRI, CRA and other series past their filed maturity whose newest filing still reports a non-terminal status.\n- `restatements`: Funds whose FNET re-filings (versao > 1) in the window reach min_restatements and min_rate_pct of their documents.\n- `silent_filers`: Funds CVM still lists as active whose last periodic informe is min_silent_months to max_silent_months behind their family.\n- `zombie_growth`: FIDCs with delinquency above min_delinq_pct of NAV while NAV stays above min_aum, in one aging month.\n- `forced_sellers`: At least 30% of identifiable same-period fund-held units sit in classes with net outflow above the threshold.\n- `mark_dispersion`: Filed market value per unit for at least three holders of an exact ISIN in the same month. Thresholds apply only on the explicit peer_median basis.\n- `carveout_radar`: Same-source observations from fund filings, repeat filings, FIDC delinquency changes, and securitization series status.\n\nSignal, not a verdict: a screen lists a pattern worth a look. Legal funds match every screen (exclusive vehicles, wind-downs, distressed mandates, routine corrections). Every response repeats this in meta.signal.\n\nEach threshold is hidden and defaults to the SQL function's own default; meta.request echoes the value applied. A threshold the chosen screen does not take is bad_request.\n\n`GET /v2/screens?help` describes the main parameters, `?help=all` adds the hidden ones.",
         "x-mint": {
           "href": "/api-docs/v2/reference/screens"
         },
@@ -1539,7 +1579,7 @@
             "name": "kind",
             "in": "query",
             "required": false,
-            "description": "list (the default, no kind given): the screens, one line each, with their defaults. Any other value runs that screen (api.screen_<kind>). Default: list.",
+            "description": "list returns each screen and its defaults. Choose another kind to run its registered SQL function. Default: list.",
             "schema": {
               "type": "string",
               "enum": [
@@ -1553,7 +1593,10 @@
                 "overdue_securit",
                 "restatements",
                 "silent_filers",
-                "zombie_growth"
+                "zombie_growth",
+                "forced_sellers",
+                "mark_dispersion",
+                "carveout_radar"
               ],
               "default": "list"
             }
@@ -1840,6 +1883,98 @@
                 "fiagro"
               ],
               "default": "all"
+            }
+          },
+          {
+            "name": "asset_type",
+            "in": "query",
+            "required": false,
+            "description": "Hidden parameter (`?help=all` lists it). Credit family for forced_sellers and mark_dispersion. fidc_quota applies only to forced_sellers. Default: all.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "debenture",
+                "cri",
+                "cra",
+                "fidc_quota"
+              ],
+              "default": "all"
+            }
+          },
+          {
+            "name": "min_outflow_pct",
+            "in": "query",
+            "required": false,
+            "description": "Hidden parameter (`?help=all` lists it). Minimum net outflow as a percentage of the first filed NAV, 0..100, for forced_sellers. Default: the SQL default (3).",
+            "schema": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "min_dispersion_bps",
+            "in": "query",
+            "required": false,
+            "description": "Hidden parameter (`?help=all` lists it). Peer-range threshold in basis points for mark_dispersion. Requires basis=peer_median. Default: no threshold.",
+            "schema": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "basis",
+            "in": "query",
+            "required": false,
+            "description": "Hidden parameter (`?help=all` lists it). Basis for applying min_dispersion_bps. The peer median is the available comparison. Default: none.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "none",
+                "peer_median"
+              ],
+              "default": "none"
+            }
+          },
+          {
+            "name": "focus",
+            "in": "query",
+            "required": false,
+            "description": "Hidden parameter (`?help=all` lists it). Asset family or evidence channel for carveout_radar. Default: all.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "fii",
+                "fidc",
+                "cri",
+                "cra",
+                "ots",
+                "fnet",
+                "fidc_delinquency",
+                "securit"
+              ],
+              "default": "all"
+            }
+          },
+          {
+            "name": "days_back",
+            "in": "query",
+            "required": false,
+            "description": "Hidden parameter (`?help=all` lists it). Recent evidence window for carveout_radar, 1..90 calendar days. Default: the SQL default (90).",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "result_limit",
+            "in": "query",
+            "required": false,
+            "description": "Hidden parameter (`?help=all` lists it). Maximum rows selected by forced_sellers, mark_dispersion or carveout_radar, 1..1000. Default: the SQL default (15).",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
             }
           }
         ],

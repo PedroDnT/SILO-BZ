@@ -39,7 +39,7 @@ One short page per resource: what it returns, its main parameters, tier limits, 
 - [/v2/curves](https://octo-98895abd.mintlify.site/api-docs/v2/resources/curves.md): What does the rate curve look like? B3 reference curves, their history and vertices.
 - [/v2/macro](https://octo-98895abd.mintlify.site/api-docs/v2/resources/macro.md): Macro series, inflation and its item tree, PTAX, Focus expectations.
 - [/v2/positioning](https://octo-98895abd.mintlify.site/api-docs/v2/resources/positioning.md): Who is short, lending or flowing in? Short interest, lending trades and brokers, investor flow.
-- [/v2/events](https://octo-98895abd.mintlify.site/api-docs/v2/resources/events.md): What was filed, restated or paid? Company IPE filings, fund documents, restatements, judicial recovery, cash dividends.
+- [/v2/events](https://octo-98895abd.mintlify.site/api-docs/v2/resources/events.md): Company filings, fund documents and restatements, cash dividends, judicial notices, and corporate fiscal and legal observations.
 - [/v2/screens](https://octo-98895abd.mintlify.site/api-docs/v2/resources/screens.md): Which funds look odd? Forensic screens: signals, not verdicts.
 - [/v2/panel](https://octo-98895abd.mintlify.site/api-docs/v2/resources/panel.md): A clean (id, date, metric, value) table across families.
 - [/v2/portfolio](https://octo-98895abd.mintlify.site/api-docs/v2/resources/portfolio.md): Diagnose a portfolio: resolve statement lines, fees, look-through, movement (POST).
@@ -109,6 +109,8 @@ One short page per resource: what it returns, its main parameters, tier limits, 
 - [Restatement changes](https://octo-98895abd.mintlify.site/api-docs/v2/operations/events/restatement_diff.md): `GET /events/restatement-diff`.
 - [Judicial recovery filings](https://octo-98895abd.mintlify.site/api-docs/v2/operations/events/judicial_recovery.md): `GET /events/judicial-recovery`.
 - [Cash dividends of a ticker](https://octo-98895abd.mintlify.site/api-docs/v2/operations/events/dividends.md): `GET /events/dividends`.
+- [Corporate fiscal and legal observations](https://octo-98895abd.mintlify.site/api-docs/v2/operations/events/legal_fiscal_pulse.md): `GET /events/legal-fiscal-pulse`.
+- [Archived judicial recovery notices](https://octo-98895abd.mintlify.site/api-docs/v2/operations/events/rj_cases.md): `GET /events/rj-cases`.
 - [Available screens](https://octo-98895abd.mintlify.site/api-docs/v2/operations/screens/list.md): `GET /screens/list`.
 - [Captive vehicles](https://octo-98895abd.mintlify.site/api-docs/v2/operations/screens/captive_vehicles.md): `GET /screens/captive-vehicles`.
 - [Delinquency drivers](https://octo-98895abd.mintlify.site/api-docs/v2/operations/screens/delinquency_drivers.md): `GET /screens/delinquency-drivers`.
@@ -120,6 +122,9 @@ One short page per resource: what it returns, its main parameters, tier limits, 
 - [Restatements](https://octo-98895abd.mintlify.site/api-docs/v2/operations/screens/restatements.md): `GET /screens/restatements`.
 - [Silent filers](https://octo-98895abd.mintlify.site/api-docs/v2/operations/screens/silent_filers.md): `GET /screens/silent-filers`.
 - [Zombie growth](https://octo-98895abd.mintlify.site/api-docs/v2/operations/screens/zombie_growth.md): `GET /screens/zombie-growth`.
+- [Credit holdings in outflowing fund classes](https://octo-98895abd.mintlify.site/api-docs/v2/operations/screens/forced_sellers.md): `GET /screens/forced-sellers`.
+- [Cross-fund filed credit marks](https://octo-98895abd.mintlify.site/api-docs/v2/operations/screens/mark_dispersion.md): `GET /screens/mark-dispersion`.
+- [Special Situations filing radar](https://octo-98895abd.mintlify.site/api-docs/v2/operations/screens/carveout_radar.md): `GET /screens/carveout-radar`.
 - [Cross-asset panel](https://octo-98895abd.mintlify.site/api-docs/v2/operations/panel/panel.md): `GET /panel/panel`.
 - [Resolve portfolio entries](https://octo-98895abd.mintlify.site/api-docs/v2/operations/portfolio/resolve.md): `POST /portfolio/resolve`.
 - [Disclosed and estimated fees](https://octo-98895abd.mintlify.site/api-docs/v2/operations/portfolio/fees.md): `POST /portfolio/fees`.

@@ -6,7 +6,7 @@ keywords: ["screens", "resource", "API", "MCP"]
 
 Which funds look odd? Forensic screens: signals, not verdicts.
 
-`GET /v2/screens` serves 11 kinds; the default is `list`.
+`GET /v2/screens` serves 14 kinds; the default is `list`.
 Every parameter, kind and default: `GET /v2/screens?help=all`.
 
 ## What it returns
@@ -24,12 +24,15 @@ Every parameter, kind and default: `GET /v2/screens?help=all`.
 | `restatements` | Funds whose FNET re-filings (versao > 1) in the window reach min_restatements and min_rate_pct of their documents. | [Restatements](/api-docs/v2/operations/screens/restatements) |
 | `silent_filers` | Funds CVM still lists as active whose last periodic informe is min_silent_months to max_silent_months behind their family. | [Silent filers](/api-docs/v2/operations/screens/silent_filers) |
 | `zombie_growth` | FIDCs with delinquency above min_delinq_pct of NAV while NAV stays above min_aum, in one aging month. | [Zombie growth](/api-docs/v2/operations/screens/zombie_growth) |
+| `forced_sellers` | At least 30% of identifiable same-period fund-held units sit in classes with net outflow above the threshold. | [Credit holdings in outflowing fund classes](/api-docs/v2/operations/screens/forced_sellers) |
+| `mark_dispersion` | Filed market value per unit for at least three holders of an exact ISIN in the same month. Thresholds apply only on the explicit peer_median basis. | [Cross-fund filed credit marks](/api-docs/v2/operations/screens/mark_dispersion) |
+| `carveout_radar` | Same-source observations from fund filings, repeat filings, FIDC delinquency changes, and securitization series status. | [Special Situations filing radar](/api-docs/v2/operations/screens/carveout_radar) |
 
 ## Main parameters
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
-| `kind` | list | list (the default, no kind given): the screens, one line each, with their defaults. Any other value runs that screen (api.screen_&lt;kind>). |
+| `kind` | list | list returns each screen and its defaults. Choose another kind to run its registered SQL function. |
 
 ## Tier limits
 

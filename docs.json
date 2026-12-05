@@ -176,7 +176,9 @@
                   "api-docs/v2/operations/events/restatements",
                   "api-docs/v2/operations/events/restatement_diff",
                   "api-docs/v2/operations/events/judicial_recovery",
-                  "api-docs/v2/operations/events/dividends"
+                  "api-docs/v2/operations/events/dividends",
+                  "api-docs/v2/operations/events/legal_fiscal_pulse",
+                  "api-docs/v2/operations/events/rj_cases"
                 ]
               },
               {
@@ -193,7 +195,10 @@
                   "api-docs/v2/operations/screens/overdue_securit",
                   "api-docs/v2/operations/screens/restatements",
                   "api-docs/v2/operations/screens/silent_filers",
-                  "api-docs/v2/operations/screens/zombie_growth"
+                  "api-docs/v2/operations/screens/zombie_growth",
+                  "api-docs/v2/operations/screens/forced_sellers",
+                  "api-docs/v2/operations/screens/mark_dispersion",
+                  "api-docs/v2/operations/screens/carveout_radar"
                 ]
               },
               {

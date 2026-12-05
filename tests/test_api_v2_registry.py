@@ -275,10 +275,15 @@ ISSUE_1056 = {
     "events": {
         "company": "company_events", "fund": "fund_documents", "restatements": "fund_restatements",
         "restatement_diff": "fund_restatement_diff", "judicial_recovery": "rj_listed_documents", "dividends": "dividends",
+        "legal_fiscal_pulse": "signal_legal_fiscal_pulse", "rj_cases": "rj_cases",
     },
 }
 WINDOWS_1056 = {"funds": 36, "fidc": 24, "events": 12}
-HIDDEN_1056 = {"funds": {"holding", "status", "category"}, "fidc": {"series", "cedente", "item"}, "events": {"family"}}
+HIDDEN_1056 = {
+    "funds": {"holding", "status", "category"},
+    "fidc": {"series", "cedente", "item"},
+    "events": {"family", "identifier", "process", "days_back", "result_limit"},
+}
 
 
 @pytest.mark.parametrize("name", sorted(ISSUE_1056))
@@ -444,9 +449,9 @@ def test_panel_has_one_kind_a_list_id_and_the_issue_parameters():
 def test_screens_are_one_kind_per_screen_function_and_the_catalog_screens():
     s = _resource("screens")
     kinds = {k: v["endpoint"] for k, v in s["kinds"].items() if k != "list"}
-    assert kinds == {k: f"screen_{k}" for k in kinds}
-    assert set(kinds) == set(_catalog()["screens"]), "catalog().screens lists the same screens"
-    assert {n for n in manifest() if n.startswith("screen_")} == set(kinds.values())
+    declared = {kind: screen["function"] for kind, screen in _catalog()["screens"].items()}
+    assert kinds == declared, "catalog().screens lists the same kinds and SQL functions"
+    assert {n for n in manifest() if n.startswith("screen_")} == {n for n in kinds.values() if n.startswith("screen_")}
     assert s["kinds"]["list"]["endpoint"] == "catalog"
     assert [p["name"] for p in s["parameters"] if p["visibility"] == "main"] == ["kind"]
     assert any("signal, not a verdict" in n.lower() for n in s["notes"])
