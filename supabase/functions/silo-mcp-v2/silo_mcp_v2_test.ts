@@ -12,6 +12,7 @@ import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import { acceptedParams } from "../silo-api/params.ts";
 import { REGISTRY, SHARED_NAMES } from "../silo-api/registry.ts";
 import { callTool, citation, paramSchema, planCall, SERVER_INSTRUCTIONS, TOOLS, TOOLS_BY_NAME } from "./tools.ts";
+import { callSpecialSitsAlias, callSpecialSitsDossier, SPECIAL_SITUATIONS_TOOL_NAMES } from "./special_situations.ts";
 import { idDoc } from "./id_docs.ts";
 // A static JSON import needs no --allow-read: the generated v2 OpenAPI file (scripts/gen_openapi_v2.py).
 import OPENAPI from "../../../api-docs/v2/openapi.json" with { type: "json" };
@@ -316,16 +317,64 @@ Deno.test("MCP: initialize advertises tools and the v2 instructions", async () =
   assertStringIncludes(body.result.instructions, "silo_search");
 });
 
-Deno.test("MCP: tools/list returns the 14 tools, read-only, with their enums and defaults", async () => {
+Deno.test("MCP: tools/list returns resource tools and Special Situations tools, with read-only annotations", async () => {
   const handler = makeHandler({ env, freshness: FRESH, fetchImpl: stubFetch(200, "[]").impl });
   const body = await rpc(handler, "tools/list", {});
   const tools = body.result.tools as Array<{ name: string; annotations?: { readOnlyHint?: boolean }; inputSchema: { properties: Record<string, { enum?: string[]; default?: unknown }> } }>;
-  assertEquals(tools.map((t) => t.name).sort(), TOOLS.map((t) => t.name).sort());
+  assertEquals(tools.map((t) => t.name).sort(), [...TOOLS.map((t) => t.name), ...SPECIAL_SITUATIONS_TOOL_NAMES].sort());
   for (const t of tools) assertEquals(t.annotations?.readOnlyHint, true, t.name);
   const prices = tools.find((t) => t.name === "silo_prices")!;
   assertEquals(prices.inputSchema.properties.adjust.default, "split");
   assertEquals(prices.inputSchema.properties.kind.enum, ["history", "latest", "session", "index", "forward", "risk"]);
   assert("options" in prices.inputSchema.properties);
+});
+
+Deno.test("Special Situations aliases preserve filters and caller authorization", async () => {
+  let request: Request | undefined;
+  const deps = {
+    env,
+    headers: new Headers({ authorization: "Bearer caller-token" }),
+    gateway: (req: Request) => {
+      request = req;
+      return Promise.resolve(Response.json({ data: [], meta: { endpoint: "api.signal_forced_sellers" } }));
+    },
+  };
+  const response = await callSpecialSitsAlias("get_forced_sellers", { asset_type: "cri", limit: 3 }, deps);
+  assert(request);
+  assertEquals(new URL(request.url).pathname, "/functions/v1/silo-api/v2/screens/forced-sellers");
+  assertEquals(new URL(request.url).searchParams.get("asset_type"), "cri");
+  assertEquals(new URL(request.url).searchParams.get("limit"), "3");
+  assertEquals(request.headers.get("authorization"), "Bearer caller-token");
+  assertEquals(response.isError, undefined);
+});
+
+Deno.test("Special Situations dossier reports a gated section and deduplicates watchlist lookups", async () => {
+  const paths: URL[] = [];
+  const deps = {
+    env,
+    headers: null,
+    gateway: (req: Request) => {
+      const url = new URL(req.url);
+      paths.push(url);
+      const response = url.pathname.endsWith("/legal-fiscal-pulse")
+        ? Response.json({ data: [{
+          identifier: "39591218000101", legal_events: [], fiscal_signals: [],
+          fiscal_status: "root_absent_from_retained_scope",
+        }] })
+        : Response.json({ error: { code: "forbidden_for_tier" } }, { status: 403 });
+      return Promise.resolve(response);
+    },
+  };
+  const response = await callSpecialSitsDossier({
+    profile: "INSOLVENCY_DIP", watchlist: ["39.591.218/0001-01", "39591218000101"],
+  }, deps);
+  assertEquals(paths.length, 2);
+  assertEquals(paths[1].searchParams.get("cnpj_or_root_or_process"), "39591218000101");
+  const dossier = JSON.parse(response.content[0].text);
+  assertEquals(dossier.profile, "INSOLVENCY_DIP");
+  assertEquals(dossier.sections[0].status, "unavailable");
+  assertEquals(dossier.sections[0].error.code, "forbidden_for_tier");
+  assertEquals(dossier.sections[1].status, "unavailable");
 });
 
 Deno.test("MCP: tools/call returns the envelope; an error is isError; the Bearer reaches the gateway", async () => {
