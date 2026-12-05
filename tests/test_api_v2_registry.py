@@ -266,7 +266,7 @@ ISSUE_1056 = {
     "funds": {
         "profile": "fund_profile", "nav": "fund_nav", "holdings": "fund_holdings",
         "debentures": "fund_debentures", "properties": "fii_property_history",
-        "investors": "fund_investors",
+        "investors": "fund_investors", "performance": "fund_performance", "scorecard": "fund_scorecard",
     },
     "fidc": {
         "portfolio": "fidc_portfolio", "tranches": "fidc_tranches", "aging": "fidc_aging",
@@ -278,7 +278,7 @@ ISSUE_1056 = {
     },
 }
 WINDOWS_1056 = {"funds": 36, "fidc": 24, "events": 12}
-HIDDEN_1056 = {"funds": {"holding", "status"}, "fidc": {"series", "cedente", "item"}, "events": {"family"}}
+HIDDEN_1056 = {"funds": {"holding", "status", "category"}, "fidc": {"series", "cedente", "item"}, "events": {"family"}}
 
 
 @pytest.mark.parametrize("name", sorted(ISSUE_1056))

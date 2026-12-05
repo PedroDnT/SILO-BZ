@@ -275,7 +275,7 @@ keywords: ["endpoints", "API", "playground", "data"]
 icon: "compass"
 ---
 
-Browse 82 operations across 14 REST resources. Each operation
+Browse 84 operations across 14 REST resources. Each operation
 has a dedicated route with task-specific inputs.
 These pages expose the existing API; they do not add data coverage.
 

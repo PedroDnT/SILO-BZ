@@ -33,7 +33,7 @@ One short page per resource: what it returns, its main parameters, tier limits, 
 - [/v2/search](https://octo-98895abd.mintlify.site/api-docs/v2/resources/search.md): What is this name or id? Companies, funds and listed shares, with their stable ids (CNPJ, ISIN).
 - [/v2/prices](https://octo-98895abd.mintlify.site/api-docs/v2/resources/prices.md): What did it trade at? Daily history (split-adjusted by default), latest quote, sessions, indices, B3 FORWARD prints, and the risk split of a share.
 - [/v2/statements](https://octo-98895abd.mintlify.site/api-docs/v2/resources/statements.md): What did the company file? Income, balance sheet, cash flow, headline figures, every stored version, share counts, free float and debt issues.
-- [/v2/funds](https://octo-98895abd.mintlify.site/api-docs/v2/resources/funds.md): What is this fund and how is it doing? Profile, NAV, holdings, debentures, FII properties, FI investor profile.
+- [/v2/funds](https://octo-98895abd.mintlify.site/api-docs/v2/resources/funds.md): What is this fund and how is it doing? Profile, NAV, holdings, debentures, FII properties, FI investor profile, performance and the category scorecard.
 - [/v2/fidc](https://octo-98895abd.mintlify.site/api-docs/v2/resources/fidc.md): What is inside this FIDC? Portfolio, tranches, aging, cedentes, sacados.
 - [/v2/derivatives](https://octo-98895abd.mintlify.site/api-docs/v2/resources/derivatives.md): Options, termo and futures: chains, histories, exercises, the DI1 settlement.
 - [/v2/curves](https://octo-98895abd.mintlify.site/api-docs/v2/resources/curves.md): What does the rate curve look like? B3 reference curves, their history and vertices.
@@ -74,6 +74,8 @@ One short page per resource: what it returns, its main parameters, tier limits, 
 - [Debenture holdings](https://octo-98895abd.mintlify.site/api-docs/v2/operations/funds/debentures.md): `GET /funds/debentures`.
 - [Property holdings](https://octo-98895abd.mintlify.site/api-docs/v2/operations/funds/properties.md): `GET /funds/properties`.
 - [Investor profile](https://octo-98895abd.mintlify.site/api-docs/v2/operations/funds/investors.md): `GET /funds/investors`.
+- [Performance](https://octo-98895abd.mintlify.site/api-docs/v2/operations/funds/performance.md): `GET /funds/performance`.
+- [Scorecard](https://octo-98895abd.mintlify.site/api-docs/v2/operations/funds/scorecard.md): `GET /funds/scorecard`.
 - [Receivables portfolio](https://octo-98895abd.mintlify.site/api-docs/v2/operations/fidc/portfolio.md): `GET /fidc/portfolio`.
 - [Tranche performance](https://octo-98895abd.mintlify.site/api-docs/v2/operations/fidc/tranches.md): `GET /fidc/tranches`.
 - [Receivables aging](https://octo-98895abd.mintlify.site/api-docs/v2/operations/fidc/aging.md): `GET /fidc/aging`.

@@ -40,7 +40,7 @@ DEFAULT_ANON_KEY = "sb_publishable__yfFQsykAglrvc9GS6_PYw_B24ex437"
 #: differ the client warns once — a newer server has endpoints, metrics or
 #: limits this client does not know, an older one lacks some this client
 #: wraps. Neither is an error, both are worth knowing before a long run.
-KNOWN_CATALOG_VERSION = 95  # v95: BIGINT holders_corporate on api.free_float (#1292); history in serve.catalog.py.
+KNOWN_CATALOG_VERSION = 96  # v96: api.fund_performance and api.fund_scorecard (#1286); history in serve.catalog.py.
 
 #: How many times prices() / quote_history_all() restart a retrieval whose
 #: pages came back with different data revisions before giving up.
@@ -113,7 +113,7 @@ class SiloOverCap(SiloError):
     (`iter_fund_nav`/`fund_nav_all`, which need an `entity_type`). The rest —
     option_history, termo_history, financials, company_financials,
     anbima_classes, inflation, inflation_items, fidc_cedentes, fidc_sacados,
-    fidc_portfolio, fidc_tranches, fidc_aging, fund_investors, fund_holdings,
+    fidc_portfolio, fidc_tranches, fidc_aging, fund_investors, fund_performance, fund_scorecard, fund_holdings,
     fund_debentures, fund_documents, fund_restatements,
     fund_restatement_diff, company_events, macro_series, ptax,
     future_curve, future_series, curve, curve_history and the
@@ -541,6 +541,31 @@ class SiloClient:
         return self.rpc(
             "fund_investors", p_cnpj=cnpj, p_from=_iso(start), p_to=_iso(end),
         )
+
+    def fund_performance(self, cnpj: str) -> List[Dict[str, Any]]:
+        """One fund class's trailing performance, from the newest complete run.
+
+            silo.fund_performance("05943661000174")
+
+        One row per horizon (1, 3, 5, 10, 15 years) with a full window.
+        `ret_ann`, `bench_ann` and `excess_ann` are compound annual fractions
+        (0.12 = 12%), net of fees; `rank` (1 = best) is inside the category.
+        The alpha columns repeat on each row (None outside Ações and
+        Multimercado). An empty list: the class is outside the universe, or
+        no run is complete yet.
+        """
+        return self.rpc("fund_performance", p_cnpj=cnpj)
+
+    def fund_scorecard(self, category: Optional[str] = None) -> List[Dict[str, Any]]:
+        """The active-versus-benchmark scorecard, from the newest complete run.
+
+            silo.fund_scorecard("Ações")
+
+        One row per category, horizon, benchmark_kind and fee_basis.
+        `pct_underperform` counts a fund that died as not beating the
+        benchmark. Returns are compound annual fractions.
+        """
+        return self.rpc("fund_scorecard", p_category=category)
 
     def _iter_after_pages(
         self,

@@ -913,6 +913,12 @@ jobs:
       - name: fre_debt_terms_cda_indexer behaves (executed, not just compiled)
         run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/fre_debt_terms_cda_indexer_behaviour.sql
 
+      # api.fund_performance / api.fund_scorecard (49, #1286) on synthetic runs:
+      # only the newest complete run is read, clones share a strategy, a
+      # missing alpha is NULL, and the tables stay closed. Rolled back.
+      - name: fund_performance behaves (executed, not just compiled)
+        run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/fund_performance_behaviour.sql
+
       - name: identical index replay preserves indexes; required widening still applies
         run: |
           python3 scripts/guard_noop_ddl.py tests/sql/guard_index_replay_behaviour.sql > /tmp/guard-index-test.sql

@@ -2066,6 +2066,92 @@
     "body": []
   },
   {
+    "body": [],
+    "description": "A fund class's trailing returns, category rank and factor alpha, from the newest complete monthly run.",
+    "group": "Funds and holdings",
+    "kind": "performance",
+    "method": "GET",
+    "parameters": [
+      {
+        "advanced": false,
+        "description": "Fund class CNPJ (14 digits).",
+        "name": "cnpj",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "target": "id"
+      },
+      {
+        "advanced": true,
+        "description": "Rows per page, subject to your tier.",
+        "name": "limit",
+        "required": false,
+        "schema": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "target": "limit"
+      },
+      {
+        "advanced": true,
+        "description": "Cursor from the next page URL.",
+        "name": "cursor",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "target": "cursor"
+      }
+    ],
+    "path": "/funds/performance",
+    "resource": "funds",
+    "title": "Performance"
+  },
+  {
+    "body": [],
+    "description": "The share of funds per category that did not beat the benchmark, by horizon, from the newest complete monthly run.",
+    "group": "Funds and holdings",
+    "kind": "scorecard",
+    "method": "GET",
+    "parameters": [
+      {
+        "advanced": false,
+        "description": "One category: Ações, Multimercado, Renda Fixa CDI, Renda Fixa outros or Cambial.",
+        "name": "category",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "target": "category"
+      },
+      {
+        "advanced": true,
+        "description": "Rows per page, subject to your tier.",
+        "name": "limit",
+        "required": false,
+        "schema": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "target": "limit"
+      },
+      {
+        "advanced": true,
+        "description": "Cursor from the next page URL.",
+        "name": "cursor",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "target": "cursor"
+      }
+    ],
+    "path": "/funds/scorecard",
+    "resource": "funds",
+    "title": "Scorecard"
+  },
+  {
     "resource": "fidc",
     "kind": "portfolio",
     "path": "/fidc/portfolio",
