@@ -19,7 +19,7 @@ after a run    publish_check  green daily run, or red with hook done: wait ≤45
 Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 ```
 
-`anbima_capture` all-pages workflow is disabled. `rj_collect` (#877) and `fre_debt_terms`: dispatch-only.
+`rj_collect` runs at 08:07 (11:07). `anbima_capture` is disabled. `fre_debt_terms` is dispatch-only.
 
 ## A red day
 
