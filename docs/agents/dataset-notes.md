@@ -309,6 +309,21 @@ refuses to start. The act links' HEAD checks go direct, without the token. A day
 `public.rj_coverage` gives, per tribunal (read from the CNJ number) and source,
 the share of cases with at least one administrador judicial document link.
 
+The DJEN watchlist reads TJSP, TJRJ, TJMG, TRF3 and TRT2 by full case number or
+exact CNPJ. Configure comma-separated `DJEN_WATCHLIST_PROCESSES` and
+`DJEN_WATCHLIST_CNPJS` in the scheduled workflow secrets or shell. The watchlist
+table keeps the publication hash, certificate link and projected source
+metadata. A CNPJ in the body is recorded as a mention, without a party role.
+An absent Brazilian route leaves a `djen:credentials` skipped audit. A
+configured route that fails raises.
+
+`legal_process_enriched` is private and unused by the analytical API. Run
+`python -m src.pipeline.ingest_datajud --process <CNJ-number>` only for a
+specifically authorized noncommercial use with `CNJ_DATAJUD_RESEARCH_AUTHORIZED=1`
+and the current `CNJ_DATAJUD_API_KEY`. It accepts only DJEN-discovered cases.
+The DataJud API terms restrict distribution and commercial use, including
+derived information. [CNJ Portaria 374/2026](https://atos.cnj.jus.br/atos/detalhar/6972)
+
 **Gap-aware daily window.** The daily run probes a **gap-aware trailing window** for monthly datasets
 (`CVM_DAILY_LOOKBACK_MONTHS`, default 4): it always refreshes the current + previous month
 and additionally re-fetches any month in the window with no successful `cvm_ingest_log`

@@ -177,12 +177,12 @@ class DjenClient:
 
     def raw_day(
         self, tribunal: str, day: date, *, text: str | None = None, process: str | None = None,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """One bounded discovery query through the existing regional relay."""
         if bool(text) == bool(process):
             raise ValueError("provide exactly one DJEN text or process filter")
         filters = {"texto": text} if text else {"numeroProcesso": process}
-        out: List[Dict[str, Any]] = []
+        out: list[dict[str, Any]] = []
         page = 1
         while True:
             payload = self._page({
