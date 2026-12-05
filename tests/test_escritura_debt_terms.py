@@ -6,6 +6,7 @@ or one empty page (what a scan without OCR looks like to a text extractor).
 
 from __future__ import annotations
 
+import json
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -230,6 +231,37 @@ def test_pipeline_dry_run_writes_nothing():
     assert out.status == "ok" and out.rows == 0
 
 
+@pytest.mark.parametrize(("serie", "other_kind"), [(None, None), ("1", "spread")])
+def test_rate_type_only_borrows_cross_window_evidence_for_a_named_series(capsys, serie, other_kind):
+    body = make_pdf(CLAUSE + FILLER * 24 + ["Remuneracao: 8,5000% ao ano."])
+
+    def propose(window):
+        proposals = []
+        for cls, span, attributes in (
+            ("indexador", "IPCA", {"indexador_norm": "IPCA"}),
+            ("taxa", "6,8770% ao ano", {"valor": "6.8770", "tipo": "spread_sobre_indice"}),
+            ("taxa", "8,5000% ao ano", {"valor": "8.5000", "tipo": "spread_sobre_indice"}),
+        ):
+            if span in window:
+                start = window.index(span)
+                proposals.append(T.Proposal(cls, start, start + len(span), {**attributes, "serie": serie}))
+        return proposals
+
+    out = P.EscrituraDebtTermsExtractor(
+        conn=FakeConn(SRC[:1]), extractor=propose, downloader=lambda _: (body, "application/pdf")
+    ).run(dry_run=True)
+
+    rows = json.loads(capsys.readouterr().out)["accepted"]
+    text, _ = E.pdf_text(body)
+    assert out.status == "ok"
+    assert [(row["span_text"], row["serie"], row["rate_kind"]) for row in rows] == [
+        ("IPCA", serie, None),
+        ("6,8770% ao ano", serie, "spread"),
+        ("8,5000% ao ano", serie, other_kind),
+    ]
+    assert all(text[row["char_start"]:row["char_end"]] == row["span_text"] for row in rows)
+
+
 def test_filters_limit_and_force_replace():
     out, calls, conn = run(SRC[:1], cnpj="00001180000126", protocolo="1283787, 1291974", limit=5, force=True)
     params = conn.cur.executed[0][1]
@@ -241,6 +273,23 @@ def test_filters_limit_and_force_replace():
     # delete, spans and run row in one transaction
     assert sqls[1:] == ["BEGIN", P.LOCK_SQL, P.REPLACE_SQL, "COMMIT"]
     assert [c[0] for c in calls] == [P.TABLE, P.RUN_TABLE]
+
+
+@pytest.mark.parametrize("flag", ["cnpj", "protocolo"])
+@pytest.mark.parametrize("value", ["", " , , "])
+def test_explicit_empty_cli_filter_fails_before_selection_or_download(capsys, flag, value):
+    conn = FakeConn(SRC[:1])
+    with (
+        patch.object(P, "get_pg_client", return_value=conn),
+        patch.object(P.DebtTermsRunner, "resolve_extractor", return_value=extractor),
+        patch.object(P, "rad_downloader", return_value=downloader) as make_downloader,
+        pytest.raises(SystemExit, match="ended error"),
+    ):
+        P.main([f"--{flag}", value, "--dry-run"])
+
+    assert f"--{flag} must contain at least one" in capsys.readouterr().out
+    assert conn.cur.executed == []
+    make_downloader.assert_not_called()
 
 
 def test_downloader_refuses_a_link_off_rad():
