@@ -1410,7 +1410,8 @@ CREATE TABLE IF NOT EXISTS bacen_sgs (
     value          NUMERIC,
     fetched_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     ativo          BOOLEAN      NOT NULL DEFAULT TRUE,
-    loaded_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+    loaded_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_bacen_sgs UNIQUE (series_code, reference_date)
 );
 -- This file runs before migrations, also on databases with the original table.
 ALTER TABLE bacen_sgs

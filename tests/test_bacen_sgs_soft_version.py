@@ -1,6 +1,8 @@
 """SGS versions keep revised data and distinguish unchanged refreshes from empty ones."""
 
 import os
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,7 +15,7 @@ import pytest
 
 from src.pipeline.bacen_pipeline import BacenIngestor
 from src.pipeline.ingest_log import audited
-from src.store.pg_client import get_pg_client, upsert_sgs_versions
+from src.store.pg_client import SgsVersioningNotReady, get_pg_client, upsert_sgs_versions
 from tests.fake_store import FakeStore
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -95,16 +97,55 @@ async def test_real_sgs_upgrade_concurrency_and_audit(sgs_database):
             );
             INSERT INTO public.bacen_sgs
                 (series_code, series_name, reference_date, value, fetched_at)
-            VALUES (12, 'CDI', '2026-11-30', 1, '2026-12-01T00:00:00Z');
+            VALUES (12, 'CDI', '2026-11-30', 1, '2026-12-01T00:00:00Z'),
+                   (433, 'IPCA', '2026-11-30', 1, '2026-12-01T00:00:00Z');
         """)
         cur.execute(SCHEMA.read_text())
         cur.execute(MIGRATION.read_text())
 
-    old = sgs_rows(client)[0]
+    original = sgs_rows(client)
+    old = original[0]
     assert old[:3] == (12, "1.00000000", True)
     assert old[3] == datetime(2026, 12, 1, tzinfo=timezone.utc)
+
+    fetcher = AsyncMock()
+    fetcher.get_sgs_series.side_effect = [
+        [{"date": "2026-11-30", "CDI": 2, "IPCA": 3}], [], [],
+        [{"date": "2026-11-30", "CDI": 2, "IPCA": 3}], [], [],
+    ]
+    ingest = BacenIngestor(client=client, bacen_client=fetcher)
+
+    async def refresh():
+        return await ingest.ingest_sgs("2026-11-30")
+
+    # The ordinary first daily/backfill ordering is schema then ingest, while
+    # the old readers still see the base table without an active-only filter.
+    assert await audited(client, "bacen", "sgs", refresh) == 0
+    assert sgs_rows(client) == original
+    assert ingest._last_sgs_landing() is None
+    with client.cursor() as cur:
+        cur.execute("SELECT status, rows_upserted, error_msg FROM cvm_ingest_log")
+        status, written, note = cur.fetchone()
+        assert (status, written) == ("skipped", 0)
+        assert "until the analytical readers are applied" in note
+    with pytest.raises(SgsVersioningNotReady):
+        upsert_sgs_versions(client, [observation(2)])
+
+    db_env = {
+        **os.environ, "PGOPTIONS": "-c silo.ci_smoke_bypass=on",
+    }
+    bootstrapped = subprocess.run(
+        [sys.executable, "scripts/apply_schema.py"], cwd=ROOT, env=db_env,
+        capture_output=True, text=True, timeout=120,
+    )
+    assert bootstrapped.returncode == 0, bootstrapped.stdout + bootstrapped.stderr
+    applied = subprocess.run(
+        ["bash", "scripts/apply_analytical.sh"], cwd=ROOT, env=db_env,
+        capture_output=True, text=True, timeout=120,
+    )
+    assert applied.returncode == 0, applied.stdout + applied.stderr
     assert upsert_sgs_versions(client, [observation(1.000000001)]) == 0
-    assert sgs_rows(client) == [old]
+    assert sgs_rows(client) == original
 
     start = Barrier(2)
 
@@ -114,17 +155,19 @@ async def test_real_sgs_upgrade_concurrency_and_audit(sgs_database):
         # on the same payload. The batch boundary must not commit either early.
         return upsert_sgs_versions(client, [
             observation(2),
-            observation(0, series_code=433),
-            observation(None, series_code=433),
+            observation(3, series_code=433),
+            observation(0, series_code=188),
+            observation(None, series_code=188),
         ])
 
     with ThreadPoolExecutor(max_workers=2) as executor:
         results = [executor.submit(revise), executor.submit(revise)]
-        assert sorted(result.result(timeout=20) for result in results) == [0, 2]
+        assert sorted(result.result(timeout=20) for result in results) == [0, 3]
 
     revised = sgs_rows(client)
     assert [row[:3] for row in revised] == [
-        (12, "1.00000000", False), (12, "2.00000000", True), (433, None, True),
+        (12, "1.00000000", False), (12, "2.00000000", True),
+        (188, None, True), (433, "1.00000000", False), (433, "3.00000000", True),
     ]
     assert revised[0][3:] == old[3:]
 
@@ -137,12 +180,30 @@ async def test_real_sgs_upgrade_concurrency_and_audit(sgs_database):
         cur.execute(MIGRATION.read_text())
     assert sgs_rows(client) == revised
 
-    fetcher = AsyncMock()
-    fetcher.get_sgs_series.side_effect = [[{"date": "2026-11-30", "CDI": 2}], [], []]
-    ingest = BacenIngestor(client=client, bacen_client=fetcher)
+    with client.cursor() as cur:
+        cur.execute("SELECT value FROM api.macro_series('CDI', '2026-11-30', '2026-11-30')")
+        assert cur.fetchall() == [(2,)]
+        cur.execute("SELECT value FROM api.inflation('IPCA', NULL, '2026-11-30', '2026-11-30')")
+        assert cur.fetchall() == [(3,)]
+        cur.execute(
+            "SELECT 1 FROM pg_constraint WHERE conrelid = 'public.bacen_sgs'::regclass "
+            "AND conname = 'uq_bacen_sgs'"
+        )
+        assert cur.fetchall() == []
 
-    async def refresh():
-        return await ingest.ingest_sgs("2026-11-30")
+    # An ordinary reader would block a new AccessExclusiveLock on the table.
+    # An already activated database must be able to replay the gate anyway.
+    activation = ROOT / "src/store/analytical/enable_sgs_versioning.sql"
+    with client.cursor() as reader:
+        reader.execute("BEGIN")
+        reader.execute("SELECT value FROM bacen_sgs LIMIT 1")
+        try:
+            with client.cursor() as writer:
+                writer.execute("SET statement_timeout = '250ms'")
+                writer.execute(activation.read_text())
+                writer.execute("RESET statement_timeout")
+        finally:
+            reader.execute("ROLLBACK")
 
     # An empty success is neither a historical landing nor a verified no-op.
     async def empty():

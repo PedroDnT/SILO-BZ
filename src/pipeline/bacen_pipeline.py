@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from src.fetchers.bacen_fetcher import BacenClient, BacenFetchError, BacenHostUnresolved
 from src.pipeline.ingest_log import Outcome, PartialIngestError, audited, describe
-from src.store.pg_client import get_pg_client, upsert_rows, upsert_sgs_versions
+from src.store.pg_client import SgsVersioningNotReady, get_pg_client, upsert_rows, upsert_sgs_versions
 
 _pg_upsert_rows = upsert_rows
 _SGS_UNCHANGED_NOTE = "SGS observations checked; stored values unchanged"
@@ -295,8 +295,8 @@ class BacenIngestor:
         Returns:
             Total rows upserted across all series, or an ``Outcome`` ending the
             audit row ``ok`` with a note when observations are unchanged,
-            ``skipped`` when the SGS host does not exist in DNS and the
-            last successful load is within ``BACEN_SGS_TOLERATE_DAYS``, or
+            ``skipped`` during the analytical rollout or when the SGS host does
+            not resolve and its last success is within the allowed outage window, or
             ``error`` (rows landed, failure named in ``error_msg``) when only the
             ``COMMODITY_SERIES`` call failed (#1031).
 
@@ -364,8 +364,8 @@ class BacenIngestor:
             ) or []))
         except BacenFetchError as exc:
             research_error = (
-                f"commodity SGS series {', '.join(COMMODITY_SERIES)} not fetched; "
-                f"the other series landed: {describe(exc)}"
+                f"commodity SGS series {', '.join(COMMODITY_SERIES)} not fetched: "
+                f"{describe(exc)}"
             )
             logger.error("SGS: %s", research_error)
 
@@ -394,7 +394,13 @@ class BacenIngestor:
                     })
 
         if upsert_rows is _pg_upsert_rows:
-            total = upsert_sgs_versions(self._pg, rows)
+            try:
+                total = upsert_sgs_versions(self._pg, rows)
+            except SgsVersioningNotReady as exc:
+                logger.warning("%s", exc)
+                if research_error:
+                    return Outcome(0, "error", f"{exc}; {research_error}")
+                return Outcome(0, "skipped", str(exc))
         else:
             total = self._upsert("bacen_sgs", rows, conflict_columns="series_code,reference_date")
         logger.info("SGS done: rows=%d", total)

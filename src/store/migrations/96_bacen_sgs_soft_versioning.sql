@@ -1,4 +1,4 @@
--- Keep one active observation per key and preserve superseded values.
+-- Prepare revision storage. The legacy key is kept until the analytical readers are ready.
 BEGIN;
 
 ALTER TABLE bacen_sgs
@@ -8,8 +8,5 @@ ALTER TABLE bacen_sgs
 CREATE UNIQUE INDEX IF NOT EXISTS uq_bacen_sgs_active
     ON bacen_sgs (series_code, reference_date)
     WHERE ativo;
-
-ALTER TABLE bacen_sgs
-    DROP CONSTRAINT IF EXISTS uq_bacen_sgs;
 
 COMMIT;

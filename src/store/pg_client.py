@@ -808,6 +808,10 @@ def transaction(client: Any):
             raise
 
 
+class SgsVersioningNotReady(RuntimeError):
+    """The deployed current-value readers have not enabled SGS revisions."""
+
+
 def upsert_sgs_versions(client: Any, rows: List[Dict[str, Any]]) -> int:
     """Write one new active version for each new or revised SGS observation."""
     if _has_store_method(client, "upsert_sgs_versions"):
@@ -848,6 +852,15 @@ def _upsert_sgs_versions(client: Any, rows: List[Dict[str, Any]]) -> int:
     chunk_size = _get_upsert_chunk_size()
     written = 0
     with transaction(client) as cur:
+        cur.execute("""
+            SELECT EXISTS (
+                SELECT 1 FROM pg_catalog.pg_constraint
+                WHERE conrelid = 'public.bacen_sgs'::regclass
+                  AND conname = 'uq_bacen_sgs'
+            )
+        """)
+        if cur.fetchone()[0]:
+            raise SgsVersioningNotReady("SGS refresh deferred until the analytical readers are applied")
         # This lock admits SELECTs but serializes table writes, including
         # concurrent loads whose new keys have no row to lock yet. The UPDATE
         # retires each revision first, so only unchanged rows can conflict.

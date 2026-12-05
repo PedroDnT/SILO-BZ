@@ -30,12 +30,14 @@ def _run(tmp_path: Path, fail_file: str | None = None) -> subprocess.CompletedPr
         'for a; do case "$a" in\n'
         '  *08_cron_schedules.sql) echo "ERROR: extension pg_cron is not available"; exit 3;;\n'
         f"  {fail_case}\n"
+        '  *enable_sgs_versioning.sql) touch "$SGS_ACTIVATED";;\n'
         "esac; done\nexit 0\n",
         encoding="utf-8",
     )
     psql.chmod(0o755)
     env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}",
-           "POSTGRES_URL": "postgresql://localhost/db"}
+           "POSTGRES_URL": "postgresql://localhost/db",
+           "SGS_ACTIVATED": str(tmp_path / "sgs_activated")}
     return subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True,
                           text=True, timeout=120)
 
@@ -69,3 +71,18 @@ def test_a_failure_still_exits_nonzero_and_is_timed(tmp_path):
     assert p.returncode == 1
     assert re.search(rf"^  FAIL {re.escape(bad)}  \(\d+\.\ds\)$", p.stdout, re.M)
     assert f"Analytical layer apply FAILED for: {bad}" in p.stderr
+
+
+@pytest.mark.parametrize("reader", ["18_savings_flow.sql", "19_api_contract.sql", "26_api_events_macro.sql"])
+def test_sgs_activation_waits_for_every_reader(tmp_path, reader):
+    assert _run(tmp_path, fail_file=reader).returncode == 1
+    assert not (tmp_path / "sgs_activated").exists()
+    assert _run(tmp_path).returncode == 0
+    assert (tmp_path / "sgs_activated").exists()
+
+
+def test_failed_sgs_activation_fails_the_analytical_apply(tmp_path):
+    p = _run(tmp_path, fail_file="enable_sgs_versioning.sql")
+    assert p.returncode == 1
+    assert "SGS versioning activation FAILED" in p.stderr
+    assert not (tmp_path / "sgs_activated").exists()

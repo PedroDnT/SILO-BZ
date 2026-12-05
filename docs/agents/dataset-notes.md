@@ -155,9 +155,11 @@ series and date (`ativo`) and retains superseded values. Current-value readers f
 refresh with observations records a successful check with zero rows written, so it still
 advances the outage catch-up window.
 
-For the first rollout, let in-flight daily and backfill jobs finish before merging.
-Then run `daily_ingest` in `analytics-only` mode and verify one current value per
-date in the macro API before a daily or backfill job uses the versioned writer.
+The first schema apply retains the old unique key. SGS refreshes defer with a
+`skipped` audit until the analytical apply succeeds and removes that key. The next
+daily run fetches from the last successful load. Rerun any deferred historical
+backfill. Let jobs using older SQL finish before rollout, and keep the active-only
+reader definitions when rolling back after the first revision.
 
 **NEFIN factors** (#1286 step 2): the market ingest reads NEFIN-USP's monthly value-weighted factor
 file into `mkt_series` (source `nefin`, series `NEFIN_VW_M_MKT`, `_SMB`, `_HML`, `_WML`, `_IML`,
