@@ -172,21 +172,33 @@ class DjenClient:
 
     def day(self, tribunal: str, day: date) -> List[DjenItem]:
         """Every RJ-class item one tribunal published on one day."""
-        out: List[DjenItem] = []
+        rows = self.raw_day(tribunal, day, text=SEARCH_TEXT)
+        return [item for item in (parse_item(row) for row in rows) if item is not None]
+
+    def raw_day(
+        self, tribunal: str, day: date, *, text: str | None = None, process: str | None = None,
+    ) -> List[Dict[str, Any]]:
+        """One bounded discovery query through the existing regional relay."""
+        if bool(text) == bool(process):
+            raise ValueError("provide exactly one DJEN text or process filter")
+        filters = {"texto": text} if text else {"numeroProcesso": process}
+        out: List[Dict[str, Any]] = []
         page = 1
         while True:
             payload = self._page({
                 "siglaTribunal": tribunal,
                 "dataDisponibilizacaoInicio": day.isoformat(),
                 "dataDisponibilizacaoFim": day.isoformat(),
-                "texto": SEARCH_TEXT,
+                **filters,
                 "pagina": page,
                 "itensPorPagina": PAGE_SIZE,
             })
             if page == 1 and int(payload.get("count") or 0) >= COUNT_CAP:
                 raise DjenError(f"{tribunal} {day}: count reached the {COUNT_CAP} cap; the day cannot be read completely")
             items = payload["items"]
-            out.extend(i for i in (parse_item(r) for r in items) if i is not None)
+            out.extend(items)
+            if len(out) >= COUNT_CAP:
+                raise DjenError(f"{tribunal} {day}: received {COUNT_CAP} or more rows without a complete page boundary")
             if len(items) < PAGE_SIZE:
                 return out
             page += 1
