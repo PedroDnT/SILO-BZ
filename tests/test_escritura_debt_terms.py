@@ -262,6 +262,19 @@ def test_rate_type_only_borrows_cross_window_evidence_for_a_named_series(capsys,
     assert all(text[row["char_start"]:row["char_end"]] == row["span_text"] for row in rows)
 
 
+@pytest.mark.parametrize(("serie", "conflict"), [(None, False), ("1", True)])
+def test_indexer_conflict_across_windows_requires_a_shared_named_series(serie, conflict):
+    result = T.gate("IPCA\n\nCDI", [
+        T.Proposal("indexador", 0, 4, {"indexador_norm": "IPCA", "serie": serie}, window_start=0),
+        T.Proposal("indexador", 6, 9, {"indexador_norm": "DI", "serie": serie}, window_start=6),
+    ])
+
+    assert [(row["indexer"], row["conflict"]) for row in result.rows] == [
+        ("IPCA", conflict),
+        ("DI", conflict),
+    ]
+
+
 def test_filters_limit_and_force_replace():
     out, calls, conn = run(SRC[:1], cnpj="00001180000126", protocolo="1283787, 1291974", limit=5, force=True)
     params = conn.cur.executed[0][1]
