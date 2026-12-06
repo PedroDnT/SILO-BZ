@@ -412,7 +412,7 @@ def summarize(comps, records, trial_id, watch_codes=None, trial_ends_at=None):
     reviewed_candidates = {arm: set() for arm in ARMS}
     late_candidates = {arm: set() for arm in ARMS}
     late_verified = {arm: set() for arm in ARMS}
-    control_evidence = defaultdict(set)
+    control_evidence = defaultdict(list)
     blind_queued = set()
     audited_targets = set()
     eligible_refs = set()
@@ -513,7 +513,13 @@ def summarize(comps, records, trial_id, watch_codes=None, trial_ends_at=None):
                         if control is None
                         else fact["cetip"] in control["candidate_cetips"]
                     )
-                    control_evidence[fact_key(fact)].add(result)
+                    control_evidence[fact_key(fact)].append(
+                        {
+                            "comparison_sha256": sha,
+                            "fnet_id": row["id"],
+                            "surfaced": result,
+                        }
+                    )
             matched = {}
             owners_good = True
             for arm in ARMS:
@@ -567,7 +573,7 @@ def summarize(comps, records, trial_id, watch_codes=None, trial_ends_at=None):
                 == set(range(len(truth["facts"])))
                 and owners_good
                 and b["role"] == s["role"] == "human"
-                and b["reviewer"] != s["reviewer"]
+                and len({b["reviewer"], s["reviewer"], truth["reviewer"]}) == 3
                 and b["started_at"]
                 and s["started_at"]
             )
@@ -580,6 +586,7 @@ def summarize(comps, records, trial_id, watch_codes=None, trial_ends_at=None):
                 }
     events = []
     lead = []
+    extra_control = Counter()
     for k in sorted(true_facts):
         b, s = (hits[a].get(k) for a in ARMS)
         earlier_pending = any(
@@ -592,12 +599,24 @@ def summarize(comps, records, trial_id, watch_codes=None, trial_ends_at=None):
         )
         if delta is not None:
             lead.append(delta)
+        control_category = None
+        if s and not b:
+            observed = {entry["surfaced"] for entry in control_evidence[k]}
+            if True in observed:
+                control_category = "same_instrument_surfaced_on_adjudicated_filing"
+            elif not observed or None in observed:
+                control_category = "unknown_control_evidence"
+            else:
+                control_category = "absent_on_adjudicated_filings_with_control"
+            extra_control[control_category] += 1
         events.append(
             {
                 "cetip": k[0],
                 "meeting_date": k[1],
                 "motion": k[2],
                 "outcome": true_facts[k],
+                "silo_only_public_label_control": control_category,
+                "public_label_control_evidence": control_evidence[k],
                 "first_detections": {
                     a: (
                         {
@@ -636,6 +655,7 @@ def summarize(comps, records, trial_id, watch_codes=None, trial_ends_at=None):
             "candidate_filing_instruments": len(observed_candidates[arm]),
             "reviewed_candidate_filing_instruments": len(reviewed),
             "verified_relevant_candidate_filing_instruments": len(relevant),
+            "reviewed_candidates_without_a_verified_decision": len(reviewed - relevant),
             "candidate_relevance_fraction_among_reviewed": pct(
                 len(relevant), len(reviewed)
             ),
@@ -652,16 +672,6 @@ def summarize(comps, records, trial_id, watch_codes=None, trial_ends_at=None):
             "checked_owner_claims": dict(assessments),
         }
     baseline, silo = (set(hits[a]) for a in ARMS)
-    extra_control = Counter()
-    for key in silo - baseline:
-        observed = control_evidence[key]
-        if True in observed:
-            category = "same_instrument_surfaced_on_adjudicated_filing"
-        elif not observed or None in observed:
-            category = "unknown_control_evidence"
-        else:
-            category = "absent_on_adjudicated_filings_with_control"
-        extra_control[category] += 1
     savings = [v["baseline"] - v["silo"] for v in paired_time.values()]
     return {
         "trial_id": trial_id,
