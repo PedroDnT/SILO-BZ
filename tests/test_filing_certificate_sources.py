@@ -72,6 +72,9 @@ async def test_discover_and_archive_only_registered_bodies(tmp_path, monkeypatch
     path, ok = await sources.discover(graph, CODE, tmp_path, mock)
     info = json.loads(path.read_bytes())
     assert not ok and info["edges"] == [] and info["rejected"] == 1
+    search.return_value = [{**raw, "idFundo": 789}]
+    path, ok = await sources.discover(graph, CODE, tmp_path, mock)
+    assert not ok and json.loads(path.read_bytes())["conflicting_ids"] == [123]
     search.return_value = []
     path, ok = await sources.discover(graph, CODE, tmp_path, mock)
     assert ok and json.loads(path.read_bytes())["status"] == "known_empty"

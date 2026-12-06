@@ -130,8 +130,12 @@ async def discover(
             rows, rejected = parse_documents(raw_rows)
             result["register_count"] = len(raw_rows)
             ids = [r["fnet_id"] for r in rows]
-            if rejected or len(set(ids)) != len(ids):
-                result.update(status="invalid_register", rejected=rejected, register_raw=raw_rows)
+            conflicts = [
+                r["fnet_id"] for r in rows
+                if r["raw"].get("idFundo") is not None and str(r["raw"]["idFundo"]) != str(catalog_id)
+            ]
+            if rejected or conflicts or len(set(ids)) != len(ids):
+                result.update(status="invalid_register", rejected=rejected, conflicting_ids=conflicts, register_raw=raw_rows)
             else:
                 result["status"] = "listed" if rows else "known_empty"
                 register = {}
