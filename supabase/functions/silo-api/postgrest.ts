@@ -42,6 +42,9 @@ export function configFromEnv(get: EnvGetter): BridgeConfig | { error: string } 
   const cfg = publicConfigFromEnv(get);
   const token = get("SILO_GATEWAY_JWT");
   if ("error" in cfg || token === undefined) return cfg;
+  if (!cfg.restUrl.startsWith("https://")) {
+    return { error: "SILO_GATEWAY_JWT requires an HTTPS SUPABASE_URL." };
+  }
   const gatewayJwt = token.trim();
   if (!isAnonymousGatewayJwt(gatewayJwt)) {
     return { error: "SILO_GATEWAY_JWT must be a signed api_gateway JWT without a user subject." };

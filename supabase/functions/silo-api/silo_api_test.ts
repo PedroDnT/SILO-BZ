@@ -343,12 +343,24 @@ Deno.test("Gateway config accepts a dedicated role JWT without a user subject", 
   assert(!("error" in cfg));
   assertEquals(cfg.gatewayJwt, GATEWAY_JWT);
   assertEquals(cfg.anonKey, ENV.SUPABASE_ANON_KEY);
-  for (const token of ["", "not-a-jwt", "sb_secret_bad", JWT, testJwt({ role: "service_role" }),
-    testJwt({ role: "api_gateway", sub: "user" })]) {
+  for (const token of [
+    "",
+    "not-a-jwt",
+    "sb_secret_bad",
+    JWT,
+    testJwt({ role: "service_role" }),
+    testJwt({ role: "api_gateway", sub: "user" }),
+  ]) {
     const wrong = configFromEnv((name) => name === "SILO_GATEWAY_JWT" ? token : env(name));
     assert("error" in wrong);
     assertStringIncludes(wrong.error, "SILO_GATEWAY_JWT");
   }
+});
+
+Deno.test("Gateway config requires HTTPS when a dedicated credential is set", () => {
+  const cfg = configFromEnv((name) => name === "SUPABASE_URL" ? "http://localhost:54321" : gatewayEnv(name));
+  assert("error" in cfg);
+  assertStringIncludes(cfg.error, "HTTPS");
 });
 
 Deno.test("An inbound gateway credential is refused before any PostgREST call", async () => {

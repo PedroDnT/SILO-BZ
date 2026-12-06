@@ -233,7 +233,7 @@ def test_error_codes_are_the_ten():
     assert re.findall(r'"([a-z_]+)"', block.group(1)) == ERROR_CODES
 
 
-def test_function_is_read_only_and_holds_no_secret():
+def test_function_is_read_only_and_uses_restricted_postgrest_credentials():
     shared_dir = ROOT / "supabase" / "functions" / "_shared"
     src = "\n".join(
         p.read_text(encoding="utf-8")
@@ -248,7 +248,10 @@ def test_function_is_read_only_and_holds_no_secret():
     for forbidden in ("SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEYS", "SUPABASE_DB_URL"):
         assert forbidden not in src, forbidden
     env_reads = set(re.findall(r'get\("([A-Z_]+)"\)', src))
-    assert env_reads == {"SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_PUBLISHABLE_KEYS"}, env_reads
+    assert env_reads == {
+        "SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_PUBLISHABLE_KEYS", "SILO_GATEWAY_JWT",
+    }, env_reads
+    assert 'get("SILO_GATEWAY_JWT")' in postgrest
     assert not re.search(r"sb_publishable_[A-Za-z0-9_]{8,}", src), "no key literal in the function"
     assert '"Accept-Profile": "api"' in src and '"Content-Profile": "api"' in src
 
