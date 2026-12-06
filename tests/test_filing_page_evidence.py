@@ -128,3 +128,10 @@ def test_poppler_pdf_text_and_output_bound(monkeypatch):
     monkeypatch.setattr(pages, "MAX_TEXT_BYTES", 5)
     with pytest.raises(ValueError, match="text limit"):
         pages.extract_filing_pages(data)
+
+
+def test_left_column_heading_closes_the_prior_table():
+    lines = LAYOUT + ["", "Financiamento", "", " CRI GAFISA", ROW]
+    assert [r["kind"] for r in pages._page_evidence("\n".join(lines), 1)["mentions"]] == [
+        "reported_holding", "cetip_mention",
+    ]

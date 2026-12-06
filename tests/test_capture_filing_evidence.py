@@ -168,3 +168,9 @@ async def test_duplicate_normalized_ids_and_truncated_pdf_are_incomplete(tmp_pat
     assert not complete and receipt["discovery"]["rejected_register_rows"] == 2
     assert [r["id"] for r in receipt["discovery"]["duplicate_register_rows"]] == [2, "2"]
     assert [(d["fnet_id"], d["status"]) for d in receipt["documents"]] == [(3, "incomplete_pdf")]
+
+
+@pytest.mark.parametrize("field,value", [("id", 42.5), ("id", True), ("versao", 1.5), ("versao", False)])
+def test_fractional_or_boolean_register_keys_never_become_filing_ids(field, value):
+    raw = {"id": 42, "versao": 1, "dataEntrega": "23/10/2026 12:34", field: value}
+    assert cap.parse_documents([raw]) == ([], 1)

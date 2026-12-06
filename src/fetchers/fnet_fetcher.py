@@ -356,6 +356,18 @@ def _parse_reference(raw: Optional[str]) -> Optional[date]:
     return None
 
 
+def _register_integer(value: Any, maximum: int) -> int | None:
+    """Accept only a positive filed integer representable by its landing column."""
+    if type(value) is int:
+        return value if 0 < value <= maximum else None
+    if isinstance(value, str):
+        digits = value.strip()
+        if re.fullmatch(r"[0-9]+", digits) and len(digits) <= len(str(maximum)):
+            number = int(digits)
+            return number if 0 < number <= maximum else None
+    return None
+
+
 def parse_documents(raw_rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], int]:
     """FNET rows → (fnet_document rows, dropped count).
 
@@ -366,14 +378,10 @@ def parse_documents(raw_rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]
     out: List[Dict[str, Any]] = []
     dropped = 0
     for r in raw_rows:
-        try:
-            fnet_id = int(r.get("id"))
-            versao = int(r.get("versao"))
-        except (TypeError, ValueError):
-            dropped += 1
-            continue
+        fnet_id = _register_integer(r.get("id"), 2**63 - 1)
+        versao = _register_integer(r.get("versao"), 2**31 - 1)
         delivered = _parse_delivery(_clean(r.get("dataEntrega")))
-        if fnet_id <= 0 or versao < 1 or delivered is None:
+        if fnet_id is None or versao is None or delivered is None:
             dropped += 1
             continue
         ref_raw = _clean(r.get("dataReferencia"))

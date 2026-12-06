@@ -13,7 +13,7 @@ from functools import lru_cache
 
 from src.parsers.rio_bravo_holdings import position_evidence
 
-PARSER_VERSION = "filing-page-v2"
+PARSER_VERSION = "filing-page-v3"
 MAX_PDF_BYTES = 32 * 1024 * 1024
 MAX_TEXT_BYTES = 4 * 1024 * 1024
 MAX_PAGES = 200
@@ -136,6 +136,11 @@ def _review_passages(lines: list[str]) -> list[dict]:
     return hits
 
 
+def _wrapped_position(line: str, code_column: int) -> bool:
+    label = line[:code_column].strip()
+    return label in {"Contr.", "Pulv.", "Corp."} and _CODE.search(line) is not None
+
+
 def _page_evidence(text: str, page: int) -> dict:
     lines = text.split("\n")
     header = _holdings_header(lines)
@@ -150,9 +155,16 @@ def _page_evidence(text: str, page: int) -> dict:
             code_col = lines[header].index("Cód. CETIP")
             # Wrapped asset names occupy the leftmost column. A new heading or
             # prose in the data columns closes the recognized table on this page.
-            if not codes and line[code_col:].strip():
-                header = None
-                in_table = False
+            if not codes and line.strip():
+                # This layout wraps some names around a row with a blank asset
+                # cell. All other standalone text closes the recognized table.
+                starts_name = (line.strip().startswith("CRI ") and index + 1 < len(lines)
+                               and _wrapped_position(lines[index + 1], code_col))
+                ends_name = (index >= 2 and lines[index - 2].strip().startswith("CRI ")
+                             and _wrapped_position(lines[index - 1], code_col))
+                if line[code_col:].strip() or not (starts_name or ends_name):
+                    header = None
+                    in_table = False
         for code in codes:
             row = {
                 "code": code.group(),
