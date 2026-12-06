@@ -5,7 +5,7 @@ from argparse import Namespace
 from types import SimpleNamespace
 
 import pytest
-from mcp.types import CallToolResult, TextContent
+from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 
 from research_examples import agent_eval, mcp_v2_eval as v2
 
@@ -88,6 +88,20 @@ def test_catalog_has_separate_bound_without_truncating_data():
         v2.envelope(reply([{"catalog": "x" * 160_000}]), catalog=True)
 
 
+def test_catalog_bound_counts_compact_utf8_bytes():
+    def catalog_result(text):
+        content = json.dumps({"data": [{"catalog": text}], "meta": {}}, ensure_ascii=False)
+        return CallToolResult(content=[TextContent(type="text", text=content)])
+
+    text = "á" * 60_000
+    result = catalog_result(text)
+    assert len(json.dumps(result.model_dump(by_alias=True))) > v2.MAX_CATALOG_BYTES
+    assert v2.envelope(result, catalog=True)["data"] == [{"catalog": text}]
+
+    with pytest.raises(agent_eval.ToolResultLimitError, match="byte cap"):
+        v2.envelope(catalog_result("á" * 70_000), catalog=True)
+
+
 @pytest.mark.asyncio
 async def test_preflight_requires_nonempty_live_research_rows():
     class Server:
@@ -104,26 +118,30 @@ async def test_preflight_requires_nonempty_live_research_rows():
 
 
 @pytest.mark.asyncio
-async def test_list_tools_uses_live_manifest_and_rejects_missing_tool(monkeypatch):
-    class Tool:
-        def __init__(self, name):
-            self.name = name
-
-        def model_dump(self, **kwargs):
-            return {"name": self.name, "inputSchema": {}, "annotations": {"readOnlyHint": True}}
-
-    tools = [Tool(name) for name in v2.EXPECTED_TOOLS]
+async def test_list_tools_keeps_the_fixed_read_only_benchmark_manifest(monkeypatch):
+    expected = [
+        Tool(name=name, inputSchema={"type": "object"}, annotations=ToolAnnotations(readOnlyHint=True))
+        for name in sorted(v2.EXPECTED_TOOLS)
+    ]
+    tools = [Tool(name="get_mark_dispersion", inputSchema={"type": "object"}), *expected]
 
     async def listing(self, *args):
         return tools
 
     monkeypatch.setattr(v2.MCPServerStreamableHttp, "list_tools", listing)
     server = v2.BoundedMCP()
-    await server.list_tools()
-    assert len(server.manifest) == 14
+    assert await server.list_tools() == expected
+    assert {tool["name"] for tool in server.manifest} == v2.EXPECTED_TOOLS
     assert server.events == [{"name": "mcp_tools_list", "tool_count": 14}]
-    tools.pop()
+    missing = tools.pop()
     with pytest.raises(ValueError, match="14 expected"):
+        await server.list_tools()
+    tools.extend([missing, missing])
+    with pytest.raises(ValueError, match="exactly once"):
+        await server.list_tools()
+    tools.pop()
+    missing.annotations = ToolAnnotations(readOnlyHint=False)
+    with pytest.raises(ValueError, match="declared read-only"):
         await server.list_tools()
 
 
