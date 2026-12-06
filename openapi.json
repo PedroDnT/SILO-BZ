@@ -21029,7 +21029,7 @@
       "post": {
         "operationId": "rpc_signal_carveout_events",
         "summary": "signal_carveout_events",
-        "description": "Reports FNET metadata matches, two or more distinct linked re-filings in 90 days, a >150 bps FIDC month-to-month increase in >90-day overdue receivables as a share of filed NAV, or the latest CVM CRI, CRA or OTS status. Exact FNET document and filing keys. Optional focus fii, fidc, cri, cra, ots, fnet, fidc_delinquency or securit. Returns a top list with recent events from each observed event type.",
+        "description": "Reports FNET metadata matches, two or more distinct linked re-filings in 90 days, a >150 bps FIDC month-to-month increase in >90-day overdue receivables as a share of filed NAV, or the latest CVM CRI, CRA or OTS status. Exact FNET document and filing keys. Optional focus fii, fidc, cri, cra, ots, fnet, fidc_delinquency or securit. Returns a top list with recent events from each observed event type.\n\n**Row cap.** A window producing more than 1000 rows raises SQLSTATE `22023` naming this function. Nothing is trimmed to fit — PostgREST would silently cut the response at 1000 and a cut-short series is indistinguishable from one that simply ends. This function does not page — narrow the window instead.",
         "tags": [
           "Other"
         ],
@@ -21171,7 +21171,7 @@
       "post": {
         "operationId": "rpc_signal_forced_sellers",
         "summary": "signal_forced_sellers",
-        "description": "Shows filed credit positions for which at least 30% of identified same-period fund-held units sit in classes crossing p_min_outflow_pct in either of the preceding 15 or 30 calendar days. Folds subclasses before summing subscriptions, redemptions and NAV. Uses each window first observed class NAV and requires filings on all CVM dates with at least 80% of the trailing 45-calendar-day median class coverage. Unassessed holders remain in the denominator. The ratio describes identifiable CDA holdings. The holder and flow dates, source archives and native keys accompany each observation.",
+        "description": "Shows filed credit positions for which at least 30% of identified same-period fund-held units sit in classes crossing p_min_outflow_pct in either of the preceding 15 or 30 calendar days. Folds subclasses before summing subscriptions, redemptions and NAV. Uses each window first observed class NAV and requires filings on all CVM dates with at least 80% of the trailing 45-calendar-day median class coverage. Unassessed holders remain in the denominator. The ratio describes identifiable CDA holdings. The holder and flow dates, source archives and native keys accompany each observation.\n\n**Row cap.** A window producing more than 1000 rows raises SQLSTATE `22023` naming this function. Nothing is trimmed to fit — PostgREST would silently cut the response at 1000 and a cut-short series is indistinguishable from one that simply ends. This function does not page — narrow the window instead.",
         "tags": [
           "Other"
         ],
@@ -21486,7 +21486,7 @@
       "post": {
         "operationId": "rpc_signal_mark_dispersion",
         "summary": "signal_mark_dispersion",
-        "description": "Descriptive CVM filing unit marks for exact ISINs held across at least three identifiable classes in one CDA snapshot. Range in bps is (maximum - minimum) / median * 10000. Omit min_dispersion_bps for diagnostics or explicitly select basis=peer_median to filter by that measure. Par trigger status is reference_unavailable. The endpoint uses CDA filings only.",
+        "description": "Descriptive CVM filing unit marks for exact ISINs held across at least three identifiable classes in one CDA snapshot. Range in bps is (maximum - minimum) / median * 10000. Omit min_dispersion_bps for diagnostics or explicitly select basis=peer_median to filter by that measure. Par trigger status is reference_unavailable. The endpoint uses CDA filings only.\n\n**Row cap.** A window producing more than 1000 rows raises SQLSTATE `22023` naming this function. Nothing is trimmed to fit — PostgREST would silently cut the response at 1000 and a cut-short series is indistinguishable from one that simply ends. This function does not page — narrow the window instead.",
         "tags": [
           "Other"
         ],
