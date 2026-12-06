@@ -234,13 +234,14 @@ jobs:
       - name: Install schema comparison dependency
         run: pip install psycopg2-binary==2.9.13
 
-      # Supabase provides anon/authenticated; a vanilla postgres:15 does not.
+      # Supabase provides the client roles and PostgREST's login role.
       # silo_api is created by 12_grants_and_rls.sql itself (guarded).
       - name: Create Supabase client roles
         run: |
           psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 \
             -c "CREATE ROLE anon NOLOGIN;" \
-            -c "CREATE ROLE authenticated NOLOGIN;"
+            -c "CREATE ROLE authenticated NOLOGIN;" \
+            -c "CREATE ROLE authenticator LOGIN NOINHERIT;"
 
       # Reproduce the live-warehouse replay that empty-DB compile cannot catch.
       # Migration 32 created cvm_fi_cda_acoes / cvm_fi_cda_cotas; schema.sql
@@ -790,6 +791,9 @@ jobs:
       # and asserts inside one transaction and rolls back.
       - name: quote_history behaves (executed, not just compiled)
         run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/quote_history_behaviour.sql
+
+      - name: PostgREST can assume and use the restricted API gateway role
+        run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/api_gateway_access.sql
 
       # vw_company_ticker.is_active (migration 63, #381): a ticker absent from
       # the company's newest FCA filing is inactive. Synthetic CNPJs inside a

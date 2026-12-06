@@ -6,21 +6,55 @@
 //   * one v2 call = one PostgREST request, never retried; a paged kind makes
 //     at most MAX_UPSTREAM_CALLS (config.ts), each a new window or page, never
 //     the same request again (paging.ts, #1059);
-//   * the only key is the public anon / publishable key, never a secret one;
+//   * apikey is the public anon / publishable key;
 //   * an error comes back verbatim (errors.ts maps it to a v2 code).
-// One difference: a caller's own `Authorization: Bearer <JWT>` is forwarded,
-// so a signed-in caller keeps the signed-in tier. The apikey header is always
-// the gateway's publishable key; a caller's apikey header is never forwarded.
+// Authorization forwards the caller's own JWT for signed-in tiers. For an
+// anonymous call it uses the dedicated gateway-role JWT when configured.
 
-import { type BridgeConfig, configFromEnv } from "../_shared/http.ts";
+import {
+  type BridgeConfig as PublicBridgeConfig,
+  configFromEnv as publicConfigFromEnv,
+  type EnvGetter,
+} from "../_shared/http.ts";
 import type { Tier } from "./config.ts";
 import { ApiError, fromPostgrest } from "./errors.ts";
 
-export { type BridgeConfig, configFromEnv };
+export interface BridgeConfig extends PublicBridgeConfig {
+  /** Server-only PostgREST credential for anonymous requests. */
+  gatewayJwt?: string;
+}
+
+/** Check the configured token's shape and role. PostgREST verifies the signature and expiry. */
+function isAnonymousGatewayJwt(token: string): boolean {
+  const parts = token.split(".");
+  if (parts.length !== 3 || parts.some((part) => !/^[A-Za-z0-9_-]+$/.test(part))) return false;
+  try {
+    const payload = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const claims: unknown = JSON.parse(atob(payload));
+    return typeof claims === "object" && claims !== null &&
+      "role" in claims && claims.role === "api_gateway" && !("sub" in claims);
+  } catch {
+    return false;
+  }
+}
+
+export function configFromEnv(get: EnvGetter): BridgeConfig | { error: string } {
+  const cfg = publicConfigFromEnv(get);
+  const token = get("SILO_GATEWAY_JWT");
+  if ("error" in cfg || token === undefined) return cfg;
+  if (!cfg.restUrl.startsWith("https://")) {
+    return { error: "SILO_GATEWAY_JWT requires an HTTPS SUPABASE_URL." };
+  }
+  const gatewayJwt = token.trim();
+  if (!isAnonymousGatewayJwt(gatewayJwt)) {
+    return { error: "SILO_GATEWAY_JWT must be a signed api_gateway JWT without a user subject." };
+  }
+  return { ...cfg, gatewayJwt };
+}
 
 /**
  * The caller's token to forward, or null for the anonymous tier. A publishable
- * key (or the gateway's own key) sent as a Bearer is not a sign-in, so it is
+ * key sent as a Bearer is not a sign-in, so it is
  * not forwarded. A secret key is refused outright: it must never travel.
  */
 export function callerBearer(header: string | null, cfg: BridgeConfig): string | null {
@@ -28,7 +62,7 @@ export function callerBearer(header: string | null, cfg: BridgeConfig): string |
   const m = /^Bearer\s+(\S+)\s*$/i.exec(header);
   if (!m) throw new ApiError(401, "unauthorized", "Authorization must be `Bearer <token>`.", "Authorization");
   const token = m[1];
-  if (token.startsWith("sb_secret_")) {
+  if (token.startsWith("sb_secret_") || token === cfg.gatewayJwt) {
     throw new ApiError(401, "unauthorized", "A secret key was sent. Never send a secret key to a public API; rotate it.", "Authorization");
   }
   if (token.startsWith("sb_publishable_") || token === cfg.anonKey) return null;
@@ -51,6 +85,19 @@ export interface CallContext {
   now?: () => number;
 }
 
+function authorize(ctx: CallContext, headers: Record<string, string>): void {
+  const token = ctx.bearer ?? ctx.cfg.gatewayJwt;
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+}
+
+function upstreamError(ctx: CallContext, status: number, text: string, endpoint: string): ApiError {
+  const token = ctx.cfg.gatewayJwt;
+  if (token && ctx.bearer === null && (status === 401 || status === 403)) {
+    return new ApiError(503, "unavailable", "PostgREST rejected the gateway credential.");
+  }
+  return fromPostgrest(status, token ? text.replaceAll(token, "[redacted]") : text, endpoint);
+}
+
 /** POST /rpc/<endpoint> on schema api. Returns the parsed JSON, or throws ApiError. */
 export async function callRpc(ctx: CallContext, endpoint: string, args: Record<string, unknown>): Promise<unknown> {
   const headers: Record<string, string> = {
@@ -60,12 +107,17 @@ export async function callRpc(ctx: CallContext, endpoint: string, args: Record<s
     "Content-Profile": "api",
     "Content-Type": "application/json",
   };
-  if (ctx.bearer) headers["Authorization"] = `Bearer ${ctx.bearer}`;
+  authorize(ctx, headers);
   const path = `/rpc/${endpoint}`;
 
   let res: Response;
   try {
-    res = await ctx.fetchImpl(`${ctx.cfg.restUrl}${path}`, { method: "POST", headers, body: JSON.stringify(args) });
+    res = await ctx.fetchImpl(`${ctx.cfg.restUrl}${path}`, {
+      method: "POST",
+      redirect: "error",
+      headers,
+      body: JSON.stringify(args),
+    });
   } catch (e) {
     throw new ApiError(
       503,
@@ -74,7 +126,7 @@ export async function callRpc(ctx: CallContext, endpoint: string, args: Record<s
     );
   }
   const text = await res.text();
-  if (!res.ok) throw fromPostgrest(res.status, text, `api.${endpoint}`);
+  if (!res.ok) throw upstreamError(ctx, res.status, text, `api.${endpoint}`);
   try {
     return text === "" ? null : JSON.parse(text);
   } catch {
@@ -118,11 +170,11 @@ export async function callView(
     Accept: "application/json",
     "Accept-Profile": "api",
   };
-  if (ctx.bearer) headers["Authorization"] = `Bearer ${ctx.bearer}`;
+  authorize(ctx, headers);
 
   let res: Response;
   try {
-    res = await ctx.fetchImpl(`${ctx.cfg.restUrl}/${view}?${qs.toString()}`, { method: "GET", headers });
+    res = await ctx.fetchImpl(`${ctx.cfg.restUrl}/${view}?${qs.toString()}`, { method: "GET", redirect: "error", headers });
   } catch (e) {
     throw new ApiError(
       503,
@@ -131,7 +183,7 @@ export async function callView(
     );
   }
   const text = await res.text();
-  if (!res.ok) throw fromPostgrest(res.status, text, `api.${view}`);
+  if (!res.ok) throw upstreamError(ctx, res.status, text, `api.${view}`);
   let rows: unknown;
   try {
     rows = text === "" ? [] : JSON.parse(text);

@@ -35,6 +35,12 @@ const FRESH: Freshness = () => Promise.resolve(new Map([["quotes", "2026-10-30"]
 // A user JWT: the signed-in tier (#1059). PostgREST verifies it; the stub does not.
 const JWT = "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYXV0aGVudGljYXRlZCJ9.sig";
 const SIGNED = { Authorization: `Bearer ${JWT}` };
+function testJwt(claims: Record<string, unknown>): string {
+  const encode = (value: unknown) => btoa(JSON.stringify(value)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+  return `${encode({ alg: "HS256" })}.${encode(claims)}.sig`;
+}
+const GATEWAY_JWT = testJwt({ role: "api_gateway" });
+const gatewayEnv = (name: string) => name === "SILO_GATEWAY_JWT" ? GATEWAY_JWT : env(name);
 // The resource tests below are about resources, so their gate is #1059's
 // rule with no counting: a Bearer is signed_in, every request is the first
 // this minute. The Postgres gate (api.my_tier, api.rate_hit) has its own
@@ -330,6 +336,42 @@ Deno.test("a caller's JWT is forwarded; a publishable key is not; a secret key i
 Deno.test("config refuses a secret key", () => {
   const secret = configFromEnv((n) => ({ SUPABASE_URL: "https://x", SUPABASE_ANON_KEY: "sb_secret_zzz" } as Record<string, string>)[n]);
   assert("error" in secret);
+});
+
+Deno.test("Gateway config accepts a dedicated role JWT without a user subject", () => {
+  const cfg = configFromEnv(gatewayEnv);
+  assert(!("error" in cfg));
+  assertEquals(cfg.gatewayJwt, GATEWAY_JWT);
+  assertEquals(cfg.anonKey, ENV.SUPABASE_ANON_KEY);
+  for (const token of [
+    "",
+    "not-a-jwt",
+    "sb_secret_bad",
+    JWT,
+    testJwt({ role: "service_role" }),
+    testJwt({ role: "api_gateway", sub: "user" }),
+  ]) {
+    const wrong = configFromEnv((name) => name === "SILO_GATEWAY_JWT" ? token : env(name));
+    assert("error" in wrong);
+    assertStringIncludes(wrong.error, "SILO_GATEWAY_JWT");
+  }
+});
+
+Deno.test("Gateway config requires HTTPS when a dedicated credential is set", () => {
+  const cfg = configFromEnv((name) => name === "SUPABASE_URL" ? "http://localhost:54321" : gatewayEnv(name));
+  assert("error" in cfg);
+  assertStringIncludes(cfg.error, "HTTPS");
+});
+
+Deno.test("An inbound gateway credential is refused before any PostgREST call", async () => {
+  const stub = stubFetch(200, "[]");
+  const handler = makeHandler({ freshness: FRESH, fetchImpl: stub.impl, env: gatewayEnv });
+  const response = await handler(new Request(`${BASE}/v2/coverage`, {
+    headers: { Authorization: `Bearer ${GATEWAY_JWT}` },
+  }));
+  assertEquals(response.status, 401);
+  assertEquals(stub.calls.length, 0);
+  assertEquals((await response.text()).includes(GATEWAY_JWT), false);
 });
 
 // ------------------------------------------ funds, fidc, events (#1056) --
@@ -1648,6 +1690,43 @@ Deno.test("tier: a Bearer asks api.my_tier with that token; rate_hit sends no bu
   assertEquals(stub.calls[1].body, {});
   assertEquals(stub.calls[1].auth, `Bearer ${JWT}`);
   assertEquals(res.headers.get("RateLimit-Limit"), String(TIERS.signed_in.requests_per_minute));
+});
+
+Deno.test("The dedicated gateway bearer counts anonymous requests and reads views", async () => {
+  const stub = gateStub({});
+  const handler = makeHandler({ freshness: FRESH, fetchImpl: stub.impl, env: gatewayEnv });
+  const res = await handler(new Request(`${BASE}/v2/funds`, { headers: { "cf-connecting-ip": "203.0.113.7" } }));
+  assertEquals(res.status, 200);
+  assertEquals(stub.calls[0].fn, "rate_hit");
+  assertEquals(stub.calls[0].body, { p_bucket: "ip:203.0.113.7" });
+  assert(stub.calls[1].fn.startsWith("funds?"));
+  assertEquals(stub.calls.map((call) => call.auth), [`Bearer ${GATEWAY_JWT}`, `Bearer ${GATEWAY_JWT}`]);
+  assertEquals((await res.json()).meta.tier, "anonymous");
+});
+
+Deno.test("Signed-in requests keep their own JWT and tier with a dedicated gateway credential", async () => {
+  const stub = gateStub({ tier: "pro" });
+  const handler = makeHandler({ freshness: FRESH, fetchImpl: stub.impl, env: gatewayEnv });
+  const res = await handler(new Request(`${BASE}/v2/coverage`, { headers: SIGNED }));
+  assertEquals(res.status, 200);
+  assertEquals(fns(stub.calls), ["my_tier", "rate_hit", "coverage"]);
+  assertEquals(stub.calls.map((call) => call.auth), [`Bearer ${JWT}`, `Bearer ${JWT}`, `Bearer ${JWT}`]);
+  assertEquals((await res.json()).meta.tier, "pro");
+});
+
+Deno.test("An upstream rejection of the gateway credential fails closed without retrying or leaking it", async () => {
+  const stub = stubFetch(401, JSON.stringify({ code: "PGRST301", message: `Rejected ${GATEWAY_JWT}` }));
+  const handler = makeHandler({ freshness: FRESH, fetchImpl: stub.impl, env: gatewayEnv });
+  const res = await handler(new Request(`${BASE}/v2/coverage`));
+  assertEquals(res.status, 503);
+  assertEquals(stub.calls.length, 1);
+  assertEquals(stub.calls[0].init.redirect, "error");
+  const headers = new Headers(stub.calls[0].init.headers);
+  assertEquals(headers.get("apikey"), ENV.SUPABASE_ANON_KEY);
+  assertEquals(headers.get("Authorization"), `Bearer ${GATEWAY_JWT}`);
+  const response = await res.text();
+  assertStringIncludes(response, "PostgREST rejected the gateway credential");
+  assertEquals(response.includes(GATEWAY_JWT), false);
 });
 
 Deno.test("tier: a Bearer my_tier calls anonymous (is_anonymous sign-in) sends its ip bucket and is served (#1101)", async () => {
