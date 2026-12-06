@@ -544,6 +544,9 @@ As built (#1059):
   continue to send their own JWT to PostgREST. A deployment without the
   setting uses the existing public-key path. Check the anonymous, signed-in
   and Pro tiers with the setting enabled before changing legacy grants.
+  The additive grant sync derives gateway permissions from direct `anon`
+  grants. Replace that source with explicit gateway grants before removing
+  the legacy grants.
 - **Honest limit.** The limit protects the v2 surface only. While the v1
   PostgREST paths stay public (`/rest/v1/rpc/*` with the publishable key), a
   caller can skip the gateway and its limit entirely; retiring v1 is the

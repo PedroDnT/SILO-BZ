@@ -81,7 +81,7 @@ the run and retains the full-case reserve until billing is reconciled.
 
 ### MCP v2 (default)
 
-Use the same entry point for the live server's 14 native tool schemas.
+The benchmark uses a fixed set of 14 native tool schemas.
 
 ```bash
 python research_examples/agent_eval.py --case-id L1
