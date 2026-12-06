@@ -4,20 +4,22 @@
 source file or API
    │  fetcher            HTTP only, retries; 404 → "not published"
    ▼
-parser / field map       typed rows; a bad row is dropped, never guessed
+parser / field map       typed rows with invalid rows dropped
    ▼
 pipeline slice           audit start → upsert ON CONFLICT (natural key) → audit finish
    ▼
-landing table            source tables, including legal_*, pgfn_* and credit_entity_graph
+landing table            source rows (legal_*, pgfn_*, credit_entity_graph)
    ▼
-normalizing views        pick the filing version, market, instrument type, identity
+normalizing views        filing version, market, instrument type, identity
    ▼
-dim_ / fact_ matviews    star schema at (entity, period), rebuilt by the analytical apply
+dim_ / fact_ matviews    star at (entity, period), rebuilt on analytical apply
    ▼
-schema api               1,000-row cap that refuses (22023), NULL never 0, labels, catalog() / coverage()
+schema api               1,000-row cap (22023), NULL preserved, labels, catalog() / coverage()
 ```
 
 ## Ingest
+
+[Local filing evidence graph](../planning/FILING_SOURCE_GRAPH.md)
 
 - A **slice** is (source, doc_type, period): `ok`, `skipped` (unpublished, file
   unchanged, CVM probe down: `daily_scope`), or `error`.
