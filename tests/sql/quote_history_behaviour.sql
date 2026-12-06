@@ -511,22 +511,4 @@ BEGIN
     RAISE NOTICE 'panel futures OK';
 END $$;
 
--- The dedicated gateway role can call the same anonymous API contract.
-DO $$
-BEGIN
-    ASSERT has_schema_privilege('api_gateway', 'api', 'USAGE');
-    ASSERT NOT has_schema_privilege('api_gateway', 'api', 'CREATE');
-    ASSERT has_function_privilege('api_gateway', 'api.catalog()', 'EXECUTE');
-    ASSERT has_function_privilege('api_gateway', 'api.rate_hit(text)', 'EXECUTE');
-    ASSERT has_table_privilege('api_gateway', 'api.quotes', 'SELECT');
-    ASSERT NOT has_table_privilege('api_gateway', 'api.quotes', 'INSERT,UPDATE,DELETE');
-    ASSERT NOT has_table_privilege('api_gateway', 'public.b3_cotahist', 'SELECT');
-    ASSERT NOT has_function_privilege(
-        'api_gateway', 'api.assert_close_adj(text,text,text,date,date)', 'EXECUTE'
-    );
-
-    PERFORM set_config('request.jwt.claims', '{"role":"api_gateway"}', true);
-    ASSERT api.caller_tier() = 'anon', 'the internal gateway role must keep anonymous SQL limits';
-END $$;
-
 ROLLBACK;

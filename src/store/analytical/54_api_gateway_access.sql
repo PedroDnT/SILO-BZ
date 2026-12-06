@@ -97,4 +97,7 @@ $gateway$;
 COMMENT ON ROLE api_gateway IS
     'Dedicated PostgREST role for anonymous silo-api requests. api grants are synchronized by 54_api_gateway_access.sql.';
 
+-- PostgREST caches the per-role statement timeout. Deliver after commit.
+NOTIFY pgrst, 'reload config';
+
 COMMIT;
