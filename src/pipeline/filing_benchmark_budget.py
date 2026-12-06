@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import sqlite3
 import time
@@ -54,12 +55,20 @@ def usage_cost(model, path, usage):
     )
 
 
+def benchmark_timeout():
+    read_seconds = float(os.environ.get("FILING_BENCHMARK_READ_TIMEOUT_SECONDS", "600"))
+    if not math.isfinite(read_seconds) or read_seconds <= 0:
+        raise ValueError("FILING_BENCHMARK_READ_TIMEOUT_SECONDS must be finite and positive")
+    return httpx.Timeout(connect=10, read=read_seconds, write=60, pool=10)
+
+
 class MeteredOpenAI:
     """Share one database across workers and phases. An uncertain call retains its reservation."""
 
     def __init__(self, directory: Path, phase: str, client=None):
         if phase not in CAPS:
             raise ValueError("invalid benchmark phase")
+        timeout = benchmark_timeout() if client is None else None
         directory.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(
             directory / "openai.sqlite3", timeout=30, isolation_level=None
@@ -72,7 +81,7 @@ class MeteredOpenAI:
         self.phase = phase
         self.client = client or httpx.Client(
             base_url="https://api.openai.com",
-            timeout=120,
+            timeout=timeout,
             headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]},
         )
         self.owns_client = client is None

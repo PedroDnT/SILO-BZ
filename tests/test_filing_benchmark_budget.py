@@ -135,3 +135,20 @@ def test_unsupported_context_and_price_bounds(tmp_path):
     assert usage_cost("gpt-6-luna", DECISIONS, answer()["usage"]) == 9280
     with pytest.raises(ValueError, match="invalid provider usage"):
         usage_cost("gpt-6-luna", RESPONSES, {**answer()["usage"], "input_tokens": 0})
+
+
+def test_long_read_timeout_is_configurable_and_other_waits_remain_bounded(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "offline-test")
+    monkeypatch.delenv("FILING_BENCHMARK_READ_TIMEOUT_SECONDS", raising=False)
+    for expected in (600.0, 750.5):
+        if expected != 600:
+            monkeypatch.setenv("FILING_BENCHMARK_READ_TIMEOUT_SECONDS", str(expected))
+        meter = MeteredOpenAI(tmp_path, "calibration")
+        try:
+            timeout = meter.client.timeout
+            assert (timeout.connect, timeout.read, timeout.write, timeout.pool) == (10, expected, 60, 10)
+        finally:
+            meter.close()
+    monkeypatch.setenv("FILING_BENCHMARK_READ_TIMEOUT_SECONDS", "inf")
+    with pytest.raises(ValueError, match="finite and positive"):
+        MeteredOpenAI(tmp_path, "calibration")
