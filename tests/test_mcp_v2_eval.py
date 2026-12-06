@@ -196,12 +196,36 @@ def test_bad_budget_or_case_is_rejected(arguments):
         v2.main(arguments)
 
 
-def test_original_entry_point_dispatches_v2_without_changing_v1(monkeypatch):
+@pytest.mark.parametrize(("arguments", "forwarded"), [
+    ([], []),
+    (["--preflight", "--case-id", "L1"], ["--case-id", "L1", "--preflight"]),
+    (["--transport", "mcp-v2", "--run", "--case-id", "L1"], ["--case-id", "L1", "--run"]),
+])
+def test_evaluation_entry_point_dispatches_mcp_v2(monkeypatch, arguments, forwarded):
     observed = []
     monkeypatch.setattr(v2, "main", lambda argv: observed.append(argv) or 0)
-    monkeypatch.setattr("sys.argv", ["agent_eval.py", "--transport", "mcp-v2", "--preflight", "--case-id", "L1"])
+    monkeypatch.setattr("sys.argv", ["agent_eval.py", *arguments])
     assert agent_eval.main() == 0
-    assert observed == [["--budget-usd", "20.0", "--case-id", "L1", "--preflight"]]
+    assert observed == [["--budget-usd", "20.0", *forwarded]]
+
+
+@pytest.mark.parametrize(("arguments", "message"), [
+    (["--run"], "requires an explicit transport"),
+    (["--transport", "mcp-v2", "--preflight-report", "v1.json"], "a v1 report cannot authorize it"),
+    (["--transport", "mcp-v2", "--public-demo"], "--public-demo applies only to v1"),
+    (["--transport", "v1", "--preflight"], "--preflight requires --transport mcp-v2"),
+])
+def test_evaluation_entry_point_rejects_ambiguous_invocations(monkeypatch, capsys, arguments, message):
+    def unexpected(*args, **kwargs):
+        pytest.fail("invalid invocation must stop before entering either runner")
+
+    monkeypatch.setattr(v2, "main", unexpected)
+    monkeypatch.setattr(agent_eval, "load_spend_ledger", unexpected)
+    monkeypatch.setattr("sys.argv", ["agent_eval.py", *arguments])
+    with pytest.raises(SystemExit) as exc:
+        agent_eval.main()
+    assert exc.value.code == 2
+    assert message in capsys.readouterr().err
 
 
 @pytest.mark.asyncio

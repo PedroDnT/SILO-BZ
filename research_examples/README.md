@@ -20,13 +20,13 @@ research-agent catalog-discovery benchmarks.
 Install the evaluator dependencies with `.venv/bin/python -m pip install -r
 research_examples/requirements-eval.txt` in an environment with pip, or use
 `uv pip install --python .venv/bin/python -r research_examples/requirements-eval.txt`.
-The evaluator reads `OPENAI_API_KEY` from the environment or the ignored root
-`.env`. It uses the published read-only demo SILO access with `--public-demo`.
+The evaluator uses MCP v2 by default. Paid runs read `OPENAI_API_KEY` from the
+environment or the ignored root `.env`.
 
 The current model is `gpt-6.1-terra` (prices checked 2026-11-12); the saved
 `gpt-5-mini` runs remain historical. Run
-`.venv/bin/python research_examples/agent_eval.py --public-demo` first to
-check the 12-case budget without network or model calls.
+`.venv/bin/python research_examples/agent_eval.py --case-id L1` first to check
+the selected case's budget without network or model calls.
 
 Every model request is capped at 70,000 input tokens (owner's choice,
 2026-11-11). The Agents SDK's `RunConfig(call_model_input_filter=...)` hook
@@ -37,13 +37,20 @@ when tiktoken is absent, and adds 10%. A request over the cap is never sent:
 the case stops as `context_cap_reached` with no answer, its observed usage is
 charged, and the run moves to the next case. Nothing is trimmed. Because the
 cap holds, the reserve is 1.25 × 12 turns × one capped request: US$1.4625 per
-case, US$17.55 for all 12, which fits the cumulative US$20 cap on top of the
-US$2.164687 already in the ledger. This is a configuration bound, not a
-measured model cost. Do not raise the cap or clear the spend ledger.
+case and US$17.55 for all 12. Compare that reserve with the available
+balance in the cumulative US$20 ledger before selecting cases. The reserve
+is a configuration bound, not a measured model cost. Do not raise the cap
+or clear the spend ledger.
 Credential access to the model remains unverified.
 
-To execute, add `--run` and
-`--preflight-report <path>` to execute the cases after the live read-only
+### Historical SDK evaluation (v1)
+
+Select `--transport v1` to reproduce the SDK evaluation.
+`--public-demo` uses the published read-only v1 demo access. Existing commands
+with `--public-demo` or `--preflight-report <path>` also select v1 when
+`--transport` is omitted.
+
+For a paid v1 run, use `--run --preflight-report <path>` after the live read-only
 contract check passes. The report must be a JSON object with a UTC
 `checked_at` (within six hours), the exact `base_url`, `read_only: true`,
 `status: "passed"`, and `endpoints` mapping each of
@@ -72,21 +79,19 @@ turns. All input is conservatively charged at the default 30-minute cache-write
 rate; no cache-read discount is assumed. A model error or missing usage stops
 the run and retains the full-case reserve until billing is reconciled.
 
-### MCP v2 comparison
+### MCP v2 (default)
 
-The original runner remains the default. Use the same entry point with
-`--transport mcp-v2` to expose the live server's 14 native tool schemas:
+Use the same entry point for the live server's 14 native tool schemas.
 
 ```bash
-python research_examples/agent_eval.py --transport mcp-v2
-python research_examples/agent_eval.py --transport mcp-v2 --preflight
+python research_examples/agent_eval.py --case-id L1
+python research_examples/agent_eval.py --preflight --case-id L1
 ```
 
-The first command is offline and checks the budget gate above. The second
-checks the live catalog and one row
-from each of the three required research paths, with no model requests.
-`--run` repeats those checks before making paid requests; a failed or empty
-probe stops the run. A v1 preflight report cannot authorize a v2 run.
+The first command checks the offline budget. The second checks the live
+catalog and one row from each required research path without model requests.
+For a paid run, explicitly select `--transport mcp-v2 --run`. It repeats the
+live checks before calling the model and stops on a failed or empty probe.
 Anonymous access is the default; `SILO_USER_JWT` selects the caller's own
 signed-in access. No credential is saved in evaluation artifacts.
 
