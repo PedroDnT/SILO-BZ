@@ -1,0 +1,122 @@
+import argparse
+import hashlib
+import json
+
+import httpx
+import pytest
+
+from src.fetchers.fnet_fetcher import FnetFetcher
+from src.pipeline import capture_filing_evidence as cap
+
+
+@pytest.mark.parametrize("s", ["", "-3", "1,2,1", "1.1", "２", str(2**63), ",".join(map(str, range(1, 52)))])
+def test_capture_rejects_bad_batches(s):
+    with pytest.raises(argparse.ArgumentTypeError):
+        cap.parse_ids(s)
+
+
+@pytest.mark.asyncio
+async def test_capture_archives_duplicates_and_reports_all_failures(tmp_path, monkeypatch):
+    pdf = b"%PDF-1.4\nfixture"
+    monkeypatch.setattr(cap, "MAX_BODY_BYTES", 16)
+    responses = {
+        "1": (200, pdf), "2": (200, pdf), "3": (200, b"not pdf"),
+        "4": (404, b"missing"), "5": (200, b"x" * 17),
+    }
+    seen = []
+
+    def serve(req):
+        key = req.url.params["id"]
+        seen.append(key)
+        assert req.headers["Accept-Encoding"] == "identity"
+        status, body = responses[key]
+        return httpx.Response(status, content=body)
+
+    fetcher = FnetFetcher(max_retries=1, min_interval=0)
+    monkeypatch.setattr(fetcher, "client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(serve)))
+    rows = {i: {"delivered_at": "2026-10-23T15:00:00-03:00"} for i in range(1, 6)}
+    ids = list(range(1, 7))
+    manifest, complete = await cap.capture(ids, tmp_path, rows, fetcher)
+    assert not complete
+    assert hashlib.sha256(manifest.read_bytes()).hexdigest() == manifest.stem
+    docs = json.loads(manifest.read_text())["documents"]
+    assert [doc["status"] for doc in docs] == [
+        "captured", "captured", "unsupported_format", "download_error", "download_error", "absent_from_register"
+    ]
+    assert seen == ["1", "2", "3", "4", "5"]
+    assert docs[0]["pdf_path"] == docs[1]["pdf_path"]
+    assert (manifest.parent / docs[0]["pdf_path"]).read_bytes() == pdf
+    assert docs[0]["observed_at"] != docs[0]["delivered_at"]
+    assert docs[1]["fnet_id"] == 2
+    assert "pdf_path" not in docs[2]
+    assert "exceeds" in docs[4]["error"]
+
+    responses["1"] = (200, b"%PDF-amendment")
+    second, complete = await cap.capture([1], tmp_path, rows, fetcher)
+    assert complete
+    assert second != manifest
+    assert json.loads(second.read_text())["documents"][0]["sha256"] != docs[0]["sha256"]
+    assert len(list((tmp_path / "bodies").iterdir())) == 2
+
+
+def test_corrupt_existing_blob_fails_without_overwrite(tmp_path):
+    path = cap.store_content(tmp_path, b"data", ".pdf")
+    path.write_bytes(b"corrupt")
+    with pytest.raises(OSError, match="failed verification"):
+        cap.store_content(tmp_path, b"data", ".pdf")
+    assert path.read_bytes() == b"corrupt"
+
+
+def test_register_failure_writes_per_document_status(tmp_path, monkeypatch, capsys):
+    def unavailable(ids):
+        raise OSError("sensitive connection details")
+
+    monkeypatch.setattr(cap, "read_register", unavailable)
+    monkeypatch.setattr("sys.argv", ["capture", "--ids", "123,456", "--output", str(tmp_path)])
+    assert cap.main() == 1
+    path = tmp_path / capsys.readouterr().out.strip()
+    docs = json.loads(path.read_text())["documents"]
+    assert [(d["fnet_id"], d["status"], d["error"]) for d in docs] == [
+        (123, "register_error", "OSError"), (456, "register_error", "OSError"),
+    ]
+    assert "sensitive" not in path.read_text()
+
+
+@pytest.mark.asyncio
+async def test_public_day_enumerates_before_taking_a_page(tmp_path, monkeypatch):
+    from datetime import date
+    from unittest.mock import AsyncMock
+
+    day = date(2026, 10, 23)
+    fetcher = FnetFetcher(max_retries=1, min_interval=0)
+    row = {"dataEntrega": "23/10/2026 12:34", "versao": 1, "cnpjFundo": None, "tipoDocumento": "Relatório Gerencial"}
+    raw = [{**row, "id": 4}, {**row, "id": 2}, {**row, "id": 3, "tipoDocumento": "Ata"}]
+    search = AsyncMock(return_value=raw)
+    monkeypatch.setattr(fetcher, "search", search)
+    monkeypatch.setattr(fetcher, "download", AsyncMock(return_value=(b"%PDF-1.4", None, None)))
+    path, ok = await cap.capture_day(day, "Relatório Gerencial", None, 0, 1, tmp_path, fetcher)
+    search.assert_awaited_once_with(day=day)
+    result = json.loads(path.read_text())
+    info = result["discovery"]
+    assert ok and info["eligible_count"] == 2 and info["remaining"] == 1 and info["next_after_id"] == 2
+    doc, = result["documents"]
+    assert doc["fnet_id"] == 2 and doc["register"]["cnpj_filters"] == []
+    assert doc["delivered_at"] == "2026-10-23T12:34:00-03:00"
+    path, ok = await cap.capture_day(day, "Relatório Gerencial", None, 2, 1, tmp_path, fetcher)
+    batch = json.loads(path.read_text())
+    assert ok and batch["discovery"]["next_after_id"] is None and batch["documents"][0]["fnet_id"] == 4
+
+    path, ok = await cap.capture_day(day, "Relatório Gerencial", [3], 0, 50, tmp_path, fetcher)
+    assert not ok and json.loads(path.read_text())["documents"][0]["status"] == "absent_from_selection"
+
+    raw.append({**row, "id": 5, "versao": None})
+    path, ok = await cap.capture_day(day, "Other", None, 0, 50, tmp_path, fetcher)
+    info = json.loads(path.read_text())["discovery"]
+    assert not ok and info["rejected_register_rows"] == 1 and info["status"] == "invalid_register_rows"
+    raw.clear()
+    path, ok = await cap.capture_day(day, "Other", None, 0, 50, tmp_path, fetcher)
+    assert ok and json.loads(path.read_text())["documents"] == []
+
+    search.side_effect = cap.FnetFetchError("recordsTotal moved")
+    path, ok = await cap.capture_day(day, "Other", None, 0, 50, tmp_path, fetcher)
+    assert not ok and json.loads(path.read_text())["discovery"]["status"] == "register_error"

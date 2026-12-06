@@ -17,6 +17,10 @@ dim_ / fact_ matviews    star schema at (entity, period), rebuilt by the analyti
 schema api               1,000-row cap that refuses (22023), NULL never 0, labels, catalog() / coverage()
 ```
 
+## Filing evidence pilot
+
+The local [filing source graph](../planning/FILING_SOURCE_GRAPH.md) captures original documents and registry snapshots into hashed files. A replay builds page-level observations and cited corporate roles. Decision proposals have a separate review file. The pilot reads public sources or the existing register and writes local artifacts.
+
 ## Ingest
 
 - A **slice** is (source, doc_type, period): `ok`, `skipped` (unpublished, file

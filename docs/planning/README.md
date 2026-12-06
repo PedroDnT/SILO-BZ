@@ -2,6 +2,8 @@
 
 ## Live
 
+[Filing source graph](FILING_SOURCE_GRAPH.md) covers public acquisition, replay and the evaluation gates for credit-document extraction.
+
 API docs: [reference comparison and operation map](API_DOCS_REFERENCE_MAP.md) tracks #1150 and #1152: 74 operation routes, concise playgrounds and Python DataFrames.
 
 Agent automation: #1077 and #1078 add Codex issue replies and the shared Builder

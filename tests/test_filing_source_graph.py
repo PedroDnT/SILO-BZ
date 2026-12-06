@@ -1,0 +1,53 @@
+import hashlib
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from src.pipeline import filing_source_graph as graph
+
+
+def batch(tmp_path):
+    body = b"original test document"
+    (tmp_path / "body.pdf").write_bytes(body)
+    entry = {"fnet_id": 42, "status": "captured", "pdf_path": "body.pdf",
+             "source_url": "https://fnet.bmfbovespa.com.br/fnet/publico/exibirDocumento?id=42",
+             "sha256": hashlib.sha256(body).hexdigest(), "observed_at": "2026-10-27T01:00:00+00:00",
+             "delivered_at": "2026-10-23T18:00:00-03:00", "register": {"cnpj_filters": []}}
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps({"documents": [entry, {"fnet_id": 43, "status": "download_error"}]}))
+    return path
+
+
+def test_graph_only_connects_exact_rows_and_keeps_review_separate(tmp_path, monkeypatch):
+    source = batch(tmp_path)
+    code = "25L3104624"
+    page = {"page": 1, "text_sha256": "page digest", "status": "has_text",
+            "mentions": [{"code": code, "kind": "cetip_mention", "quote": code, "line": 2}],
+            "review_candidates": [{"quote": "waiver", "line_start": 1, "line_end": 1}]}
+    monkeypatch.setattr(graph, "extract_filing_pages", lambda body: {"parser_version": "test", "pages": [page]})
+    row = {"issuer_cnpj": "02773542000122", "certificate": "BRRBRACIR168"}
+    registry = SimpleNamespace(records_scanned=1, archive_sha256="digest",
+                               lookup=lambda code: {"status": "matched", "evidence": [row]})
+    monkeypatch.setattr(graph, "load_cri_registry", lambda path, codes: registry)
+    monkeypatch.setattr(graph, "load_party_evidence", lambda path, pairs: ([], 0))
+    first = graph.build_graph(source, Path("archive"))
+    assert first == graph.build_graph(source, Path("archive"))
+    result = graph.lookup(first, code)
+    assert result["registry"] == [row]
+    assert [x["relation"] for x in result["appearances"]] == ["cetip_mention"]
+    assert len(first["review"]) == 1
+    assert set(first["review"][0]) == {"page_id", "evidence"}
+    assert all(e["from"] in first["nodes"] and e["to"] in first["nodes"] for e in first["edges"])
+    assert [r["status"] for r in first["coverage"]] == ["processed", "download_error"]
+
+
+@pytest.mark.parametrize("field,value", [("sha256", "wrong"), ("pdf_path", "../outside.pdf"),
+                                         ("source_url", "https://example.org"),
+                                         ("delivered_at", "2026-10-23T18:00:00")])
+def test_rejects_changed_bytes_path_and_unbound_metadata(tmp_path, field, value):
+    entry = json.loads(batch(tmp_path).read_text())["documents"][0]
+    entry[field] = value
+    with pytest.raises(ValueError):
+        graph.read_filing(entry, tmp_path)
