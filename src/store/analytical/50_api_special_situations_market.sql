@@ -1,6 +1,6 @@
 -- Filing-backed special situations observations. Only CVM and FNET filings.
--- The API methods are read-only and keep landing tables private. These are
--- deliberately top-N screens: their explicit p_limit is never clamped.
+-- The API methods are read-only and keep landing tables private. The screens
+-- refuse requests that match more than one page before selecting the top N.
 
 BEGIN;
 SET statement_timeout = '30s';
@@ -187,12 +187,15 @@ BEGIN
         FROM recent_securit s
         JOIN latest_securit l ON l.instrument_type = s.instrument_type AND l.reference_date = s.data_referencia
         WHERE s.situacao IN ('Inadimplente', 'Em atraso', 'Cancelado')
+    ), candidates AS MATERIALIZED (
+        SELECT e.* FROM events e LIMIT 1001
     ), newest_per_type AS (
         SELECT e.*, row_number() OVER (
             PARTITION BY e.event_type
             ORDER BY e.evidence_date DESC, e.asset_type, e.entity_id, e.details
         ) AS newest_rank
-        FROM events e
+        FROM candidates e
+        WHERE api.assert_row_cap((SELECT count(*) FROM candidates), FALSE, 'signal_carveout_events')
     ), shortlist AS (
         SELECT e.*
         FROM newest_per_type e
@@ -487,7 +490,7 @@ BEGIN
                greatest(f.outflow_15d, f.outflow_30d) > p_min_outflow_pct AS outflowing
         FROM positions p
         LEFT JOIN public.special_situations_flows_cache f ON f.cnpj = p.cnpj
-    ), crowding AS (
+    ), crowding AS MATERIALIZED (
         SELECT p.asset_type, p.instrument_id, p.subclass_id, p.period,
                count(*) AS holding_funds, count(*) FILTER (WHERE p.assessed) AS assessed_funds,
                count(*) FILTER (WHERE p.outflowing) AS outflowing_funds,
@@ -496,12 +499,14 @@ BEGIN
         FROM classified p
         GROUP BY p.asset_type, p.instrument_id, p.subclass_id, p.period
         HAVING sum(p.quantity) FILTER (WHERE p.outflowing) >= 0.30 * sum(p.quantity)
+        LIMIT 1001
     ), ranked AS (
         SELECT c.*, 100 * c.outflowing_quantity / c.identified_quantity AS share_pct
         FROM crowding c
+        WHERE api.assert_row_cap((SELECT count(*) FROM crowding), FALSE, 'signal_forced_sellers')
         ORDER BY share_pct DESC, c.outflowing_funds DESC, c.asset_type, c.instrument_id, c.subclass_id
         LIMIT p_limit
-        )
+    )
     SELECT r.asset_type, r.instrument_id, r.subclass_id, r.period AS holdings_period, h.flow_through,
            r.holding_funds, r.assessed_funds, r.outflowing_funds,
            r.identified_quantity, r.outflowing_quantity, r.share_pct AS outflowing_share_pct,
@@ -605,9 +610,13 @@ BEGIN
         SELECT m.*, 10000 * (m.max_unit_mark_brl - m.min_unit_mark_brl) / m.median_unit_mark_brl
                     AS peer_range_bps_of_median
         FROM medians m
-    ), shortlist AS (
+    ), candidates AS MATERIALIZED (
         SELECT r.* FROM ranges r
         WHERE p_min_dispersion_bps IS NULL OR r.peer_range_bps_of_median > p_min_dispersion_bps
+        LIMIT 1001
+    ), shortlist AS (
+        SELECT r.* FROM candidates r
+        WHERE api.assert_row_cap((SELECT count(*) FROM candidates), FALSE, 'signal_mark_dispersion')
         ORDER BY r.peer_range_bps_of_median DESC, r.asset_type, r.instrument_id
         LIMIT p_limit
     )

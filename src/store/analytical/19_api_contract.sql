@@ -280,6 +280,12 @@ BEGIN
                 -- Two rows (12 and 6 months) for one class: it cannot reach the cap.
                 'This function returns two rows for one class and has no cursor; ask for one class '
                 || 'and FUNDO_COTAS flag per call.'
+            WHEN p_fn = 'signal_forced_sellers' THEN
+                'Pin p_asset_type or raise p_min_outflow_pct so the screen fits one page.'
+            WHEN p_fn = 'signal_mark_dispersion' THEN
+                'Pin p_asset_type or set p_basis to peer_median and raise p_min_dispersion_bps.'
+            WHEN p_fn = 'signal_carveout_events' THEN
+                'Pin p_focus or lower p_days_back so the screen fits one page.'
             WHEN left(p_fn, 7) = 'screen_' THEN
                 'Screens do not page. Raise the screen''s thresholds or pin its output filter '
                 || '(see catalog().screens) so the list fits one page.'

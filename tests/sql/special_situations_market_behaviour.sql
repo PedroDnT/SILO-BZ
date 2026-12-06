@@ -45,8 +45,15 @@ CROSS JOIN (
 WHERE (h.holder, t.days_ago) <> (3, 10)
 UNION ALL
 SELECT '11111111000007', '', d.today - 1, 1000, 0, 0, '{}'::jsonb
-FROM market_test_dates d;
+FROM market_test_dates d
+UNION ALL
+-- Keep the holdings month classifiable even late in the current month,
+-- when all of the recent filing dates above may fall after it.
+SELECT '1111111100000' || h.holder, '', d.portfolio_month, 1000, 0, 0, '{}'::jsonb
+FROM market_test_dates d CROSS JOIN generate_series(1, 3) h(holder);
 
+REFRESH MATERIALIZED VIEW public.fact_fund_monthly;
+REFRESH MATERIALIZED VIEW public.mv_period_completeness;
 REFRESH MATERIALIZED VIEW public.special_situations_positions_cache;
 REFRESH MATERIALIZED VIEW public.special_situations_flows_cache;
 
@@ -145,6 +152,47 @@ BEGIN
     END IF;
 END
 $test$;
+RESET ROLE;
+
+-- Each screen now has more than one page of qualifying observations.
+INSERT INTO public.cvm_fi_cda_acoes (
+    cnpj, period, tp_fundo, tp_aplic, tp_ativo, cd_ativo, cd_isin, tp_negoc,
+    qt_pos_final, vl_merc_pos_final, raw
+)
+SELECT f.cnpj, f.period, f.tp_fundo, f.tp_aplic, f.tp_ativo, 'CAPTEST' || i,
+       'BR' || lpad(i::text, 10, '0'), f.tp_negoc, f.qt_pos_final, f.vl_merc_pos_final, f.raw
+FROM public.cvm_fi_cda_acoes f CROSS JOIN generate_series(1, 1000) i
+WHERE f.cd_isin = 'BRTESTDBS9A1';
+
+REFRESH MATERIALIZED VIEW public.special_situations_positions_cache;
+
+INSERT INTO public.fnet_document (fnet_id, categoria, delivered_at, versao, status)
+SELECT i, 'Assembleia', d.today - 3, 1, 'AC'
+FROM market_test_dates d CROSS JOIN generate_series(900001001, 900002000) i;
+
+INSERT INTO public.fnet_document_filter (fnet_id, filter_name, filter_value)
+SELECT i, 'tipoFundo', '1' FROM generate_series(900001001, 900002000) i;
+
+SET ROLE silo_api;
+DO $cap$
+BEGIN
+    BEGIN
+        PERFORM api.signal_forced_sellers('debenture');
+        RAISE EXCEPTION 'Forced sellers silently trimmed more than 1000 matches';
+    EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+    END;
+    BEGIN
+        PERFORM api.signal_mark_dispersion('debenture');
+        RAISE EXCEPTION 'Mark dispersion silently trimmed more than 1000 matches';
+    EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+    END;
+    BEGIN
+        PERFORM api.signal_carveout_events('fnet');
+        RAISE EXCEPTION 'Carveout events silently trimmed more than 1000 matches';
+    EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+    END;
+END
+$cap$;
 RESET ROLE;
 
 DO $privileges$
