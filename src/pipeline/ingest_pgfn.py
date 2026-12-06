@@ -15,11 +15,13 @@ from pathlib import Path
 from src.fetchers.pgfn import ARCHIVE_NAMES, download_archive
 from src.parsers.pgfn import parse_archive, watchlist_roots
 from src.pipeline.ingest_log import PartialIngestError, audited
-from src.store.pg_client import get_pg_client, upsert_rows
+from src.store.pg_client import execute_upsert, get_pg_client, transaction
 
 LOGGER = logging.getLogger(__name__)
 TABLE = "pgfn_group_arrears"
-CONFLICT = "cnpj_root,system,release_year,release_quarter,archive_sha256"
+EDITION_TABLE = "pgfn_archive_editions"
+EDITION_CONFLICT = "system,release_year,release_quarter,archive_sha256"
+CONFLICT = f"cnpj_root,{EDITION_CONFLICT}"
 
 
 def collect(year: int, quarter: int, system: str, roots: set[str]) -> tuple[list[dict], dict]:
@@ -27,16 +29,30 @@ def collect(year: int, quarter: int, system: str, roots: set[str]) -> tuple[list
         records, counts = parse_archive(
             path, roots, system=system, year=year, quarter=quarter, url=url, sha256=sha256,
         )
-    summary = {**counts, "scoped_roots": len(roots), "complete_roots": len(records), "source_url": url}
+    summary = {
+        **counts, "scoped_roots": len(roots), "complete_roots": len(records),
+        "source_url": url, "archive_sha256": sha256,
+    }
     LOGGER.info("PGFN %s %sQ%s: %s", system, year, quarter, json.dumps(summary, sort_keys=True))
     return records, summary
+
+
+def _store_release(client, year: int, quarter: int, system: str, records: list[dict], summary: dict) -> int:
+    edition = {
+        "system": system, "release_year": year, "release_quarter": quarter,
+        "archive_sha256": summary["archive_sha256"], "source_url": summary["source_url"],
+        "source_rows": summary["source_rows"],
+    }
+    # A fully scanned edition supersedes older bytes even if no root is publishable.
+    with transaction(client) as cur:
+        execute_upsert(cur, EDITION_TABLE, [edition], EDITION_CONFLICT)
+        return execute_upsert(cur, TABLE, records, CONFLICT)
 
 
 async def ingest(client, year: int, quarter: int, system: str, roots: set[str]) -> int:
     async def work() -> int:
         records, summary = await asyncio.to_thread(collect, year, quarter, system, roots)
-        # A root only becomes visible when its whole upstream archive was parsed.
-        written = await asyncio.to_thread(upsert_rows, client, TABLE, records, CONFLICT) if records else 0
+        written = await asyncio.to_thread(_store_release, client, year, quarter, system, records, summary)
         if summary["incomplete_roots"]:
             raise PartialIngestError(
                 f"PGFN {system}: {summary['incomplete_roots']} scoped roots withheld "

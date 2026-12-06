@@ -4174,3 +4174,20 @@ COMMENT ON TABLE public.credit_entity_graph IS
     'Exact source-backed corporate edges. Corporate shareholding establishes a reported relationship. Each securitization edge carries the disclosed party role and certificate key of its filing.';
 COMMENT ON TABLE public.pgfn_group_arrears IS
     'One complete official archive scan per selected CNPJ root, debt system, release and archive hash. Amount/count cover corporate principal inscriptions explicitly in collection. Raw evidence retains every counted source row and archive member.';
+
+CREATE TABLE IF NOT EXISTS public.pgfn_archive_editions (
+    system TEXT NOT NULL CHECK (system IN ('fgts', 'sida', 'divida')),
+    release_year INTEGER NOT NULL CHECK (release_year >= 2020),
+    release_quarter INTEGER NOT NULL CHECK (release_quarter BETWEEN 1 AND 4),
+    archive_sha256 TEXT NOT NULL CHECK (archive_sha256 ~ '^[0-9a-f]{64}$'),
+    source_url TEXT NOT NULL,
+    source_rows BIGINT NOT NULL CHECK (source_rows > 0),
+    captured_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_pgfn_archive_editions UNIQUE (system, release_year, release_quarter, archive_sha256)
+);
+
+ALTER TABLE public.pgfn_archive_editions ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.pgfn_archive_editions FROM PUBLIC, anon, authenticated;
+
+COMMENT ON TABLE public.pgfn_archive_editions IS
+    'One record per fully scanned fiscal archive edition, independent of complete watched-root observations.';

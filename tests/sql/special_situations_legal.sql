@@ -57,4 +57,42 @@ BEGIN
     END IF;
 END;
 $test$;
+
+-- A complete zero and a later positive observation initially qualify.
+INSERT INTO public.pgfn_archive_editions
+    (system, release_year, release_quarter, archive_sha256, source_url, source_rows, captured_at)
+VALUES ('fgts', 2026, 2, repeat('a', 64), 'https://example.invalid/fiscal.zip', 1, '2026-07-01T00:00:00Z'),
+       ('fgts', 2026, 3, repeat('b', 64), 'https://example.invalid/fiscal.zip', 1, '2026-10-01T00:00:00Z');
+
+INSERT INTO public.pgfn_group_arrears
+    (cnpj_root, system, release_year, release_quarter, reference_month, archive_sha256,
+     source_url, amount_brl, inscription_count, source_rows, raw, captured_at)
+VALUES ('14739378', 'fgts', 2026, 2, '2026-06-01', repeat('a', 64), 'https://example.invalid/fiscal.zip',
+        0, 0, 1, '{"inscriptions":[]}', '2026-07-01T00:00:00Z'),
+       ('14739378', 'fgts', 2026, 3, '2026-09-01', repeat('b', 64), 'https://example.invalid/fiscal.zip',
+        10, 1, 1, '{"inscriptions":[]}', '2026-10-01T00:00:00Z');
+
+DO $fiscal_before_reissue$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM api.signal_pgfn_velocity('14739378')
+        WHERE signal = 'fgts_first_observed' AND amount_brl = 10 AND prior_amount_brl = 0
+    ) THEN
+        RAISE EXCEPTION 'Adjacent complete editions should produce a first observed signal';
+    END IF;
+END;
+$fiscal_before_reissue$;
+
+-- The later archive was scanned, but its only watched root was incomplete.
+INSERT INTO public.pgfn_archive_editions
+    (system, release_year, release_quarter, archive_sha256, source_url, source_rows, captured_at)
+VALUES ('fgts', 2026, 3, repeat('c', 64), 'https://example.invalid/fiscal.zip', 1, '2026-10-02T00:00:00Z');
+
+DO $fiscal_after_reissue$
+BEGIN
+    IF EXISTS (SELECT 1 FROM api.signal_pgfn_velocity('14739378')) THEN
+        RAISE EXCEPTION 'An edition without complete roots must supersede earlier retained root rows';
+    END IF;
+END;
+$fiscal_after_reissue$;
 ROLLBACK;

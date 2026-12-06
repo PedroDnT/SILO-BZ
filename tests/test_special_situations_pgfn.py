@@ -1,7 +1,9 @@
 """Offline checks for exact fiscal scopes and certificate party versions."""
 
+from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal
+from unittest.mock import Mock
 from zipfile import ZipFile
 
 import pytest
@@ -9,6 +11,7 @@ import pytest
 from src.fetchers.pgfn import archive_url
 from src.parsers.credit_entities import party_edges
 from src.parsers.pgfn import parse_archive, watchlist_roots
+from src.pipeline import ingest_log, ingest_pgfn
 
 HEADER = (
     "CPF_CNPJ;TIPO_PESSOA;TIPO_DEVEDOR;NUMERO_INSCRICAO;"
@@ -86,6 +89,39 @@ def test_unidentifiable_corporate_principal_withholds_scope(tmp_path):
     assert rows == []
     assert stats["invalid_scoped"] == 1
     assert stats["incomplete_roots"] == 2
+
+
+@pytest.mark.asyncio
+async def test_archive_edition_is_saved_when_all_roots_are_withheld(tmp_path, monkeypatch):
+    path = archive(tmp_path, "14.739.;Pessoa jurídica;Principal;FGONE;Em cobrança;21/07/2026;10\n")
+    url = "https://example.invalid/reissue.zip"
+    digest = "b" * 64
+    client, cursor = Mock(), Mock()
+    write_log = Mock()
+    write_scoped = Mock(return_value=0)
+
+    @contextmanager
+    def download(*_args):
+        yield path, url, digest
+
+    @contextmanager
+    def transaction(store):
+        assert store is client
+        yield cursor
+
+    monkeypatch.setattr(ingest_pgfn, "download_archive", download)
+    monkeypatch.setattr(ingest_pgfn, "transaction", transaction)
+    monkeypatch.setattr(ingest_pgfn, "execute_upsert", write_scoped)
+    monkeypatch.setattr(ingest_log, "upsert_rows", write_log)
+
+    with pytest.raises(ingest_log.PartialIngestError, match="2 scoped roots withheld"):
+        await ingest_pgfn.ingest(client, 2026, 3, "fgts", {ROOT, OTHER_ROOT})
+
+    write_scoped.assert_any_call(cursor, "pgfn_archive_editions", [{
+        "system": "fgts", "release_year": 2026, "release_quarter": 3, "archive_sha256": digest,
+        "source_url": url, "source_rows": 1,
+    }], "system,release_year,release_quarter,archive_sha256")
+    assert write_log.call_args.args[2][0]["rows_upserted"] == 0
 
 
 def test_current_listing_resolves_exact_sida_filename():

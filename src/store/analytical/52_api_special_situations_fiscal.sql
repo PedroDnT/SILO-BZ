@@ -41,7 +41,7 @@ BEGIN
         SELECT DISTINCT ON (a.system, a.release_year, a.release_quarter)
                a.system, a.release_year, a.release_quarter, a.archive_sha256,
                a.release_year * 4 + a.release_quarter AS quarter_no
-        FROM public.pgfn_group_arrears a
+        FROM public.pgfn_archive_editions a
         ORDER BY a.system, a.release_year, a.release_quarter, a.captured_at DESC, a.archive_sha256 DESC
     ), scoped AS MATERIALIZED (
         SELECT a.cnpj_root, a.system, r.quarter_no, a.reference_month, a.amount_brl, a.inscription_count,
