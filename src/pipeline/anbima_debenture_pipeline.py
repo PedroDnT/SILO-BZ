@@ -104,7 +104,9 @@ class AnbimaDebentureIngestor:
 
                 async def one(code: str, page: str) -> None:
                     nonlocal landed
-                    s, n = await self._page(fetcher, capture_id, code, page)
+                    s, n = await self._page(
+                        fetcher, capture_id, code, page, expect_prices=codes is None
+                    )
                     status[s] += 1
                     landed += n
                 results = await asyncio.gather(*(one(c, p) for c in todo for p in pages),
@@ -139,7 +141,9 @@ class AnbimaDebentureIngestor:
             raise P.AnbimaParseError(f"ANBIMA {self.asset.doc_type} list: no code shows an indicative PU")
         return priced
 
-    async def _page(self, fetcher, capture_id: str, code: str, page: str) -> tuple[str, int]:
+    async def _page(
+        self, fetcher, capture_id: str, code: str, page: str, *, expect_prices: bool
+    ) -> tuple[str, int]:
         table, key, parse = self.asset.targets[page]
         row = {"capture_id": capture_id, "codigo": code, "page": page, "rows_parsed": 0,
                "payload_sha256": None, "raw_text": None, "error": None}
@@ -154,6 +158,8 @@ class AnbimaDebentureIngestor:
         row.update(observed_at=cap.observed_at, source_url=cap.url, payload_sha256=cap.sha256)
         try:
             records = parse(cap)
+            if expect_prices and page == "precos" and not records:
+                raise P.AnbimaParseError("listing showed an indicative PU but price page returned no rows")
         except P.AnbimaParseError as exc:
             row.update(status="parse_error", error=str(exc), raw_text=cap.text)
             await asyncio.to_thread(self._write_capture, row)

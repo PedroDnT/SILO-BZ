@@ -7,8 +7,8 @@
 
 The operation list comes from supabase/functions/silo-api/operations.json, the
 same file the gateway routes on, so a new operation without a case in CASES
-fails here and in tests/test_smoke_api_v2.py. Each case sends real inputs that
-returned rows when the case was written.
+fails here and in tests/test_smoke_api_v2.py. Cases use source-verified inputs
+and check whether the deployed operation can return its documented envelope.
 
 For every operation the script checks:
 
@@ -58,6 +58,7 @@ FUND = "00322699000106"  # a fund that files CDA holdings and debentures
 FIDC = "05754060000113"  # a FIDC that files tranches, aging, cedentes and sacados
 FII = "07122725000100"  # a FII that files its properties and FNET documents
 PERFIL_FUND = "05943661000174"  # an FI fund that files its monthly investor profile (checked 2026-12-01)
+RJ_PROCESS = "00010288220268160159"  # retained notice published 2026-10-16
 FROM = "2026-09-01"  # inside the anonymous 3-month window for some months
 
 # config.ts: these resources answer 403 forbidden_for_tier to the anonymous tier.
@@ -135,6 +136,8 @@ CASES: dict[str, Case] = {
     "/events/restatement-diff": Case({"cnpj": FUND}, empty_ok=True),
     "/events/judicial-recovery": Case(),
     "/events/dividends": Case({"identifier": "PETR4"}),
+    "/events/legal-fiscal-pulse": Case({"cnpj_or_root_or_process": RJ_PROCESS}),
+    "/events/rj-cases": Case({"process_number": RJ_PROCESS, "from": "2026-10-01", "to": "2026-10-16"}),
     "/screens/list": Case(),
     "/screens/captive-vehicles": Case(),
     "/screens/delinquency-drivers": Case(),
@@ -146,6 +149,9 @@ CASES: dict[str, Case] = {
     "/screens/restatements": Case(),
     "/screens/silent-filers": Case(),
     "/screens/zombie-growth": Case(),
+    "/screens/forced-sellers": Case({"asset_type": "debenture"}, empty_ok=True),
+    "/screens/mark-dispersion": Case({"asset_type": "debenture"}),
+    "/screens/carveout-radar": Case({"focus": "fnet"}),
     "/panel/panel": Case({"identifiers": "PETR4", "from": FROM}),
     "/portfolio/resolve": Case(body={"cnpjs": [FUND], "names": [None]}),
     "/portfolio/fees": Case(body={"cnpjs": [FUND]}),

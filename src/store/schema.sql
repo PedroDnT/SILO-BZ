@@ -4059,3 +4059,136 @@ BEGIN
     END LOOP;
 END
 $grants$;
+
+-- Judicial watchlist and private enrichment (migration 96).
+-- An act returned for a watched process or mentioning a watched corporate
+-- identifier. The match is a lead and does not establish a party's role.
+CREATE TABLE IF NOT EXISTS public.legal_djen_notice (
+    communication_hash TEXT NOT NULL CHECK (communication_hash ~ '^[A-Za-z0-9_-]+$'),
+    numero_processo TEXT NOT NULL CHECK (numero_processo ~ '^[0-9]{20}$'),
+    tribunal TEXT NOT NULL CHECK (tribunal IN ('TJSP', 'TJRJ', 'TJMG', 'TRF3', 'TRT2')),
+    data_disponibilizacao DATE NOT NULL,
+    class_code INTEGER NOT NULL CHECK (class_code > 0),
+    class_name TEXT NOT NULL CHECK (btrim(class_name) <> ''),
+    matched_cnpj TEXT CHECK (matched_cnpj ~ '^[0-9]{14}$'),
+    matched_cnpj_root TEXT GENERATED ALWAYS AS (left(matched_cnpj, 8)) STORED,
+    source_url TEXT NOT NULL CHECK (source_url ~ '^https://comunicaapi[.]pje[.]jus[.]br/api/v1/comunicacao/'),
+    raw JSONB NOT NULL CHECK (jsonb_typeof(raw) = 'object'),
+    CONSTRAINT uq_legal_djen_notice UNIQUE NULLS NOT DISTINCT (communication_hash, matched_cnpj)
+);
+CREATE INDEX IF NOT EXISTS idx_legal_djen_notice_process ON public.legal_djen_notice
+    (numero_processo, data_disponibilizacao DESC);
+CREATE INDEX IF NOT EXISTS idx_legal_djen_notice_cnpj ON public.legal_djen_notice
+    (matched_cnpj, data_disponibilizacao DESC);
+CREATE INDEX IF NOT EXISTS idx_legal_djen_notice_root ON public.legal_djen_notice
+    (matched_cnpj_root, data_disponibilizacao DESC);
+
+-- DataJud use is authorization-bound. The analytical API never reads this
+-- landing table. A case can have several documents, one per origin and degree.
+CREATE TABLE IF NOT EXISTS public.legal_process_enriched (
+    datajud_id TEXT NOT NULL CHECK (btrim(datajud_id) <> ''),
+    numero_processo TEXT NOT NULL CHECK (numero_processo ~ '^[0-9]{20}$'),
+    tribunal TEXT NOT NULL CHECK (tribunal IN ('TJSP', 'TJRJ', 'TJMG', 'TRF3', 'TRT2')),
+    class_code INTEGER NOT NULL CHECK (class_code > 0),
+    class_name TEXT NOT NULL CHECK (btrim(class_name) <> ''),
+    filed_at DATE,
+    subjects JSONB NOT NULL CHECK (jsonb_typeof(subjects) = 'array'),
+    judging_body JSONB NOT NULL CHECK (jsonb_typeof(judging_body) = 'object'),
+    movements JSONB NOT NULL CHECK (jsonb_typeof(movements) = 'array'),
+    source_url TEXT NOT NULL CHECK (source_url ~ '^https://api-publica[.]datajud[.]cnj[.]jus[.]br/'),
+    raw JSONB NOT NULL CHECK (jsonb_typeof(raw) = 'object'),
+    CONSTRAINT uq_legal_process_enriched UNIQUE (tribunal, datajud_id)
+);
+CREATE INDEX IF NOT EXISTS idx_legal_process_enriched_numero ON public.legal_process_enriched
+    (numero_processo);
+
+ALTER TABLE public.legal_djen_notice ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.legal_process_enriched ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.legal_djen_notice, public.legal_process_enriched FROM PUBLIC;
+DO $grants$
+DECLARE
+    role_name TEXT;
+BEGIN
+    FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'silo_api'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = role_name) THEN
+            EXECUTE format('REVOKE ALL ON public.legal_djen_notice, public.legal_process_enriched FROM %I', role_name);
+        END IF;
+    END LOOP;
+END
+$grants$;
+
+-- Exact corporate and certificate edges, and complete scoped PGFN archive facts.
+
+CREATE TABLE IF NOT EXISTS public.credit_entity_graph (
+    edge_type TEXT NOT NULL CHECK (edge_type IN ('underlying_debtor', 'underlying_cedente', 'qsa_corporate_shareholder')),
+    cnpj TEXT CHECK (cnpj ~ '^[0-9]{14}$'),
+    cnpj_root TEXT NOT NULL CHECK (cnpj_root ~ '^[0-9]{8}$' AND (cnpj IS NULL OR left(cnpj, 8) = cnpj_root)),
+    counterparty_cnpj TEXT CHECK (counterparty_cnpj ~ '^[0-9]{14}$'),
+    counterparty_root TEXT NOT NULL CHECK (
+        counterparty_root ~ '^[0-9]{8}$' AND (counterparty_cnpj IS NULL OR left(counterparty_cnpj, 8) = counterparty_root)
+    ),
+    instrument_type TEXT CHECK (instrument_type IN ('cri', 'cra', 'ots')),
+    instrument_code TEXT,
+    source_date DATE NOT NULL,
+    source_version INTEGER CHECK (source_version > 0),
+    source_url TEXT NOT NULL,
+    source_member TEXT NOT NULL,
+    row_sha256 TEXT NOT NULL CHECK (row_sha256 ~ '^[0-9a-f]{64}$'),
+    raw JSONB NOT NULL CHECK (jsonb_typeof(raw) = 'object'),
+    CONSTRAINT ck_credit_entity_graph_edge CHECK (
+        (edge_type = 'qsa_corporate_shareholder' AND instrument_type IS NULL AND instrument_code IS NULL)
+        OR (edge_type <> 'qsa_corporate_shareholder' AND cnpj IS NOT NULL AND counterparty_cnpj IS NOT NULL
+            AND instrument_type IS NOT NULL AND instrument_code IS NOT NULL AND source_version IS NOT NULL)
+    ),
+    CONSTRAINT uq_credit_entity_graph UNIQUE (source_url, source_member, row_sha256)
+);
+CREATE INDEX IF NOT EXISTS idx_credit_entity_graph_root ON public.credit_entity_graph (cnpj_root, source_date DESC);
+CREATE INDEX IF NOT EXISTS idx_credit_entity_graph_counterparty ON public.credit_entity_graph (counterparty_root, source_date DESC);
+
+CREATE TABLE IF NOT EXISTS public.pgfn_group_arrears (
+    cnpj_root TEXT NOT NULL CHECK (cnpj_root ~ '^[0-9]{8}$'),
+    system TEXT NOT NULL CHECK (system IN ('fgts', 'sida', 'divida')),
+    release_year INTEGER NOT NULL CHECK (release_year >= 2020),
+    release_quarter INTEGER NOT NULL CHECK (release_quarter BETWEEN 1 AND 4),
+    reference_month DATE NOT NULL CHECK (extract(day FROM reference_month) = 1),
+    archive_sha256 TEXT NOT NULL CHECK (archive_sha256 ~ '^[0-9a-f]{64}$'),
+    source_url TEXT NOT NULL,
+    amount_brl NUMERIC NOT NULL CHECK (amount_brl >= 0),
+    inscription_count INTEGER NOT NULL CHECK (inscription_count >= 0),
+    source_rows BIGINT NOT NULL CHECK (source_rows > 0),
+    raw JSONB NOT NULL CHECK (jsonb_typeof(raw) = 'object'),
+    captured_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    is_complete BOOLEAN NOT NULL DEFAULT TRUE,
+    CONSTRAINT ck_pgfn_group_arrears_release CHECK (
+        extract(year FROM reference_month) = release_year AND extract(quarter FROM reference_month) = release_quarter
+    ),
+    CONSTRAINT uq_pgfn_group_arrears UNIQUE (cnpj_root, system, release_year, release_quarter, archive_sha256)
+);
+CREATE INDEX IF NOT EXISTS idx_pgfn_arrears_latest
+    ON public.pgfn_group_arrears (system, release_year DESC, release_quarter DESC, captured_at DESC);
+
+ALTER TABLE public.credit_entity_graph ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.pgfn_group_arrears ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.credit_entity_graph, public.pgfn_group_arrears FROM PUBLIC, anon, authenticated;
+
+COMMENT ON TABLE public.credit_entity_graph IS
+    'Exact source-backed corporate edges. Corporate shareholding establishes a reported relationship. Each securitization edge carries the disclosed party role and certificate key of its filing.';
+COMMENT ON TABLE public.pgfn_group_arrears IS
+    'One complete official archive scan per selected CNPJ root, debt system, release and archive hash. Amount/count cover corporate principal inscriptions explicitly in collection. Raw evidence retains every counted source row and archive member.';
+
+CREATE TABLE IF NOT EXISTS public.pgfn_archive_editions (
+    system TEXT NOT NULL CHECK (system IN ('fgts', 'sida', 'divida')),
+    release_year INTEGER NOT NULL CHECK (release_year >= 2020),
+    release_quarter INTEGER NOT NULL CHECK (release_quarter BETWEEN 1 AND 4),
+    archive_sha256 TEXT NOT NULL CHECK (archive_sha256 ~ '^[0-9a-f]{64}$'),
+    source_url TEXT NOT NULL,
+    source_rows BIGINT NOT NULL CHECK (source_rows > 0),
+    captured_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_pgfn_archive_editions UNIQUE (system, release_year, release_quarter, archive_sha256)
+);
+
+ALTER TABLE public.pgfn_archive_editions ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.pgfn_archive_editions FROM PUBLIC, anon, authenticated;
+
+COMMENT ON TABLE public.pgfn_archive_editions IS
+    'One record per fully scanned fiscal archive edition, independent of complete watched-root observations.';

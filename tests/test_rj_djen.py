@@ -181,3 +181,20 @@ def test_the_workflow_passes_the_relay_and_proxy_to_the_djen_step():
     assert "DJEN_RELAY_TOKEN: ${{ secrets.DJEN_RELAY_TOKEN }}" in step
     assert "BR_PROXY_URL: ${{ secrets.BR_PROXY_URL }}" in step
     assert "python -m src.pipeline.ingest_rj_djen" in step
+
+
+def test_explicit_missing_route_is_audited_as_skipped(monkeypatch, caplog):
+    for name in ("DJEN_RELAY_URL", "DJEN_RELAY_TOKEN", "BR_PROXY_URL"):
+        monkeypatch.delenv(name, raising=False)
+    audits = []
+
+    async def audited(pg, entity, doc_type, work, **kwargs):
+        audits.append((entity, doc_type, await work()))
+
+    monkeypatch.setattr(ingest_rj_djen, "get_pg_client", object)
+    monkeypatch.setattr(ingest_rj_djen, "audited", audited)
+    assert ingest_rj_djen.main(["--skip-if-unconfigured"]) == 0
+    assert len(audits) == 1
+    entity, doc_type, outcome = audits[0]
+    assert (entity, doc_type, outcome.status) == ("rj", "djen:credentials", "skipped")
+    assert "DJEN_RELAY_TOKEN" in caplog.text

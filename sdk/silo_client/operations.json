@@ -4611,6 +4611,135 @@
     "body": []
   },
   {
+    "resource": "events",
+    "kind": "legal_fiscal_pulse",
+    "path": "/events/legal-fiscal-pulse",
+    "method": "GET",
+    "title": "Corporate fiscal and legal observations",
+    "group": "Filings and events",
+    "description": "Look up documented legal and fiscal observations by exact CNPJ, CNPJ root or CNJ case number. The legal and fiscal status fields describe source coverage for the identifier. A CNPJ mention records a mention and leaves party role unconfirmed.",
+    "parameters": [
+      {
+        "name": "cnpj_or_root_or_process",
+        "target": "identifier",
+        "description": "Full CNPJ, eight-digit CNPJ root, or full 20-digit CNJ process number. Standard punctuation is accepted.",
+        "schema": {
+          "type": "string"
+        },
+        "required": true,
+        "advanced": false,
+        "example": "00010288220268160159"
+      },
+      {
+        "name": "days_back",
+        "target": "days_back",
+        "description": "Lookback in calendar days for judicial notices.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 90,
+          "default": 90
+        },
+        "required": false,
+        "advanced": true
+      },
+      {
+        "name": "limit",
+        "target": "result_limit",
+        "description": "Maximum observations returned per evidence category.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 15
+        },
+        "required": false,
+        "advanced": true
+      },
+      {
+        "name": "cursor",
+        "target": "cursor",
+        "description": "Cursor from the next page URL.",
+        "schema": {
+          "type": "string"
+        },
+        "required": false,
+        "advanced": true
+      }
+    ],
+    "body": []
+  },
+  {
+    "resource": "events",
+    "kind": "rj_cases",
+    "path": "/events/rj-cases",
+    "method": "GET",
+    "title": "Archived judicial recovery notices",
+    "group": "Filings and events",
+    "description": "Read notices in the retained judicial recovery archive with the exact CNJ case number, filed class, date and public certificate link.",
+    "parameters": [
+      {
+        "name": "process_number",
+        "target": "process",
+        "description": "Full CNJ process number. Omit to read all processes in the requested archive window.",
+        "schema": {
+          "type": "string"
+        },
+        "required": false,
+        "advanced": false,
+        "example": "00010288220268160159"
+      },
+      {
+        "name": "from",
+        "target": "from",
+        "description": "First publication day, inclusive. The default archive window is 90 days.",
+        "schema": {
+          "type": "string",
+          "format": "date"
+        },
+        "required": false,
+        "advanced": false,
+        "example": "2026-10-01"
+      },
+      {
+        "name": "to",
+        "target": "to",
+        "description": "Last publication day, inclusive. Defaults to the current date in Brasília.",
+        "schema": {
+          "type": "string",
+          "format": "date"
+        },
+        "required": false,
+        "advanced": false,
+        "example": "2026-10-16"
+      },
+      {
+        "name": "limit",
+        "target": "result_limit",
+        "description": "Maximum notices selected, newest first.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 15
+        },
+        "required": false,
+        "advanced": true
+      },
+      {
+        "name": "cursor",
+        "target": "cursor",
+        "description": "Cursor from the next page URL.",
+        "schema": {
+          "type": "string"
+        },
+        "required": false,
+        "advanced": true
+      }
+    ],
+    "body": []
+  },
+  {
     "resource": "screens",
     "kind": "list",
     "path": "/screens/list",
@@ -5372,6 +5501,215 @@
         "schema": {
           "type": "number",
           "minimum": 0
+        },
+        "required": false,
+        "advanced": true
+      }
+    ],
+    "body": []
+  },
+  {
+    "resource": "screens",
+    "kind": "forced_sellers",
+    "path": "/screens/forced-sellers",
+    "method": "GET",
+    "title": "Credit holdings in outflowing fund classes",
+    "group": "Research screens",
+    "description": "Find exact credit identifiers where outflowing classes hold at least 30% of the units found in identifiable monthly fund filings. Holdings and flow windows have separate dates. The denominator includes identifiable holdings from classes whose flows cannot be assessed.",
+    "parameters": [
+      {
+        "name": "asset_type",
+        "target": "asset_type",
+        "description": "Filter by the filed asset type.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "debenture",
+            "cri",
+            "cra",
+            "fidc_quota"
+          ]
+        },
+        "required": false,
+        "advanced": false,
+        "example": "debenture"
+      },
+      {
+        "name": "min_outflow_pct",
+        "target": "min_outflow_pct",
+        "description": "Threshold for net redemptions as a percentage of the first observed NAV in either the 15- or 30-day window. A class must cross this value.",
+        "schema": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 3
+        },
+        "required": false,
+        "advanced": true
+      },
+      {
+        "name": "limit",
+        "target": "result_limit",
+        "description": "Maximum rows selected by the screen.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 15
+        },
+        "required": false,
+        "advanced": true
+      },
+      {
+        "name": "cursor",
+        "target": "cursor",
+        "description": "Cursor from the next page URL.",
+        "schema": {
+          "type": "string"
+        },
+        "required": false,
+        "advanced": true
+      }
+    ],
+    "body": []
+  },
+  {
+    "resource": "screens",
+    "kind": "mark_dispersion",
+    "path": "/screens/mark-dispersion",
+    "method": "GET",
+    "title": "Cross-fund filed credit marks",
+    "group": "Research screens",
+    "description": "Compare filed market value per unit for an exact ISIN held by at least three fund classes in one month. The diagnostic reports the minimum, median and maximum marks. The peer range in basis points divides the range by the peer median. Par thresholds and an indicative benchmark are unavailable in this release.",
+    "parameters": [
+      {
+        "name": "asset_type",
+        "target": "asset_type",
+        "description": "Filter by the filed asset type.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "debenture",
+            "cri",
+            "cra"
+          ]
+        },
+        "required": false,
+        "advanced": false,
+        "example": "debenture"
+      },
+      {
+        "name": "min_dispersion_bps",
+        "target": "min_dispersion_bps",
+        "description": "Keep rows strictly above this peer-range threshold. Requires basis=peer_median.",
+        "schema": {
+          "type": "number",
+          "minimum": 0
+        },
+        "required": false,
+        "advanced": true
+      },
+      {
+        "name": "basis",
+        "target": "basis",
+        "description": "Supply peer_median when applying a threshold. Without a threshold the operation returns descriptive diagnostics.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "peer_median"
+          ]
+        },
+        "required": false,
+        "advanced": true
+      },
+      {
+        "name": "limit",
+        "target": "result_limit",
+        "description": "Maximum rows selected by the screen.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 15
+        },
+        "required": false,
+        "advanced": true
+      },
+      {
+        "name": "cursor",
+        "target": "cursor",
+        "description": "Cursor from the next page URL.",
+        "schema": {
+          "type": "string"
+        },
+        "required": false,
+        "advanced": true
+      }
+    ],
+    "body": []
+  },
+  {
+    "resource": "screens",
+    "kind": "carveout_radar",
+    "path": "/screens/carveout-radar",
+    "method": "GET",
+    "title": "Special Situations filing radar",
+    "group": "Research screens",
+    "description": "Read linked fund assemblies, notices and repeated filings, FIDC aging changes relative to NAV, and filed CRI, CRA and OTS statuses. Each observation carries the date and the original filing or public notice link.",
+    "parameters": [
+      {
+        "name": "focus",
+        "target": "focus",
+        "description": "Narrow to one asset family or evidence channel.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "fii",
+            "fidc",
+            "cri",
+            "cra",
+            "ots",
+            "fnet",
+            "fidc_delinquency",
+            "securit"
+          ]
+        },
+        "required": false,
+        "advanced": false,
+        "example": "fnet"
+      },
+      {
+        "name": "days_back",
+        "target": "days_back",
+        "description": "Days of recent evidence, including the current date. The repeated filing calculation uses a fixed 90-day window.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 90,
+          "default": 90
+        },
+        "required": false,
+        "advanced": true
+      },
+      {
+        "name": "limit",
+        "target": "result_limit",
+        "description": "Maximum rows selected by the screen.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 15
+        },
+        "required": false,
+        "advanced": true
+      },
+      {
+        "name": "cursor",
+        "target": "cursor",
+        "description": "Cursor from the next page URL.",
+        "schema": {
+          "type": "string"
         },
         "required": false,
         "advanced": true

@@ -101,6 +101,7 @@ ALLOWED_ORDER_DIFFS = {
 OTHER_DAILY_JOBS = {
     **{job: "post-hook job whose steps the watchdog twins by name (#868)." for job in POST_HOOK_JOBS},
     "fnet-diff": "twinned by the watchdog's own fnet-diff job (#870); compared below.",
+    "anbima-indicative": "the next five-session capture recovers missed days within the window.",
     "notify-failure": "files the daily-failure tracking issue; a red watchdog run shows on its own.",
 }
 
@@ -319,11 +320,10 @@ def test_fnet_diff_recovery_job_twins_the_daily_job():
     ]
 
 
-def test_rj_has_no_recovery_job_and_no_schedule():
-    """#877: nothing reads the RJ tables, so rj_collect is dispatch-only and unhealed."""
+def test_rj_runs_on_its_own_schedule_without_a_watchdog_recovery_job():
     assert "rj" not in _load("watchdog.yml")["jobs"]
     assert "heal_rj" not in (WORKFLOWS / "watchdog.yml").read_text().replace("heal_rj` is gone", "")
-    assert "schedule" not in _on("rj_collect.yml")
+    assert _on("rj_collect.yml")["schedule"] == [{"cron": "7 11 * * *"}]
     assert "workflow_dispatch" in _on("rj_collect.yml")
 
 

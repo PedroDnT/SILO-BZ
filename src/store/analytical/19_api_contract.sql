@@ -280,6 +280,12 @@ BEGIN
                 -- Two rows (12 and 6 months) for one class: it cannot reach the cap.
                 'This function returns two rows for one class and has no cursor; ask for one class '
                 || 'and FUNDO_COTAS flag per call.'
+            WHEN p_fn = 'signal_forced_sellers' THEN
+                'Pin p_asset_type or raise p_min_outflow_pct so the screen fits one page.'
+            WHEN p_fn = 'signal_mark_dispersion' THEN
+                'Pin p_asset_type or set p_basis to peer_median and raise p_min_dispersion_bps.'
+            WHEN p_fn = 'signal_carveout_events' THEN
+                'Pin p_focus or lower p_days_back so the screen fits one page.'
             WHEN left(p_fn, 7) = 'screen_' THEN
                 'Screens do not page. Raise the screen''s thresholds or pin its output filter '
                 || '(see catalog().screens) so the list fits one page.'
@@ -6513,7 +6519,7 @@ STABLE
 AS $fn$
 SELECT $json${
   "kind": "catalog",
-  "version": 96,
+  "version": 97,
   "primitive": "panel",
   "agent": "You are querying Silo, a Brazilian public-markets warehouse (CVM funds, B3 COTAHIST cash quotes, options and termo, the B3 securities-lending and investor-flow group, B3's DI1 and dollar futures and reference-rate curves, and Brazilian inflation — BACEN's IPCA series and IBGE's item tree with weights). Call catalog once and cache it. Resolve names with lookup, then fetch a panel. The primitive is a panel (id, date, metric, value). Correlation, ranking, spreads, regressions and other relations are reductions of that panel — compute them in the notebook. Do not fabricate ids, fills, or ticker-CNPJ matches. TWO SURFACES, AND THEY DIFFER: the DEPLOYED api is Supabase PostgREST — POST /rest/v1/rpc/<function> with a JSON body of p_-prefixed named arguments (arrays stay arrays), views at GET /rest/v1/<view>, header `apikey`. The /v1/* routes in `endpoints` are an optional local Flask adapter (serve/app.py) that is not necessarily deployed; its query-string form and its `format=wide` envelope exist ONLY there. Prefer the postgrest section unless you know the /v1 adapter is running. Read the row-cap constraint: EVERY function REFUSES (SQLSTATE 22023) a window over 1000 rows instead of trimming it — page panel, quote_history and fund_nav with p_after, narrow the rest. fund_nav also needs p_entity_type to page. The GET views still cut at 1000 and keep the OLDEST rows, so READ THE Content-Range RESPONSE HEADER on those: `0-999/*` is the only thing that tells you. BEFORE READING A NULL AS A GAP, call coverage() and metric_coverage(): a null outside a family's column set is not applicable, and a metric absent from metric_coverage() is one that family never files. coverage().as_of is the newest ELAPSED period; newest_period can sit in the future when a family files forward-dated (FIP is keyed 31-December), so never read it as freshness. PRICE IS THE DEFAULT, everything else is opt-in: panel with no p_metrics returns `close_adj` (split-, grouping- and bonus-adjusted) for share and unit tickers, `close` for other tickers and `nav` for CNPJs, and quote_history with no p_fields returns ticker, trade_date and close_adj; that is the call to make unless you actually need another measure — name metrics or fields explicitly only when you will use them (p_fields=['close'] for the raw close). A close_adj window SILO cannot adjust is refused with the cause, never served raw. The wide endpoints are the exception and behave the other way round: quote_latest and the views return their full OHLCV/identity row every time, so trim them with PostgREST `?select=` (e.g. `?select=ticker,trade_date,close`) rather than pulling 22 columns to read one. See `defaults`.",
   "defaults": {
@@ -7498,7 +7504,7 @@ SELECT $json${
     "CIA, FII AND FOCUS HELD DATA. api.financial_statement_history returns raw CIA account lines across all stored filing versions for one required statement and company id; `financials` remains latest-version only. Filing header metadata is present only on an exact key match. Values are already scaled at ingest and remain in filed currency. api.fii_property_history filters one exact fund CNPJ and reference-date window; CVM publishes no stable property id, so row_hash identifies a source row, not a durable asset. Nullable measurements remain NULL. api.focus_expectations returns the weekly path across BCB survey dates for one exact endpoint and required forecast horizon, with an optional indicator. The stored key retains each date/horizon; `baseCalculo=0` is the trailing 30-day respondent sample and 12-month inflation is unsmoothed. It is not a vintage archive of corrected old reports, and migration 16-era missing horizons may await re-fetch. All three endpoints refuse above 1,000 rows.",
     "DEBENTURE MARKET OBSERVATIONS: api.credit_market_history preserves instrument code, trade date, settlement date and trade classification, with nine nullable metrics, units, capture/raw/row hashes and actual observation/audit timestamps. Select complete successfully audited captures per trade date BEFORE filtering a code; a removed row stays removed. p_as_of filters both observation and audit completion, not original publication-time PIT. Group min/avg/max prices, quantity/count/volume differ from repeated instrument-wide last/reference prices; reference may be modeled and never substitutes for a trade. No summed repeated prices, inferred issuer CNPJ/stock ticker, yield, spread, outstanding or coupon-adjusted return. Known empty windows stay empty; unknown code at cutoff raises 22023. Narrow the dates above 1000 groups; no date-only paging. Coverage reports a held span, not gap-free trading history.",
     "A DEBENTURE'S IMPLIED RATE IS CALCULATED, NOT OBSERVED, AND CHECKED ONLY AGAINST ANBIMA. api.credit_implied_rate (v79, #1007) serves, per B3 trade group, the yield that discounts the bond's published agenda (coupons, amortisation, maturity) to the group's average PU: is_calculated is always true, method_version says how, and rate_basis says what implied_rate_pct is (pre_aa, ipca_real_aa and di_spread_aa in percent a year; pct_di in percent of DI). It is the yield of an AVERAGE PU, read as dirty, not an average of yields, and never a traded or contracted rate: contract_rate_pct is the contracted one. A group the method cannot price has no row, never a guess. confidence is checked, divergent or unchecked against ANBIMA's indicative rate of the same code and day (within 1 pp, more than 1 pp, no comparable rate); unchecked means no check was possible, not that the row is good. outlier is divergent by more than 5 pp; thin_trade is volume under BRL 20 thousand. ANBIMA's own rate and the gap to it are NOT served. First run, 2026-10-01 to 10-26: median absolute gap 0.13 pp. Unknown code raises 22023; more than 1000 rows raises 22023, never trimmed.",
-    "Row caps — getting this wrong means silently analysing a TRUNCATED series, the exact fabrication this API exists to prevent. THE PAGE IS 1000 ROWS, imposed by PostgREST (db-max-rows) on every response. EVERY set-returning function now REFUSES rather than trims: a window that would produce more than 1000 rows raises SQLSTATE 22023 naming the function, so a short result can no longer look complete. The error says WHY (the response is one 1000-row page and SILO never returns a silently truncated result) and HOW to fix it for that function, in the message and again as PostgREST's `details` / `hint`. That is all sixty-nine — panel, quote_history, fund_nav, option_history, termo_history, financials, financial_statement_history, company_financials, income_statements, balance_sheets, cash_flow_statements, anbima_classes, inflation, inflation_items, fii_property_history, focus_expectations, fidc_cedentes, fidc_sacados, fidc_portfolio, fidc_tranches, fidc_aging, fund_holdings, fund_debentures, fund_documents, fund_restatements, fund_restatement_diff, company_events, macro_series, ptax, future_curve, future_series, future_nth_series, curve, curve_history, research_universe, index_history, trade_consolidated_history, portfolio_resolve, portfolio_fees, portfolio_lookthrough, portfolio_movement, portfolio_instruments, portfolio_fund_terms, portfolio_fee_peers, class_return_distribution, portfolio_equivalents, portfolio_credit_returns, portfolio_debenture_returns, credit_market_history, credit_implied_rate, rj_listed_documents, dividends, share_counts, free_float, treasury_direct, debt_issues, fund_investors, fund_performance, fund_scorecard and the ten screen_* functions (`limits.page.all`). FIVE OF THEM PAGE with p_after: panel, quote_history, fund_nav, index_history and trade_consolidated_history. Send p_after='' for the first page, then the key from the last row — for the panel 'date|id|metric|asset_class', for quote_history, fund_nav, index_history and trade_consolidated_history just that row's date as 'YYYY-MM-DD'; every page is exactly 1000 rows until the last, which is shorter. fund_nav ALSO REQUIRES p_entity_type when paging, because its cursor is a bare period and one CNPJ can file under two families in the same month. The rest do not page: narrow p_from/p_to instead (inflation and inflation_items default to the last 36 months for that reason), for fidc_cedentes / fidc_sacados / fidc_portfolio narrow the months (a p_cedente lookup spans many funds), for fund_holdings / fund_debentures narrow the months (a p_ticker or p_issuer lookup spans many funds), pin one p_kind on fidc_portfolio, or ask for the newest N rows with an explicit p_limit (1..1000 — until v34 the FIDC three, and until v41 fund_holdings and fund_debentures, trimmed SILENTLY at 500 anonymous / 5,000 signed in; they no longer do), or for a screen raise its thresholds or pin its output filter (p_dormancy / p_min_nav, p_driver, p_family, p_modalidade). The old sentinels (5001 on the series functions, 100001 on the panel) are GONE and were never observable anyway — PostgREST cut the response at 1000 first (measured 2026-08-28: quote_history from 2019 returned exactly 1000 rows, 200, OLDEST rows kept). On GET views the Content-Range RESPONSE HEADER is still the signal: `0-999/*` means cut; send `Prefer: count=exact` to read the true total. The RPC functions no longer need it — they raise instead. RANGE PAGING DOES NOT WORK ON RPC (a Range header on /rest/v1/rpc/panel returns the same first page again); p_after is the RPC cursor, Range/limit/offset are the view cursor. The local /v1 Flask adapter pages the SQL itself and answers 400 above its own total; do not carry its rules over.",
+    "Row caps — getting this wrong means silently analysing a TRUNCATED series, the exact fabrication this API exists to prevent. THE PAGE IS 1000 ROWS, imposed by PostgREST (db-max-rows) on every response. EVERY set-returning function now REFUSES rather than trims: a window that would produce more than 1000 rows raises SQLSTATE 22023 naming the function, so a short result can no longer look complete. The error says WHY (the response is one 1000-row page and SILO never returns a silently truncated result) and HOW to fix it for that function, in the message and again as PostgREST's `details` / `hint`. That is all seventy-two — panel, quote_history, fund_nav, option_history, termo_history, financials, financial_statement_history, company_financials, income_statements, balance_sheets, cash_flow_statements, anbima_classes, inflation, inflation_items, fii_property_history, focus_expectations, fidc_cedentes, fidc_sacados, fidc_portfolio, fidc_tranches, fidc_aging, fund_holdings, fund_debentures, fund_documents, fund_restatements, fund_restatement_diff, company_events, macro_series, ptax, future_curve, future_series, future_nth_series, curve, curve_history, research_universe, index_history, trade_consolidated_history, portfolio_resolve, portfolio_fees, portfolio_lookthrough, portfolio_movement, portfolio_instruments, portfolio_fund_terms, portfolio_fee_peers, class_return_distribution, portfolio_equivalents, portfolio_credit_returns, portfolio_debenture_returns, credit_market_history, credit_implied_rate, rj_listed_documents, dividends, share_counts, free_float, treasury_direct, debt_issues, fund_investors, fund_performance, fund_scorecard, signal_forced_sellers, signal_mark_dispersion, signal_carveout_events and the ten screen_* functions (`limits.page.all`). FIVE OF THEM PAGE with p_after: panel, quote_history, fund_nav, index_history and trade_consolidated_history. Send p_after='' for the first page, then the key from the last row — for the panel 'date|id|metric|asset_class', for quote_history, fund_nav, index_history and trade_consolidated_history just that row's date as 'YYYY-MM-DD'; every page is exactly 1000 rows until the last, which is shorter. fund_nav ALSO REQUIRES p_entity_type when paging, because its cursor is a bare period and one CNPJ can file under two families in the same month. The rest do not page: narrow p_from/p_to instead (inflation and inflation_items default to the last 36 months for that reason), for fidc_cedentes / fidc_sacados / fidc_portfolio narrow the months (a p_cedente lookup spans many funds), for fund_holdings / fund_debentures narrow the months (a p_ticker or p_issuer lookup spans many funds), pin one p_kind on fidc_portfolio, or ask for the newest N rows with an explicit p_limit (1..1000 — until v34 the FIDC three, and until v41 fund_holdings and fund_debentures, trimmed SILENTLY at 500 anonymous / 5,000 signed in; they no longer do), or for a screen raise its thresholds or pin its output filter (p_dormancy / p_min_nav, p_driver, p_family, p_modalidade). The old sentinels (5001 on the series functions, 100001 on the panel) are GONE and were never observable anyway — PostgREST cut the response at 1000 first (measured 2026-08-28: quote_history from 2019 returned exactly 1000 rows, 200, OLDEST rows kept). On GET views the Content-Range RESPONSE HEADER is still the signal: `0-999/*` means cut; send `Prefer: count=exact` to read the true total. The RPC functions no longer need it — they raise instead. RANGE PAGING DOES NOT WORK ON RPC (a Range header on /rest/v1/rpc/panel returns the same first page again); p_after is the RPC cursor, Range/limit/offset are the view cursor. The local /v1 Flask adapter pages the SQL itself and answers 400 above its own total; do not carry its rules over.",
     "An unrecognised metric name is IGNORED, not rejected: the panel comes back smaller and perfectly plausible. Take metric names from this catalog's `metrics` map, never from memory.",
     "Option chains require a codneg prefix of at least 3 characters (api.option_chain); an unfiltered whole-market chain is refused.",
     "CALLER TIERS. Anonymous access is free but deliberately small: panel accepts at most 3 ids per call, search_funds refuses (22023) when more than 25 funds match, and option_chain refuses (22023) a chain of more than 200 series and option_exercises more than 500 exercises. Signing in (GitHub) raises those to 50 ids, 200 rows, 1000 and 1000 respectively, and the query timeout from 3s to 8s, and unlocks panel universe mode (p_ids empty + p_entity_type: a whole family, paged with p_after). Exceeding a ceiling raises SQLSTATE 22023 naming the limit — nothing is ever silently truncated to fit. An option chain narrows by a longer prefix (one expiry month, e.g. PETRL), p_expiry_from or p_trade_date; an explicit p_limit (1..ceiling) takes a head.",
@@ -7591,7 +7597,10 @@ SELECT $json${
         "debt_issues",
         "fund_investors",
         "fund_performance",
-        "fund_scorecard"
+        "fund_scorecard",
+        "signal_forced_sellers",
+        "signal_mark_dispersion",
+        "signal_carveout_events"
       ],
       "cursor_protocol": "p_after: null = whole result (refused above 1000 rows); '' = first page; the function's key copied from the last row = the next page; a page shorter than 1000 is the last",
       "functions": {
@@ -7666,7 +7675,10 @@ SELECT $json${
           "debt_issues",
           "fund_investors",
           "fund_performance",
-          "fund_scorecard"
+          "fund_scorecard",
+          "signal_forced_sellers",
+          "signal_mark_dispersion",
+          "signal_carveout_events"
         ]
       },
       "over_cap": "SQLSTATE 22023 naming the function — nothing is trimmed to fit. The message says WHY (one 1000-row page; SILO never returns a silently truncated result) and HOW for that function (page with p_after, narrow p_from/p_to, take an explicit p_limit head, raise a screen's thresholds); PostgREST also returns the two halves as `details` and `hint`",
@@ -7760,6 +7772,55 @@ SELECT $json${
     }
   ],
   "screens": {
+    "forced_sellers": {
+      "function": "signal_forced_sellers",
+      "family": "credit",
+      "source": "CVM FI daily flow filings and identifiable CDA positions",
+      "grain": "one credit instrument and, when filed, quota subclass for the selected holdings month",
+      "params": {
+        "p_asset_type": null,
+        "p_min_outflow_pct": 3.0,
+        "p_limit": 15
+      },
+      "bounds": {
+        "p_min_outflow_pct": "0..100 as percent of opening NAV",
+        "p_limit": "1..1000"
+      },
+      "meaning": "At least 30% of identifiable fund-held units were filed by funds with net outflows strictly above the requested threshold in either the 15-day or 30-day window. Holdings and flows have separate dates. The rows show a liquidity exposure lead."
+    },
+    "mark_dispersion": {
+      "function": "signal_mark_dispersion",
+      "family": "credit",
+      "source": "CVM CDA, exact filed ISIN and position quantity",
+      "grain": "one instrument and holdings month",
+      "params": {
+        "p_asset_type": null,
+        "p_min_dispersion_bps": null,
+        "p_limit": 15,
+        "p_basis": null
+      },
+      "bounds": {
+        "p_basis": "peer_median when a threshold is supplied",
+        "p_limit": "1..1000"
+      },
+      "meaning": "Compares unit marks filed by different funds for the same instrument. The spread is scaled by the peer median and checks for mark dispersion. Comparable par and an approved indicative benchmark are unavailable in this result."
+    },
+    "carveout_radar": {
+      "function": "signal_carveout_events",
+      "family": "fii / fidc / securitization",
+      "source": "FNET filing metadata and CVM periodic filings",
+      "grain": "one source-backed filing observation, refiling count or period comparison",
+      "params": {
+        "p_focus": null,
+        "p_days_back": 90,
+        "p_limit": 15
+      },
+      "bounds": {
+        "p_days_back": "1..90 calendar days",
+        "p_limit": "1..1000"
+      },
+      "meaning": "Flags filing metadata terms, repeated linked refilings, a jump in overdue receivables as a share of NAV, and recent securitization statuses as filed. Read each observation with its source date, exact record key and coverage."
+    },
     "zombie_growth": {
       "function": "screen_zombie_growth",
       "family": "fidc",
@@ -8150,6 +8211,9 @@ SELECT $json${
     "screen_restatements": "POST /rest/v1/rpc/screen_restatements",
     "screen_late_filers": "POST /rest/v1/rpc/screen_late_filers",
     "screen_silent_filers": "POST /rest/v1/rpc/screen_silent_filers",
+    "signal_forced_sellers": "POST /rest/v1/rpc/signal_forced_sellers",
+    "signal_mark_dispersion": "POST /rest/v1/rpc/signal_mark_dispersion",
+    "signal_carveout_events": "POST /rest/v1/rpc/signal_carveout_events",
     "fidc_tranches": "POST /rest/v1/rpc/fidc_tranches",
     "fidc_aging": "POST /rest/v1/rpc/fidc_aging",
     "fund_documents": "POST /rest/v1/rpc/fund_documents",
@@ -8170,6 +8234,8 @@ SELECT $json${
     "credit_market_history": "POST /rest/v1/rpc/credit_market_history",
     "credit_implied_rate": "POST /rest/v1/rpc/credit_implied_rate",
     "rj_listed_documents": "POST /rest/v1/rpc/rj_listed_documents",
+    "rj_cases": "POST /rest/v1/rpc/rj_cases",
+    "signal_legal_fiscal_pulse": "POST /rest/v1/rpc/signal_legal_fiscal_pulse",
     "dividends": "POST /rest/v1/rpc/dividends",
     "share_counts": "POST /rest/v1/rpc/share_counts",
     "free_float": "POST /rest/v1/rpc/free_float",

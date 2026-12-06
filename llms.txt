@@ -9,7 +9,7 @@ The REST API and MCP v2 are live in preview. Anonymous data calls need no key. T
 - [v2 quickstart](https://octo-98895abd.mintlify.site/api-docs/v2/quickstart.md): Discover resources, resolve an identifier, query data, check coverage and connect an agent.
 - [Agent skill](https://octo-98895abd.mintlify.site/skill.md): Authentication, tool selection, pagination, empty results, partial results and provenance.
 - [REST v2 resource index](https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/): 14 resources. Add `?help=all` to a resource path for parameters, kinds and defaults.
-- [MCP v2](https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-mcp-v2): Remote Streamable HTTP. Call `tools/list` to discover the 14 tools. Start with `silo_search` to resolve identifiers and `silo_coverage` to check freshness.
+- [MCP v2](https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-mcp-v2): Remote Streamable HTTP. Call `tools/list` to discover the resource tools and Special Situations dossier. Start with `silo_search` to resolve identifiers and `silo_coverage` to check freshness.
 - [v2 catalog](https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/coverage?kind=catalog): Metric definitions, applicability, constraints and regime breaks.
 - [v2 cheatsheet](https://octo-98895abd.mintlify.site/api-docs/v2/cheatsheet.md): Shared parameters, resources, defaults and tool arguments.
 - [v2 for researchers](https://octo-98895abd.mintlify.site/api-docs/v2/researchers.md): Point-in-time queries, survivorship, adjustments, reproducibility and citation.
@@ -18,7 +18,7 @@ The REST API and MCP v2 are live in preview. Anonymous data calls need no key. T
 - [Agent onboarding](https://octo-98895abd.mintlify.site/api-docs/v2/agents.md): Give an agent the SILO skill and a reproducible research workflow.
 - [MCP connection guide](https://octo-98895abd.mintlify.site/api-docs/v2/mcp.md): Configure Streamable HTTP and make the first tool calls.
 
-- [v2 operation directory](https://octo-98895abd.mintlify.site/api-docs/v2/endpoints.md): 80 operations mapped to the existing REST resources and MCP tools.
+- [v2 operation directory](https://octo-98895abd.mintlify.site/api-docs/v2/endpoints.md): REST operations and their corresponding resources.
 - [v2 authentication](https://octo-98895abd.mintlify.site/api-docs/v2/authentication.md): Anonymous, user-session and revocable integration-key access.
 - [v2 pay per call (x402)](https://octo-98895abd.mintlify.site/api-docs/v2/payments.md): No key: a keyless call over a tier limit gets HTTP 402; pay US$0.02 in USDC (x402 v2) for that one call at Pro limits. Test network (Base Sepolia) for now. REST only.
 - [v2 pagination and errors](https://octo-98895abd.mintlify.site/api-docs/v2/responses.md): Complete, partial, empty and failed responses.
@@ -39,7 +39,7 @@ One short page per resource: what it returns, its main parameters, tier limits, 
 - [/v2/curves](https://octo-98895abd.mintlify.site/api-docs/v2/resources/curves.md): What does the rate curve look like? B3 reference curves, their history and vertices.
 - [/v2/macro](https://octo-98895abd.mintlify.site/api-docs/v2/resources/macro.md): Macro series, inflation and its item tree, PTAX, Focus expectations.
 - [/v2/positioning](https://octo-98895abd.mintlify.site/api-docs/v2/resources/positioning.md): Who is short, lending or flowing in? Short interest, lending trades and brokers, investor flow.
-- [/v2/events](https://octo-98895abd.mintlify.site/api-docs/v2/resources/events.md): What was filed, restated or paid? Company IPE filings, fund documents, restatements, judicial recovery, cash dividends.
+- [/v2/events](https://octo-98895abd.mintlify.site/api-docs/v2/resources/events.md): Company filings, fund documents and restatements, cash dividends, judicial notices, and corporate fiscal and legal observations.
 - [/v2/screens](https://octo-98895abd.mintlify.site/api-docs/v2/resources/screens.md): Which funds look odd? Forensic screens: signals, not verdicts.
 - [/v2/panel](https://octo-98895abd.mintlify.site/api-docs/v2/resources/panel.md): A clean (id, date, metric, value) table across families.
 - [/v2/portfolio](https://octo-98895abd.mintlify.site/api-docs/v2/resources/portfolio.md): Diagnose a portfolio: resolve statement lines, fees, look-through, movement (POST).
@@ -109,6 +109,8 @@ One short page per resource: what it returns, its main parameters, tier limits, 
 - [Restatement changes](https://octo-98895abd.mintlify.site/api-docs/v2/operations/events/restatement_diff.md): `GET /events/restatement-diff`.
 - [Judicial recovery filings](https://octo-98895abd.mintlify.site/api-docs/v2/operations/events/judicial_recovery.md): `GET /events/judicial-recovery`.
 - [Cash dividends of a ticker](https://octo-98895abd.mintlify.site/api-docs/v2/operations/events/dividends.md): `GET /events/dividends`.
+- [Corporate fiscal and legal observations](https://octo-98895abd.mintlify.site/api-docs/v2/operations/events/legal_fiscal_pulse.md): `GET /events/legal-fiscal-pulse`.
+- [Archived judicial recovery notices](https://octo-98895abd.mintlify.site/api-docs/v2/operations/events/rj_cases.md): `GET /events/rj-cases`.
 - [Available screens](https://octo-98895abd.mintlify.site/api-docs/v2/operations/screens/list.md): `GET /screens/list`.
 - [Captive vehicles](https://octo-98895abd.mintlify.site/api-docs/v2/operations/screens/captive_vehicles.md): `GET /screens/captive-vehicles`.
 - [Delinquency drivers](https://octo-98895abd.mintlify.site/api-docs/v2/operations/screens/delinquency_drivers.md): `GET /screens/delinquency-drivers`.
@@ -120,6 +122,9 @@ One short page per resource: what it returns, its main parameters, tier limits, 
 - [Restatements](https://octo-98895abd.mintlify.site/api-docs/v2/operations/screens/restatements.md): `GET /screens/restatements`.
 - [Silent filers](https://octo-98895abd.mintlify.site/api-docs/v2/operations/screens/silent_filers.md): `GET /screens/silent-filers`.
 - [Zombie growth](https://octo-98895abd.mintlify.site/api-docs/v2/operations/screens/zombie_growth.md): `GET /screens/zombie-growth`.
+- [Credit holdings in outflowing fund classes](https://octo-98895abd.mintlify.site/api-docs/v2/operations/screens/forced_sellers.md): `GET /screens/forced-sellers`.
+- [Cross-fund filed credit marks](https://octo-98895abd.mintlify.site/api-docs/v2/operations/screens/mark_dispersion.md): `GET /screens/mark-dispersion`.
+- [Special Situations filing radar](https://octo-98895abd.mintlify.site/api-docs/v2/operations/screens/carveout_radar.md): `GET /screens/carveout-radar`.
 - [Cross-asset panel](https://octo-98895abd.mintlify.site/api-docs/v2/operations/panel/panel.md): `GET /panel/panel`.
 - [Resolve portfolio entries](https://octo-98895abd.mintlify.site/api-docs/v2/operations/portfolio/resolve.md): `POST /portfolio/resolve`.
 - [Disclosed and estimated fees](https://octo-98895abd.mintlify.site/api-docs/v2/operations/portfolio/fees.md): `POST /portfolio/fees`.

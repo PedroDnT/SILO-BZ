@@ -7631,6 +7631,216 @@
         "security": []
       }
     },
+    "/events/legal-fiscal-pulse": {
+      "get": {
+        "operationId": "v2_events_legal_fiscal_pulse",
+        "summary": "Corporate fiscal and legal observations",
+        "tags": [
+          "Companies and funds"
+        ],
+        "description": "Look up documented legal and fiscal observations by exact CNPJ, CNPJ root or CNJ case number. The legal and fiscal status fields describe source coverage for the identifier. A CNPJ mention records a mention and leaves party role unconfirmed.",
+        "x-mint": {
+          "href": "/api-docs/v2/operations/events/legal_fiscal_pulse"
+        },
+        "parameters": [
+          {
+            "name": "cnpj_or_root_or_process",
+            "in": "query",
+            "required": true,
+            "description": "Full CNPJ, eight-digit CNPJ root, or full 20-digit CNJ process number. Standard punctuation is accepted.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "00010288220268160159"
+          },
+          {
+            "name": "days_back",
+            "in": "query",
+            "required": false,
+            "description": "Lookback in calendar days for judicial notices.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90,
+              "default": 90
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum observations returned per evidence category.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 15
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Cursor from the next page URL.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "description": "Optional Bearer token for signed-in or Pro access.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "details",
+            "in": "query",
+            "required": false,
+            "description": "Include request diagnostics.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The v2 envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The v2 error object. A SILO refusal (over_limit) keeps its message, hint and details verbatim.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/events/rj-cases": {
+      "get": {
+        "operationId": "v2_events_rj_cases",
+        "summary": "Archived judicial recovery notices",
+        "tags": [
+          "Companies and funds"
+        ],
+        "description": "Read notices in the retained judicial recovery archive with the exact CNJ case number, filed class, date and public certificate link.",
+        "x-mint": {
+          "href": "/api-docs/v2/operations/events/rj_cases"
+        },
+        "parameters": [
+          {
+            "name": "process_number",
+            "in": "query",
+            "required": false,
+            "description": "Full CNJ process number. Omit to read all processes in the requested archive window.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "00010288220268160159"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "First publication day, inclusive. The default archive window is 90 days.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-10-01"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Last publication day, inclusive. Defaults to the current date in Brasília.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-10-16"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum notices selected, newest first.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 15
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Cursor from the next page URL.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "description": "Optional Bearer token for signed-in or Pro access.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "details",
+            "in": "query",
+            "required": false,
+            "description": "Include request diagnostics.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The v2 envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The v2 error object. A SILO refusal (over_limit) keeps its message, hint and details verbatim.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/screens/list": {
       "get": {
         "operationId": "v2_screens_list",
@@ -8874,6 +9084,322 @@
                   "meta": {
                     "tier": "pro"
                   }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The v2 error object. A SILO refusal (over_limit) keeps its message, hint and details verbatim.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/screens/forced-sellers": {
+      "get": {
+        "operationId": "v2_screens_forced_sellers",
+        "summary": "Credit holdings in outflowing fund classes",
+        "tags": [
+          "Research"
+        ],
+        "description": "Find exact credit identifiers where outflowing classes hold at least 30% of the units found in identifiable monthly fund filings. Holdings and flow windows have separate dates. The denominator includes identifiable holdings from classes whose flows cannot be assessed.",
+        "x-mint": {
+          "href": "/api-docs/v2/operations/screens/forced_sellers"
+        },
+        "parameters": [
+          {
+            "name": "asset_type",
+            "in": "query",
+            "required": false,
+            "description": "Filter by the filed asset type.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "debenture",
+                "cri",
+                "cra",
+                "fidc_quota"
+              ]
+            },
+            "example": "debenture"
+          },
+          {
+            "name": "min_outflow_pct",
+            "in": "query",
+            "required": false,
+            "description": "Threshold for net redemptions as a percentage of the first observed NAV in either the 15- or 30-day window. A class must cross this value.",
+            "schema": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100,
+              "default": 3
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum rows selected by the screen.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 15
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Cursor from the next page URL.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "details",
+            "in": "query",
+            "required": false,
+            "description": "Include request diagnostics.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The v2 envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The v2 error object. A SILO refusal (over_limit) keeps its message, hint and details verbatim.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/screens/mark-dispersion": {
+      "get": {
+        "operationId": "v2_screens_mark_dispersion",
+        "summary": "Cross-fund filed credit marks",
+        "tags": [
+          "Research"
+        ],
+        "description": "Compare filed market value per unit for an exact ISIN held by at least three fund classes in one month. The diagnostic reports the minimum, median and maximum marks. The peer range in basis points divides the range by the peer median. Par thresholds and an indicative benchmark are unavailable in this release.",
+        "x-mint": {
+          "href": "/api-docs/v2/operations/screens/mark_dispersion"
+        },
+        "parameters": [
+          {
+            "name": "asset_type",
+            "in": "query",
+            "required": false,
+            "description": "Filter by the filed asset type.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "debenture",
+                "cri",
+                "cra"
+              ]
+            },
+            "example": "debenture"
+          },
+          {
+            "name": "min_dispersion_bps",
+            "in": "query",
+            "required": false,
+            "description": "Keep rows strictly above this peer-range threshold. Requires basis=peer_median.",
+            "schema": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "basis",
+            "in": "query",
+            "required": false,
+            "description": "Supply peer_median when applying a threshold. Without a threshold the operation returns descriptive diagnostics.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "peer_median"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum rows selected by the screen.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 15
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Cursor from the next page URL.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "details",
+            "in": "query",
+            "required": false,
+            "description": "Include request diagnostics.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The v2 envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The v2 error object. A SILO refusal (over_limit) keeps its message, hint and details verbatim.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/screens/carveout-radar": {
+      "get": {
+        "operationId": "v2_screens_carveout_radar",
+        "summary": "Special Situations filing radar",
+        "tags": [
+          "Research"
+        ],
+        "description": "Read linked fund assemblies, notices and repeated filings, FIDC aging changes relative to NAV, and filed CRI, CRA and OTS statuses. Each observation carries the date and the original filing or public notice link.",
+        "x-mint": {
+          "href": "/api-docs/v2/operations/screens/carveout_radar"
+        },
+        "parameters": [
+          {
+            "name": "focus",
+            "in": "query",
+            "required": false,
+            "description": "Narrow to one asset family or evidence channel.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fii",
+                "fidc",
+                "cri",
+                "cra",
+                "ots",
+                "fnet",
+                "fidc_delinquency",
+                "securit"
+              ]
+            },
+            "example": "fnet"
+          },
+          {
+            "name": "days_back",
+            "in": "query",
+            "required": false,
+            "description": "Days of recent evidence, including the current date. The repeated filing calculation uses a fixed 90-day window.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90,
+              "default": 90
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum rows selected by the screen.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 15
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Cursor from the next page URL.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "details",
+            "in": "query",
+            "required": false,
+            "description": "Include request diagnostics.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The v2 envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
                 }
               }
             }

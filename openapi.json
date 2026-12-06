@@ -2,9 +2,9 @@
   "openapi": "3.1.0",
   "info": {
     "title": "SILO Data API",
-    "version": "96",
+    "version": "97",
     "summary": "Read-only Brazilian public financial data: CVM filings, BACEN series, B3 quotes and the B3 BDI group.",
-    "description": "Schema `api` over PostgREST. Views are `GET /<view>`; functions are\n`POST /rpc/<function>` with a JSON body.\n\n**This document is generated** from the live Postgres catalog by\n`scripts/gen_openapi.py` — `pg_get_function_arguments` for the RPC signatures,\n`information_schema.columns` for the view columns, and the granted-to-`anon`\nprivilege set for which objects exist at all. It is not hand-maintained, and\n`tests/test_openapi_spec.py` fails the build when it drifts from the SQL.\n\n### Two different ceilings\n\nReading one for the other is the most expensive mistake on this API.\n\n* **The row cap refuses.** Sixty-nine set-returning functions raise SQLSTATE\n  `22023` when the window they were handed would produce more than 1000 rows.\n  Nothing is trimmed, and the error says why and how to fix it (the message,\n  plus PostgREST's `details` and `hint`). Five of them (`panel`,\n  `quote_history`, `fund_nav`, `index_history`, `trade_consolidated_history`)\n  take a `p_after` cursor so you can walk the series; the other sixty-four ask you to narrow the window. `fund_nav` paging\n  additionally REQUIRES `p_entity_type` — its cursor is a bare period, which\n  is unique only within one family, and CNPJs that file under both `fi` and\n  `fidc` in the same month would otherwise be ambiguous.\n* **The tier ceiling.** `search_funds` (since v81), `option_chain` and\n  `option_exercises` (since v91) refuse (`22023`) when more rows match than\n  their per-tier maximum. Zero other functions silently lower `p_limit` to a\n  per-tier maximum: nothing is cut to fit. Signing in raises the ceiling.\n\nSeparately from both, PostgREST's server-wide `db-max-rows = 1000` cuts every\nresponse, on every endpoint, for every tier. On the GET views `Content-Range`\nis the signal (`0-999/*`); `Prefer: count=exact` turns the `*` into a total.\n\n### Retention\n\nMost of this warehouse is append-only history. The **B3 BDI group** —\n`short_interest`, `short_interest_by_sector`, `investor_flow`,\n`lending_trades`, `lending_participants` — is not: B3 keeps roughly 21 business\ndays and publishes no archive. A missed session cannot be bought back. See\nMarket Coverage.\n",
+    "description": "Schema `api` over PostgREST. Views are `GET /<view>`; functions are\n`POST /rpc/<function>` with a JSON body.\n\n**This document is generated** from the live Postgres catalog by\n`scripts/gen_openapi.py` — `pg_get_function_arguments` for the RPC signatures,\n`information_schema.columns` for the view columns, and the granted-to-`anon`\nprivilege set for which objects exist at all. It is not hand-maintained, and\n`tests/test_openapi_spec.py` fails the build when it drifts from the SQL.\n\n### Two different ceilings\n\nReading one for the other is the most expensive mistake on this API.\n\n* **The row cap refuses.** Seventy-two set-returning functions raise SQLSTATE\n  `22023` when the query would produce more than 1000 rows.\n  Nothing is trimmed, and the error says why and how to fix it (the message,\n  plus PostgREST's `details` and `hint`). Five of them (`panel`,\n  `quote_history`, `fund_nav`, `index_history`, `trade_consolidated_history`)\n  take a `p_after` cursor so you can walk the series; the other sixty-seven ask\n  you to narrow the query. `fund_nav` paging\n  additionally REQUIRES `p_entity_type` — its cursor is a bare period, which\n  is unique only within one family, and CNPJs that file under both `fi` and\n  `fidc` in the same month would otherwise be ambiguous.\n* **The tier ceiling.** `search_funds` (since v81), `option_chain` and\n  `option_exercises` (since v91) refuse (`22023`) when more rows match than\n  their per-tier maximum. Zero other functions silently lower `p_limit` to a\n  per-tier maximum: nothing is cut to fit. Signing in raises the ceiling.\n\nSeparately from both, PostgREST's server-wide `db-max-rows = 1000` cuts every\nresponse, on every endpoint, for every tier. On the GET views `Content-Range`\nis the signal (`0-999/*`); `Prefer: count=exact` turns the `*` into a total.\n\n### Retention\n\nMost of this warehouse is append-only history. The **B3 BDI group** —\n`short_interest`, `short_interest_by_sector`, `investor_flow`,\n`lending_trades`, `lending_participants` — is not: B3 keeps roughly 21 business\ndays and publishes no archive. A missed session cannot be bought back. See\nMarket Coverage.\n",
     "license": {
       "name": "See repository",
       "url": "https://github.com/PedroDnT/SILO-BZ"
@@ -18659,6 +18659,153 @@
         }
       }
     },
+    "/rpc/rj_cases": {
+      "post": {
+        "operationId": "rpc_rj_cases",
+        "summary": "rj_cases",
+        "description": "Archived official judicial notices with exact process number, filed class, publication date and certificate link. Default 90 days, up to 366 inclusive. The explicit limit selects the newest rows.",
+        "tags": [
+          "Other"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "p_process": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Defaults to `NULL::text`.",
+                    "default": null
+                  },
+                  "p_from": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date",
+                    "description": "Defaults to `NULL::date`.",
+                    "default": null
+                  },
+                  "p_to": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date",
+                    "description": "Defaults to `NULL::date`.",
+                    "default": null
+                  },
+                  "p_limit": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "format": "int32",
+                    "description": "Defaults to `15`.",
+                    "default": 15
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The result set, oldest first. An unknown id is an empty array, not a 404 and never a guessed value.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "process_number": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "tribunal": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "filed_class": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "publication_date": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date"
+                      },
+                      "document_type": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "source_url": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "document_url": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request. Contract violations raise SQLSTATE `22023` with a message naming the limit or the argument at fault.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No usable `apikey`, or a request for a schema outside `api`. `Accept-Profile: public` and any `cvm_*` / `b3_cotahist` / `cia_*` path answer 401 for every caller, by grant — schema `api` is the entire public surface.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such endpoint in schema `api`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/rpc/rj_listed_documents": {
       "post": {
         "operationId": "rpc_rj_listed_documents",
@@ -20836,6 +20983,638 @@
                       "unit_basis": {
                         "type": [
                           "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request. Contract violations raise SQLSTATE `22023` with a message naming the limit or the argument at fault.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No usable `apikey`, or a request for a schema outside `api`. `Accept-Profile: public` and any `cvm_*` / `b3_cotahist` / `cia_*` path answer 401 for every caller, by grant — schema `api` is the entire public surface.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such endpoint in schema `api`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rpc/signal_carveout_events": {
+      "post": {
+        "operationId": "rpc_signal_carveout_events",
+        "summary": "signal_carveout_events",
+        "description": "Reports FNET metadata matches, two or more distinct linked re-filings in 90 days, a >150 bps FIDC month-to-month increase in >90-day overdue receivables as a share of filed NAV, or the latest CVM CRI, CRA or OTS status. Exact FNET document and filing keys. Optional focus fii, fidc, cri, cra, ots, fnet, fidc_delinquency or securit. Returns a top list with recent events from each observed event type.\n\n**Row cap.** A window producing more than 1000 rows raises SQLSTATE `22023` naming this function. Nothing is trimmed to fit — PostgREST would silently cut the response at 1000 and a cut-short series is indistinguishable from one that simply ends. Narrow the request using the screen's filters.",
+        "tags": [
+          "Other"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "p_focus": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Defaults to `NULL::text`.",
+                    "default": null,
+                    "enum": [
+                      "fii",
+                      "fidc",
+                      "cri",
+                      "cra",
+                      "ots",
+                      "fnet",
+                      "fidc_delinquency",
+                      "securit"
+                    ]
+                  },
+                  "p_days_back": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "format": "int32",
+                    "description": "Defaults to `90`.",
+                    "default": 90
+                  },
+                  "p_limit": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "format": "int32",
+                    "description": "Defaults to `15`.",
+                    "default": 15
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The result set, oldest first. An unknown id is an empty array, not a 404 and never a guessed value.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "asset_type": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "event_type": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "entity_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "evidence_date": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date"
+                      },
+                      "source_url": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "details": {
+                        "type": [
+                          "object",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request. Contract violations raise SQLSTATE `22023` with a message naming the limit or the argument at fault.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No usable `apikey`, or a request for a schema outside `api`. `Accept-Profile: public` and any `cvm_*` / `b3_cotahist` / `cia_*` path answer 401 for every caller, by grant — schema `api` is the entire public surface.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such endpoint in schema `api`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rpc/signal_forced_sellers": {
+      "post": {
+        "operationId": "rpc_signal_forced_sellers",
+        "summary": "signal_forced_sellers",
+        "description": "Shows filed credit positions for which at least 30% of identified same-period fund-held units sit in classes crossing p_min_outflow_pct in either of the preceding 15 or 30 calendar days. Folds subclasses before summing subscriptions, redemptions and NAV. Uses each window first observed class NAV and requires filings on all CVM dates with at least 80% of the trailing 45-calendar-day median class coverage. Unassessed holders remain in the denominator. The ratio describes identifiable CDA holdings. The holder and flow dates, source archives and native keys accompany each observation.\n\n**Row cap.** A window producing more than 1000 rows raises SQLSTATE `22023` naming this function. Nothing is trimmed to fit — PostgREST would silently cut the response at 1000 and a cut-short series is indistinguishable from one that simply ends. Narrow the request using the screen's filters.",
+        "tags": [
+          "Other"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "p_asset_type": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Defaults to `NULL::text`.",
+                    "default": null,
+                    "enum": [
+                      "debenture",
+                      "cri",
+                      "cra",
+                      "fidc_quota"
+                    ]
+                  },
+                  "p_min_outflow_pct": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "description": "Defaults to `3.0`.",
+                    "default": 3.0
+                  },
+                  "p_limit": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "format": "int32",
+                    "description": "Defaults to `15`.",
+                    "default": 15
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The result set, oldest first. An unknown id is an empty array, not a 404 and never a guessed value.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "asset_type": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "instrument_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "subclass_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "holdings_period": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date"
+                      },
+                      "flow_through": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date"
+                      },
+                      "holding_funds": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "format": "int64"
+                      },
+                      "assessed_funds": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "format": "int64"
+                      },
+                      "outflowing_funds": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "format": "int64"
+                      },
+                      "identified_quantity": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "outflowing_quantity": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "outflowing_share_pct": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "source_url": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "holders": {
+                        "type": [
+                          "object",
+                          "null"
+                        ]
+                      },
+                      "flow_sources": {
+                        "type": [
+                          "object",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request. Contract violations raise SQLSTATE `22023` with a message naming the limit or the argument at fault.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No usable `apikey`, or a request for a schema outside `api`. `Accept-Profile: public` and any `cvm_*` / `b3_cotahist` / `cia_*` path answer 401 for every caller, by grant — schema `api` is the entire public surface.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such endpoint in schema `api`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rpc/signal_legal_fiscal_pulse": {
+      "post": {
+        "operationId": "rpc_signal_legal_fiscal_pulse",
+        "summary": "signal_legal_fiscal_pulse",
+        "description": "Official notice observations by exact CNJ or corporate identifier and scoped fiscal velocity by CNPJ root. A corporate mention establishes no party role or solvency. Fiscal data is unavailable for a case number without verified defendant identity. The limit applies to each evidence list.",
+        "tags": [
+          "Other"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "p_identifier": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "p_days_back": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "format": "int32",
+                    "description": "Defaults to `90`.",
+                    "default": 90
+                  },
+                  "p_limit": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "format": "int32",
+                    "description": "Defaults to `15`.",
+                    "default": 15
+                  }
+                },
+                "required": [
+                  "p_identifier"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The result set, oldest first. An unknown id is an empty array, not a 404 and never a guessed value.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "identifier": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "legal_status": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "fiscal_status": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "legal_events": {
+                        "type": [
+                          "object",
+                          "null"
+                        ]
+                      },
+                      "fiscal_signals": {
+                        "type": [
+                          "object",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request. Contract violations raise SQLSTATE `22023` with a message naming the limit or the argument at fault.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No usable `apikey`, or a request for a schema outside `api`. `Accept-Profile: public` and any `cvm_*` / `b3_cotahist` / `cia_*` path answer 401 for every caller, by grant — schema `api` is the entire public surface.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such endpoint in schema `api`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rpc/signal_mark_dispersion": {
+      "post": {
+        "operationId": "rpc_signal_mark_dispersion",
+        "summary": "signal_mark_dispersion",
+        "description": "Descriptive CVM filing unit marks for exact ISINs held across at least three identifiable classes in one CDA snapshot. Range in bps is (maximum - minimum) / median * 10000. Omit min_dispersion_bps for diagnostics or explicitly select basis=peer_median to filter by that measure. Par trigger status is reference_unavailable. The endpoint uses CDA filings only.\n\n**Row cap.** A window producing more than 1000 rows raises SQLSTATE `22023` naming this function. Nothing is trimmed to fit — PostgREST would silently cut the response at 1000 and a cut-short series is indistinguishable from one that simply ends. Narrow the request using the screen's filters.",
+        "tags": [
+          "Other"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "p_asset_type": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Defaults to `NULL::text`.",
+                    "default": null,
+                    "enum": [
+                      "debenture",
+                      "cri",
+                      "cra"
+                    ]
+                  },
+                  "p_min_dispersion_bps": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "description": "Defaults to `NULL::numeric`.",
+                    "default": null
+                  },
+                  "p_limit": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "format": "int32",
+                    "description": "Defaults to `15`.",
+                    "default": 15
+                  },
+                  "p_basis": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Defaults to `NULL::text`.",
+                    "default": null
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The result set, oldest first. An unknown id is an empty array, not a 404 and never a guessed value.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "asset_type": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "instrument_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "holdings_period": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date"
+                      },
+                      "holder_count": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "format": "int64"
+                      },
+                      "min_unit_mark_brl": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "median_unit_mark_brl": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "max_unit_mark_brl": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "peer_range_bps_of_median": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "par_trigger_status": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "source_url": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "holders": {
+                        "type": [
+                          "object",
                           "null"
                         ]
                       }

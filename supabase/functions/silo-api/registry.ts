@@ -1265,7 +1265,7 @@ export const REGISTRY: Registry = {
     {
       "name": "events",
       "status": "built",
-      "summary": "What was filed, restated or paid? Company IPE filings, fund documents, restatements, judicial recovery, cash dividends.",
+      "summary": "Company filings, fund documents and restatements, cash dividends, judicial notices, and corporate fiscal and legal observations.",
       "example": "/v2/events?id=PETR4",
       "shared": ["id", "from", "to", "limit"],
       "window_months": 12,
@@ -1285,10 +1285,12 @@ export const REGISTRY: Registry = {
             "restatements",
             "restatement_diff",
             "judicial_recovery",
-            "dividends"
+            "dividends",
+            "legal_fiscal_pulse",
+            "rj_cases"
           ],
           "default": "company",
-          "doc": "company: a listed company's IPE filings (fatos relevantes, comunicados, ...). fund: a fund's FNET documents. restatements: FNET documents re-filed as a new version (with no id: every fund's). restatement_diff: field by field, what changed in a fund's restated documents. judicial_recovery: listed companies' judicial recovery filings (with no id: every company's). dividends: one ticker's cash distributions (dividends, JCP gross of tax, rendimentos) with value per share, ex-date and payment date."
+          "doc": "company reads a listed company's IPE filings. fund reads a fund's FNET documents. restatements lists re-filed documents and restatement_diff shows their field changes. judicial_recovery reads listed companies' filings. dividends reads a ticker's cash distributions. legal_fiscal_pulse reads sourced observations for an exact identifier. rj_cases reads the archived judicial recovery notices."
         },
         {
           "name": "category",
@@ -1311,7 +1313,11 @@ export const REGISTRY: Registry = {
           "default": "all",
           "null_value": "all",
           "doc": "kind=restatements: the FNET fund type link (FII, FIDC or ETF). all includes documents not linked to a fund type yet."
-        }
+        },
+        { "name": "identifier", "visibility": "hidden", "type": "string", "default": null, "default_doc": "none, required for legal_fiscal_pulse", "doc": "Full CNPJ, eight-digit root or full CNJ case number for legal_fiscal_pulse." },
+        { "name": "process", "visibility": "hidden", "type": "string", "default": null, "default_doc": "all archived processes in the window", "doc": "Exact full CNJ case number for rj_cases." },
+        { "name": "days_back", "visibility": "hidden", "type": "integer", "default": null, "default_doc": "the SQL default (90)", "doc": "Recent judicial notice window for legal_fiscal_pulse, 1..90 calendar days." },
+        { "name": "result_limit", "visibility": "hidden", "type": "integer", "default": null, "default_doc": "the SQL default (15)", "doc": "Maximum observations selected by legal_fiscal_pulse within each evidence category or by rj_cases overall, 1..1000." }
       ],
       "kinds": {
         "company": {
@@ -1394,6 +1400,20 @@ export const REGISTRY: Registry = {
           "require_one_of": [
             "id"
           ]
+        },
+        "legal_fiscal_pulse": {
+          "doc": "Corporate fiscal and judicial evidence with source availability by exact CNPJ, root or CNJ case number. A CNPJ mention does not establish a party role.",
+          "endpoint": "signal_legal_fiscal_pulse",
+          "paging": { "method": "single_page", "reason": "One row carries the bounded legal and fiscal evidence arrays." },
+          "args": { "identifier": "p_identifier", "days_back": "p_days_back", "result_limit": "p_limit" },
+          "require_one_of": ["identifier"]
+        },
+        "rj_cases": {
+          "doc": "Archived judicial recovery notices with a case number, filed class, publication date and certificate link.",
+          "endpoint": "rj_cases",
+          "paging": { "method": "single_page", "reason": "The SQL returns a top list within the archive window." },
+          "window_months": 0,
+          "args": { "process": "p_process", "from": "p_from", "to": "p_to", "result_limit": "p_limit" }
         }
       }
     },
@@ -1412,9 +1432,9 @@ export const REGISTRY: Registry = {
           "name": "kind",
           "visibility": "main",
           "type": "enum",
-          "values": ["list", "captive_vehicles", "delinquency_drivers", "dormant_funds", "dormant_trend", "evergreen_aging", "late_filers", "overdue_securit", "restatements", "silent_filers", "zombie_growth"],
+          "values": ["list", "captive_vehicles", "delinquency_drivers", "dormant_funds", "dormant_trend", "evergreen_aging", "late_filers", "overdue_securit", "restatements", "silent_filers", "zombie_growth", "forced_sellers", "mark_dispersion", "carveout_radar"],
           "default": "list",
-          "doc": "list (the default, no kind given): the screens, one line each, with their defaults. Any other value runs that screen (api.screen_<kind>)."
+          "doc": "list returns each screen and its defaults. Choose another kind to run its registered SQL function."
         },
         { "name": "date", "visibility": "hidden", "type": "date", "default": null, "default_doc": "the screen's own: zombie_growth the latest aging month; delinquency_drivers the latest complete FIDC month; restatements today; late_filers the newest month whose deadline has passed", "doc": "zombie_growth: the aging month-end (p_period). delinquency_drivers, restatements, late_filers: the window end (p_end)." },
         { "name": "months", "visibility": "hidden", "type": "integer", "default": null, "default_doc": "the screen's SQL default (12)", "doc": "delinquency_drivers (2..24), restatements, late_filers (1..36): the window length in months." },
@@ -1439,7 +1459,14 @@ export const REGISTRY: Registry = {
         { "name": "dormancy", "visibility": "hidden", "type": "enum", "values": ["all", "empty_shell", "parked_capital"], "default": "all", "null_value": "all", "doc": "dormant_funds: keep one dormancy (an output filter). empty_shell: no quotaholder. parked_capital: quotaholders, no flow." },
         { "name": "driver", "visibility": "hidden", "type": "enum", "values": ["all", "consistent_worsening", "value_up_rate_masked", "denominator_only", "improvement", "stable"], "default": "all", "null_value": "all", "doc": "delinquency_drivers: keep one class of move (an output filter)." },
         { "name": "modality", "visibility": "hidden", "type": "enum", "values": ["all", "RE", "RC"], "default": "all", "null_value": "all", "doc": "restatements: count only one FNET modalidade. RE: voluntary. RC: required by CVM." },
-        { "name": "family", "visibility": "hidden", "type": "enum", "values": ["all", "fi", "fidc", "fii", "fiagro"], "default": "all", "null_value": "all", "doc": "late_filers (fii, fidc) and silent_filers (fi, fidc, fii, fiagro): keep one family (an output filter)." }
+        { "name": "family", "visibility": "hidden", "type": "enum", "values": ["all", "fi", "fidc", "fii", "fiagro"], "default": "all", "null_value": "all", "doc": "late_filers (fii, fidc) and silent_filers (fi, fidc, fii, fiagro): keep one family (an output filter)." },
+        { "name": "asset_type", "visibility": "hidden", "type": "enum", "values": ["all", "debenture", "cri", "cra", "fidc_quota"], "default": "all", "null_value": "all", "doc": "Credit family for forced_sellers and mark_dispersion. fidc_quota applies only to forced_sellers." },
+        { "name": "min_outflow_pct", "visibility": "hidden", "type": "number", "default": null, "default_doc": "the SQL default (3)", "doc": "Minimum net outflow as a percentage of the first filed NAV, 0..100, for forced_sellers." },
+        { "name": "min_dispersion_bps", "visibility": "hidden", "type": "number", "default": null, "default_doc": "no threshold", "doc": "Peer-range threshold in basis points for mark_dispersion. Requires basis=peer_median." },
+        { "name": "basis", "visibility": "hidden", "type": "enum", "values": ["none", "peer_median"], "default": "none", "null_value": "none", "doc": "Basis for applying min_dispersion_bps. The peer median is the available comparison." },
+        { "name": "focus", "visibility": "hidden", "type": "enum", "values": ["all", "fii", "fidc", "cri", "cra", "ots", "fnet", "fidc_delinquency", "securit"], "default": "all", "null_value": "all", "doc": "Asset family or evidence channel for carveout_radar." },
+        { "name": "days_back", "visibility": "hidden", "type": "integer", "default": null, "default_doc": "the SQL default (90)", "doc": "Recent evidence window for carveout_radar, 1..90 calendar days." },
+        { "name": "result_limit", "visibility": "hidden", "type": "integer", "default": null, "default_doc": "the SQL default (15)", "doc": "Maximum rows selected by forced_sellers, mark_dispersion or carveout_radar, 1..1000." }
       ],
       "kinds": {
         "list": {
@@ -1518,6 +1545,27 @@ export const REGISTRY: Registry = {
           "paging": { "method": "single_page", "reason": "screens do not page: one call is the whole screen, refused over 1000 rows (raise its thresholds)" },
           "args": { "date": "p_period", "min_delinq_pct": "p_min_delinq_pct", "min_aum": "p_min_aum" },
           "sql_defaults": { "min_delinq_pct": 5, "min_aum": 1000000 }
+        },
+        "forced_sellers": {
+          "doc": "At least 30% of identifiable same-period fund-held units sit in classes with net outflow above the threshold.",
+          "endpoint": "signal_forced_sellers",
+          "paging": { "method": "single_page", "reason": "The screen returns a top list limited in SQL." },
+          "args": { "asset_type": "p_asset_type", "min_outflow_pct": "p_min_outflow_pct", "result_limit": "p_limit" },
+          "sql_defaults": { "min_outflow_pct": 3.0, "result_limit": 15 }
+        },
+        "mark_dispersion": {
+          "doc": "Filed market value per unit for at least three holders of an exact ISIN in the same month. Thresholds apply only on the explicit peer_median basis.",
+          "endpoint": "signal_mark_dispersion",
+          "paging": { "method": "single_page", "reason": "The diagnostic returns a top list limited in SQL." },
+          "args": { "asset_type": "p_asset_type", "min_dispersion_bps": "p_min_dispersion_bps", "result_limit": "p_limit", "basis": "p_basis" },
+          "sql_defaults": { "result_limit": 15 }
+        },
+        "carveout_radar": {
+          "doc": "Same-source observations from fund filings, repeat filings, FIDC delinquency changes, and securitization series status.",
+          "endpoint": "signal_carveout_events",
+          "paging": { "method": "single_page", "reason": "The radar returns a top list limited in SQL." },
+          "args": { "focus": "p_focus", "days_back": "p_days_back", "result_limit": "p_limit" },
+          "sql_defaults": { "days_back": 90, "result_limit": 15 }
         }
       }
     },

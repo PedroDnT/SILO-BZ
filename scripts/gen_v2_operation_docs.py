@@ -168,7 +168,7 @@ def artifacts():
         op.update(operationId=f"v2_{name}_{kind}", summary=title, description=detail)
         op["x-mint"] = {"href": f"/{slug}"}
         snapshot = snapshots[path]
-        if snapshot["status"] == 200:
+        if snapshot["status"] == 200 and snapshot.get("capture") != "warehouse":
             op["responses"]["200"]["content"]["application/json"]["example"] = snapshot["excerpt"]
         # An optional HTTP header keeps Mintlify from labelling public access required.
         if name not in {"portfolio", "screens"}:
@@ -268,18 +268,18 @@ openapi: "{spec_path} {method.upper()} {path}"
     combined["paths"] = all_paths
     files["api-docs/v2/operations-openapi.json"] = json.dumps(combined, indent=2, ensure_ascii=False) + "\n"
     files["sdk/silo_client/operations.json"] = json.dumps(definitions, indent=2, ensure_ascii=False) + "\n"
-    files["api-docs/v2/endpoints.mdx"] = '''---
+    files["api-docs/v2/endpoints.mdx"] = f'''---
 title: "Explore the API"
 description: "Find a task, open its preconfigured playground, and query Brazilian financial data."
 keywords: ["endpoints", "API", "playground", "data"]
 icon: "compass"
 ---
 
-Browse 84 operations across 14 REST resources. Each operation
+Browse {len(definitions)} operations across {len(registry["resources"])} REST resources. Each operation
 has a dedicated route with task-specific inputs.
-These pages expose the existing API; they do not add data coverage.
+Each operation page describes its inputs and source coverage.
 
-<Columns cols={2}>
+<Columns cols={{2}}>
   <Card title="Historical prices" icon="chart-line" href="/api-docs/v2/operations/prices/history">Query a ticker and a date window.</Card>
   <Card title="Income statements" icon="file-invoice" href="/api-docs/v2/operations/statements/income">Read filed periods for a company.</Card>
   <Card title="Fund holdings" icon="briefcase" href="/api-docs/v2/operations/funds/holdings">Find what a fund holds or who holds a ticker.</Card>

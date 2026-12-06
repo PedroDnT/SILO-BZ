@@ -49,10 +49,10 @@ Where each dataset lands, at what grain and what is ingested but not yet served:
 
 Fetch (`src/fetchers/`, HTTP only), parse (`src/parsers/`, validated rows), store (`src/store/pg_client.py`, upsert on the natural key), orchestrated by `src/pipeline/`. Everything runs in GitHub Actions against Supabase; there is no server to keep up. Times are UTC-3, with UTC in parentheses.
 
-- **03:00 UTC-3 (06:00 UTC), `daily_ingest.yml`:** schema and migrations, `run_daily`, `ANALYZE`, analytical rebuild, dashboard deploy hook, then four parallel jobs (B3 events, rates and market data, ETF snapshot, FNET register; #868). If a source fails the run goes red, but the last three steps still run; only a failed schema apply or analytical apply holds them back. A failed CVM probe skips only the CVM sources, and the run still goes red (#866).
+- **03:00 UTC-3 (06:00 UTC), `daily_ingest.yml`:** schema and migrations, `run_daily`, `ANALYZE`, analytical rebuild, dashboard deploy hook, then independent jobs for market data, the ETF snapshot, the FNET register and the private five-session indicative price archive. If a source fails the run goes red, but the last three steps still run; only a failed schema apply or analytical apply holds them back. A failed CVM probe skips only the CVM sources, and the run still goes red (#866).
 - **When the daily run completes, `health.yml` and `watchdog.yml`** (fallback crons 07:30 and 07:40 UTC-3, 10:30 and 10:40 UTC): health reads the audit log and the tables and fails loudly when they disagree; the watchdog re-runs stale slices, and FNET and FNET diffs each on its own flag.
 - **05:00 UTC-3 (08:00 UTC), `publish_check.yml`:** confirms the public URL serves the new build.
-- **On demand only since #877, `rj_collect.yml`** (no schedule; nothing reads its tables): judicial-recovery cases from administrator sites and the DJEN court notices (DJEN goes through the `djen-relay` Edge Function and needs the `DJEN_RELAY_TOKEN` secret).
+- **08:07 UTC-3 (11:07 UTC), `rj_collect.yml`:** judicial-recovery document links and watched DJEN notices. DJEN requires `DJEN_RELAY_TOKEN` or `BR_PROXY_URL`. Missing access is logged as a skipped slice.
 - **On demand, `backfill.yml`:** one entity and year range at a time.
 
 The system in four short pages, in `docs/architecture/`:
@@ -89,7 +89,7 @@ Sign-in (GitHub OAuth, [`/signin.html`](https://silo-bz-deloslabs.vercel.app/sig
 | `watchdog.yml`     | after daily run; 07:40 UTC-3 (10:40 UTC) | self-healing re-run of stale slices; FNET, FNET diffs, RJ                                                                                                                                                                                                                                                                                        |
 | `health.yml`       | after daily run; 07:30 UTC-3 (10:30 UTC) | the health gates; a red run is the alarm                                                                                                                                                                                                                                                                                                         |
 | `backfill.yml`     | on dispatch                              | historical fills, one entity at a time; `fi_doc_type` repairs one FI source; `fnet_start` / `fnet_end` / `fnet_sweep` make an FNET-only dispatch                                                                                                                                                                                                 |
-| `anbima_capture.yml` | Saturdays 09:00 UTC-3 (12:00 UTC) + dispatch | weekly: every priced debenture and CRI/CRA, all pages; on dispatch: one ANBIMA capture (`asset` debentures or cri_cra; `codes`, blank for every priced code; `pages`) into the private tables; applies the schema first |
+| `anbima_capture.yml` | Configured for Saturdays 09:00 UTC-3 (12:00 UTC) and dispatch. Manually disabled. | All pages for every priced debenture and CRI/CRA on schedule. On dispatch: one private capture (`asset` debentures or cri_cra, `codes` blank for every priced code, `pages`). Applies the schema first. |
 | `credit_implied.yml` | 06:00 UTC-3 (09:00 UTC) when `B3_CREDIT_ENABLED=1`, and dispatch | `date_from`, `date_to`, optional `codes` (the schedule prices the last 10 days): calculated yield of each B3 DEB trade PU into the private `b3_credit_implied_rate` (`credit/implied_rate` in `cvm_ingest_log`); applies the schema first |
 | `fund_performance.yml` | day 10 of each month, 09:00 UTC-3 (12:00 UTC), and dispatch | optional `end` (YYYY-MM, default two months back) and `sims`: the fund scorecard and factor alpha from SILO's own tables into the private `fund_perf_*` tables, one `run_id` per run (`fund_perf/results` in `cvm_ingest_log`); applies the schema first |
 | `research_snapshot.yml` | Sundays 12:17 UTC-3 (15:17 UTC) when `SNAPSHOT_ENABLED=1`; on dispatch | read-only export of the research datasets to Parquet plus `manifest.json`, one consistent state; a 14-day workflow artifact, and R2 `snapshots/<id>/` once `R2_BUCKET` is set (#984) |
@@ -129,6 +129,27 @@ python scripts/verify_pipeline.py                      # quality gate against li
 Failed fetches raise and write `cvm_ingest_log`; they are not auto-retried. Re-run the same command.
 
 ## Working on the code
+
+### Special Situations source runs
+
+Generate a certificate-debtor watchlist without connecting to Postgres.
+
+```bash
+python -m src.pipeline.ingest_credit_entities --asset cri --as-of 2026-09-30 --watchlist > debtor_roots.txt
+```
+
+Validate one official archive before an authorized ingest. Choose `fgts`, `sida`
+or `divida`. A fiscal comparison uses adjacent snapshots for the same root and
+includes the source release evidence.
+
+```bash
+python -m src.pipeline.ingest_pgfn --year 2026 --quarter 3 --system fgts --watchlist debtor_roots.txt --dry-run
+python -m src.pipeline.ingest_qsa --snapshot 2026-11 --watchlist debtor_roots.txt --shards 0 --dry-run
+```
+
+Remove `--shards` to read all ten shareholder files. A QSA edge records the
+filed shareholder relationship and preserves both corporate identifiers.
+The source supplies neither ownership percentages nor proof of control.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate

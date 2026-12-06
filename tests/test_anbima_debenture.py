@@ -14,6 +14,7 @@ import pytest
 
 from src.fetchers.anbima_debenture_fetcher import AnbimaPageError, PageCapture
 from src.parsers import anbima_debenture as P
+from src.parsers.anbima_listing import Listed
 from src.pipeline import anbima_debenture_pipeline as A
 
 NOW = datetime(2026, 10, 21, 22, 0, tzinfo=timezone.utc)
@@ -261,6 +262,9 @@ class FakeFetcher:
     async def __aexit__(self, *exc):
         return None
 
+    async def list_codes(self):
+        return [Listed("TEST11", True)]
+
     async def fetch(self, code, page):
         value = self.pages[(code, page)]
         if isinstance(value, Exception):
@@ -337,6 +341,16 @@ def test_bond_without_rates_is_no_data_not_failure():
     assert result == 2 and log["status"] == "ok"
     st = {r[0]["page"]: r[0]["status"] for t, r, _ in written if t == A.CAPTURE_TABLE}
     assert st["precos"] == "no_data"
+
+
+def test_listed_price_missing_from_price_page_is_an_audited_error():
+    pages = {("TEST11", "precos"): cap("precos", "", [HIST])}
+    result, written, log = run(pages, codes=None, page_names=("precos",))
+    assert isinstance(result, A.ingest_log.PartialIngestError)
+    assert log["status"] == "error" and log["rows"] == 0
+    _, entries, _ = written[0]
+    assert entries[0]["status"] == "parse_error"
+    assert "listing showed an indicative PU" in entries[0]["error"]
 
 
 @pytest.mark.parametrize("text", ["", " , ", "CG-1"])

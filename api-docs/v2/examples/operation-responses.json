@@ -1744,5 +1744,215 @@
       }
     },
     "caption": "Computed with api.risk_decompose's method on the production ITUB4 and index rows of 2025-11-18 to 2026-11-25, before the endpoint was deployed. This excerpt omits fields and pagination links."
+  },
+  "/screens/forced-sellers": {
+    "params": {
+      "asset_type": "debenture",
+      "limit": 15
+    },
+    "status": 200,
+    "caption": "Read-only warehouse query on 2026-12-05. The REST route is pending live rollout. This excerpt omits fields.",
+    "capture": "warehouse",
+    "excerpt": {
+      "data": [
+        {
+          "asset_type": "debenture",
+          "instrument_id": "BRCPISDBS055",
+          "subclass_id": null,
+          "holdings_period": "2026-11-01",
+          "flow_through": "2026-12-03",
+          "holding_funds": 2,
+          "assessed_funds": 2,
+          "outflowing_funds": 2,
+          "identified_quantity": "6300.000000",
+          "outflowing_quantity": "6300.000000",
+          "outflowing_share_pct": "100.0000000000000000",
+          "source_url": "https://dados.cvm.gov.br/dados/FI/DOC/CDA/DADOS/cda_fi_202611.zip",
+          "holders": [
+            {
+              "quantity": 5300,
+              "class_cnpj": "65421221000189",
+              "flow_windows": [
+                {
+                  "calendar_days": 15,
+                  "net_outflow_brl": 71954447,
+                  "last_filing_date": "2026-12-03",
+                  "first_filing_date": "2026-11-19",
+                  "first_filed_nav_brl": 1433736690.03,
+                  "observed_filing_days": 10
+                },
+                {
+                  "calendar_days": 30,
+                  "net_outflow_brl": 127282092,
+                  "last_filing_date": "2026-12-03",
+                  "first_filing_date": "2026-11-04",
+                  "first_filed_nav_brl": 1514633646.6,
+                  "observed_filing_days": 21
+                }
+              ],
+              "cda_filing_keys": [
+                {
+                  "block": 4,
+                  "cd_isin": "BRCPISDBS055",
+                  "cd_ativo": "CPIS16",
+                  "tp_aplic": "Debêntures",
+                  "tp_ativo": "Debênture simples",
+                  "tp_fundo": "CLASSES - FIF",
+                  "tp_negoc": "Para negociação"
+                }
+              ],
+              "outflow_15d_pct": 5.018665386772964,
+              "outflow_30d_pct": 8.403490328220204,
+              "market_value_brl": 4931484.73,
+              "crosses_threshold": true
+            },
+            {
+              "quantity": 1000,
+              "class_cnpj": "32388028000134",
+              "flow_windows": [
+                {
+                  "calendar_days": 15,
+                  "net_outflow_brl": 414065.39,
+                  "last_filing_date": "2026-12-03",
+                  "first_filing_date": "2026-11-19",
+                  "first_filed_nav_brl": 527308436.73,
+                  "observed_filing_days": 10
+                },
+                {
+                  "calendar_days": 30,
+                  "net_outflow_brl": 38171580.65,
+                  "last_filing_date": "2026-12-03",
+                  "first_filing_date": "2026-11-04",
+                  "first_filed_nav_brl": 545319682.1,
+                  "observed_filing_days": 21
+                }
+              ],
+              "cda_filing_keys": [
+                {
+                  "block": 4,
+                  "cd_isin": "BRCPISDBS055",
+                  "cd_ativo": "CPIS16",
+                  "tp_aplic": "Debêntures",
+                  "tp_ativo": "Debênture simples",
+                  "tp_fundo": "CLASSES - FIF",
+                  "tp_negoc": "Para negociação"
+                }
+              ],
+              "outflow_15d_pct": 0.07852432488426421,
+              "outflow_30d_pct": 6.999853829409397,
+              "market_value_brl": 930468.82,
+              "crosses_threshold": true
+            }
+          ],
+          "flow_sources": [
+            "https://dados.cvm.gov.br/dados/FI/DOC/INF_DIARIO/DADOS/inf_diario_fi_202611.zip",
+            "https://dados.cvm.gov.br/dados/FI/DOC/INF_DIARIO/DADOS/inf_diario_fi_202612.zip"
+          ]
+        }
+      ]
+    }
+  },
+  "/screens/mark-dispersion": {
+    "params": {
+      "asset_type": "debenture",
+      "limit": 15
+    },
+    "status": 200,
+    "caption": "Read-only warehouse query on 2026-12-05. The REST route is pending live rollout. This excerpt omits fields.",
+    "capture": "warehouse",
+    "excerpt": {
+      "data": [
+        {
+          "asset_type": "debenture",
+          "instrument_id": "BRELFADBS021",
+          "holdings_period": "2026-11-01",
+          "holder_count": 4,
+          "min_unit_mark_brl": "112.0062085917757868",
+          "median_unit_mark_brl": "112.0062091178123206",
+          "max_unit_mark_brl": "1054.4259800000000000",
+          "peer_range_bps_of_median": "84139.9578497431195313",
+          "par_trigger_status": "reference_unavailable",
+          "source_url": "https://dados.cvm.gov.br/dados/FI/DOC/CDA/DADOS/cda_fi_202611.zip"
+        }
+      ]
+    }
+  },
+  "/screens/carveout-radar": {
+    "params": {
+      "focus": "fnet",
+      "days_back": 90,
+      "limit": 15
+    },
+    "status": 200,
+    "caption": "Read-only warehouse query on 2026-12-05. The REST route is pending live rollout. This excerpt omits fields.",
+    "capture": "warehouse",
+    "excerpt": {
+      "data": [
+        {
+          "asset_type": "fidc",
+          "event_type": "fnet_document",
+          "entity_id": "1401219",
+          "evidence_date": "2026-12-04",
+          "source_url": "https://fnet.bmfbovespa.com.br/fnet/publico/downloadDocumento?id=1401219",
+          "details": {
+            "status": "AC",
+            "fnet_id": 1401219,
+            "species": null,
+            "version": 1,
+            "category": "Fato Relevante",
+            "fund_cnpj": null,
+            "delivered_at": "2026-12-04T08:24:00",
+            "document_type": null,
+            "reference_raw": "04/12/2026",
+            "fund_name_as_filed": "CAURIS FUNDO DE INVESTIMENTO EM COTAS DE FUNDO DE  INVESTIMENTO EM DIREITOS CREDITÓRIOS",
+            "matched_metadata_label": "fato relevante"
+          }
+        }
+      ]
+    }
+  },
+  "/events/rj-cases": {
+    "params": {
+      "process_number": "00010288220268160159",
+      "from": "2026-10-01",
+      "to": "2026-10-16",
+      "limit": 15
+    },
+    "status": 200,
+    "caption": "Read-only warehouse query on 2026-12-05. The REST route is pending live rollout. This excerpt omits fields.",
+    "capture": "warehouse",
+    "excerpt": {
+      "data": [
+        {
+          "tribunal": "TJPR",
+          "source_url": "https://comunicaapi.pje.jus.br/api/v1/comunicacao/Kg5dkqmYLxcdwMGSmTwgaa5Y1NarD3/certidao",
+          "filed_class": "RECUPERAçãO JUDICIAL",
+          "document_url": "https://projudi.tjpr.jus.br/projudi/processo/validacaoDocumentos.do?_tj=8a6c53f8698c7ff7826b4c776d71316d1925abc508bbf0c37395a1a670526233ac6b65d3e60b64fc9ced64dc4d0ff77605b11014b7366348",
+          "document_type": "outros",
+          "process_number": "00010288220268160159",
+          "publication_date": "2026-10-16"
+        }
+      ]
+    }
+  },
+  "/events/legal-fiscal-pulse": {
+    "params": {
+      "cnpj_or_root_or_process": "00010288220268160159",
+      "days_back": 90
+    },
+    "status": 200,
+    "caption": "Archived judicial notice verified by read-only warehouse query on 2026-12-05. This is a source observation for the requested process. The combined REST route is pending live rollout.",
+    "capture": "warehouse",
+    "excerpt": {
+      "archived_notice": {
+        "tribunal": "TJPR",
+        "source_url": "https://comunicaapi.pje.jus.br/api/v1/comunicacao/Kg5dkqmYLxcdwMGSmTwgaa5Y1NarD3/certidao",
+        "filed_class": "RECUPERAçãO JUDICIAL",
+        "document_url": "https://projudi.tjpr.jus.br/projudi/processo/validacaoDocumentos.do?_tj=8a6c53f8698c7ff7826b4c776d71316d1925abc508bbf0c37395a1a670526233ac6b65d3e60b64fc9ced64dc4d0ff77605b11014b7366348",
+        "document_type": "outros",
+        "process_number": "00010288220268160159",
+        "publication_date": "2026-10-16"
+      }
+    }
   }
 }
