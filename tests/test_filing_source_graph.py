@@ -17,7 +17,7 @@ def batch(tmp_path):
              "delivered_at": "2026-10-23T18:00:00-03:00", "register": {"cnpj_filters": []}}
     path = tmp_path / "manifest.json"
     path.write_text(json.dumps({"documents": [entry, {"fnet_id": 43, "status": "download_error"}]}))
-    return path
+    return path.rename(tmp_path / (hashlib.sha256(path.read_bytes()).hexdigest() + ".json"))
 
 
 def test_graph_only_connects_exact_rows_and_keeps_review_separate(tmp_path, monkeypatch):
@@ -31,11 +31,20 @@ def test_graph_only_connects_exact_rows_and_keeps_review_separate(tmp_path, monk
     registry = SimpleNamespace(records_scanned=1, archive_sha256="digest",
                                lookup=lambda code: {"status": "matched", "evidence": [row]})
     monkeypatch.setattr(graph, "load_cri_registry", lambda path, codes: registry)
-    monkeypatch.setattr(graph, "load_party_evidence", lambda path, pairs: ([], 0))
+    role = {"counterparty_cnpj": row["issuer_cnpj"], "instrument_code": row["certificate"],
+            "edge_type": "underlying_debtor", "cnpj": "39493510000183", "archive_sha256": "digest"}
+    def filed_parties(path, pairs):
+        assert pairs == {(row["issuer_cnpj"], row["certificate"])}
+        return [role], 0
+    monkeypatch.setattr(graph, "load_party_evidence", filed_parties)
     first = graph.build_graph(source, Path("archive"))
     assert first == graph.build_graph(source, Path("archive"))
     result = graph.lookup(first, code)
     assert result["registry"] == [row]
+    assert result["filed_corporate_roles"] == [{
+        "from": "certificate:02773542000122:BRRBRACIR168", "to": "cnpj:39493510000183",
+        "relation": "underlying_debtor", "evidence": role,
+    }]
     assert [x["relation"] for x in result["appearances"]] == ["cetip_mention"]
     assert len(first["review"]) == 1
     assert set(first["review"][0]) == {"page_id", "evidence"}
@@ -51,3 +60,12 @@ def test_rejects_changed_bytes_path_and_unbound_metadata(tmp_path, field, value)
     entry[field] = value
     with pytest.raises(ValueError):
         graph.read_filing(entry, tmp_path)
+
+
+def test_rejects_metadata_modified_after_capture(tmp_path):
+    manifest = batch(tmp_path)
+    capture = json.loads(manifest.read_bytes())
+    capture["documents"][0]["delivered_at"] = "1999-01-01T12:00:00-03:00"
+    manifest.write_text(json.dumps(capture))
+    with pytest.raises(ValueError, match="content address mismatch"):
+        graph.build_graph(manifest, Path("unused"))

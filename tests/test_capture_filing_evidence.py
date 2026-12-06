@@ -120,3 +120,11 @@ async def test_public_day_enumerates_before_taking_a_page(tmp_path, monkeypatch)
     search.side_effect = cap.FnetFetchError("recordsTotal moved")
     path, ok = await cap.capture_day(day, "Other", None, 0, 50, tmp_path, fetcher)
     assert not ok and json.loads(path.read_text())["discovery"]["status"] == "register_error"
+
+
+@pytest.mark.asyncio
+async def test_explicit_id_before_cursor_is_an_error(tmp_path):
+    from datetime import date
+
+    with pytest.raises(ValueError, match="above the cursor"):
+        await cap.capture_day(date(2026, 10, 23), "Relatório Gerencial", [1, 3], 2, 5, tmp_path, None)

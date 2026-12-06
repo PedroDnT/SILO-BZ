@@ -156,6 +156,8 @@ async def capture_day(
     day: date, document_type: str, ids: list[int] | None, after_id: int, limit: int, output: Path, fetcher: FnetFetcher,
 ) -> tuple[Path, bool]:
     """Enumerate the full public delivery day before taking a bounded page in ID order."""
+    if ids is not None and any(v <= after_id for v in ids):
+        raise ValueError("explicit FNET IDs must be above the cursor")
     discovery = {
         "source": f"{DEFAULT_BASE_URL}/pesquisarGerenciadorDocumentosDados",
         "delivery_day": day.isoformat(), "document_type": document_type,
@@ -221,6 +223,8 @@ def main() -> int:
         parser.error("Supply --public-day for day discovery, or --ids alone for database lookup")
     if args.limit is not None and not 1 <= args.limit <= MAX_DOCS:
         parser.error(f"--limit must be between 1 and {MAX_DOCS}")
+    if args.after_id is not None and args.ids and min(args.ids) <= args.after_id:
+        parser.error("explicit FNET IDs must be above the cursor")
     if args.after_id is not None and args.after_id < 0:
         parser.error("--after-id must be nonnegative")
     fetcher = FnetFetcher(base_url=DEFAULT_BASE_URL)

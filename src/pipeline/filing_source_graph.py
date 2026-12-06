@@ -47,6 +47,9 @@ def read_filing(entry, directory):
 
 def build_graph(manifest, registry_path, registry_receipt=None):
     manifest_bytes = manifest.read_bytes()
+    manifest_sha = hashlib.sha256(manifest_bytes).hexdigest()
+    if manifest.name != f"{manifest_sha}.json":
+        raise ValueError("capture manifest content address mismatch")
     capture = json.loads(manifest_bytes)
     entries = capture["documents"]
     if not entries and not capture.get("complete"):
@@ -128,7 +131,7 @@ def build_graph(manifest, registry_path, registry_receipt=None):
         corporate = f"cnpj:{row['cnpj']}"
         nodes[corporate] = {"kind": "corporate_party", "cnpj": row["cnpj"]}
         edges.append({"from": cert, "relation": row["edge_type"], "to": corporate, "evidence": row})
-    return {"format": FORMAT, "rejected_party_rows": rejected, "manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
+    return {"format": FORMAT, "rejected_party_rows": rejected, "manifest_sha256": manifest_sha,
             "registry_sha256": registry.archive_sha256, "registry_receipt": registry_receipt,
             "registry_records_scanned": registry.records_scanned, "capture_complete": capture.get("complete"),
             "discovery": capture.get("discovery"),
