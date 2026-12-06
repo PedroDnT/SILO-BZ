@@ -80,3 +80,13 @@ def test_lookup_cli_rejects_tampered_graph(tmp_path, monkeypatch):
     monkeypatch.setattr("sys.argv", ["graph", "lookup", "--graph", str(original), "--code", "25L3104624"])
     with pytest.raises(ValueError, match="SHA-256"):
         graph.main()
+
+
+def test_graph_output_obeys_reader_byte_limit(tmp_path, monkeypatch):
+    value = {"quote": "ação"}
+    encoded = json.dumps(value, ensure_ascii=False, sort_keys=True).encode()
+    monkeypatch.setattr(graph, "MAX_GRAPH_BYTES", len(encoded))
+    assert graph.read_graph_bytes(graph.store_content(tmp_path, graph.encode_graph(value), ".json")) == encoded
+    monkeypatch.setattr(graph, "MAX_GRAPH_BYTES", len(encoded) - 1)
+    with pytest.raises(ValueError, match="graph exceeds size limit"):
+        graph.encode_graph(value)

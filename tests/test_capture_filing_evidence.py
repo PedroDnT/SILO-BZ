@@ -174,3 +174,10 @@ async def test_duplicate_normalized_ids_and_truncated_pdf_are_incomplete(tmp_pat
 def test_fractional_or_boolean_register_keys_never_become_filing_ids(field, value):
     raw = {"id": 42, "versao": 1, "dataEntrega": "23/10/2026 12:34", field: value}
     assert cap.parse_documents([raw]) == ([], 1)
+
+
+def test_positive_zero_padded_register_integers_retain_the_raw_filing_key():
+    raw = {"id": "00042", "versao": "00000000001", "dataEntrega": "23/10/2026 12:34"}
+    rows, rejected = cap.parse_documents([raw])
+    assert rejected == 0
+    assert (rows[0]["fnet_id"], rows[0]["versao"], rows[0]["raw"]) == (42, 1, raw)

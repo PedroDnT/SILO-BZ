@@ -361,7 +361,7 @@ def _register_integer(value: Any, maximum: int) -> int | None:
     if type(value) is int:
         return value if 0 < value <= maximum else None
     if isinstance(value, str):
-        digits = value.strip()
+        digits = value.strip().lstrip("0")
         if re.fullmatch(r"[0-9]+", digits) and len(digits) <= len(str(maximum)):
             number = int(digits)
             return number if 0 < number <= maximum else None

@@ -6,6 +6,7 @@ import json
 import sys
 from collections import Counter
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path
 from subprocess import SubprocessError
 
@@ -18,11 +19,12 @@ from src.pipeline.capture_filing_evidence import store_content
 
 FORMAT = "filing-source-graph/1"
 MAX_DOCUMENTS = 50
+MAX_GRAPH_BYTES = 256 * 1024 * 1024
 
 
 def read_graph_bytes(path):
     """Reject edited or oversized evidence files at every graph-consuming CLI."""
-    if path.stat().st_size > 256 * 1024 * 1024:
+    if path.stat().st_size > MAX_GRAPH_BYTES:
         raise ValueError("graph exceeds size limit")
     data = path.read_bytes()
     if path.name != f"{hashlib.sha256(data).hexdigest()}.json":
@@ -174,6 +176,18 @@ def lookup(graph, code):
             "appearances": appearances}
 
 
+def encode_graph(graph):
+    """Bound the serialized evidence while writing, using the same cap as every reader."""
+    encoder = json.JSONEncoder(ensure_ascii=False, sort_keys=True, allow_nan=False)
+    with BytesIO() as output:
+        for part in encoder.iterencode(graph):
+            data = part.encode("utf-8")
+            if output.tell() + len(data) > MAX_GRAPH_BYTES:
+                raise ValueError("graph exceeds size limit; capture fewer filing IDs per batch")
+            output.write(data)
+        return output.getvalue()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -195,7 +209,7 @@ def main():
     if args.registry_receipt:
         archive, receipt = read_registry_receipt(args.registry_receipt)
     graph = build_graph(args.manifest, archive, receipt)
-    encoded = json.dumps(graph, ensure_ascii=False, sort_keys=True, allow_nan=False).encode()
+    encoded = encode_graph(graph)
     path = store_content(args.output_dir, encoded, ".json")
     print(path)
     return int(graph["capture_complete"] is False or any(d["status"] != "processed" for d in graph["coverage"]))
