@@ -4890,7 +4890,7 @@ adj_ids AS (
     ) d
     CROSS JOIN LATERAL api.close_adj_status(d.isin, d.ticker) s
 ),
-adj_ok AS (
+adj_ok AS MATERIALIZED (
     SELECT a.ticker, a.isin, a.anchor
     FROM adj_ids a
     JOIN params p ON TRUE
