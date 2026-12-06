@@ -123,10 +123,10 @@ def build_graph(manifest, registry_path, registry_receipt=None):
                           "evidence": row})
     identities = {(n["issuer_cnpj"], n["certificate"]) for n in nodes.values()
                   if n["kind"] == "certificate"}
-    parties, rejected = load_party_evidence(registry_path, identities)
+    parties, rejected = load_party_evidence(
+        registry_path, identities, expected_archive=(registry.archive_sha256, registry.source_url),
+    )
     for row in parties:
-        if row["archive_sha256"] != registry.archive_sha256:
-            raise ValueError("archive changed between registry and corporate party scans")
         cert = f"certificate:{row['counterparty_cnpj']}:{row['instrument_code']}"
         corporate = f"cnpj:{row['cnpj']}"
         nodes[corporate] = {"kind": "corporate_party", "cnpj": row["cnpj"]}
@@ -155,6 +155,8 @@ def lookup(graph, code):
         doc = graph["nodes"][origins[edge["from"]]]
         appearances.append({"fnet_id": doc["fnet_id"], "delivered_at": doc["delivered_at"],
                             "source_url": doc["source_url"], "page": page["page"],
+                            "pdf_sha256": doc["sha256"], "observed_at": doc["observed_at"],
+                            "page_text_sha256": page["text_sha256"], "parser_version": doc["parser_version"],
                             "register_fund_filters": doc["register"].get("cnpj_filters", []),
                             "relation": edge["relation"], "evidence": edge["evidence"]})
     parties = [e for e in graph["edges"] if e["from"] in certificates]

@@ -24,7 +24,7 @@ _MAX_MEMBER_BYTES = 64 * 1024 * 1024
 
 
 def load_party_evidence(
-    zip_path: Path, identities: set[tuple[str, str]],
+    zip_path: Path, identities: set[tuple[str, str]], *, expected_archive: tuple[str, str] | None = None,
 ) -> tuple[list[dict], int]:
     """Read every reference/version for the exact issuer and certificate pairs.
 
@@ -54,6 +54,9 @@ def load_party_evidence(
             year = _MEMBER.fullmatch(member.filename).group(1)
             config = DatasetConfig.get_dataset_config("securit", "cri_cedente_devedor")
             url = config["url_pattern"].format(base_url="https://dados.cvm.gov.br/dados", year=year)
+
+            if expected_archive is not None and (archive_sha, url) != expected_archive:
+                raise ValueError("corporate party archive digest or reporting year differs from class archive")
 
             with archive.open(member) as stream, io.TextIOWrapper(
                 stream, encoding="latin-1", newline="",

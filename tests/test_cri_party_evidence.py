@@ -68,3 +68,13 @@ def test_unknown_columns_fail_before_export(tmp_path):
 
 def test_unrelated_corporates_do_not_count_as_rejections(tmp_path):
     assert load_party_evidence(archive(tmp_path, [SOURCE]), {(ISSUER, "another")}) == ([], 0)
+
+
+def test_class_and_party_members_must_share_reporting_year(tmp_path):
+    import hashlib
+
+    path = archive(tmp_path, [SOURCE])
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    wrong_year = "https://dados.cvm.gov.br/dados/SECURIT/DOC/INF_MENSAL_CRI/DADOS/inf_mensal_cri_2025.zip"
+    with pytest.raises(ValueError, match="reporting year"):
+        load_party_evidence(path, set(), expected_archive=(sha, wrong_year))

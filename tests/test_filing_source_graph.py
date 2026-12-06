@@ -28,18 +28,21 @@ def test_graph_only_connects_exact_rows_and_keeps_review_separate(tmp_path, monk
             "review_candidates": [{"quote": "waiver", "line_start": 1, "line_end": 1}]}
     monkeypatch.setattr(graph, "extract_filing_pages", lambda body: {"parser_version": "test", "pages": [page]})
     row = {"issuer_cnpj": "02773542000122", "certificate": "BRRBRACIR168"}
-    registry = SimpleNamespace(records_scanned=1, archive_sha256="digest",
+    registry = SimpleNamespace(records_scanned=1, archive_sha256="digest", source_url="archive",
                                lookup=lambda code: {"status": "matched", "evidence": [row]})
     monkeypatch.setattr(graph, "load_cri_registry", lambda path, codes: registry)
     role = {"counterparty_cnpj": row["issuer_cnpj"], "instrument_code": row["certificate"],
             "edge_type": "underlying_debtor", "cnpj": "39493510000183", "archive_sha256": "digest"}
-    def filed_parties(path, pairs):
+    def filed_parties(path, pairs, *, expected_archive):
+        assert expected_archive == ("digest", "archive")
         assert pairs == {(row["issuer_cnpj"], row["certificate"])}
         return [role], 0
     monkeypatch.setattr(graph, "load_party_evidence", filed_parties)
     first = graph.build_graph(source, Path("archive"))
     assert first == graph.build_graph(source, Path("archive"))
     result = graph.lookup(first, code)
+    assert result["appearances"][0]["pdf_sha256"] == hashlib.sha256(b"original test document").hexdigest()
+    assert result["appearances"][0]["observed_at"] == "2026-10-27T01:00:00+00:00"
     assert result["registry"] == [row]
     assert result["filed_corporate_roles"] == [{
         "from": "certificate:02773542000122:BRRBRACIR168", "to": "cnpj:39493510000183",
