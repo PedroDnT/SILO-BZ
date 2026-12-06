@@ -85,6 +85,15 @@ EXPECTED_TOOLS = {f"silo_{name}" for name in (
     "search", "prices", "statements", "funds", "fidc", "derivatives", "curves",
     "macro", "positioning", "events", "screens", "panel", "portfolio", "coverage",
 )}
+# The live server also exposes the Special Situations tools (#1322).
+# Check their annotations but keep the original 14 tools in the benchmark.
+ADDITIONAL_LIVE_TOOLS = {
+    "get_forced_sellers",
+    "get_mark_dispersion",
+    "get_carveout_and_assembly_radar",
+    "get_group_fiscal_legal_pulse",
+    "generate_special_sits_dossier",
+}
 # Owner's prompt, 2026-11-16 (#1061). The question goes in the user turn unchanged.
 INSTRUCTIONS = """You are a careful Brazilian public-markets research analyst.
 The tools supplied here are the live MCP v2 schemas. Start with the SILO catalog using silo_coverage with kind=catalog, then inspect the available public tools. Check coverage before treating a missing observation as zero or current. Choose datasets from discovery, inspect endpoint arguments, and make bounded read calls (that is, narrowly scoped queries by identifier/date/filter, not broad exhaustive pulls). State your identifiers, as-of dates, units, calculation, source limitations, and whether the result is descriptive. If coverage or a necessary source is unavailable, give a clearly limited answer. Never invent values or make causal claims from observational data alone. For a causal question, check whether the available sources identify the effect; if they do not, explain the limitation promptly instead of estimating correlation. Use no more than five substantive data calls. Synthesize a conclusion from bounded evidence, even when that conclusion is that the evidence is insufficient. Do not ask for credentials.
@@ -151,13 +160,16 @@ class BoundedMCP(MCPServerStreamableHttp):
 
     async def list_tools(self, run_context=None, agent=None):
         listed = await super().list_tools(run_context, agent)
-        tools = [tool for tool in listed if tool.name in EXPECTED_TOOLS]
-        if len(tools) != len(EXPECTED_TOOLS) or {tool.name for tool in tools} != EXPECTED_TOOLS:
+        names = {tool.name for tool in listed}
+        if not EXPECTED_TOOLS.issubset(names) or len(names) != len(listed):
             raise ValueError("Live MCP v2 must expose all 14 expected tools exactly once")
-        manifest = [tool.model_dump(by_alias=True, exclude_none=True) for tool in tools]
+        if names - EXPECTED_TOOLS - ADDITIONAL_LIVE_TOOLS:
+            raise ValueError("Live MCP v2 exposed an unrecognized tool")
+        manifest = [tool.model_dump(by_alias=True, exclude_none=True) for tool in listed]
         if any(tool.get("annotations", {}).get("readOnlyHint") is not True for tool in manifest):
-            raise ValueError("Every evaluation tool must be declared read-only")
-        self.manifest = manifest
+            raise ValueError("Every live MCP v2 tool must be declared read-only")
+        tools = [tool for tool in listed if tool.name in EXPECTED_TOOLS]
+        self.manifest = [tool for tool in manifest if tool["name"] in EXPECTED_TOOLS]
         if not any(event["name"] == "mcp_tools_list" for event in self.events):
             self.events.append({"name": "mcp_tools_list", "tool_count": len(tools)})
         return tools

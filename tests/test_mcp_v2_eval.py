@@ -123,7 +123,12 @@ async def test_list_tools_keeps_the_fixed_read_only_benchmark_manifest(monkeypat
         Tool(name=name, inputSchema={"type": "object"}, annotations=ToolAnnotations(readOnlyHint=True))
         for name in sorted(v2.EXPECTED_TOOLS)
     ]
-    tools = [Tool(name="get_mark_dispersion", inputSchema={"type": "object"}), *expected]
+    additional = Tool(
+        name="get_mark_dispersion",
+        inputSchema={"type": "object"},
+        annotations=ToolAnnotations(readOnlyHint=True),
+    )
+    tools = [additional, *expected]
 
     async def listing(self, *args):
         return tools
@@ -140,9 +145,18 @@ async def test_list_tools_keeps_the_fixed_read_only_benchmark_manifest(monkeypat
     with pytest.raises(ValueError, match="exactly once"):
         await server.list_tools()
     tools.pop()
-    missing.annotations = ToolAnnotations(readOnlyHint=False)
-    with pytest.raises(ValueError, match="declared read-only"):
-        await server.list_tools()
+    for annotations in (None, ToolAnnotations(readOnlyHint=False)):
+        additional.annotations = annotations
+        with pytest.raises(ValueError, match="declared read-only"):
+            await v2.preflight(server)
+    additional.annotations = ToolAnnotations(readOnlyHint=True)
+    tools.append(Tool(
+        name="unexpected_tool",
+        inputSchema={"type": "object"},
+        annotations=ToolAnnotations(readOnlyHint=True),
+    ))
+    with pytest.raises(ValueError, match="unrecognized tool"):
+        await v2.preflight(server)
 
 
 def test_v2_discovery_checks_require_successful_catalog_before_data():
