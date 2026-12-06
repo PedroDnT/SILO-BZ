@@ -216,3 +216,39 @@ def test_single_document_stratum_is_deterministic_and_frozen(tmp_path, monkeypat
     monkeypatch.setattr(bench.budget, "MeteredOpenAI", lambda *_: NoCalls())
     with pytest.raises(ValueError, match="stratum"):
         bench.run(args)
+
+
+def test_visual_cost_diagnostic_checks_output_witness_and_original_provider_citations(tmp_path):
+    route = {"total_pages": 2, "prose_ocr_pages": {}}
+    image_cite = {"page": 2, "quote": "CRI X", "grounding": "image_unverified", "context": "CRI X"}
+    pred = {"id": 15, "sha256": "a" * 64, "status": "partial", "decisions": [], "rejected": [],
+            "holdings": [{"fields": {"name": [image_cite]}}]}
+    witness = bench.visual_review_receipt(pred, route, [1, 2])
+    assert witness["review_fields"] == {"image_unverified": 1, "ocr_unverified": 0}
+    assert pred["status"] == "partial" and image_cite["grounding"] == "image_unverified"
+    assert bench.visual_review_receipt({**pred, "rejected": [{"location": "cell"}]}, route, [1, 2]) is None
+    assert bench.visual_review_receipt(pred, route, [1]) is None
+    assert bench.visual_review_receipt({**pred, "holdings": []}, route, [1, 2]) is None
+    assert bench.visual_review_receipt({**pred, "status": "failed"}, route, [1, 2]) is None
+    invalid = {**pred, "holdings": [{"fields": {"name": [{**image_cite, "grounding": "unrelated_failure"}]}}]}
+    assert bench.visual_review_receipt(invalid, route, [1, 2]) is None
+    invalid["holdings"][0]["fields"]["name"][0]["grounding"] = "ocr_unverified"
+    assert bench.visual_review_receipt(invalid, route, [1, 2]) is None
+
+    doc = {"sha256": pred["sha256"], "route": route}
+    raw = {"resolutions": [], "holdings": [{"fields": {"name": [{"page": 2, "quote": "CRI X"}]}}]}
+    provider = {"status": "completed", "output": [{"type": "message", "content": [{"type": "output_text", "text": json.dumps(raw)}]}]}
+    rec = {"id": 15, "visual_review_calibration": witness}
+    (tmp_path / "astra_vision.jsonl").write_text(json.dumps(pred) + "\n")
+    bench.verify_visual_review(tmp_path, rec, doc, json.dumps(provider))
+    with pytest.raises(TypeError, match="missing visual-review cost receipt"):
+        bench.verify_visual_review(tmp_path, {"id": 15}, doc, json.dumps(provider))
+    with pytest.raises(ValueError, match="incomplete"):
+        bench.verify_visual_review(tmp_path, rec, doc, json.dumps({**provider, "status": "incomplete"}))
+    raw["holdings"][0]["fields"]["name"][0]["quote"] = "different row"
+    provider["output"][0]["content"][0]["text"] = json.dumps(raw)
+    with pytest.raises(ValueError, match="citations differ"):
+        bench.verify_visual_review(tmp_path, rec, doc, json.dumps(provider))
+    (tmp_path / "astra_vision.jsonl").write_text(json.dumps(invalid) + "\n")
+    with pytest.raises(ValueError, match="does not qualify"):
+        bench.verify_visual_review(tmp_path, rec, doc, json.dumps(provider))

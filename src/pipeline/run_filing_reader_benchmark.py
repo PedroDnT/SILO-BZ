@@ -382,6 +382,68 @@ def write_json(path, data):
     Path(f.name).replace(path)
 
 
+def visual_review_receipt(pred, route, reported_pages):
+    """Cost eligibility only. Preserve the partial prediction and every citation."""
+    pages = list(range(1, route["total_pages"] + 1))
+    if pred.get("status") != "partial" or pred.get("rejected") != [] or reported_pages != pages:
+        return None
+    counts = {"image_unverified": 0, "ocr_unverified": 0}
+    for item in pred["holdings"] + pred["decisions"]:
+        fields = item.get("fields", {})
+        if not any(fields.values()):
+            return None
+        for spans in fields.values():
+            for cite in spans:
+                n, grounding = cite.get("page"), cite.get("grounding")
+                if type(n) is not int or n not in pages or not isinstance(cite.get("quote"), str) or not cite["quote"].strip():
+                    return None
+                if grounding == "exact_text":
+                    continue
+                if grounding not in counts:
+                    return None
+                if grounding == "ocr_unverified":
+                    ocr = route["prose_ocr_pages"]
+                    page_info = ocr.get(n, ocr.get(str(n), {}))
+                    if (
+                        not page_info or page_info["status"] != "text" or cite.get("page_text_origin") != "portuguese_ocr"
+                        or cite.get("ocr_snapshot_sha256") != route["prose_ocr_snapshot_sha256"]
+                        or cite.get("ocr_text_sha256") != page_info["text_sha256"]
+                        or cite.get("image_sha256") != page_info["image_sha256"] or cite.get("tsv_sha256") != page_info["tsv_sha256"]
+                    ):
+                        return None
+                counts[grounding] += 1
+    if not any(counts.values()):
+        return None
+    return {"cost_only": True, "reported_pages": pages, "review_fields": counts,
+            "prediction_sha256": hashed(json.dumps(pred, sort_keys=True, ensure_ascii=False))}
+
+
+def verify_visual_review(dev_dir, record, doc, provider_response):
+    witness = record.get("visual_review_calibration")
+    if not isinstance(witness, dict):
+        raise TypeError("missing visual-review cost receipt")
+    with (dev_dir / "astra_vision.jsonl").open() as f:
+        matches = [p for line in f if (p := json.loads(line))["id"] == record["id"]]
+    if len(matches) != 1 or matches[0]["sha256"] != doc["sha256"]:
+        raise ValueError("missing or ambiguous visual-review prediction")
+    pred = matches[0]
+    if visual_review_receipt(pred, doc["route"], witness.get("reported_pages")) != witness:
+        raise ValueError("prediction does not qualify for visual-review cost calibration")
+    raw = json.loads(readers._response_text(json.loads(provider_response)))
+    for key, saved in (("holdings", pred["holdings"]), ("resolutions", pred["decisions"])):
+        if not isinstance(raw.get(key), list) or len(raw[key]) != len(saved):
+            raise ValueError("visual-review proposal count differs from completed provider output")
+        for original, item in zip(raw[key], saved, strict=True):
+            if key == "resolutions" and (original["motion_id"], original["outcome"]) != (item["motion_id"], item["outcome"]):
+                raise ValueError("visual-review motion differs from completed provider output")
+            # Every provider citation must survive normalization with its original
+            # page and quote. Empty schema-required fields are absent in JSONL.
+            def literals(fields):
+                return {name: [(c["page"], c["quote"]) for c in citations] for name, citations in fields.items() if citations}
+            if literals(original["fields"]) != literals(item["fields"]):
+                raise ValueError("visual-review citations differ from completed provider output")
+
+
 def evidenced_calibration(dev_dir, dev_plan, ledger_dir, meter):
     """Require complete coverage of the frozen calibration and successful calls in this ledger."""
     receipt = json.loads((dev_dir / "receipts.json").read_bytes())
@@ -406,7 +468,9 @@ def evidenced_calibration(dev_dir, dev_plan, ledger_dir, meter):
             raise ValueError("unexpected or duplicate calibration row")
         seen.add(key)
         doc = docs[r["id"]]
-        if r["sha256"] != doc["sha256"] or r["type"] != doc["type"] or r["status"] != "complete":
+        diagnostic = (dev_plan.get("allow_visual_review_calibration") is True
+                      and r["arm"] == "astra_vision" and r["status"] == "partial")
+        if r["sha256"] != doc["sha256"] or r["type"] != doc["type"] or (r["status"] != "complete" and not diagnostic):
             raise ValueError(f"incomplete or mismatched calibration for {key}")
         if r["arm"] == "decisions" and doc["type"] != "assembly":
             continue
@@ -420,10 +484,14 @@ def evidenced_calibration(dev_dir, dev_plan, ledger_dir, meter):
         charges = []
         for digest in calls:
             paid = meter.db.execute(
-                "SELECT incurred FROM calls WHERE digest=? AND phase='calibration' AND state='ok'", (digest,)
+                "SELECT incurred, response, model, endpoint FROM calls WHERE digest=? AND phase='calibration' AND state='ok'", (digest,)
             ).fetchone()
             if paid is None or paid[0] is None:
                 raise ValueError(f"calibration request not present as successful in this ledger for {key}")
+            if diagnostic:
+                if paid[2] != readers.ASTRA or paid[3] != budget.RESPONSES or not paid[1]:
+                    raise ValueError("visual-review receipt does not identify a completed Astra Responses call")
+                verify_visual_review(dev_dir, r, doc, paid[1])
             charges.append(paid[0])
         if sum(charges) != r["metered_nanodollars"] or r["metered_usd"] != sum(charges) / budget.NANO:
             raise ValueError(f"calibration cost disagrees with the ledger for {key}")
@@ -476,6 +544,7 @@ def run(args):
         routed[row["id"]] = route(row, semantic, prose)
         plan.append({**row, "route": routed[row["id"]][3]})
     spec = {"phase": args.phase, "seed": SEED, "arms": arms, "system": summarize_system(), "documents": plan, "document_type": stratum,
+            "allow_visual_review_calibration": getattr(args, "allow_visual_review_calibration", False),
             "semantic_config": semantic_config, "semantic_routes_sha256": semantic_digest,
             "prose_ocr_config": prose_config, "prose_ocr_sha256": prose["sha256"] if prose else None,
             "corpus_sha256": hashlib.sha256(args.corpus.read_bytes()).hexdigest()}
@@ -490,7 +559,7 @@ def run(args):
         if args.phase == "holdout":
             dev = args.output / "calibration"
             dev_plan = json.loads((dev / "plan.json").read_text())
-            if any(dev_plan[k] != spec[k] for k in ("system", "arms", "document_type", "semantic_config", "prose_ocr_config")):
+            if any(dev_plan[k] != spec[k] for k in ("system", "arms", "document_type", "semantic_config", "prose_ocr_config", "allow_visual_review_calibration")):
                 raise ValueError("calibration used a different system, stratum or route configuration")
             dev_hashes = {r["sha256"] for r in dev_plan["documents"]}
             if any(r["sha256"] in dev_hashes for r in plan):
@@ -524,6 +593,7 @@ def run(args):
                 start = time.monotonic()
                 pred = {"id": row["id"], "sha256": row["sha256"], "holdings": [], "decisions": []}
                 accepted = False
+                visual_diagnostic = None
                 post = PricedPost(meter, cell_keys.get(f"{arm}/{row['id']}", []))
                 if scope:
                     pred.update(status="complete", task_status={"decisions": "out_of_scope", "holdings": "out_of_scope"})
@@ -542,6 +612,11 @@ def run(args):
                             pred["status"] = "partial"
                             pred["rejected"].append({"location": "pages", "reason": "reader did not cover frozen page route"})
                         accepted = pred["status"] == "complete" and len(post.keys) == expected_calls
+                        if (args.phase == "calibration" and spec["allow_visual_review_calibration"]
+                                and arm == "astra_vision" and len(post.keys) == expected_calls):
+                            visual_diagnostic = visual_review_receipt(pred, inputs[3], raw["pages"])
+                            if visual_diagnostic is not None:
+                                accepted = True
                         if arm == "decisions":
                             accepted = accepted and len(d) == expected_calls
                     except (ValueError, OSError, RuntimeError, KeyError, TypeError, ImportError, httpx.HTTPError, subprocess.SubprocessError) as exc:
@@ -554,6 +629,7 @@ def run(args):
                                  "metered_success": accepted and bool(post.keys), "metered_nanodollars": post.nominal_nano,
                                  "metered_usd": post.nominal_nano / budget.NANO, "incremental_budget_usd": amount,
                                  "provider_responses": len(post.keys), "request_keys": post.keys,
+                                 "visual_review_calibration": visual_diagnostic,
                                  "seconds": elapsed, "exposure": exposure(arm, inputs[3])})
                 results.append(pred)
                 with tempfile.NamedTemporaryFile(mode="w", dir=phase_dir, encoding="utf-8", delete=False) as f:
@@ -575,6 +651,8 @@ def main():
     parser.add_argument("--corpus", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--phase", choices=("calibration", "holdout"), required=True)
+    parser.add_argument("--allow-visual-review-calibration", action="store_true",
+                        help="Allow complete-call Astra vision proposals requiring only visual citation review for cost calibration")
     parser.add_argument("--document-type", choices=("assembly", "report"), help="Freeze a single document stratum across both phases")
     parser.add_argument("--per-type", type=int, default=2, help="Frozen holdout count per filing stratum")
     parser.add_argument("--arms", default=",".join(ARMS))
