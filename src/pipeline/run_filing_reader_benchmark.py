@@ -125,8 +125,52 @@ def image_pages(path, page_ids, directory):
     return images
 
 
-def route(row, semantic=None):
+def prose_pages(snapshot, doc, native_pages):
+    """Verify a source-pinned OCR layer; leave the native page map untouched."""
+    effective = dict(native_pages)
+    provenance = {}
+    if snapshot is None:
+        return effective, provenance
+    items = snapshot["documents"].get(doc["sha256"])
+    if not isinstance(items, dict):
+        raise TypeError("prose OCR snapshot missing selected PDF")
+    for label, item in items.items():
+        if not re.fullmatch(r"[1-9][0-9]*", label):
+            raise ValueError("invalid prose OCR physical page")
+        n = int(label)
+        if n not in native_pages or native_pages[n].strip():
+            raise ValueError("prose OCR can only supplement a blank native physical page")
+        if item.get("pdf_sha256") != doc["sha256"] or type(item.get("page")) is not int or item["page"] != n:
+            raise ValueError("prose OCR identity disagrees with source PDF or page")
+        text = item.get("text")
+        if not isinstance(text, str) or item.get("text_sha256") != hashed(text):
+            raise ValueError("prose OCR text digest mismatch")
+        if item.get("status") not in {"text", "no_words"} or (item["status"] == "text") != bool(text.strip()):
+            raise ValueError("invalid prose OCR page status")
+        info = {"status": item["status"], "pdf_sha256": item["pdf_sha256"], "page": n,
+                "native_text_sha256": hashed(native_pages[n]), "text_sha256": item["text_sha256"]}
+        for kind in ("image", "tsv"):
+            relative = item.get(f"{kind}_path")
+            if not isinstance(relative, str):
+                raise TypeError("missing OCR artifact path")
+            artifact = (snapshot["root"] / relative).resolve()
+            if Path(relative).is_absolute() or not artifact.is_relative_to(snapshot["root"]):
+                raise ValueError("prose OCR artifact path escapes snapshot directory")
+            with artifact.open("rb") as stream:
+                checksum = hashlib.file_digest(stream, "sha256").hexdigest()
+            if item.get(f"{kind}_sha256") != checksum:
+                raise ValueError("prose OCR artifact digest mismatch")
+            info[f"{kind}_sha256"] = checksum
+            info[f"{kind}_path"] = relative
+        provenance[n] = info
+        if item["status"] == "text":
+            effective[n] = text
+    return effective, provenance
+
+
+def route(row, semantic=None, prose=None):
     pages = native(row["path"])
+    effective, provenance = prose_pages(prose, row, pages)
     extra = []
     if row["type"] == "report" and semantic is not None:
         extra = semantic["documents"].get(row["sha256"])
@@ -135,14 +179,15 @@ def route(row, semantic=None):
         if len(set(extra)) != len(extra):
             raise ValueError("duplicate semantic page")
 
-    relevant, audit = report_route(pages, row["id"], extra) if row["type"] == "report" else (list(pages), [])
-    supplied = {n: pages[n] for n in sorted(relevant + audit)}
+    relevant, audit = report_route(effective, row["id"], extra) if row["type"] == "report" else (list(pages), [])
+    supplied = {n: effective[n] for n in sorted(relevant + audit)}
     anchors = motions(supplied)
     meta = {
         "total_pages": len(pages), "semantic_pages": sorted(extra), "section_pages": relevant, "skipped_audit_pages": audit,
         "provided_text_pages": sorted(supplied), "blank_pages": [n for n in pages if not pages[n].strip()],
         "text_bytes": sum(len(t.encode()) for t in supplied.values()), "motion_count": len(anchors),
         "page_hashes": {n: hashed(t) for n, t in pages.items()},
+        "prose_ocr_pages": provenance, "prose_ocr_snapshot_sha256": prose["sha256"] if prose else None,
     }
     return pages, supplied, anchors, meta
 
@@ -150,6 +195,27 @@ def route(row, semantic=None):
 def field(item, key):
     found = item["fields"].get(key, [])
     return found[0] if found else {}
+
+
+def mark_ocr_citations(result, meta):
+    reviewed = set()
+    for kind in ("holdings", "resolutions"):
+        for item in result[kind]:
+            for citations in item["fields"].values():
+                for cite in citations:
+                    n = cite["page"]
+                    evidence = meta["prose_ocr_pages"].get(n)
+                    if evidence and evidence["status"] == "text":
+                        cite.update(
+                            reader_grounding=cite.get("grounding"), grounding="ocr_unverified",
+                            page_text_origin="portuguese_ocr", ocr_snapshot_sha256=meta["prose_ocr_snapshot_sha256"],
+                            ocr_text_sha256=evidence["text_sha256"], image_sha256=evidence["image_sha256"],
+                            tsv_sha256=evidence["tsv_sha256"],
+                        )
+                        reviewed.add(n)
+    if reviewed:
+        result["status"] = "partial"
+    return sorted(reviewed)
 
 
 def predictions(result):
@@ -390,12 +456,25 @@ def run(args):
             raise ValueError("semantic routes require model_revision and documents")
         semantic_digest = hashlib.sha256(data).hexdigest()
         semantic_config = {k: v for k, v in semantic.items() if k != "documents"}
+    prose = None
+    prose_config = None
+    if prose_path := getattr(args, "prose_ocr", None):
+        data = prose_path.read_bytes()
+        prose = json.loads(data)
+        if prose.get("format") != "filing-prose-ocr/1" or prose.get("source_manifest_sha256") != hashlib.sha256(args.corpus.read_bytes()).hexdigest():
+            raise ValueError("prose OCR snapshot disagrees with the source manifest or format")
+        prose_config = prose.get("config")
+        if not isinstance(prose_config, dict) or not prose_config or not isinstance(prose.get("documents"), dict):
+            raise ValueError("prose OCR requires a config and documents")
+        prose["root"] = prose_path.resolve().parent
+        prose["sha256"] = hashlib.sha256(data).hexdigest()
     plan, routed = [], {}
     for row in docs:
-        routed[row["id"]] = route(row, semantic)
+        routed[row["id"]] = route(row, semantic, prose)
         plan.append({**row, "route": routed[row["id"]][3]})
     spec = {"phase": args.phase, "seed": SEED, "arms": arms, "system": summarize_system(), "documents": plan,
             "semantic_config": semantic_config, "semantic_routes_sha256": semantic_digest,
+            "prose_ocr_config": prose_config, "prose_ocr_sha256": prose["sha256"] if prose else None,
             "corpus_sha256": hashlib.sha256(args.corpus.read_bytes()).hexdigest()}
     ledger = (getattr(args, "ledger_dir", None) or args.corpus.resolve().parent / "meter").resolve()
     frozen_file(args.output, "ledger-location.json", {"directory": str(ledger)})
@@ -408,7 +487,7 @@ def run(args):
         if args.phase == "holdout":
             dev = args.output / "calibration"
             dev_plan = json.loads((dev / "plan.json").read_text())
-            if any(dev_plan[k] != spec[k] for k in ("system", "arms", "semantic_config")):
+            if any(dev_plan[k] != spec[k] for k in ("system", "arms", "semantic_config", "prose_ocr_config")):
                 raise ValueError("calibration used different code or arms")
             dev_hashes = {r["sha256"] for r in dev_plan["documents"]}
             if any(r["sha256"] in dev_hashes for r in plan):
@@ -450,6 +529,7 @@ def run(args):
                         if reason := unavailable.get(f"{arm}/{row['id']}"):
                             raise RuntimeError(reason)
                         raw = infer(arm, row, inputs, post)
+                        pred["ocr_citation_pages_requiring_review"] = mark_ocr_citations(raw, inputs[3])
                         h, d, rejected = predictions(raw)
                         pred.update(holdings=h, decisions=d, rejected=rejected)
                         pred["status"] = "complete" if raw["status"] == "ok" and not rejected else "partial"
@@ -495,6 +575,7 @@ def main():
     parser.add_argument("--per-type", type=int, default=2, help="Frozen holdout count per filing stratum")
     parser.add_argument("--arms", default=",".join(ARMS))
     parser.add_argument("--ledger-dir", type=Path, help="Both phases and retries share this ledger (default: meter beside corpus)")
+    parser.add_argument("--prose-ocr", type=Path, help="Source-hashed Portuguese OCR snapshot for blank native pages")
     parser.add_argument("--semantic-routes", type=Path, help="Frozen multilingual routing snapshot with physical pages")
     parser.add_argument("--offline", action="store_true", help="Freeze routes and selections without provider calls")
     args = parser.parse_args()

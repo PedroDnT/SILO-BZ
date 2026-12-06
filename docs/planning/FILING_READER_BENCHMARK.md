@@ -4,7 +4,7 @@ Use this experiment to choose a reader for Brazilian credit filings. It runs aga
 
 ## Corpus and reference
 
-The development set contains 27 manager reports delivered on 23 October 2026. Calibration uses one of these reports (1358111) and one earlier decision summary (1325935). The holdout consists of 12 reports and 12 assembly filings delivered on 23–27 November 2026. Freeze the selection before opening the documents. The register selector excludes development report labels, four known fund families and the development certificate issuer. Fund labels give partial protection against overlap. Verifying separation by legal manager requires authoritative manager identities. Keep amendment and adverse-vote examples discovered through targeted search in a separate challenge set.
+The development set contains 27 manager reports delivered on 23 October 2026. Calibration uses one of these reports (1358111) and one earlier decision summary (1325935). The holdout consists of 12 reports and 12 assembly filings delivered on 23–27 November 2026. Freeze the selection before opening the documents. The register selector excludes development report labels, four known fund families and the OPEA register prefix. At least one register alias hid a real issuer overlap. November filing 1393286 is registered as RBCAPITALRES. Its first page prints the same issuer CNPJ as calibration filing 1325935, 02.773.542/0001-22. Fund labels give partial protection against overlap. Verifying separation by legal manager requires authoritative manager identities. Keep amendment and adverse-vote examples discovered through targeted search in a separate challenge set.
 
 Two independent agent reviewers label the original physical pages. An adjudicator resolves differences against the PDF and records unresolved tasks as partial. Freeze the reference before scoring a reader. Label direct positions, look-through holdings, narrative mentions and proposed versus adopted decisions separately. A printed allocation percentage needs a proven denominator before it can enter the NAV field. An unfamiliar instrument without a code still counts as a holding when the source identifies its role. An agent-reviewed reference supports an engineering comparison. Desk publication requires separate validation.
 
@@ -27,10 +27,13 @@ For semantic routing, install `onnxruntime==1.23.2 tokenizers==0.22.1 numpy==2.2
 for phase in calibration holdout; do
   python -m src.pipeline.filing_semantic_routes --corpus "$RUN/$phase.json" \
     --weights "$WEIGHTS" --cache "$RUN/embedding-cache" --output "$RUN/routes-$phase.json" || exit 1
+  python -m src.pipeline.filing_prose_ocr --manifest "$RUN/$phase.json" --output "$RUN/prose-$phase.json" || exit 1
   python -m src.pipeline.run_filing_reader_benchmark --phase "$phase" --corpus "$RUN/$phase.json" \
-    --semantic-routes "$RUN/routes-$phase.json" --ledger-dir "$RUN/meter" --output "$RUN/models" --per-type 12 --offline || exit 1
+    --semantic-routes "$RUN/routes-$phase.json" --prose-ocr "$RUN/prose-$phase.json" --ledger-dir "$RUN/meter" --output "$RUN/models" --per-type 12 --offline || exit 1
 done
 ```
+
+The prose OCR supplement uses Portuguese Tesseract on physical pages with no native text. It records the rendered page, word boxes, confidence and original TSV. Provide `--traineddata` to supply a local copy of the pinned Portuguese model. OCR-backed citations require visual verification. Omit `--prose-ocr` and choose a separate output directory to run the native-only comparison.
 
 The model arms are Astra structured extraction from routed text, Astra with whole-document images, Luna with LangExtract, and Luna Decisions on independently located motions. Decisions answers a fixed-choice question for a supplied motion. Its evaluation depends on whether the inexpensive motion detector found the motion and whether the supplied passage supports the vote. LangExtract aligns literal spans to the document. A citation still needs to establish the asserted role and outcome.
 

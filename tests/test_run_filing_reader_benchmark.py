@@ -153,3 +153,39 @@ def test_preflight_refusal_preserves_attempt_and_retries_in_one_shared_ledger(tm
         args.ledger_dir = tmp_path / "different-ledger"
         with pytest.raises(ValueError, match="Existing freeze differs"):
             bench.run(args)
+
+
+def test_ocr_only_supplements_blank_pages_and_never_promotes_citations(tmp_path, monkeypatch):
+    doc = {"id": 10, "type": "assembly", "sha256": bench.hashed("PDF"), "path": "document.pdf"}
+    monkeypatch.setattr(bench, "native", lambda path: {1: "Native original.", 2: "\n", 3: ""})
+    for name in ("image", "tsv"):
+        (tmp_path / name).write_text(name)
+    text = "DELIBERAÇÕES\n(i) Prorrogar prazo"
+    item = {"status": "text", "text": text, "text_sha256": bench.hashed(text), "pdf_sha256": doc["sha256"], "page": 2}
+    for name in ("image", "tsv"):
+        item.update({f"{name}_path": name, f"{name}_sha256": bench.hashed(name)})
+    snapshot = {"documents": {doc["sha256"]: {"2": item}}, "root": tmp_path, "sha256": bench.hashed("snapshot")}
+    native, supplied, anchors, info = bench.route(doc, prose=snapshot)
+    assert native == {1: "Native original.", 2: "\n", 3: ""}
+    assert supplied == {1: "Native original.", 2: text, 3: ""}
+    assert info["blank_pages"] == [2, 3] and info["page_hashes"][2] == bench.hashed("\n")
+    assert len(anchors) == 1 and info["prose_ocr_pages"][2]["image_sha256"] == bench.hashed("image")
+
+    cite = {"page": 2, "quote": "Prorrogar prazo", "grounding": "exact_text"}
+    native_cite = {"page": 1, "quote": "Native", "grounding": "exact_text"}
+    raw = {"status": "ok", "holdings": [], "resolutions": [{"fields": {"motion": [cite], "decision": [native_cite]}}]}
+    assert bench.mark_ocr_citations(raw, info) == [2]
+    assert raw["status"] == "partial" and cite["grounding"] == "ocr_unverified"
+    assert cite["ocr_snapshot_sha256"] == snapshot["sha256"] and cite["reader_grounding"] == "exact_text"
+    assert native_cite["grounding"] == "exact_text" and "ocr_snapshot_sha256" not in native_cite
+
+    snapshot["documents"][doc["sha256"]] = {"1": {**item, "page": 1}}
+    with pytest.raises(ValueError, match="only supplement a blank native"):
+        bench.route(doc, prose=snapshot)
+    snapshot["documents"][doc["sha256"]] = {"2": {**item, "text": "altered"}}
+    with pytest.raises(ValueError, match="text digest"):
+        bench.route(doc, prose=snapshot)
+    snapshot["documents"][doc["sha256"]] = {"2": item}
+    (tmp_path / "tsv").write_text("altered")
+    with pytest.raises(ValueError, match="artifact digest"):
+        bench.route(doc, prose=snapshot)
