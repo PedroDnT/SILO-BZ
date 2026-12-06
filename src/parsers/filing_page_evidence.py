@@ -55,10 +55,13 @@ def extractor_version() -> str:
     return f"{PARSER_VERSION}/poppler-{match[1].decode('ascii')}"
 
 
-def _native_text(pdf: bytes) -> str:
+def _native_text(pdf: bytes, *, first_page: int = 1, last_page: int | None = None) -> str:
     # Stop on excess output while the child runs. An input-size limit alone does
     # not bound decompressed text. Capture diagnostics separately from source text.
-    cmd = ["pdftotext", "-layout", "-enc", "UTF-8", "-l", str(MAX_PAGES + 1), "-", "-"]
+    last_page = MAX_PAGES + 1 if last_page is None else last_page
+    if first_page < 1 or not first_page <= last_page <= first_page + MAX_PAGES:
+        raise ValueError("invalid physical page window")
+    cmd = ["pdftotext", "-layout", "-enc", "UTF-8", "-f", str(first_page), "-l", str(last_page), "-", "-"]
     with tempfile.TemporaryFile() as source:
         source.write(pdf)
         source.seek(0)
