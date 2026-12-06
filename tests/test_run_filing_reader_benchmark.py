@@ -189,3 +189,30 @@ def test_ocr_only_supplements_blank_pages_and_never_promotes_citations(tmp_path,
     (tmp_path / "tsv").write_text("altered")
     with pytest.raises(ValueError, match="artifact digest"):
         bench.route(doc, prose=snapshot)
+
+
+def test_single_document_stratum_is_deterministic_and_frozen(tmp_path, monkeypatch):
+    rows = {"id": 0, "sha256": "", "path": "", "type": "report"}
+    docs = {i: {**rows, "id": i, "type": "assembly" if i < 4 else "report"} for i in range(1, 7)}
+    monkeypatch.setattr(bench, "check_corpus", lambda path: docs)
+    mixed = bench.selected(None, 2)
+    assert bench.selected(None, 2, "assembly") == [r for r in mixed if r["type"] == "assembly"]
+    assert len(bench.selected(None, 0, "report")) == 3
+
+    source = tmp_path / "source.json"
+    source.write_text("[]")
+    monkeypatch.setattr(bench, "native", lambda _: {1: "example"})
+    args = Namespace(output=tmp_path / "run", phase="calibration", corpus=source, arms="astra_text",
+                     per_type=2, offline=True, semantic_routes=None, document_type="assembly")
+    bench.run(args)
+    plan = json.loads((args.output / "calibration/plan.json").read_bytes())
+    assert plan["document_type"] == "assembly"
+    assert {r["type"] for r in plan["documents"]} == {"assembly"}
+    args.phase, args.document_type, args.offline = "holdout", "report", False
+    class NoCalls:
+        def close(self):
+            pass
+
+    monkeypatch.setattr(bench.budget, "MeteredOpenAI", lambda *_: NoCalls())
+    with pytest.raises(ValueError, match="stratum"):
+        bench.run(args)

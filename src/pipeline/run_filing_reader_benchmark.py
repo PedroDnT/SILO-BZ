@@ -44,15 +44,17 @@ def rank(group):
     return hashed(f"{SEED}|{group}")
 
 
-def selected(manifest, per_type):
+def selected(manifest, per_type, document_type=None):
     corpus = check_corpus(manifest)
     rows = list(corpus.values())
     if any(set(r) - SOURCE_FIELDS or r["type"] not in {"report", "assembly"} for r in rows):
         raise ValueError("expected a source-only corpus with report/assembly type")
     selected_rows = []
-    for kind in ("assembly", "report"):
+    if document_type not in {None, "assembly", "report"}:
+        raise ValueError("unsupported document stratum")
+    for kind in ((document_type,) if document_type else ("assembly", "report")):
         group = sorted((r for r in rows if r["type"] == kind), key=lambda r: rank(str(r["id"])))
-        if len(group) < per_type:
+        if len(group) < per_type or (document_type and not group):
             raise ValueError(f"insufficient {kind} documents for matched subset")
         selected_rows.extend(group[:per_type] if per_type else group)
     return selected_rows
@@ -442,7 +444,8 @@ def save_preflight(phase_dir, report):
 def run(args):
     phase_dir = args.output / args.phase
     phase_dir.mkdir(parents=True, exist_ok=True)
-    docs = selected(args.corpus, 0 if args.phase == "calibration" else args.per_type)
+    stratum = getattr(args, "document_type", None)
+    docs = selected(args.corpus, 0 if args.phase == "calibration" else args.per_type, stratum)
     arms = args.arms.split(",")
     if len(set(arms)) != len(arms) or any(a not in ARMS for a in arms):
         raise ValueError(f"arms must be distinct values from {ARMS}")
@@ -472,7 +475,7 @@ def run(args):
     for row in docs:
         routed[row["id"]] = route(row, semantic, prose)
         plan.append({**row, "route": routed[row["id"]][3]})
-    spec = {"phase": args.phase, "seed": SEED, "arms": arms, "system": summarize_system(), "documents": plan,
+    spec = {"phase": args.phase, "seed": SEED, "arms": arms, "system": summarize_system(), "documents": plan, "document_type": stratum,
             "semantic_config": semantic_config, "semantic_routes_sha256": semantic_digest,
             "prose_ocr_config": prose_config, "prose_ocr_sha256": prose["sha256"] if prose else None,
             "corpus_sha256": hashlib.sha256(args.corpus.read_bytes()).hexdigest()}
@@ -487,8 +490,8 @@ def run(args):
         if args.phase == "holdout":
             dev = args.output / "calibration"
             dev_plan = json.loads((dev / "plan.json").read_text())
-            if any(dev_plan[k] != spec[k] for k in ("system", "arms", "semantic_config", "prose_ocr_config")):
-                raise ValueError("calibration used different code or arms")
+            if any(dev_plan[k] != spec[k] for k in ("system", "arms", "document_type", "semantic_config", "prose_ocr_config")):
+                raise ValueError("calibration used a different system, stratum or route configuration")
             dev_hashes = {r["sha256"] for r in dev_plan["documents"]}
             if any(r["sha256"] in dev_hashes for r in plan):
                 raise ValueError("development and holdout bodies overlap")
@@ -572,6 +575,7 @@ def main():
     parser.add_argument("--corpus", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--phase", choices=("calibration", "holdout"), required=True)
+    parser.add_argument("--document-type", choices=("assembly", "report"), help="Freeze a single document stratum across both phases")
     parser.add_argument("--per-type", type=int, default=2, help="Frozen holdout count per filing stratum")
     parser.add_argument("--arms", default=",".join(ARMS))
     parser.add_argument("--ledger-dir", type=Path, help="Both phases and retries share this ledger (default: meter beside corpus)")
