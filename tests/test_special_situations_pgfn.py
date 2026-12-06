@@ -72,6 +72,22 @@ def test_invalid_or_conflicting_scoped_records_withhold_root(tmp_path):
     assert stats["conflicting_scoped"] == stats["incomplete_roots"] == stats["invalid_scoped"] == 1
 
 
+@pytest.mark.parametrize("identity", ["14.739.378/0001-1", "1473937800011"])
+def test_truncated_identity_withholds_its_watched_root(tmp_path, identity):
+    path = archive(tmp_path, f"{identity};Pessoa jurídica;Principal;FGONE;Em cobrança;21/07/2026;10\n")
+    rows, stats = parse(path)
+    assert [row["cnpj_root"] for row in rows] == [OTHER_ROOT]
+    assert stats["incomplete_roots"] == stats["invalid_scoped"] == 1
+
+
+def test_unidentifiable_corporate_principal_withholds_scope(tmp_path):
+    path = archive(tmp_path, "14.739.;Pessoa jurídica;Principal;FGONE;Em cobrança;21/07/2026;10\n")
+    rows, stats = parse(path)
+    assert rows == []
+    assert stats["invalid_scoped"] == 1
+    assert stats["incomplete_roots"] == 2
+
+
 def test_current_listing_resolves_exact_sida_filename():
     html = '<a href="Dados_abertos_Sistema_SIDA.zip">data</a>'
     assert archive_url(2026, 3, "sida", html).endswith("/Dados_abertos_Sistema_SIDA.zip")

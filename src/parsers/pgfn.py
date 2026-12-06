@@ -14,6 +14,7 @@ from zipfile import ZipFile
 from src.parsers.validation import validate_cnpj
 
 ROOT = re.compile(r"[0-9]{8}\Z")
+CNPJ_ROOT_PREFIX = re.compile(r"[0-9]{8}|[0-9]{2}\.[0-9]{3}\.[0-9]{3}")
 CNPJ = re.compile(r"(?:[0-9]{14}|[0-9]{2}\.[0-9]{3}\.[0-9]{3}/[0-9]{4}-[0-9]{2})\Z")
 AMOUNT = re.compile(r"(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)\Z")
 MEMBER = re.compile(r"arquivo_lai_([A-Za-z]+)_(1|2|3|4|5|6|NA|-1)_([0-9]{6})\.csv\Z", re.IGNORECASE)
@@ -90,19 +91,22 @@ def parse_archive(
                     counts["source_rows"] += 1
                     if len(row) != len(header):
                         raise ValueError(f"PGFN {name}: invalid CSV field count at line {rows.line_num}")
-                    identity = row[column["CPF_CNPJ"]]
-                    if len(identity) == 18:
-                        root = identity[:2] + identity[3:6] + identity[7:10]
-                    elif len(identity) == 14:
-                        root = identity[:8]
-                    else:
-                        continue
-                    if root not in roots or row[column["TIPO_PESSOA"]] != "Pessoa jurídica":
+                    if row[column["TIPO_PESSOA"]] != "Pessoa jurídica":
                         continue
                     if row[column["TIPO_DEVEDOR"]].casefold() != "principal":
                         continue
                     status = row[column["TIPO_SITUACAO_INSCRICAO"]]
                     if status in REGULAR:
+                        continue
+                    identity = row[column["CPF_CNPJ"]]
+                    prefix = CNPJ_ROOT_PREFIX.match(identity)
+                    if prefix is None:
+                        # An unidentified principal could belong to any watched root.
+                        counts["invalid_scoped"] += 1
+                        incomplete.update(roots)
+                        continue
+                    root = prefix[0].replace(".", "")
+                    if root not in roots:
                         continue
                     raw_amount = row[column["VALOR_CONSOLIDADO"]]
                     number = row[column["NUMERO_INSCRICAO"]].strip()
