@@ -196,6 +196,10 @@ def _page_evidence(text: str, page: int) -> dict:
     }
 
 
+def has_pdf_envelope(pdf: bytes) -> bool:
+    return pdf[:1024].lstrip().startswith(b"%PDF-") and pdf.rstrip().endswith(b"%%EOF")
+
+
 def extract_filing_pages(pdf: bytes) -> dict:
     """Extract evidence with 1-based page, line and character column coordinates.
 
@@ -204,7 +208,7 @@ def extract_filing_pages(pdf: bytes) -> dict:
     """
     if len(pdf) > MAX_PDF_BYTES:
         raise ValueError("filing exceeds the PDF byte limit")
-    if not pdf[:1024].lstrip().startswith(b"%PDF-") or b"%%EOF" not in pdf[-4096:]:
+    if not has_pdf_envelope(pdf):
         raise ValueError("expected a complete filing PDF")
     version = extractor_version()
     pages = _native_text(pdf).split("\f")

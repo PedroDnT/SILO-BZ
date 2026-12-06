@@ -50,7 +50,7 @@ async def test_discover_and_archive_only_registered_bodies(tmp_path, monkeypatch
     monkeypatch.setattr(sources, "fetch_catalog", catalog)
     raw = {"id": 123, "dataEntrega": "22/09/2026 15:49", "versao": 1, "tipoDocumento": "AGE"}
     search = AsyncMock(return_value=[raw])
-    download = AsyncMock(return_value=(b"%PDF-test", "application/pdf", None))
+    download = AsyncMock(return_value=(b"%PDF-test\n%%EOF", "application/pdf", None))
     monkeypatch.setattr(mock, "search", search)
     monkeypatch.setattr(mock, "download", download)
     path, ok = await sources.discover(graph, CODE, tmp_path, mock, [123])
@@ -78,6 +78,8 @@ async def test_discover_and_archive_only_registered_bodies(tmp_path, monkeypatch
     search.return_value = []
     path, ok = await sources.discover(graph, CODE, tmp_path, mock)
     assert ok and json.loads(path.read_bytes())["status"] == "known_empty"
+    path, ok = await sources.discover(graph, CODE, tmp_path, mock, [123])
+    assert not ok and json.loads(path.read_bytes())["status"] == "capture_ids_outside_register"
     catalog.return_value = {"results": [], "more": False}
     path, ok = await sources.discover(graph, CODE, tmp_path, mock)
     assert not ok and json.loads(path.read_bytes())["status"] == "catalog_not_found"

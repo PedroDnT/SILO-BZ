@@ -17,11 +17,11 @@ def test_capture_rejects_bad_batches(s):
 
 @pytest.mark.asyncio
 async def test_capture_archives_duplicates_and_reports_all_failures(tmp_path, monkeypatch):
-    pdf = b"%PDF-1.4\nfixture"
-    monkeypatch.setattr(cap, "MAX_BODY_BYTES", 16)
+    pdf = b"%PDF-1.4\nfixture\n%%EOF"
+    monkeypatch.setattr(cap, "MAX_BODY_BYTES", 48)
     responses = {
         "1": (200, pdf), "2": (200, pdf), "3": (200, b"not pdf"),
-        "4": (404, b"missing"), "5": (200, b"x" * 17),
+        "4": (404, b"missing"), "5": (200, b"x" * 49),
     }
     seen = []
 
@@ -51,7 +51,7 @@ async def test_capture_archives_duplicates_and_reports_all_failures(tmp_path, mo
     assert "pdf_path" not in docs[2]
     assert "exceeds" in docs[4]["error"]
 
-    responses["1"] = (200, b"%PDF-amendment")
+    responses["1"] = (200, b"%PDF-amendment\n%%EOF")
     second, complete = await cap.capture([1], tmp_path, rows, fetcher)
     assert complete
     assert second != manifest
@@ -93,7 +93,7 @@ async def test_public_day_enumerates_before_taking_a_page(tmp_path, monkeypatch)
     raw = [{**row, "id": 4}, {**row, "id": 2}, {**row, "id": 3, "tipoDocumento": "Ata"}]
     search = AsyncMock(return_value=raw)
     monkeypatch.setattr(fetcher, "search", search)
-    monkeypatch.setattr(fetcher, "download", AsyncMock(return_value=(b"%PDF-1.4", None, None)))
+    monkeypatch.setattr(fetcher, "download", AsyncMock(return_value=(b"%PDF-1.4\n%%EOF", None, None)))
     path, ok = await cap.capture_day(day, "Relatório Gerencial", None, 0, 1, tmp_path, fetcher)
     search.assert_awaited_once_with(day=day)
     result = json.loads(path.read_text())
@@ -149,3 +149,20 @@ def test_read_register_preserves_delivery_and_exact_filter_memberships(monkeypat
         "fetched_at": "2026-11-02T06:00:00+00:00", "cnpj_filters": ["41076710000182"],
         "tipo_documento": "Relatório Gerencial",
     }}
+
+
+
+@pytest.mark.asyncio
+async def test_duplicate_normalized_ids_and_truncated_pdf_are_incomplete(tmp_path, monkeypatch):
+    from datetime import date
+    from unittest.mock import AsyncMock
+
+    fetcher = FnetFetcher(max_retries=1, min_interval=0)
+    raw = {"dataEntrega": "23/10/2026 12:34", "versao": 1, "tipoDocumento": "Relatório Gerencial"}
+    monkeypatch.setattr(fetcher, "search", AsyncMock(return_value=[{**raw, "id": x} for x in [2, "2", 3]]))
+    monkeypatch.setattr(fetcher, "download", AsyncMock(return_value=(b"%PDF-1.4 truncated", None, None)))
+    path, complete = await cap.capture_day(date(2026, 10, 23), raw["tipoDocumento"], None, 0, 5, tmp_path, fetcher)
+    receipt = json.loads(path.read_bytes())
+    assert not complete and receipt["discovery"]["rejected_register_rows"] == 2
+    assert [r["id"] for r in receipt["discovery"]["duplicate_register_rows"]] == [2, "2"]
+    assert [(d["fnet_id"], d["status"]) for d in receipt["documents"]] == [(3, "incomplete_pdf")]

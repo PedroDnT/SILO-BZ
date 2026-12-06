@@ -10,6 +10,7 @@ import os
 import re
 import sys
 import tempfile
+from collections import Counter
 from datetime import UTC, date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -23,6 +24,7 @@ from src.fetchers.fnet_fetcher import (
     FnetFetchError,
     parse_documents,
 )
+from src.parsers.filing_page_evidence import has_pdf_envelope
 from src.store.pg_client import get_pg_client
 
 MAX_DOCS = 50
@@ -137,8 +139,10 @@ async def capture(
                 try:
                     data, mime, filename = await fetcher.download(bounded, doc_id)
                     doc.update(content_type=mime, filename=filename, byte_length=len(data))
-                    if not data.startswith(b"%PDF-"):
+                    if not data[:1024].lstrip().startswith(b"%PDF-"):
                         doc["status"] = "unsupported_format"
+                    elif not has_pdf_envelope(data):
+                        doc["status"] = "incomplete_pdf"
                     else:
                         path = store_content(output / "bodies", data, ".pdf")
                         doc.update(status="captured", sha256=path.stem, pdf_path=str(path.relative_to(output)))
@@ -170,8 +174,15 @@ async def capture_day(
         return write_manifest(output, [], discovery)
     observed = datetime.now(UTC).isoformat()
     rows, dropped = parse_documents(raw)
+    frequencies = Counter(row["fnet_id"] for row in rows)
+    duplicates = [row["raw"] for row in rows if frequencies[row["fnet_id"]] > 1]
+    if duplicates:
+        discovery["duplicate_register_rows"] = duplicates
     register = {}
     for row in rows:
+        if frequencies[row["fnet_id"]] > 1:
+            dropped += 1
+            continue
         if row["delivered_at"].date() != day:
             dropped += 1
             continue
