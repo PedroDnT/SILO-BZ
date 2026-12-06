@@ -20,6 +20,16 @@ FORMAT = "filing-source-graph/1"
 MAX_DOCUMENTS = 50
 
 
+def read_graph_bytes(path):
+    """Reject edited or oversized evidence files at every graph-consuming CLI."""
+    if path.stat().st_size > 256 * 1024 * 1024:
+        raise ValueError("graph exceeds size limit")
+    data = path.read_bytes()
+    if path.name != f"{hashlib.sha256(data).hexdigest()}.json":
+        raise ValueError("graph filename does not match its SHA-256")
+    return data
+
+
 def read_filing(entry, directory):
     """Verify the captured bytes and register locator before making assertions about either."""
     fnet_id = entry["fnet_id"]
@@ -178,7 +188,7 @@ def main():
     query.add_argument("--code", required=True)
     args = parser.parse_args()
     if args.command == "lookup":
-        result = lookup(json.loads(args.graph.read_text()), args.code)
+        result = lookup(json.loads(read_graph_bytes(args.graph)), args.code)
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return 0 if result["identifier"] else 1
     archive, receipt = (args.registry, None)

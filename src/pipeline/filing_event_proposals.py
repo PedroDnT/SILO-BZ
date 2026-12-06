@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 from src.pipeline.capture_filing_evidence import store_content
+from src.pipeline.filing_source_graph import read_graph_bytes
 
 OUTCOMES = {
     "acceleration_waived",
@@ -141,7 +142,7 @@ def main():
         parser.error("proposal batch exceeds 2 MiB")
     try:
         queue = validate_proposals(
-            args.graph.read_bytes(), json.loads(args.proposals.read_bytes())
+            read_graph_bytes(args.graph), json.loads(args.proposals.read_bytes())
         )
     except ValueError as exc:
         parser.error(str(exc))

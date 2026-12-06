@@ -128,3 +128,24 @@ async def test_explicit_id_before_cursor_is_an_error(tmp_path):
 
     with pytest.raises(ValueError, match="above the cursor"):
         await cap.capture_day(date(2026, 10, 23), "Relatório Gerencial", [1, 3], 2, 5, tmp_path, None)
+
+
+def test_read_register_preserves_delivery_and_exact_filter_memberships(monkeypatch):
+    from datetime import UTC, datetime
+    from unittest.mock import MagicMock
+
+    db = MagicMock()
+    cursor = db.cursor.return_value.__enter__.return_value
+    row = {"id": 1358111, "cnpjFundo": None}
+    cursor.fetchall.return_value = [(1358111, datetime(2026, 10, 23, 18), 1, "AC", row,
+                                    datetime(2026, 11, 2, 6, tzinfo=UTC), "Relatório Gerencial",
+                                    ["41076710000182"])]
+    monkeypatch.setattr(cap, "get_pg_client", lambda: db)
+    result = cap.read_register([1358111])
+    cursor.execute.assert_called_once_with(cap._REGISTER_SQL, ([1358111],))
+    db.closeall.assert_called_once()
+    assert result == {1358111: {
+        "delivered_at": "2026-10-23T18:00:00-03:00", "versao": 1, "status": "AC", "raw": row,
+        "fetched_at": "2026-11-02T06:00:00+00:00", "cnpj_filters": ["41076710000182"],
+        "tipo_documento": "Relatório Gerencial",
+    }}

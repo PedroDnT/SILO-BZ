@@ -72,3 +72,11 @@ def test_rejects_metadata_modified_after_capture(tmp_path):
     manifest.write_text(json.dumps(capture))
     with pytest.raises(ValueError, match="content address mismatch"):
         graph.build_graph(manifest, Path("unused"))
+
+
+def test_lookup_cli_rejects_tampered_graph(tmp_path, monkeypatch):
+    original = graph.store_content(tmp_path, b'{"format":"filing-source-graph/1"}', ".json")
+    original.write_bytes(b'{"nodes":{},"edges":[]}')
+    monkeypatch.setattr("sys.argv", ["graph", "lookup", "--graph", str(original), "--code", "25L3104624"])
+    with pytest.raises(ValueError, match="SHA-256"):
+        graph.main()

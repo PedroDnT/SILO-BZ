@@ -2,7 +2,6 @@
 
 import argparse
 import asyncio
-import hashlib
 import json
 import re
 from datetime import UTC, datetime
@@ -25,17 +24,14 @@ from src.pipeline.capture_filing_evidence import (
     parse_ids,
     store_content,
 )
+from src.pipeline.filing_source_graph import read_graph_bytes
 
 
 def graph_certificate(path: Path, code: str) -> tuple[str, dict]:
     if not re.fullmatch(r"[0-9]{2}[A-L][0-9]{7}", code):
         raise ValueError("expected an exact CETIP code")
-    if path.stat().st_size > 256 * 1024 * 1024:
-        raise ValueError("graph exceeds size limit")
-    data = path.read_bytes()
-    digest = hashlib.sha256(data).hexdigest()
-    if path.name != f"{digest}.json":
-        raise ValueError("graph filename does not match its SHA-256")
+    data = read_graph_bytes(path)
+    digest = path.stem
     graph = json.loads(data)
     key = f"cetip:{code}"
     if graph.get("format") != "filing-source-graph/1" or graph["nodes"].get(key, {}).get("registry_status") != "matched":
