@@ -40,7 +40,7 @@ BEGIN
 
         IF jsonb_array_length(fiscal_rows) > 0 THEN
             fiscal_state := 'observations_available';
-        ELSIF EXISTS (SELECT 1 FROM public.pgfn_group_arrears a WHERE a.cnpj_root = root) THEN
+        ELSIF EXISTS (SELECT 1 FROM public.pgfn_group_arrears a WHERE a.cnpj_root = root AND a.is_complete) THEN
             fiscal_state := 'no_trigger_in_retained_scope';
         ELSE
             fiscal_state := 'root_absent_from_retained_scope';

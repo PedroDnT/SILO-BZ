@@ -92,13 +92,17 @@ def test_unidentifiable_corporate_principal_withholds_scope(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_archive_edition_is_saved_when_all_roots_are_withheld(tmp_path, monkeypatch):
-    path = archive(tmp_path, "14.739.;Pessoa jurídica;Principal;FGONE;Em cobrança;21/07/2026;10\n")
+@pytest.mark.parametrize(("identity", "withheld", "complete"), [
+    ("14.739.", [ROOT, OTHER_ROOT], []),
+    ("14.739.378/0001-1", [ROOT], [OTHER_ROOT]),
+])
+async def test_archive_rescan_only_withholds_incomplete_scoped_roots(tmp_path, monkeypatch, identity, withheld, complete):
+    path = archive(tmp_path, f"{identity};Pessoa jurídica;Principal;FGONE;Em cobrança;21/07/2026;10\n")
     url = "https://example.invalid/reissue.zip"
     digest = "b" * 64
     client, cursor = Mock(), Mock()
     write_log = Mock()
-    write_scoped = Mock(return_value=0)
+    write_scoped = Mock(side_effect=lambda _cur, _table, rows, _key: len(rows))
 
     @contextmanager
     def download(*_args):
@@ -114,14 +118,18 @@ async def test_archive_edition_is_saved_when_all_roots_are_withheld(tmp_path, mo
     monkeypatch.setattr(ingest_pgfn, "execute_upsert", write_scoped)
     monkeypatch.setattr(ingest_log, "upsert_rows", write_log)
 
-    with pytest.raises(ingest_log.PartialIngestError, match="2 scoped roots withheld"):
+    with pytest.raises(ingest_log.PartialIngestError, match=f"{len(withheld)} scoped roots withheld"):
         await ingest_pgfn.ingest(client, 2026, 3, "fgts", {ROOT, OTHER_ROOT})
 
     write_scoped.assert_any_call(cursor, "pgfn_archive_editions", [{
         "system": "fgts", "release_year": 2026, "release_quarter": 3, "archive_sha256": digest,
         "source_url": url, "source_rows": 1,
     }], "system,release_year,release_quarter,archive_sha256")
-    assert write_log.call_args.args[2][0]["rows_upserted"] == 0
+    assert cursor.execute.call_args.args[1] == ("fgts", 2026, 3, digest, withheld)
+    observations = write_scoped.call_args.args[2]
+    assert [observation["cnpj_root"] for observation in observations] == complete
+    assert all(observation["is_complete"] for observation in observations)
+    assert write_log.call_args.args[2][0]["rows_upserted"] == len(complete)
 
 
 def test_current_listing_resolves_exact_sida_filename():

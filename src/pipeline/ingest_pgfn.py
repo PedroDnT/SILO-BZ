@@ -37,7 +37,9 @@ def collect(year: int, quarter: int, system: str, roots: set[str]) -> tuple[list
     return records, summary
 
 
-def _store_release(client, year: int, quarter: int, system: str, records: list[dict], summary: dict) -> int:
+def _store_release(
+    client, year: int, quarter: int, system: str, roots: set[str], records: list[dict], summary: dict,
+) -> int:
     edition = {
         "system": system, "release_year": year, "release_quarter": quarter,
         "archive_sha256": summary["archive_sha256"], "source_url": summary["source_url"],
@@ -46,13 +48,26 @@ def _store_release(client, year: int, quarter: int, system: str, records: list[d
     # A fully scanned edition supersedes older bytes even if no root is publishable.
     with transaction(client) as cur:
         execute_upsert(cur, EDITION_TABLE, [edition], EDITION_CONFLICT)
-        return execute_upsert(cur, TABLE, records, CONFLICT)
+        withheld = sorted(roots - {record["cnpj_root"] for record in records})
+        if withheld:
+            # Preserve evidence from older parsers while withdrawing its completeness claim.
+            cur.execute(
+                """
+                UPDATE public.pgfn_group_arrears
+                SET is_complete = FALSE
+                WHERE system = %s AND release_year = %s AND release_quarter = %s AND archive_sha256 = %s
+                  AND cnpj_root = ANY(%s) AND is_complete
+                """,
+                (system, year, quarter, edition["archive_sha256"], withheld),
+            )
+        return execute_upsert(cur, TABLE, [record | {"is_complete": True} for record in records], CONFLICT)
 
 
 async def ingest(client, year: int, quarter: int, system: str, roots: set[str]) -> int:
     async def work() -> int:
-        records, summary = await asyncio.to_thread(collect, year, quarter, system, roots)
-        written = await asyncio.to_thread(_store_release, client, year, quarter, system, records, summary)
+        scoped_roots = watchlist_roots(sorted(roots))
+        records, summary = await asyncio.to_thread(collect, year, quarter, system, scoped_roots)
+        written = await asyncio.to_thread(_store_release, client, year, quarter, system, scoped_roots, records, summary)
         if summary["incomplete_roots"]:
             raise PartialIngestError(
                 f"PGFN {system}: {summary['incomplete_roots']} scoped roots withheld "

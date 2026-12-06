@@ -53,7 +53,7 @@ BEGIN
         JOIN public.pgfn_group_arrears a
           ON (a.system, a.release_year, a.release_quarter, a.archive_sha256) =
              (r.system, r.release_year, r.release_quarter, r.archive_sha256)
-        WHERE p_cnpj_root IS NULL OR a.cnpj_root = p_cnpj_root
+        WHERE a.is_complete AND (p_cnpj_root IS NULL OR a.cnpj_root = p_cnpj_root)
     ), latest_fgts AS (
         SELECT max(s.quarter_no) AS quarter_no FROM release_scope s WHERE s.system = 'fgts'
     ), fgts AS (

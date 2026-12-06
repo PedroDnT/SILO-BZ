@@ -4158,6 +4158,7 @@ CREATE TABLE IF NOT EXISTS public.pgfn_group_arrears (
     source_rows BIGINT NOT NULL CHECK (source_rows > 0),
     raw JSONB NOT NULL CHECK (jsonb_typeof(raw) = 'object'),
     captured_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    is_complete BOOLEAN NOT NULL DEFAULT TRUE,
     CONSTRAINT ck_pgfn_group_arrears_release CHECK (
         extract(year FROM reference_month) = release_year AND extract(quarter FROM reference_month) = release_quarter
     ),

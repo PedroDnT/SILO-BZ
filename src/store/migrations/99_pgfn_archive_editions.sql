@@ -1,6 +1,8 @@
 -- Separate archive edition provenance from per-root fiscal observations.
 BEGIN;
 
+ALTER TABLE public.pgfn_group_arrears ADD COLUMN IF NOT EXISTS is_complete BOOLEAN NOT NULL DEFAULT TRUE;
+
 CREATE TABLE IF NOT EXISTS public.pgfn_archive_editions (
     system TEXT NOT NULL CHECK (system IN ('fgts', 'sida', 'divida')),
     release_year INTEGER NOT NULL CHECK (release_year >= 2020),

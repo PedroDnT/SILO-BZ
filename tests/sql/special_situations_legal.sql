@@ -70,6 +70,10 @@ INSERT INTO public.pgfn_group_arrears
 VALUES ('14739378', 'fgts', 2026, 2, '2026-06-01', repeat('a', 64), 'https://example.invalid/fiscal.zip',
         0, 0, 1, '{"inscriptions":[]}', '2026-07-01T00:00:00Z'),
        ('14739378', 'fgts', 2026, 3, '2026-09-01', repeat('b', 64), 'https://example.invalid/fiscal.zip',
+        10, 1, 1, '{"inscriptions":[]}', '2026-10-01T00:00:00Z'),
+       ('17960852', 'fgts', 2026, 2, '2026-06-01', repeat('a', 64), 'https://example.invalid/fiscal.zip',
+        0, 0, 1, '{"inscriptions":[]}', '2026-07-01T00:00:00Z'),
+       ('17960852', 'fgts', 2026, 3, '2026-09-01', repeat('b', 64), 'https://example.invalid/fiscal.zip',
         10, 1, 1, '{"inscriptions":[]}', '2026-10-01T00:00:00Z');
 
 DO $fiscal_before_reissue$
@@ -83,14 +87,34 @@ BEGIN
 END;
 $fiscal_before_reissue$;
 
--- The later archive was scanned, but its only watched root was incomplete.
+-- Rescanning the same bytes can invalidate a legacy zero for just one root.
+UPDATE public.pgfn_group_arrears
+SET is_complete = FALSE
+WHERE (system, release_year, release_quarter, archive_sha256, cnpj_root) =
+    ('fgts', 2026, 2, repeat('a', 64), '14739378');
+
+DO $fiscal_after_same_edition_rescan$
+BEGIN
+    IF EXISTS (SELECT 1 FROM api.signal_pgfn_velocity('14739378'))
+       OR NOT EXISTS (SELECT 1 FROM api.signal_pgfn_velocity('17960852'))
+       OR NOT EXISTS (
+           SELECT 1 FROM public.pgfn_group_arrears
+           WHERE cnpj_root = '14739378' AND archive_sha256 = repeat('a', 64)
+             AND amount_brl = 0 AND NOT is_complete
+       ) THEN
+        RAISE EXCEPTION 'A same-edition rescan must withhold only the incomplete observation and preserve its evidence';
+    END IF;
+END;
+$fiscal_after_same_edition_rescan$;
+
+-- The later archive was scanned, but neither watched root was complete.
 INSERT INTO public.pgfn_archive_editions
     (system, release_year, release_quarter, archive_sha256, source_url, source_rows, captured_at)
 VALUES ('fgts', 2026, 3, repeat('c', 64), 'https://example.invalid/fiscal.zip', 1, '2026-10-02T00:00:00Z');
 
 DO $fiscal_after_reissue$
 BEGIN
-    IF EXISTS (SELECT 1 FROM api.signal_pgfn_velocity('14739378')) THEN
+    IF EXISTS (SELECT 1 FROM api.signal_pgfn_velocity('17960852')) THEN
         RAISE EXCEPTION 'An edition without complete roots must supersede earlier retained root rows';
     END IF;
 END;
