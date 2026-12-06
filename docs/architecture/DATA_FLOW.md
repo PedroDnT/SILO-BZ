@@ -65,7 +65,8 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
 
 ## Serving
 
-`credit_market_history`: date vintages audited before the code filter.
+`credit_market_history`: audit vintages, then filter.
+`api.panel`: check ticker/ISIN once.
 
 | Path | Reads | Fresh as of |
 | --- | --- | --- |
