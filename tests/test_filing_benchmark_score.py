@@ -67,3 +67,26 @@ def test_only_matching_document_population_and_bodies_can_be_scored(tmp_path):
     path.write_text(line * 2)
     with pytest.raises(ValueError, match="duplicate"):
         read_records(path)
+
+
+def test_same_clause_with_rephrased_subject_uses_unique_native_source_and_exact_disposition():
+    from src.pipeline.filing_benchmark_score import clause_matches
+
+    first = "a recomposição do fundo de reserva em vinte dias"
+    second = "a averbação do contrato no registro de imóveis competente"
+    common = "os titulares decidiram pela aprovação de todas as matérias"
+    gold = [
+        {"subject": "reposição", "outcome": "approved", "quote": f"{first} {common}", "page": 1, "identifier": "A"},
+        {"subject": "averbação", "outcome": "approved", "quote": f"{second} {common}", "page": 1},
+    ]
+    predictions = [
+        {"subject": "reserva", "outcome": "approved", "quote": first, "page": 1, "instrument_code": "A"},
+        {"subject": "genérico", "outcome": "approved", "quote": common, "page": 1},
+        {"subject": "registro", "outcome": "rejected", "quote": second, "page": 1},
+        {"subject": "repetição", "outcome": "approved", "quote": first, "page": 1, "instrument_code": "A"},
+    ]
+    result = clause_matches(gold, predictions, [f"{first} {common} {second} {common}"])
+    assert result["reference_with_unique_native_clause"] == 2
+    assert result["matched_unique_clause_and_outcome"] == 1
+    assert result["matched_unique_clause_outcome_and_series"] == 1
+    assert result["predicted"] == 4

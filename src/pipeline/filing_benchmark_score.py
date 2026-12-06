@@ -14,7 +14,7 @@ import random
 import re
 import subprocess
 import unicodedata
-from collections import Counter
+from collections import Counter, defaultdict
 from decimal import Decimal
 from pathlib import Path
 
@@ -176,6 +176,59 @@ def grounded(claim, pages):
     return "found_in_native_page" if passage in pages[page - 1] else "not_found_in_native_page"
 
 
+def _clause_windows(quote, page, pages):
+    """Contiguous 8-word fragments that occur on the exact physical source page."""
+    if pages is None or not 1 <= page <= len(pages):
+        return set()
+    words = text_key(quote).split()
+    fragments = {" ".join(words[i:i + 8]) for i in range(len(words) - 7)}
+    return {(page, fragment) for fragment in fragments if fragment in pages[page - 1]}
+
+
+def clause_matches(expected, returned, pages):
+    """One-to-one diagnostic for same subject passage + disposition, without paraphrase grading.
+
+    Only unique reference windows in the issue or motion citation qualify. A
+    prediction touching multiple issues remains ambiguous. Outcome-only approval
+    clauses repeated across motions cannot identify a subject.
+    """
+    owners = defaultdict(set)
+    for idx, ref in enumerate(expected):
+        for window in _clause_windows(ref["quote"], page_number(ref), pages):
+            owners[window].add(idx)
+    unique = {window: next(iter(ids)) for window, ids in owners.items() if len(ids) == 1}
+    matched = set()
+    series_matched = set()
+    ambiguous = 0
+    for claim in returned:
+        fields = claim.get("fields", {})
+        citations = [span for kind in ("motion", "subject") for span in fields.get(kind, [])]
+        if not citations:
+            citations = [claim]
+        candidates = {
+            unique[window] for cited in citations
+            for window in _clause_windows(cited["quote"], page_number(cited), pages) if window in unique
+        }
+        if len(candidates) != 1:
+            ambiguous += len(candidates) > 1
+            continue
+        idx, = candidates
+        if claim["outcome"] != expected[idx]["outcome"]:
+            continue
+        matched.add(idx)
+        exact = series(expected[idx])
+        if exact and series(claim) == exact:
+            series_matched.add(idx)
+    return {
+        "reference": len(expected), "predicted": len(returned),
+        "reference_with_unique_native_clause": len(set(unique.values())),
+        "matched_unique_clause_and_outcome": len(matched),
+        "reference_with_explicit_series": sum(bool(series(r)) for r in expected),
+        "matched_unique_clause_outcome_and_series": len(series_matched),
+        "ambiguous_predictions": ambiguous,
+    }
+
+
 def _task_status(record, task):
     status = record.get("task_status", {}).get(task, record.get(f"{task}_status", record["status"]))
     if status not in STATUS | {"out_of_scope"}:
@@ -199,6 +252,7 @@ def score_task(task, reference, predictions, corpus, pages, split, document_type
     citations = Counter()
     outcome_citations = Counter()
     polarity = Counter()
+    clause_counts = Counter()
     for fid, ref in sorted(reference.items()):
         if split and (ref.get("split") or corpus.get(fid, {}).get("split")) != split:
             continue
@@ -253,6 +307,8 @@ def score_task(task, reference, predictions, corpus, pages, split, document_type
             x, _, z = count_overlap(subset, returned, key)
             strata.setdefault("cri_labeled_recall", Counter()).update({"tp": x, "fn": z})
         else:
+            doc["unique_native_clause"] = clause_matches(expected, returned, pages.get(fid))
+            clause_counts.update(doc["unique_native_clause"])
             for mode, items in [("reference", expected), ("prediction", returned)]:
                 for claim in items:
                     polarity[(mode, claim["outcome"])] += 1
@@ -283,6 +339,7 @@ def score_task(task, reference, predictions, corpus, pages, split, document_type
         filing_cluster_bootstrap=cluster_intervals(docs),
     )
     if task == "decisions":
+        output["unique_native_clause"] = dict(clause_counts)
         output["polarity_counts"] = {
             label: {mode: polarity[(mode, label)] for mode in ("reference", "prediction")}
             for label in sorted(OUTCOMES)
