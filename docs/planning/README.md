@@ -2,7 +2,7 @@
 
 ## Live
 
-[Filing source graph](FILING_SOURCE_GRAPH.md) covers public acquisition, replay and the evaluation gates for credit-document extraction.
+[Filing source graph](FILING_SOURCE_GRAPH.md) covers public acquisition, replay and the evaluation gates for credit-document extraction. The [filing reader benchmark](FILING_READER_BENCHMARK.md) documents the blind comparison, evidence requirements and replay commands.
 
 API docs: [reference comparison and operation map](API_DOCS_REFERENCE_MAP.md) tracks #1150 and #1152: 74 operation routes, concise playgrounds and Python DataFrames.
 
