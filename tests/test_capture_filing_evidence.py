@@ -49,6 +49,8 @@ async def test_capture_archives_duplicates_and_reports_all_failures(tmp_path, mo
     assert docs[0]["observed_at"] != docs[0]["delivered_at"]
     assert docs[1]["fnet_id"] == 2
     assert "pdf_path" not in docs[2]
+    assert (tmp_path / docs[2]["body_path"]).read_bytes() == b"not pdf"
+    assert docs[2]["sha256"] == hashlib.sha256(b"not pdf").hexdigest()
     assert "exceeds" in docs[4]["error"]
 
     responses["1"] = (200, b"%PDF-amendment\n%%EOF")

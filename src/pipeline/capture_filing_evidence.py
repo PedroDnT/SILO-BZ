@@ -146,6 +146,9 @@ async def capture(
                     else:
                         path = store_content(output / "bodies", data, ".pdf")
                         doc.update(status="captured", sha256=path.stem, pdf_path=str(path.relative_to(output)))
+                    if doc["status"] != "captured":
+                        unsupported = store_content(output / "rejected-bodies", data, ".bin")
+                        doc.update(sha256=unsupported.stem, body_path=str(unsupported.relative_to(output)))
                 except (FnetFetchError, httpx.HTTPError) as exc:
                     doc.update(status="download_error", error=str(exc))
                 except OSError as exc:

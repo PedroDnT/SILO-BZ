@@ -10,10 +10,16 @@ import pytest
 from src.pipeline import capture_cri_registry as cap
 
 
-def zipped(year=2026):
+def zipped(year=2026, include_parties=True):
     buf = io.BytesIO()
     with ZipFile(buf, "w") as archive:
-        archive.writestr(f"inf_mensal_cri_classe_{year}.csv", "source bytes")
+        archive.writestr(f"inf_mensal_cri_classe_{year}.csv",
+                         "CNPJ_Emissora;Codigo_Identificacao_Certificado;Data_Referencia;Versao;Classe;"
+                         "Numero_Serie;Codigo_CETIP;Codigo_ISIN\n;;;;;;;\n")
+        if include_parties:
+            archive.writestr(f"inf_mensal_cri_cedente_devedor_{year}.csv",
+                             "CNPJ_Emissora;Codigo_Identificacao_Certificado;Data_Referencia;"
+                             "Versao;Tipo;CNPJ;Percentual\n;;;;;;\n")
     return buf.getvalue()
 
 
@@ -92,3 +98,9 @@ def test_damaged_existing_archive_is_not_reused(tmp_path):
             cap.capture(2026, tmp_path, client)
     with pytest.raises(ValueError, match="length"):
         cap.read_registry_receipt(receipt)
+
+
+def test_registry_receipt_requires_readable_party_member(tmp_path):
+    with transport(zipped(include_parties=False)) as client, pytest.raises(ValueError, match="party member"):
+        cap.capture(2026, tmp_path, client)
+    assert not list(tmp_path.rglob("*.json"))

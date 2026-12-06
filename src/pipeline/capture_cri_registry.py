@@ -10,11 +10,12 @@ import re
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
-from zipfile import ZipFile
 
 import httpx
 
 from src.fetchers.cvm_config import DatasetConfig
+from src.parsers.cri_party_evidence import load_party_evidence
+from src.parsers.cri_registry_evidence import load_cri_registry
 from src.pipeline.capture_filing_evidence import store_content
 
 MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
@@ -52,9 +53,10 @@ def capture(year: int, output: Path, client: httpx.Client) -> Path:
                 temp.write(chunk)
                 digest.update(chunk)
         temp.flush()
-        with ZipFile(temp.name) as archive:
-            if archive.namelist().count(member) != 1:
-                raise ValueError(f"expected one registry member {member}")
+        registry = load_cri_registry(Path(temp.name), set())
+        if registry.source_member != member or registry.source_url != url:
+            raise ValueError(f"expected registry member {member}")
+        load_party_evidence(Path(temp.name), set(), expected_archive=(digest.hexdigest(), url))
         os.fsync(temp.fileno())
         key = digest.hexdigest()
         path = archives / f"{key}.zip"
