@@ -377,6 +377,43 @@ Deno.test("Special Situations dossier reports a gated section and deduplicates w
   assertEquals(dossier.sections[1].status, "unavailable");
 });
 
+Deno.test("Special Situations dossier retains successful sections when other gateway reads fail", async () => {
+  const observed = { data: [{ instrument_id: "TEST42" }], meta: { source: "/v2/screens/forced-sellers" } };
+  const deps = {
+    env,
+    headers: null,
+    gateway: (req: Request) => {
+      const url = new URL(req.url);
+      switch (url.pathname.split("/").at(-1)) {
+        case "forced-sellers":
+          return Promise.resolve(Response.json(observed));
+        case "mark-dispersion":
+          return Promise.reject(new TypeError("Gateway connection closed"));
+        case "carveout-radar":
+          return Promise.resolve(url.searchParams.get("focus") === "cri"
+            ? new Response("<h1>Bad Gateway</h1>", { status: 502 })
+            : Response.json({ meta: {} }));
+        case "legal-fiscal-pulse":
+          return Promise.resolve(Response.json({ data: [] }));
+        default:
+          throw new Error(`Unexpected gateway path ${url.pathname}`);
+      }
+    },
+  };
+  const response = await callSpecialSitsDossier({ profile: "REAL_ESTATE_CRI", watchlist: ["39591218000101"] }, deps);
+  assertEquals(response.isError, undefined);
+  const { sections } = JSON.parse(response.content[0].text);
+  assertEquals(sections.map(({ status }: { status: string }) => status), [
+    "observed", "unavailable", "unavailable", "unavailable", "no_hits",
+  ]);
+  assertEquals(sections[0].rows, observed.data);
+  assertEquals(sections[0].meta, observed.meta);
+  for (const section of sections.slice(1, 4)) {
+    assertEquals(section.rows, []);
+    assertEquals(section.error.code, "gateway_error");
+  }
+});
+
 Deno.test("MCP: tools/call returns the envelope; an error is isError; the Bearer reaches the gateway", async () => {
   const stub = stubFetch(200, "[]");
   const handler = makeHandler({ env, freshness: FRESH, fetchImpl: stub.impl });

@@ -124,26 +124,35 @@ export const DOSSIER_SCHEMA = {
 };
 
 async function section(signal: string, alias: Alias, args: Args, deps: Deps): Promise<DossierSection> {
-  const { envelope, status } = await read(alias, args, deps);
-  if (status >= 400) return { signal, status: "unavailable", rows: [], error: envelope.error };
-  if (!Array.isArray(envelope.data)) throw new Error(`The ${alias} gateway response has no data array`);
-  let availability: DossierSection["status"] = envelope.data.length ? "observed" : "no_hits";
-  if (alias === "get_group_fiscal_legal_pulse" && envelope.data.length === 1) {
-    const pulse = envelope.data[0] as {
-      legal_events: unknown[];
-      fiscal_signals: unknown[];
-      fiscal_status: string;
-    };
-    if (!pulse.legal_events.length && !pulse.fiscal_signals.length) {
-      availability = pulse.fiscal_status === "no_trigger_in_retained_scope" ? "no_hits" : "unavailable";
+  try {
+    const { envelope, status } = await read(alias, args, deps);
+    if (status >= 400) return { signal, status: "unavailable", rows: [], error: envelope.error };
+    if (!Array.isArray(envelope.data)) throw new Error(`The ${alias} gateway response has no data array`);
+    let availability: DossierSection["status"] = envelope.data.length ? "observed" : "no_hits";
+    if (alias === "get_group_fiscal_legal_pulse" && envelope.data.length === 1) {
+      const pulse = envelope.data[0] as {
+        legal_events: unknown[];
+        fiscal_signals: unknown[];
+        fiscal_status: string;
+      };
+      if (!pulse.legal_events.length && !pulse.fiscal_signals.length) {
+        availability = pulse.fiscal_status === "no_trigger_in_retained_scope" ? "no_hits" : "unavailable";
+      }
     }
+    return {
+      signal,
+      status: availability,
+      rows: envelope.data,
+      meta: envelope.meta,
+    };
+  } catch {
+    return {
+      signal,
+      status: "unavailable",
+      rows: [],
+      error: { code: "gateway_error", message: "The gateway request failed or returned an invalid response." },
+    };
   }
-  return {
-    signal,
-    status: availability,
-    rows: envelope.data,
-    meta: envelope.meta,
-  };
 }
 
 export async function callSpecialSitsDossier(args: Args, deps: Deps): Promise<ToolResult> {
