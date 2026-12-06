@@ -11,7 +11,9 @@ import tempfile
 import time
 from functools import lru_cache
 
-PARSER_VERSION = "filing-page-v1"
+from src.parsers.rio_bravo_holdings import position_evidence
+
+PARSER_VERSION = "filing-page-v2"
 MAX_PDF_BYTES = 32 * 1024 * 1024
 MAX_TEXT_BYTES = 4 * 1024 * 1024
 MAX_PAGES = 200
@@ -137,6 +139,7 @@ def _review_passages(lines: list[str]) -> list[dict]:
 def _page_evidence(text: str, page: int) -> dict:
     lines = text.split("\n")
     header = _holdings_header(lines)
+    jppa_positions = position_evidence(lines)
     mentions = []
     for index, line in enumerate(lines):
         if len(line) > 4096:
@@ -179,6 +182,8 @@ def _page_evidence(text: str, page: int) -> dict:
                         period_line=2,
                         period_quote=lines[1],
                     )
+            if index in jppa_positions and len(codes) == 1:
+                row.update(jppa_positions[index])
             mentions.append(row)
             if len(mentions) > MAX_CODE_MENTIONS_PER_PAGE:
                 raise ValueError(f"filing page {page} exceeds the code mention limit")
