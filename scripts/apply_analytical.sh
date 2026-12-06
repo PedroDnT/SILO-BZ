@@ -111,4 +111,11 @@ if [ ${#failed[@]} -gt 0 ]; then
   echo "(If these are 'smoke check ... no rows' errors, ingest data first, then re-run.)" >&2
   exit 1
 fi
+# All reader definitions must be in place before active rows can gain history.
+if ! out=$("$PSQL" "$POSTGRES_URL" -v ON_ERROR_STOP=1 -q \
+    -f src/store/analytical/enable_sgs_versioning.sql 2>&1); then
+  echo "SGS versioning activation FAILED" >&2
+  sed 's/^/         /' <<<"$out" | tail -6 >&2
+  exit 1
+fi
 echo "Analytical layer applied successfully."

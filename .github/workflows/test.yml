@@ -161,7 +161,7 @@ jobs:
           # openapi.json, both Evidence source folders, the apply-schema action
           # and this file. When in doubt a path belongs here. If this job
           # fails, sql-compile runs anyway.
-          pattern='^(src/|scripts/|tests/sql/|tests/test_b3_credit\.py$|tests/test_guard_noop_ddl\.py$|tests/conftest\.py$|pytest\.ini$|openapi\.json$|dashboard/sources/|webapp/sources/|requirements[^/]*\.txt$|\.github/actions/|\.github/workflows/test\.yml$)'
+          pattern='^(src/|scripts/|tests/sql/|tests/test_b3_credit\.py$|tests/test_bacen_sgs_soft_version\.py$|tests/test_guard_noop_ddl\.py$|tests/conftest\.py$|pytest\.ini$|openapi\.json$|dashboard/sources/|webapp/sources/|requirements[^/]*\.txt$|\.github/actions/|\.github/workflows/test\.yml$)'
           # A renamed file counts by its old path too: a migration moved out
           # of src/ still changes what the replay applies.
           files=""
@@ -1030,6 +1030,14 @@ jobs:
             echo "::error::expected 2 passed, none skipped"; exit 1; }
           if grep -q ' skipped' /tmp/credit-db-tests.log; then
             echo "::error::a DB test skipped"; exit 1; fi
+
+      - name: Verify SGS versioning against legacy and concurrent writes
+        run: |
+          set -euo pipefail
+          psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE silo_sgs_test;"
+          export SILO_TEST_SGS_DATABASE_URL="${POSTGRES_URL%/*}/silo_sgs_test"
+          python -m pytest -v -rs -p no:cacheprovider \
+            tests/test_bacen_sgs_soft_version.py::test_real_sgs_upgrade_concurrency_and_audit
 
   # The Edge Functions' own offline Deno tests (#1054). Before this job no
   # workflow ran supabase/functions/silo-mcp/silo_mcp_test.ts. Every function

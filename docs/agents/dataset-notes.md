@@ -149,6 +149,19 @@ summed flows over `n_reports` priced reports. `cvm_fi_diario` keeps daily rows f
 `cvm_ingest_log` row per month. Checked against `fundlib.month_end` on 2005-12, 2012-06 and 2018-06:
 same funds, quotas and dates.
 
+**SGS revisions** (migration 96, #1304): `bacen_sgs` keeps one active observation per
+series and date (`ativo`) and retains superseded values. Current-value readers filter on
+`ativo`. `fetched_at` preserves the original timestamp of existing rows. An unchanged
+refresh with observations records a successful check with zero rows written, so it still
+advances the outage catch-up window.
+
+The first schema apply retains the old unique key, so SGS can load new observations
+and confirm unchanged values. A load containing a revision fails and rolls back
+until the analytical apply removes the key. Rerun a failed historical backfill
+after activation. Daily runs fetch from the last successful load. Let jobs using
+older SQL finish before rollout, and keep the active-only reader definitions when
+rolling back after the first revision.
+
 **NEFIN factors** (#1286 step 2): the market ingest reads NEFIN-USP's monthly value-weighted factor
 file into `mkt_series` (source `nefin`, series `NEFIN_VW_M_MKT`, `_SMB`, `_HML`, `_WML`, `_IML`,
 `_RF`, unit `fraction`, `observation_date` = first day of the month). Internal only (owner,
@@ -378,12 +391,17 @@ table, read from the escritura PDFs filed on IPE (`cia_event`, category
   guessed), `no_clause` (no rate clause found; no model call) or `not_pdf`. A
   failed or cut download is not recorded, so the next run retries it.
   `--force` replaces a reading only with a new `read`. A filing's writes are one
-  transaction under an advisory lock, so it holds exactly one reading. Downloads
-  are https on the RAD host only. `--protocolo` takes the link's `numProtocolo`.
+  transaction under an advisory lock, so it holds one reading per prompt version.
+  Downloads are https on the RAD host only. `--protocolo` takes the link's
+  `numProtocolo`. Explicitly empty `--protocolo` or `--cnpj` filters fail before
+  any filing is selected or downloaded.
 - The model sees only windows around "atualização monetária", "juros
   remuneratórios" and "remuneração" that hold a `%` or an index name (at most
-  24,000 characters per filing); the FRE gates then run on the whole text.
-  Offsets index that whole text; `text_sha256` pins it.
+  24,000 characters per filing). The FRE gates use the whole text for span context
+  and associate an unnamed rate with index evidence from the same window. Offsets
+  index the whole text, and `text_sha256` pins it.
 - `emissao` is the number printed before "emissão" in `assunto`, else null
   (also null for "3ª e 4ª Emissões"). No link to a series is made.
-- `prompt_version` is the FRE version plus `-escritura.N`; a window change bumps N.
+- `prompt_version` is the FRE version plus `-escritura.N`. The suffix advances when
+  window selection or escritura-specific gates change a reading. A new version
+  can read a filing again and preserves earlier versions.

@@ -17,9 +17,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from src.fetchers.bacen_fetcher import BacenClient, BacenFetchError, BacenHostUnresolved
 from src.pipeline.ingest_log import Outcome, PartialIngestError, audited, describe
-from src.store.pg_client import get_pg_client, upsert_rows
+from src.store.pg_client import get_pg_client, upsert_rows, upsert_sgs_versions
 
 _pg_upsert_rows = upsert_rows
+_SGS_UNCHANGED_NOTE = "SGS observations checked; stored values unchanged"
 
 logger = logging.getLogger(__name__)
 
@@ -268,7 +269,7 @@ class BacenIngestor:
     # ------------------------------------------------------------------
 
     def _last_sgs_landing(self) -> Optional[date]:
-        """UTC date of the newest successful SGS load that wrote rows, else None.
+        """UTC date of the newest successful SGS load with observations, else None.
 
         A failed read raises: the caller decides on a tolerance and a catch-up
         window from it, and neither may be guessed.
@@ -276,8 +277,9 @@ class BacenIngestor:
         with self._supabase.cursor() as cur:
             cur.execute(
                 "SELECT max(finished_at) FROM cvm_ingest_log"
-                " WHERE entity=%s AND doc_type='sgs' AND status='ok' AND rows_upserted > 0",
-                (LOG_ENTITY,),
+                " WHERE entity=%s AND doc_type='sgs' AND status='ok'"
+                " AND (rows_upserted > 0 OR error_msg = %s)",
+                (LOG_ENTITY, _SGS_UNCHANGED_NOTE),
             )
             (when,) = cur.fetchone()
         return when.astimezone(timezone.utc).date() if when else None
@@ -292,10 +294,14 @@ class BacenIngestor:
 
         Returns:
             Total rows upserted across all series, or an ``Outcome`` ending the
-            audit row ``skipped`` when the SGS host does not exist in DNS and the
-            last successful load is within ``BACEN_SGS_TOLERATE_DAYS``, or
+            audit row ``ok`` with a note when observations are unchanged,
+            ``skipped`` when the SGS host does not resolve and its last success
+            is within the allowed outage window, or
             ``error`` (rows landed, failure named in ``error_msg``) when only the
             ``COMMODITY_SERIES`` call failed (#1031).
+
+        A revision raises before the analytical readers are activated. No
+        observations from that load are committed.
 
         The window starts at the last successful load when that is older than
         ``start`` (``sgs_catchup_start``), so the days missed during an outage
@@ -361,8 +367,8 @@ class BacenIngestor:
             ) or []))
         except BacenFetchError as exc:
             research_error = (
-                f"commodity SGS series {', '.join(COMMODITY_SERIES)} not fetched; "
-                f"the other series landed: {describe(exc)}"
+                f"commodity SGS series {', '.join(COMMODITY_SERIES)} not fetched: "
+                f"{describe(exc)}"
             )
             logger.error("SGS: %s", research_error)
 
@@ -390,13 +396,15 @@ class BacenIngestor:
                         "value":          float(value) if value is not None else None,
                     })
 
-        total = self._upsert(
-            "bacen_sgs", rows,
-            conflict_columns="series_code,reference_date",
-        )
+        if upsert_rows is _pg_upsert_rows:
+            total = upsert_sgs_versions(self._pg, rows)
+        else:
+            total = self._upsert("bacen_sgs", rows, conflict_columns="series_code,reference_date")
         logger.info("SGS done: rows=%d", total)
         if research_error:
             return Outcome(total, "error", research_error)
+        if rows and total == 0:
+            return Outcome(0, error=_SGS_UNCHANGED_NOTE)
         return total
 
     # ------------------------------------------------------------------

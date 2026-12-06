@@ -60,7 +60,7 @@ TABLES: List[Tuple[str, str]] = [
      " FROM public.dim_fund ORDER BY cnpj, entity_type"),
     ("macro_sgs",
      "SELECT series_code, series_name, reference_date, value::float8 AS value"
-     " FROM public.bacen_sgs ORDER BY series_code, reference_date"),
+     " FROM public.bacen_sgs WHERE ativo ORDER BY series_code, reference_date"),
     ("ptax",
      "SELECT currency, reference_date, buy_rate::float8 AS buy_rate, sell_rate::float8 AS sell_rate"
      " FROM public.bacen_ptax ORDER BY currency, reference_date"),

@@ -131,3 +131,15 @@ jobs:
           done
           echo "::error::the v2 gateway did not answer 200 at $url"
           exit 1
+
+      # The root can answer even when the dashboard's registered routes are
+      # absent. Check the public reads and the authentication gate on screens.
+      - name: Special Situations dashboard routes answer
+        if: ${{ inputs.target == 'v2' }}
+        run: |
+          set -euo pipefail
+          for path in \
+            /screens/forced-sellers /screens/mark-dispersion /screens/carveout-radar \
+            /events/rj-cases /events/legal-fiscal-pulse; do
+            python3 scripts/smoke_api_v2.py --only "$path" --timeout 15
+          done

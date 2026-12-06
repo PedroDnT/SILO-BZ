@@ -71,13 +71,13 @@ TABLE = "cia_escritura_debt_terms_extracted"
 RUN_TABLE = "cia_escritura_debt_terms_run"
 CONFLICT = "protocolo,versao,prompt_version,extraction_class,char_start,char_end"
 RUN_CONFLICT = "protocolo,versao,prompt_version"
-#: The FRE prompt and gates, read over escritura clause windows. A change to the
-#: windows (src/parsers/escritura_debt_terms.py) bumps the suffix.
-PROMPT_VERSION = f"{T.PROMPT_VERSION}-escritura.1"
+#: The FRE prompt and gates, read over escritura clause windows. Bump the suffix
+#: when window selection or escritura-specific gating changes a stored reading.
+PROMPT_VERSION = f"{T.PROMPT_VERSION}-escritura.2"
 #: One filing's write, in one transaction: lock the filing (two runs never write it at
 #: once), re-check that no other run recorded it (unless forced), delete its earlier
-#: spans under this prompt version, then upsert the new spans and the run row. So a
-#: filing always holds exactly one reading.
+#: spans under this prompt version, then upsert the new spans and the run row. A
+#: filing holds one reading per prompt version.
 LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext(%s || ':' || %s::text))"
 DONE_SQL = (
     f"SELECT 1 FROM {RUN_TABLE} WHERE protocolo = %s AND versao = %s "
@@ -185,8 +185,8 @@ class EscrituraDebtTermsExtractor:
     def _rows(
         self,
         limit: Optional[int],
-        cnpj: Optional[str],
-        protocolo: Optional[str],
+        cnpjs: Optional[list[str]],
+        protocolos: Optional[list[str]],
         force: bool,
     ) -> list[tuple]:
         with self.conn.cursor() as cur:
@@ -194,8 +194,8 @@ class EscrituraDebtTermsExtractor:
                 PENDING_SQL,
                 {
                     "categoria": E.CATEGORY,
-                    "cnpjs": split_csv_arg(cnpj),
-                    "protocolos": split_csv_arg(protocolo),
+                    "cnpjs": cnpjs,
+                    "protocolos": protocolos,
                     "force": force,
                     "pv": PROMPT_VERSION,
                     "limit": limit,
@@ -211,9 +211,15 @@ class EscrituraDebtTermsExtractor:
         force: bool = False,
         dry_run: bool = False,
     ) -> ingest_log.Outcome:
+        cnpjs = split_csv_arg(cnpj)
+        protocolos = split_csv_arg(protocolo)
+        if cnpj is not None and cnpjs is None:
+            return ingest_log.Outcome(0, "error", "--cnpj must contain at least one CNPJ")
+        if protocolo is not None and protocolos is None:
+            return ingest_log.Outcome(0, "error", "--protocolo must contain at least one protocol")
         extractor = self._runner.resolve_extractor()
         download = self._runner.resolve_downloader(rad_downloader)
-        rows = self._rows(limit, cnpj, protocolo, force)
+        rows = self._rows(limit, cnpjs, protocolos, force)
 
         def process_row(row: tuple, ext: Extractor, now: datetime) -> ExtractedItem:
             cd_cvm, cnpj_cia, proto, versao, assunto, link = row
@@ -274,6 +280,7 @@ class EscrituraDebtTermsExtractor:
                                     None if p.start is None else p.start + a,
                                     None if p.end is None else p.end + a,
                                     p.attributes,
+                                    window_start=a,
                                 )
                             )
                     g = T.gate(text, proposals)
@@ -326,7 +333,7 @@ class EscrituraDebtTermsExtractor:
             tag_for_row=lambda r: f"{r[2]}v{r[3]}",
             force=force,
             dry_run=dry_run,
-            filter_active=bool(cnpj or protocolo),
+            filter_active=bool(cnpjs or protocolos),
             execute_upsert_fn=execute_upsert,
             transaction_fn=transaction,
             extractor=extractor,
