@@ -1,0 +1,203 @@
+{
+  "1392010": {
+    "pdf_sha256": "e5afac73b409f96553acfb5e4917b4dab49bd08b97b40924eb5ec52db63ddc99",
+    "tables": [
+      {
+        "page": 11,
+        "first_line": 9,
+        "last_line": 71,
+        "ordered_cetips": [
+          "22B0338247",
+          "21K0732283",
+          "25L3104624",
+          "21D0001232",
+          "22E0120555",
+          "23L2160618",
+          "21H0888186",
+          "26E4609469",
+          "22B0006022",
+          "22I1466156",
+          "22J2609554",
+          "23I1270600",
+          "21C0818332",
+          "22I1465810",
+          "22J1411295",
+          "22I1466133",
+          "21F0568504",
+          "26F2538567",
+          "26F4020125",
+          "25G5823976",
+          "26D0059264",
+          "25H2417003",
+          "25A1810636",
+          "25J2612796",
+          "22J1411297",
+          "25F2808184"
+        ]
+      },
+      {
+        "page": 12,
+        "first_line": 7,
+        "last_line": 35,
+        "ordered_cetips": [
+          "26H5593131",
+          "22G1233041",
+          "22J2609555",
+          "21K0660418",
+          "22H1104501",
+          "21F0950048",
+          "23J2809383",
+          "21C0572241",
+          "23J2266231",
+          "21I0855537",
+          "21I0855623",
+          "21F0569265",
+          "19K1139245",
+          "21K0661041",
+          "21K0660445"
+        ]
+      }
+    ],
+    "manual_rows": {
+      "21I0855537": {
+        "page": 12,
+        "line": 25,
+        "quote": "REDE DUQUE (Serie 443)                    Corp.       21I0855537     Óleo e Gás       A3       IPCA        12,75%     7,25%      3,07   0,22%       67%",
+        "nav_pct": "0.22",
+        "nav_column": 137,
+        "reason": "Rede Duque labelled without CRI prefix in the direct portfolio table."
+      },
+      "21I0855623": {
+        "page": 12,
+        "line": 27,
+        "quote": "REDE DUQUE (Serie 444)                    Corp.       21I0855623     Óleo e Gás       A3       IPCA        12,79%     7,25%      3,07   0,22%       67%",
+        "nav_pct": "0.22",
+        "nav_column": 137,
+        "reason": "Rede Duque labelled without CRI prefix in the direct portfolio table."
+      }
+    },
+    "unidentified_direct_cris": [],
+    "excluded": [
+      {
+        "pages": [
+          9,
+          10
+        ],
+        "reason": "Aggregate portfolio summary and charts."
+      },
+      {
+        "page": 12,
+        "lines": [
+          37,
+          57
+        ],
+        "reason": "Eight listed FII exposures and a repo allocation line."
+      },
+      {
+        "page": 12,
+        "lines": [
+          58,
+          66
+        ],
+        "reason": "Three repo collateral rows repeat direct portfolio codes.",
+        "cetips": [
+          "21C0572241",
+          "21I0855537",
+          "21I0855623"
+        ]
+      },
+      {
+        "pages": [
+          15,
+          16,
+          17,
+          18
+        ],
+        "reason": "Monitoring, risk narratives and meeting summaries are outside the positions table."
+      }
+    ]
+  },
+  "1358294": {
+    "pdf_sha256": "333ef2d89b054670872143ef4f756b0cbdfee815172abed611c784fc466bfb7e",
+    "tables": [
+      {
+        "page": 14,
+        "first_line": 7,
+        "last_line": 22,
+        "ordered_cetips": [
+          "22H1517101",
+          "24B1861489",
+          "20I0135149",
+          "24E2267881",
+          "21K0058017",
+          "19K1139670"
+        ]
+      },
+      {
+        "page": 15,
+        "first_line": 7,
+        "last_line": 27,
+        "ordered_cetips": [
+          "22C1024589",
+          "23A1510278",
+          "22E0591830",
+          "20K0549411",
+          "24B1573243",
+          "21H1031711",
+          "19K1124486",
+          "24J4921075",
+          "24L2316848",
+          "25A3835544",
+          "25H3262782",
+          "25J0481051",
+          "25K3757811",
+          "26C0435984",
+          "26F3491396",
+          "20E0896474"
+        ]
+      },
+      {
+        "page": 16,
+        "first_line": 7,
+        "last_line": 10,
+        "ordered_cetips": [
+          "17L0959863",
+          "19E0966783",
+          "19E0966784"
+        ]
+      }
+    ],
+    "manual_rows": {},
+    "unidentified_direct_cris": [],
+    "excluded": [
+      {
+        "pages": [
+          11,
+          12,
+          13
+        ],
+        "reason": "Allocation, risk and concentration charts aggregate the direct positions."
+      },
+      {
+        "page": 16,
+        "lines": [
+          20,
+          25
+        ],
+        "reason": "Fundo DI is a separate fixed-income fund position."
+      },
+      {
+        "pages": [
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25
+        ],
+        "reason": "Detailed CRI descriptions repeat the 25 portfolio codes."
+      }
+    ]
+  }
+}

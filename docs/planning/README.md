@@ -2,6 +2,8 @@
 
 ## Live
 
+[Prospective CRI filing trial](CRI_SHADOW_TRIAL.md) records the frozen cohort, comparison, and recovery procedure.
+
 [Filing source graph](FILING_SOURCE_GRAPH.md) covers public acquisition, replay and the evaluation gates for credit-document extraction.
 
 API docs: [reference comparison and operation map](API_DOCS_REFERENCE_MAP.md) tracks #1150 and #1152: 74 operation routes, concise playgrounds and Python DataFrames.
