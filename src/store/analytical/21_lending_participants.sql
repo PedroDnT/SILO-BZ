@@ -126,6 +126,8 @@ COMMENT ON VIEW fact_lending_participant_daily IS
 -- Public read contract (schema api). Owner-privileged, same stance as 19/20.
 -- =============================================================================
 
+BEGIN;
+
 CREATE OR REPLACE VIEW api.lending_trades AS
 SELECT
     d.trade_date,
@@ -142,6 +144,7 @@ FROM fact_lending_trade_daily d;
 
 ALTER VIEW api.lending_trades SET (security_invoker = false);
 GRANT SELECT ON api.lending_trades TO anon, authenticated;
+GRANT SELECT ON api.lending_trades TO api_gateway;
 
 COMMENT ON VIEW api.lending_trades IS
     'Daily securities-lending activity per ticker, computed from B3''s individual trades: count, quantity, quantity-weighted and min/max annualized rate (percentage points), and how many distinct brokers stood on each leg. History starts at first capture — B3 retains ~21 business days.';
@@ -163,9 +166,12 @@ FROM fact_lending_participant_daily p;
 
 ALTER VIEW api.lending_participants SET (security_invoker = false);
 GRANT SELECT ON api.lending_participants TO anon, authenticated;
+GRANT SELECT ON api.lending_participants TO api_gateway;
 
 COMMENT ON VIEW api.lending_participants IS
     'Per (ticker, session, brokerage) securities-lending flow: quantity lent, borrowed and net, with rates. broker_* identifies the B3 PARTICIPANT intermediating, not the beneficial owner; internal_legs / internal_qty measure how much is that broker crossing its own clients. Do not read a large borrow as the broker being short.';
+
+COMMIT;
 
 -- The landing table stays closed to client roles, like the rest of the group.
 REVOKE ALL ON TABLE b3_lending_trade FROM anon, authenticated;

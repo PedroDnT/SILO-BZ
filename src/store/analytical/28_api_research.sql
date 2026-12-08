@@ -206,6 +206,7 @@ $$;
 
 REVOKE ALL ON FUNCTION api.research_universe() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.research_universe() TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.research_universe() TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.research_universe() TO silo_api;
 
 COMMENT ON FUNCTION api.research_universe() IS

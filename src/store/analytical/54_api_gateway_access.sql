@@ -1,7 +1,8 @@
 -- Dedicated PostgREST role for anonymous v2 gateway calls (#1065).
--- Apply after every API definition so new and rebuilt objects get the same
--- gateway grants. During the additive rollout, derive them only from direct
--- anon grants. Move to explicit gateway grants before retiring that source.
+-- Reconcile after the analytical apply or when repairing a deployed database.
+-- Definition files publish gateway grants in their own transactions. During
+-- the additive rollout, reconcile them against direct anon grants.
+-- Keep the role checks aligned with 00_api_gateway_role.sql.
 -- Signed-in requests still use their authenticated JWT and existing grants.
 
 BEGIN;

@@ -43,6 +43,7 @@ $fn$;
 REVOKE ALL ON FUNCTION api.rj_cases(TEXT, DATE, DATE, INTEGER) FROM PUBLIC;
 REVOKE ALL ON FUNCTION api.rj_cases(TEXT, DATE, DATE, INTEGER) FROM anon, authenticated;
 GRANT EXECUTE ON FUNCTION api.rj_cases(TEXT, DATE, DATE, INTEGER) TO anon, authenticated, silo_api;
+GRANT EXECUTE ON FUNCTION api.rj_cases(TEXT, DATE, DATE, INTEGER) TO api_gateway;
 COMMENT ON FUNCTION api.rj_cases(TEXT, DATE, DATE, INTEGER) IS
     'Archived official judicial notices with exact process number, filed class, publication date and certificate link. Default 90 days, up to 366 inclusive. The explicit limit selects the newest rows.';
 

@@ -553,6 +553,8 @@ COMMENT ON VIEW fact_investor_flow_daily IS
 -- landing tables.
 -- =============================================================================
 
+BEGIN;
+
 CREATE OR REPLACE VIEW api.short_interest AS
 SELECT
     s.trade_date,
@@ -577,6 +579,7 @@ FROM fact_short_interest_daily s;
 
 ALTER VIEW api.short_interest SET (security_invoker = false);
 GRANT SELECT ON api.short_interest TO anon, authenticated;
+GRANT SELECT ON api.short_interest TO api_gateway;
 
 COMMENT ON VIEW api.short_interest IS
     'Short interest per (ticker, trade_date) from B3''s securities-lending book: balance, % of float (read float_basis — index_free_float and shares_outstanding are different denominators), days to cover vs 21-session ADTV, and lending rates in percentage points a.a. History starts when SILO began capturing: B3 retains only ~21 business days.';
@@ -593,6 +596,7 @@ FROM vw_short_by_sector v;
 
 ALTER VIEW api.short_interest_by_sector SET (security_invoker = false);
 GRANT SELECT ON api.short_interest_by_sector TO anon, authenticated;
+GRANT SELECT ON api.short_interest_by_sector TO api_gateway;
 
 COMMENT ON VIEW api.short_interest_by_sector IS
     'Short balance by B3 sector per session. Tickers with no published sector are bucketed as Não classificado, never dropped.';
@@ -611,9 +615,12 @@ FROM fact_investor_flow_daily f;
 
 ALTER VIEW api.investor_flow SET (security_invoker = false);
 GRANT SELECT ON api.investor_flow TO anon, authenticated;
+GRANT SELECT ON api.investor_flow TO api_gateway;
 
 COMMENT ON VIEW api.investor_flow IS
     'Daily net flow by investor type (R$ thousands), differenced from B3''s month-to-date participation snapshots, T+2. Rows with flow_basis = unknown_opening_snapshot carry NULL flows on purpose — see fact_investor_flow_daily.';
+
+COMMIT;
 
 -- Dashboards read these through the analytical layer directly (see AGENTS.md,
 -- "Consumers": they query Supabase directly), so the landing tables

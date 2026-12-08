@@ -288,6 +288,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.share_counts(TEXT, DATE, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.share_counts(TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.share_counts(TEXT, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.share_counts(TEXT, DATE, DATE) TO silo_api;
 
 COMMENT ON FUNCTION api.share_counts(TEXT, DATE, DATE) IS
@@ -371,6 +372,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.free_float(TEXT, DATE, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.free_float(TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.free_float(TEXT, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.free_float(TEXT, DATE, DATE) TO silo_api;
 
 COMMENT ON FUNCTION api.free_float(TEXT, DATE, DATE) IS

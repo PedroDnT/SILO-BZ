@@ -137,6 +137,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.fund_performance(TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fund_performance(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.fund_performance(TEXT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.fund_performance(TEXT) TO silo_api;
 
 COMMENT ON FUNCTION api.fund_performance(TEXT) IS
@@ -207,6 +208,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.fund_scorecard(TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fund_scorecard(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.fund_scorecard(TEXT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.fund_scorecard(TEXT) TO silo_api;
 
 COMMENT ON FUNCTION api.fund_scorecard(TEXT) IS
