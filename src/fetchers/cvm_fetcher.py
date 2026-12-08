@@ -21,6 +21,8 @@ import socket
 import sys
 import time
 import zipfile
+
+from src.parsers.streaming import iter_csv_stream, iter_zip_csv_rows, strict_decode
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -131,6 +133,10 @@ def _cda_sibling_blocks(members: List[str], expected: str) -> List[str]:
         if key is not None and key[0] == fam and key[2] == per and key[1] != blk:
             out.append(m)
     return out
+
+
+# Key set on a parsed row whose field count differs from the header (quote_none only).
+RAGGED_ROW = "__ragged_row__"
 
 
 class CVMFetcher:
@@ -578,16 +584,31 @@ class CVMFetcher:
         expected = csv_name_pattern.format(year=year or "", month=month or "")
         with zipfile.ZipFile(io.BytesIO(zip_content)) as zf:
             csv_file = self._select_zip_member(zf.namelist(), expected)
-            return zf.read(csv_file).decode(self.encoding)
+            return strict_decode(zf.read(csv_file), self.encoding)
 
-    def _parse_csv(self, csv_content: str) -> List[Dict[str, Any]]:
+    def _parse_csv(self, csv_content: str, *, quote_none: bool = False) -> List[Dict[str, Any]]:
         # Some CVM CSVs have very long fields (e.g. FI perfil_mensal).
         # Raise the Python csv module's default 128KB limit.
         try:
             csv.field_size_limit(sys.maxsize)
         except OverflowError:
             csv.field_size_limit(2 ** 31 - 1)
-        reader = csv.DictReader(io.StringIO(csv_content), delimiter=self.separator)
+        # quote_none: a dataset whose file never quotes a field but has literal
+        # '"' inside values (cad_fi_hist: fund names like 'CREDIT SUISSE "S" FIA').
+        # Default quoting reads such a '"' as an opening quote and folds the
+        # following lines into one field, so rows vanish without an error.
+        reader = csv.DictReader(
+            io.StringIO(csv_content), delimiter=self.separator,
+            quoting=csv.QUOTE_NONE if quote_none else csv.QUOTE_MINIMAL,
+        )
+        if quote_none:
+            # DictReader keeps only the last of two equal headers (after the
+            # strip below, or in another case), so a blank second copy would
+            # silently replace a published value. Refuse the file instead.
+            seen = [(h or "").strip().upper() for h in (reader.fieldnames or [])]
+            twice = sorted({h for h in seen if h and seen.count(h) > 1})
+            if twice:
+                raise ValueError(f"CSV header repeats column(s) {twice}")
         rows: List[Dict[str, Any]] = []
         for row in reader:
             cleaned = {
@@ -595,6 +616,14 @@ class CVMFetcher:
                 for k, v in row.items()
                 if k
             }
+            # A row with fewer or more fields than the header. DictReader fills
+            # a missing field with None, which the cleaning above makes look
+            # like a blank cell. Marked (quote_none datasets only, whose readers
+            # check it) so a truncated line is rejected, not read as blanks.
+            # A column with an empty header counts too: a line short only by
+            # that field is still truncated.
+            if quote_none and (None in row or any(v is None for k, v in row.items() if k is not None)):
+                cleaned[RAGGED_ROW] = True
             if cleaned:
                 rows.append(cleaned)
         return rows
@@ -620,12 +649,29 @@ class CVMFetcher:
         started = time.time()
         content = await self._download(url)
 
+        quote_none = ds.get("quote_none", False)
         if ds["is_zip"]:
-            csv_text = self._extract_csv_from_zip(content, ds["csv_name_pattern"], year, month)
+            expected = ds["csv_name_pattern"].format(year=year or "", month=month or "")
+            with zipfile.ZipFile(io.BytesIO(content)) as zf:
+                csv_file = self._select_zip_member(zf.namelist(), expected)
+            rows = list(
+                iter_zip_csv_rows(
+                    content,
+                    csv_file,
+                    encoding=self.encoding,
+                    separator=self.separator,
+                    quote_none=quote_none,
+                )
+            )
         else:
-            csv_text = content.decode(self.encoding)
-
-        rows = self._parse_csv(csv_text)
+            rows = list(
+                iter_csv_stream(
+                    io.BytesIO(content),
+                    encoding=self.encoding,
+                    separator=self.separator,
+                    quote_none=quote_none,
+                )
+            )
         logger.info(f"CVM parse: {entity}/{doc_type} -> {len(rows)} rows in {time.time() - started:.1f}s")
         return rows
 

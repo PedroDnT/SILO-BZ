@@ -10,8 +10,9 @@
 //                                JSON body of lists; still read-only rpc calls
 //
 // Public: verify_jwt = false (supabase/config.toml, or --no-verify-jwt on
-// deploy). Every PostgREST request carries the publishable key; a
-// caller's Bearer JWT is forwarded so the signed-in tier applies (postgrest.ts).
+// deploy). Every PostgREST request carries the publishable key. Signed-in
+// callers keep their Bearer JWT; anonymous calls may use the configured
+// gateway-role JWT (postgrest.ts).
 //
 // Paging (#1059): a request with `cursor` is the cursor's own walk. Its
 // parameters are parsed again like a fresh request; another parameter with a

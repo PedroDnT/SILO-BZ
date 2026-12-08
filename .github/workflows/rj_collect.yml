@@ -1,9 +1,5 @@
 name: RJ document links
 
-# OFF since #877 (owner decision 2026-10-18): nothing reads rj_case / rj_document,
-# so the schedule is removed and the watchdog no longer heals RJ. The tables and
-# their rows stay; dispatch this workflow by hand to collect again.
-#
 # Daily collector for epic #841 / #845 / #846: reads the case pages of administrador
 # judicial websites (src/fetchers/rj/sites.py) and stores the LINKS to each
 # recuperação judicial case's documents in rj_case / rj_document. No file is
@@ -15,6 +11,8 @@ name: RJ document links
 # A site that fails, or that suddenly lists no case, turns the run red.
 
 on:
+  schedule:
+    - cron: "7 11 * * *"
   workflow_dispatch:
     inputs:
       sites:
@@ -82,9 +80,8 @@ jobs:
 
       # DJEN (#846) answers 403 outside Brazil (#843), so it goes out from
       # Brazil: through supabase/functions/djen-relay (sa-east-1), or the
-      # BR_PROXY_URL proxy as a fallback. With neither the client refuses to
-      # start and this step is red: a missing egress is never an empty day. It
-      # runs even when the AJ step failed.
+      # BR_PROXY_URL proxy as a fallback. With neither, record an audited
+      # credentials skip. A configured route that fails still turns the step red.
       - name: Discover RJ cases on DJEN
         if: ${{ !cancelled() && (!inputs.only || inputs.only == 'djen') }}
         env:
@@ -97,7 +94,31 @@ jobs:
           args=()
           [ -n "$DJEN_START" ] && args+=(--start "$DJEN_START")
           [ -n "$DJEN_END" ] && args+=(--end "$DJEN_END")
-          python -m src.pipeline.ingest_rj_djen "${args[@]}"
+          python -m src.pipeline.ingest_rj_djen --skip-if-unconfigured "${args[@]}"
+
+      - name: Discover watched cases and corporate mentions on DJEN
+        if: ${{ !cancelled() && (!inputs.only || inputs.only == 'djen') }}
+        env:
+          DJEN_RELAY_URL: https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/djen-relay
+          DJEN_RELAY_TOKEN: ${{ secrets.DJEN_RELAY_TOKEN }}
+          BR_PROXY_URL: ${{ secrets.BR_PROXY_URL }}
+          DJEN_WATCHLIST_CNPJS: ${{ secrets.DJEN_WATCHLIST_CNPJS }}
+          DJEN_WATCHLIST_PROCESSES: ${{ secrets.DJEN_WATCHLIST_PROCESSES }}
+          DJEN_START: ${{ inputs.djen_start }}
+          DJEN_END: ${{ inputs.djen_end }}
+        run: |
+          if [ -z "$DJEN_WATCHLIST_CNPJS$DJEN_WATCHLIST_PROCESSES" ]; then
+            echo "No DJEN corporate or process watchlist configured."
+            exit 0
+          fi
+          if [ -z "$DJEN_RELAY_TOKEN$BR_PROXY_URL" ]; then
+            echo "::warning::DJEN watchlist skipped. The DJEN credentials audit records missing access."
+            exit 0
+          fi
+          args=()
+          [ -n "$DJEN_START" ] && args+=(--start "$DJEN_START")
+          [ -n "$DJEN_END" ] && args+=(--end "$DJEN_END")
+          python -m src.pipeline.ingest_djen_watchlist "${args[@]}"
 
       # Resolver (#846): a DJEN case whose acts name an inventoried AJ is searched
       # for on that AJ's own site; a page counts only if it prints the case number.

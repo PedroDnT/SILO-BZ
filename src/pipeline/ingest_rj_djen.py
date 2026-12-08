@@ -143,6 +143,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--start", type=date.fromisoformat)
     parser.add_argument("--end", type=date.fromisoformat)
     parser.add_argument("--tribunal", action="append", help="siglaTribunal; repeatable; default all 27")
+    parser.add_argument("--skip-if-unconfigured", action="store_true",
+                        help="log and audit a skip when neither Brazilian route is configured")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     end = args.end or date.today() - timedelta(days=1)
@@ -153,6 +155,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     unknown = set(tribunals) - set(STATE_COURTS)
     if unknown:
         parser.error(f"unknown tribunal(s): {sorted(unknown)}")
+    relay = os.getenv("DJEN_RELAY_URL", "").strip() and os.getenv("DJEN_RELAY_TOKEN", "").strip()
+    if args.skip_if_unconfigured and not relay and not os.getenv("BR_PROXY_URL", "").strip():
+        reason = "DJEN skipped: DJEN_RELAY_TOKEN/URL and BR_PROXY_URL are unconfigured"
+        logger.warning(reason)
+
+        async def skip() -> Outcome:
+            return Outcome(status="skipped", error=reason)
+
+        asyncio.run(audited(
+            get_pg_client(), ENTITY, "djen:credentials", skip,
+            period_year=start.year, period_month=start.month, upsert=upsert_rows,
+        ))
+        return 0
     results = asyncio.run(DjenIngestor().collect(tribunals, start, end))
     logger.info("DJEN %s..%s: %s", start, end, results)
     return 0

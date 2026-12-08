@@ -1,0 +1,154 @@
+---
+title: "Credit holdings in outflowing fund classes"
+description: "Find exact credit identifiers where outflowing classes hold at least 30% of the units found in identifiable monthly fund filings. Holdings and flow windows have separate dates. The denominator includes identifiable holdings from classes whose flows cannot be assessed."
+keywords: ["screens", "forced_sellers", "API", "MCP"]
+openapi: "api-docs/v2/specs/screens-forced_sellers.json GET /screens/forced-sellers"
+---
+
+
+
+## Overview
+
+Find exact credit identifiers where outflowing classes hold at least 30% of the units found in identifiable monthly fund filings. Holdings and flow windows have separate dates. The denominator includes identifiable holdings from classes whose flows cannot be assessed.
+
+
+## Coverage
+
+Coverage varies by dataset and date. [Check current dataset coverage](/api-docs/v2/operations/coverage/freshness) before drawing conclusions from missing data.
+
+## Try the API
+
+
+import { OperationQuery } from "/snippets/operation-query.jsx";
+
+<OperationQuery operation={{"resource": "screens", "kind": "forced_sellers", "path": "/screens/forced-sellers", "method": "GET", "title": "Credit holdings in outflowing fund classes", "group": "Research screens", "description": "Find exact credit identifiers where outflowing classes hold at least 30% of the units found in identifiable monthly fund filings. Holdings and flow windows have separate dates. The denominator includes identifiable holdings from classes whose flows cannot be assessed.", "parameters": [{"name": "asset_type", "target": "asset_type", "description": "Filter by the filed asset type.", "schema": {"type": "string", "enum": ["debenture", "cri", "cra", "fidc_quota"]}, "required": false, "advanced": false, "example": "debenture"}, {"name": "min_outflow_pct", "target": "min_outflow_pct", "description": "Threshold for net redemptions as a percentage of the first observed NAV in either the 15- or 30-day window. A class must cross this value.", "schema": {"type": "number", "minimum": 0, "maximum": 100, "default": 3}, "required": false, "advanced": true}, {"name": "limit", "target": "result_limit", "description": "Maximum rows selected by the screen.", "schema": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 15}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}], "body": []}} />
+
+[Request and response schema](/api-docs/v2/specs/screens-forced_sellers.json)
+
+## Example
+
+```bash
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/screens/forced-sellers?asset_type=debenture&limit=15' \
+  --header "Authorization: Bearer $SILO_TOKEN"
+```
+
+## Example response
+
+Read-only warehouse query on 2026-12-05. The REST route is pending live rollout. This excerpt omits fields.
+
+```json
+{
+  "data": [
+    {
+      "asset_type": "debenture",
+      "instrument_id": "BRCPISDBS055",
+      "subclass_id": null,
+      "holdings_period": "2026-11-01",
+      "flow_through": "2026-12-03",
+      "holding_funds": 2,
+      "assessed_funds": 2,
+      "outflowing_funds": 2,
+      "identified_quantity": "6300.000000",
+      "outflowing_quantity": "6300.000000",
+      "outflowing_share_pct": "100.0000000000000000",
+      "source_url": "https://dados.cvm.gov.br/dados/FI/DOC/CDA/DADOS/cda_fi_202611.zip",
+      "holders": [
+        {
+          "quantity": 5300,
+          "class_cnpj": "65421221000189",
+          "flow_windows": [
+            {
+              "calendar_days": 15,
+              "net_outflow_brl": 71954447,
+              "last_filing_date": "2026-12-03",
+              "first_filing_date": "2026-11-19",
+              "first_filed_nav_brl": 1433736690.03,
+              "observed_filing_days": 10
+            },
+            {
+              "calendar_days": 30,
+              "net_outflow_brl": 127282092,
+              "last_filing_date": "2026-12-03",
+              "first_filing_date": "2026-11-04",
+              "first_filed_nav_brl": 1514633646.6,
+              "observed_filing_days": 21
+            }
+          ],
+          "cda_filing_keys": [
+            {
+              "block": 4,
+              "cd_isin": "BRCPISDBS055",
+              "cd_ativo": "CPIS16",
+              "tp_aplic": "Debêntures",
+              "tp_ativo": "Debênture simples",
+              "tp_fundo": "CLASSES - FIF",
+              "tp_negoc": "Para negociação"
+            }
+          ],
+          "outflow_15d_pct": 5.018665386772964,
+          "outflow_30d_pct": 8.403490328220204,
+          "market_value_brl": 4931484.73,
+          "crosses_threshold": true
+        },
+        {
+          "quantity": 1000,
+          "class_cnpj": "32388028000134",
+          "flow_windows": [
+            {
+              "calendar_days": 15,
+              "net_outflow_brl": 414065.39,
+              "last_filing_date": "2026-12-03",
+              "first_filing_date": "2026-11-19",
+              "first_filed_nav_brl": 527308436.73,
+              "observed_filing_days": 10
+            },
+            {
+              "calendar_days": 30,
+              "net_outflow_brl": 38171580.65,
+              "last_filing_date": "2026-12-03",
+              "first_filing_date": "2026-11-04",
+              "first_filed_nav_brl": 545319682.1,
+              "observed_filing_days": 21
+            }
+          ],
+          "cda_filing_keys": [
+            {
+              "block": 4,
+              "cd_isin": "BRCPISDBS055",
+              "cd_ativo": "CPIS16",
+              "tp_aplic": "Debêntures",
+              "tp_ativo": "Debênture simples",
+              "tp_fundo": "CLASSES - FIF",
+              "tp_negoc": "Para negociação"
+            }
+          ],
+          "outflow_15d_pct": 0.07852432488426421,
+          "outflow_30d_pct": 6.999853829409397,
+          "market_value_brl": 930468.82,
+          "crosses_threshold": true
+        }
+      ],
+      "flow_sources": [
+        "https://dados.cvm.gov.br/dados/FI/DOC/INF_DIARIO/DADOS/inf_diario_fi_202611.zip",
+        "https://dados.cvm.gov.br/dados/FI/DOC/INF_DIARIO/DADOS/inf_diario_fi_202612.zip"
+      ]
+    }
+  ]
+}
+```
+
+## FAQ
+
+<Accordion title="How do I check for more results?">
+
+When present, follow `next_page_url` to request the next page. See [pagination and errors](/api-docs/v2/responses).
+
+</Accordion>
+
+<Accordion title="Can an agent use this data?">
+
+Yes. Connect an agent through the [MCP server](/api-docs/v2/mcp).
+
+</Accordion>
+
+[Python DataFrames](/api-docs/v2/python)

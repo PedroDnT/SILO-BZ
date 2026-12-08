@@ -31,6 +31,7 @@ export const ID_DOCS: Record<string, string> = {
   "fund_profile.p_cnpj": "a 14-digit fund CNPJ (punctuation allowed)",
   "fund_nav.p_cnpj": "a 14-digit fund CNPJ (punctuation allowed)",
   "fund_investors.p_cnpj": "a 14-digit fund CNPJ (punctuation allowed; FI funds only)",
+  "fund_performance.p_cnpj": "a 14-digit fund CNPJ (punctuation allowed; the fund class)",
   "fund_holdings.p_cnpj": "a 14-digit fund CNPJ (punctuation allowed)",
   "fund_debentures.p_cnpj": "a 14-digit fund CNPJ (punctuation allowed)",
   "fii_property_history.p_cnpj": "a 14-digit fund CNPJ (punctuation allowed)",

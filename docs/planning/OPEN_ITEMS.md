@@ -668,7 +668,10 @@ authority remain unchanged; elapsed history cannot be accelerated by local code.
 REUNE traded
 rates/access and benchmark conventions (#661) remain separate dependencies under
 ADR 0004. ANBIMA's public pages publish indicative, not traded, rates for the last
-5 sessions only; a forward capture exists for debentures (#1006, 2026-10-21) and CRI/CRA (#1014, 2026-10-22); since 2026-10-23 it runs weekly for every priced code (`anbima_capture.yml`, Saturdays). Neither #662 nor #628 is closed by this pilot recovery.
+5 sessions only. A forward capture exists for debentures (#1006) and CRI/CRA (#1014).
+GitHub marked the weekly all-pages workflow disabled on 2026-10-30. The daily
+workflow now defines a private prices-only capture (#1316). Neither #662 nor
+#628 is closed by this pilot recovery.
 
 Historical [local capture/storage measurements](../reference/research/debenture-secondary-market-validation.md)
 and [schema-lock recovery](../reference/research/ingest-recovery-2026-10-07.md)
@@ -925,47 +928,36 @@ hundreds of MB a day.
 
 ## 27. API v2 rollout and agent activation (#1061, #1065, #1079)
 
-Current acceptance checks on 2026-11-06 (Brasília):
+Rollout and acceptance (Brasília):
 
 - **P0 #1021 closed:** eight consecutive DB Health runs passed across 3–6 November,
   including scheduled run [42203607038](https://github.com/PedroDnT/SILO-BZ/actions/runs/42203607038).
 - **P0 #1042 closed:** bounded production calls confirm company lookup and its
   truncation flag, holding-fund names and position kinds, quarterly financial
   filtering, and the catalog's DOC short-vertex warning. Fixes are merged in #1043/#1044.
-- **V2 is deployed preview:** REST and MCP v2 were activated on 2026-11-04;
-  [rollout evidence](https://github.com/PedroDnT/SILO-BZ/issues/1061#issuecomment-6641311719).
-  The 2026-11-06 native MCP preflight found all 14 tools and nonempty results
-  for the three required research probes.
-- **Evaluation #1061 is blocked:** the paid attempt stopped on Q1 with OpenAI
-  HTTP 401; no answer completed and no new score exists. Replace the existing
-  OpenAI credential through secure environment settings. The ledger retains
-  US$1.56 for unobserved cost (cumulative US$2.164687); do not remove that reserve
-  without billing reconciliation. Reserving another full 12-case run would
-  exceed the US$20 cap. The independent v1 baseline remains 2/12.
-- **Owner pro access #1061 remains unverified:** the existing POSTGRES_URL was
-  present but the configured database connection was refused. Restore a supported
-  database connection before checking/upserting the already identified owner's tier;
-  do not substitute another account or claim that a grant happened.
-- **Agent activation #1079 remains gated:** queue-only Actions run
-  [42301881067](https://github.com/PedroDnT/SILO-BZ/actions/runs/42301881067)
-  failed during checkout cleanup on the orphan `whiting` gitlink. Removing only
-  that tracked gitlink fixes the reproduced local command and preserves the local
-  directory. Re-run the workflow after the correction lands, then validate the
-  responder and one eligible Builder issue before enabling the weekly schedule.
-  No new dataset/endpoint is authorized merely to manufacture a trial. Sentinel
-  runtime still needs evidence from its provider; its registry id is not a run.
-- **V1 retirement #1065 remains blocked:** migrate/accept the SDK, local adapter,
-  dashboards and evaluation first, then the gateway role and production privilege
-  changes. Current failures do not justify revoking v1. Close epic #1052 only
-  after the remaining rollout acceptance is complete.
+- **V2 rollout #1061 closed:** the owner confirmed the Pro grant, production REST
+  and MCP v2 deployments, and live tier and tool discovery checks on 2026-11-11.
+  The [December 1 MCP v2 evaluation](../reference/research/agent-evaluation-v2-gpt-6.1-terra-results.md)
+  merged in #1276 and scored 6/12, up from 3/12 on the previous v2 run and 2/12 on
+  v1. The cost ledger retains the prior US$1.56 reserve until billing is reconciled.
+- **Agent activation #1079 remains gated:** the owner recorded a successful
+  Sentinel provider run and queue-only Builder run
+  [46645383339](https://github.com/PedroDnT/SILO-BZ/actions/runs/46645383339).
+  Wait for an eligible dataset/API issue, then review one bounded Builder trial
+  before the owner enables the weekly schedule. Keep the legacy Builder paused.
+- **V1 retirement #1065 remains open:** accept migrated consumers, verify the
+  gateway's dedicated access and caller tiers, then obtain owner approval for
+  the production privilege changes. Close epic #1052 after v1 retirement.
 
 ## 28. Debenture indexer from the escritura (#1228)
 
-Status: roadmap, `P3-parked`. The FRE text often states a rate with no index
-(ELET16: "Remuneração: 6,8770% a.a.", an IPCA bond). Since prompt v2 the FRE
-extractor stores that rate with `rate_kind` null. The escritura names the index.
-SILO already lists the filings: `cia_event` category "Escrituras e aditamentos
-de debêntures" holds 4,004 filings from 507 companies (2015-03 to 2026-11), each
-with a RAD download link. Next step when the owner picks it up: download the
-PDF for the series with a null `rate_kind`, read the remuneration clause with the
-same grounded gates, and store it as a separate model-read table.
+Status: code shipped; the first run is the owner's (unparked 2026-12-02). The
+FRE text often states a rate with no index (ELET16: "Remuneração: 6,8770% a.a.",
+an IPCA bond); the escritura names it. `src/pipeline/escritura_debt_terms_pipeline.py`
+reads the `cia_event` escrituras (4,004 filings, 507 companies), their PDF text
+layer only, with the #1212 gates, into `cia_escritura_debt_terms_extracted`
+(migration 91), keyed on the IPE protocol. Next: the owner dispatches
+`fre_debt_terms.yml` with `source=escritura`, `protocolo=1283787,1291974`
+(ELET16's RAD `numProtocolo` values; the full `cia_event.protocolo` also matches;
+a filter that selects nothing ends `error`), `dry_run=true`, then a `limit` run; the share of scans (`no_text`)
+and the cost per filing are measured then.

@@ -19,7 +19,7 @@ with anchor as (
            (date_trunc('month', current_date) - interval '1 month')::date,
            (select max(date_trunc('month', reference_date))::date
               from bacen_sgs
-             where series_code = 4380
+             where ativo and series_code = 4380
                and value is not null)
          ) as p_end
 ),
@@ -35,7 +35,7 @@ monthly as (
     date_trunc('month', reference_date)::date as period,
     value
   from bacen_sgs
-  where series_code = 4380
+  where ativo and series_code = 4380
     and reference_date >= ((select p_end from anchor) - interval '59 months')::date
     and reference_date <  ((select p_end from anchor) + interval '1 month')::date
   order by date_trunc('month', reference_date), reference_date desc

@@ -32,8 +32,10 @@ SELECT series_name,
          WHEN series_code IN (433, 188, 189) THEN 'monthly'
          WHEN series_code = 4380 THEN 'monthly (GDP proxy)'
          WHEN series_code IN (13762, 5793, 5727, 4513) THEN 'monthly, ~60 days late (fiscal)'
+         WHEN series_code IN (27574, 27575, 27576, 27577) THEN 'monthly, early next month (IC-Br)'
          ELSE 'unclassified'
        END                                                   AS cadence
   FROM bacen_sgs
+ WHERE ativo
  GROUP BY series_name, series_code
  ORDER BY age_days DESC, series_name;

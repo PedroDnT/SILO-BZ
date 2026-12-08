@@ -308,6 +308,14 @@
     "p_cnpj"
    ]
   },
+  "fund_performance": {
+   "params": [
+    "p_cnpj"
+   ],
+   "required": [
+    "p_cnpj"
+   ]
+  },
   "fund_profile": {
    "params": [
     "p_cnpj"
@@ -332,6 +340,12 @@
     "p_from",
     "p_tipo_fundo",
     "p_to"
+   ],
+   "required": []
+  },
+  "fund_scorecard": {
+   "params": [
+    "p_category"
    ],
    "required": []
   },
@@ -626,6 +640,15 @@
     "p_ticker"
    ]
   },
+  "rj_cases": {
+   "params": [
+    "p_from",
+    "p_limit",
+    "p_process",
+    "p_to"
+   ],
+   "required": []
+  },
   "rj_listed_documents": {
    "params": [
     "p_doc_type",
@@ -736,6 +759,41 @@
    "required": [
     "p_id"
    ]
+  },
+  "signal_carveout_events": {
+   "params": [
+    "p_days_back",
+    "p_focus",
+    "p_limit"
+   ],
+   "required": []
+  },
+  "signal_forced_sellers": {
+   "params": [
+    "p_asset_type",
+    "p_limit",
+    "p_min_outflow_pct"
+   ],
+   "required": []
+  },
+  "signal_legal_fiscal_pulse": {
+   "params": [
+    "p_days_back",
+    "p_identifier",
+    "p_limit"
+   ],
+   "required": [
+    "p_identifier"
+   ]
+  },
+  "signal_mark_dispersion": {
+   "params": [
+    "p_asset_type",
+    "p_basis",
+    "p_limit",
+    "p_min_dispersion_bps"
+   ],
+   "required": []
   },
   "termo_history": {
    "params": [

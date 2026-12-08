@@ -17,9 +17,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from src.fetchers.bacen_fetcher import BacenClient, BacenFetchError, BacenHostUnresolved
 from src.pipeline.ingest_log import Outcome, PartialIngestError, audited, describe
-from src.store.pg_client import get_pg_client, upsert_rows
+from src.store.pg_client import get_pg_client, upsert_rows, upsert_sgs_versions
 
 _pg_upsert_rows = upsert_rows
+_SGS_UNCHANGED_NOTE = "SGS observations checked; stored values unchanged"
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +95,21 @@ FISCAL_SERIES: Dict[str, int] = {
 }
 SGS_LAGGED_LOOKBACK_DAYS = 150
 
+# The Índice de Commodities - Brasil (IC-Br): BACEN's monthly average of
+# commodity prices in reais, weighted for Brazil, an index level dated the 1st
+# of the reference month and published early in the following month. Codes
+# verified 2026-09-27 against api.bcb.gov.br. Why these:
+# docs/reference/research/dustin_br_data_sources.md §3.E. Served by
+# api.macro_series since catalog v93 (#1283), as published, never rebased.
+# Fetched in a call of its own, last, so a failure here does not stop the
+# other series landing (#1031).
+COMMODITY_SERIES: Dict[str, int] = {
+    "ICBR":         27574,
+    "ICBR_AGRO":    27575,
+    "ICBR_METAL":   27576,
+    "ICBR_ENERGIA": 27577,
+}
+
 SGS_SERIES: Dict[str, int] = {
     "SELIC_META":   432,
     "SELIC_DIARIA": 11,
@@ -108,28 +124,18 @@ SGS_SERIES: Dict[str, int] = {
     # Fiscal, % of GDP, monthly: published about 60 days after the reference
     # month, so ingest_sgs fetches them with a longer window (FISCAL_SERIES).
     **FISCAL_SERIES,
+    # IC-Br, index levels, monthly (COMMODITY_SERIES).
+    **COMMODITY_SERIES,
     # The inflation set. IPCA (433) is in both and must agree.
     **{label: spec[0] for label, spec in INFLATION_SERIES.items()},
 }
 assert SGS_SERIES["IPCA"] == INFLATION_SERIES["IPCA"][0] == 433
 assert len(set(SGS_SERIES.values())) == len(SGS_SERIES), "one code per label"
-
-# Held, NOT served: fetched into bacen_sgs with the rest, but kept out of
-# SGS_SERIES because SGS_SERIES minus INFLATION_SERIES IS api.macro_series'
-# registry (26_api_events_macro.sql, pinned by tests/test_wave3_contract.py).
-# Serving these is a separate decision. The Índice de Commodities - Brasil
-# (IC-Br): BACEN's monthly average of commodity prices in reais, weighted
-# for Brazil, dated the 1st of the reference month and published early in
-# the following month. Codes verified 2026-09-27 against api.bcb.gov.br
-# (values from 2008-01). Why these: docs/reference/research/dustin_br_data_sources.md §3.E.
-RESEARCH_SGS_SERIES: Dict[str, int] = {
-    "ICBR":         27574,
-    "ICBR_AGRO":    27575,
-    "ICBR_METAL":   27576,
-    "ICBR_ENERGIA": 27577,
-}
-assert not set(RESEARCH_SGS_SERIES.values()) & set(SGS_SERIES.values())
-assert not set(RESEARCH_SGS_SERIES) & set(SGS_SERIES)
+# SGS_SERIES minus INFLATION_SERIES IS api.macro_series' registry
+# (26_api_events_macro.sql, pinned by tests/test_wave3_contract.py), so the
+# commodity set is served: in SGS_SERIES, out of the inflation and fiscal sets.
+assert all(SGS_SERIES[k] == v for k, v in COMMODITY_SERIES.items())
+assert not set(COMMODITY_SERIES) & (set(INFLATION_SERIES) | set(FISCAL_SERIES))
 
 PTAX_CURRENCIES: List[str] = ["USD", "EUR", "GBP", "JPY", "ARS"]
 
@@ -263,7 +269,7 @@ class BacenIngestor:
     # ------------------------------------------------------------------
 
     def _last_sgs_landing(self) -> Optional[date]:
-        """UTC date of the newest successful SGS load that wrote rows, else None.
+        """UTC date of the newest successful SGS load with observations, else None.
 
         A failed read raises: the caller decides on a tolerance and a catch-up
         window from it, and neither may be guessed.
@@ -271,8 +277,9 @@ class BacenIngestor:
         with self._supabase.cursor() as cur:
             cur.execute(
                 "SELECT max(finished_at) FROM cvm_ingest_log"
-                " WHERE entity=%s AND doc_type='sgs' AND status='ok' AND rows_upserted > 0",
-                (LOG_ENTITY,),
+                " WHERE entity=%s AND doc_type='sgs' AND status='ok'"
+                " AND (rows_upserted > 0 OR error_msg = %s)",
+                (LOG_ENTITY, _SGS_UNCHANGED_NOTE),
             )
             (when,) = cur.fetchone()
         return when.astimezone(timezone.utc).date() if when else None
@@ -287,10 +294,14 @@ class BacenIngestor:
 
         Returns:
             Total rows upserted across all series, or an ``Outcome`` ending the
-            audit row ``skipped`` when the SGS host does not exist in DNS and the
-            last successful load is within ``BACEN_SGS_TOLERATE_DAYS``, or
+            audit row ``ok`` with a note when observations are unchanged,
+            ``skipped`` when the SGS host does not resolve and its last success
+            is within the allowed outage window, or
             ``error`` (rows landed, failure named in ``error_msg``) when only the
-            held ``RESEARCH_SGS_SERIES`` call failed (#1031).
+            ``COMMODITY_SERIES`` call failed (#1031).
+
+        A revision raises before the analytical readers are activated. No
+        observations from that load are committed.
 
         The window starts at the last successful load when that is older than
         ``start`` (``sgs_catchup_start``), so the days missed during an outage
@@ -304,7 +315,7 @@ class BacenIngestor:
 
         logger.info(
             "SGS: start=%s end=%s series=%d",
-            start, end, len(SGS_SERIES) + len(RESEARCH_SGS_SERIES),
+            start, end, len(SGS_SERIES),
         )
         total = 0
 
@@ -313,7 +324,8 @@ class BacenIngestor:
         lagged_start = min(
             start, (today - timedelta(days=SGS_LAGGED_LOOKBACK_DAYS)).isoformat()
         )
-        prompt = {k: v for k, v in SGS_SERIES.items() if k not in FISCAL_SERIES}
+        prompt = {k: v for k, v in SGS_SERIES.items()
+                  if k not in FISCAL_SERIES and k not in COMMODITY_SERIES}
         fetched: List[tuple] = []
         try:
             for codes, since in ((prompt, start), (FISCAL_SERIES, lagged_start)):
@@ -343,20 +355,20 @@ class BacenIngestor:
             # exception; anything that reaches here is a broken fetch.
             raise RuntimeError(f"SGS fetch failed: {exc}") from exc
 
-        # The held research series go last, in a call of their own (#1031): a
-        # failure there must not stop the served groups above from landing, but
-        # it is never silent: the audit row ends `error` with the failure named.
+        # The commodity set goes last, in a call of its own (#1031): a failure
+        # there must not stop the groups above from landing, but it is never
+        # silent: the audit row ends `error` with the failure named.
         research_error: Optional[str] = None
         try:
-            fetched.append((RESEARCH_SGS_SERIES, await self._client.get_sgs_series(
-                codes=RESEARCH_SGS_SERIES,
+            fetched.append((COMMODITY_SERIES, await self._client.get_sgs_series(
+                codes=COMMODITY_SERIES,
                 start=start,
                 end=end,
             ) or []))
         except BacenFetchError as exc:
             research_error = (
-                f"research SGS series {', '.join(RESEARCH_SGS_SERIES)} not fetched; "
-                f"served series landed: {describe(exc)}"
+                f"commodity SGS series {', '.join(COMMODITY_SERIES)} not fetched: "
+                f"{describe(exc)}"
             )
             logger.error("SGS: %s", research_error)
 
@@ -384,13 +396,15 @@ class BacenIngestor:
                         "value":          float(value) if value is not None else None,
                     })
 
-        total = self._upsert(
-            "bacen_sgs", rows,
-            conflict_columns="series_code,reference_date",
-        )
+        if upsert_rows is _pg_upsert_rows:
+            total = upsert_sgs_versions(self._pg, rows)
+        else:
+            total = self._upsert("bacen_sgs", rows, conflict_columns="series_code,reference_date")
         logger.info("SGS done: rows=%d", total)
         if research_error:
             return Outcome(total, "error", research_error)
+        if rows and total == 0:
+            return Outcome(0, error=_SGS_UNCHANGED_NOTE)
         return total
 
     # ------------------------------------------------------------------

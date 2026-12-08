@@ -4,7 +4,7 @@ description: "Connect a client over Streamable HTTP, list the SILO tools, and re
 icon: "plug"
 ---
 
-SILO MCP v2 has 14 read-only tools.
+SILO MCP v2 provides read-only financial resources and Special Situations tools.
 
 <Steps>
   <Step title="Connect your client">
@@ -29,3 +29,15 @@ SILO MCP v2 has 14 read-only tools.
 Use the JSON envelope in the first text block of a successful result. It contains `data`, `meta`, and sometimes `next_page_url`. Check `meta.tier` on a data call when testing access. A tool error sets `isError`. Gateway errors include an `error` object and input-validation failures can be plain text. Branch on `error.code` and `error.reason`, not on the message: `over_limit` with `reason: row_cap` means narrow or page, `tier_cap` means narrow or sign in, and `unknown_id` means look the id up again with `silo_search`. The provenance line (the second text block) of a successful call ends with `· cite: SILO <meta.source> · read <meta.endpoint> · data through <meta.data_through>`; cite those three, never a URL the result does not give. MCP has no response headers, so a `rate_limited` result ends its provenance line (the second text block) with `· Retry-After <n> s`. Wait that many seconds before the next call. See [pagination and errors](/api-docs/v2/responses#error-contract).
 
 For another GET page, extract the opaque `cursor` from `next_page_url` and call the same tool with that cursor alone. If a POST result supplies a next page, send the same body as well. A tier cap marks a partial result. For research and citation, use the [agent workflow](/api-docs/v2/agents).
+
+## Special Situations
+
+| Tool | Evidence |
+| --- | --- |
+| `get_forced_sellers` | Identifiable filed credit positions held by classes with net outflows. |
+| `get_mark_dispersion` | Same-instrument filed unit marks and explicitly peer-relative dispersion. |
+| `get_carveout_and_assembly_radar` | FNET metadata, repeat refilings, FIDC aging changes, and statuses filed for securitizations. |
+| `get_group_fiscal_legal_pulse` | Dated notices and fiscal observations on retained exact-root coverage. |
+| `generate_special_sits_dossier` | Bounded evidence for `INSOLVENCY_DIP` or `REAL_ESTATE_CRI` with per-section availability. |
+
+The market screens require signed-in access. The dossier carries source links, dates and scope for the facts it returns. A judicial notice mention establishes no party role. The API provides observations for diligence.

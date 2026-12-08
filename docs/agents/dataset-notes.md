@@ -121,6 +121,68 @@ informe diário, lâmina and CDA. `classe_cotas` is `Classe_Cotas` S/N as TRUE/F
 FIF classes; another value fails the slice). Each member is one `cvm_ingest_log` row
 (`fi` / `registro_*`).
 
+**The legacy registry history** (migration 92, #1287): `cvm_fi_cad_hist` holds 11 members of
+`cad_fi_hist.zip` (classe, sit, fic, exclusivo, condom, rentab, publico_alvo, denom_social, gestor,
+taxa_adm, taxa_perfm) as one long table: `attribute`, the published `value` and `detail` (gestor
+CPF or CNPJ, `INF_TAXA_ADM`, `DS_TAXA_PERFM`, all text), and the validity dates `dt_ini` / `dt_fim`
+(NULL while open; the fee members publish no end date, so a fee is valid until the next `dt_ini`).
+Read a past month as of its date, never with today's `cvm_fund_registry`. The key includes `dt_reg`
+and `dt_fim`: some funds carry two rows that differ only in `dt_fim`, both as filed. Values are not
+cleaned: `taxa_adm.value` holds junk up to 12,000 next to 0.05, so a reader parses and caps it. The
+file never quotes a field but names hold a literal `"`, so these datasets parse with
+`quote_none` (default quoting lost 12,662 name and 6,870 fee rows on 2026-12-02). The history stops
+when a fund moved to the CVM 175 registry. Loads upsert only and never delete, so a truncated or
+damaged file can add rows but never remove history. When CVM closes an interval, the closed row is
+stored beside the old open one: a reader drops an open row (`dt_fim` NULL) that has a closed row
+with the same `cnpj`, `attribute`, `dt_ini` and `value`. A row CVM removes from the file stays
+stored. A damaged CNPJ, a non-empty date that does not parse, a blank start or a line with the wrong
+field count drops the row (never an open interval); a date must be exactly YYYY-MM-DD, so a cut cell
+such as `2010-01-2` is dropped too. An empty member, a missing mapped column and a 404 on the
+archive fail the slice.
+Each member is one `cvm_ingest_log` row (`fi` / `cad_hist_*`).
+
+**FI month-ends before 2019** (migration 94, #1286): `cvm_fi_month_end_hist` holds one row per
+fund and month for 2005 to 2018, reduced from the HIST daily archives: the last report of the month
+with a quota above zero (its own `dt_comptc_last`, quota, net assets, total, holders) and the month's
+summed flows over `n_reports` priced reports. `cvm_fi_diario` keeps daily rows from 2019 only (owner,
+2026-12-02). Load it with the FI backfill, `fi_doc_type=inf_diario_month_end`, years 2005-2018; one
+`cvm_ingest_log` row per month. Checked against `fundlib.month_end` on 2005-12, 2012-06 and 2018-06:
+same funds, quotas and dates.
+
+**SGS revisions** (migration 96, #1304): `bacen_sgs` keeps one active observation per
+series and date (`ativo`) and retains superseded values. Current-value readers filter on
+`ativo`. `fetched_at` preserves the original timestamp of existing rows. An unchanged
+refresh with observations records a successful check with zero rows written, so it still
+advances the outage catch-up window.
+
+The first schema apply retains the old unique key, so SGS can load new observations
+and confirm unchanged values. A load containing a revision fails and rolls back
+until the analytical apply removes the key. Rerun a failed historical backfill
+after activation. Daily runs fetch from the last successful load. Let jobs using
+older SQL finish before rollout, and keep the active-only reader definitions when
+rolling back after the first revision.
+
+**NEFIN factors** (#1286 step 2): the market ingest reads NEFIN-USP's monthly value-weighted factor
+file into `mkt_series` (source `nefin`, series `NEFIN_VW_M_MKT`, `_SMB`, `_HML`, `_WML`, `_IML`,
+`_RF`, unit `fraction`, `observation_date` = first day of the month). Internal only (owner,
+2026-12-02): no client grant, and the API will serve fund alphas and betas, never these series.
+Docs cite NEFIN. The daily run re-reads the last 13 months; a backfill uses source `nefin_factors`
+from 2001. A changed header or a ragged row fails the slice.
+
+**Fund performance results** (migration 95, #1286 step 4): `src/fund_performance/job.py`
+(workflow `fund_performance.yml`, monthly) runs the notebooks' method (`fundlib.py`, moved
+to `src/fund_performance/`) over SILO tables only: month-end quotas (the month-end table to
+2018, `cvm_fi_diario` from 2019), `cvm_fi_cad_hist` with the reader rule, the CVM 175 snapshot
+as a flagged fallback, `bacen_sgs`, `b3_index_level`, NEFIN in `mkt_series` and
+`tesouro_direto_daily`. It writes `fund_perf_member`, `_panel`, `_scorecard`, `_trailing` (returns and category ranks per horizon, so the API ranks nothing), `_alpha` and
+`_alpha_summary` under one `run_id`, then sets `fund_perf_run.status = 'complete'`; read only a
+complete run, the latest by `end_month`, `computed_at`. Reruns add runs and delete nothing. A
+model whose factors cover fewer than 36 months (the rate factors need the Tesouro Direto
+history backfill) is skipped and named in `fund_perf_run.notes`. Results are calculated, not
+source data; `METHOD_VERSION` in `build.py` marks a method change. `api.fund_performance` and
+`api.fund_scorecard` (v96, `49_api_fund_performance.sql`) serve the newest complete run;
+`_panel` and `_alpha_summary` are not served.
+
 **The disclosed fee in the registry** (migration 64): `cvm_fund_registry.taxa_adm`,
 `taxa_perfm`, `inf_taxa_adm`, `inf_taxa_perfm`, `dt_ini_exerc`, `dt_fim_exerc` are
 `cad_fi.csv`'s columns as filed; CVM's meta states no unit (values read as percent). Only
@@ -193,6 +255,15 @@ never guessed) and `parser_version` (`PARSER_VERSION` in `src/pipeline/ingest_lo
 bump it only when a parser or field map changes what a stored value means).
 `api.coverage()` exposes `landed_git_sha`, the commit of the run that set `landed_at`.
 
+**Listed-company share counts have no unit** (`cia_share_count`, #1284). The ITR / DFP
+composição do capital has no scale column: companies file it in shares or in thousands
+of shares, and the unit belongs to the filing, not the company (19 companies switched
+between two 2026 quarters). Stored and served as filed, never rescaled.
+`api.share_counts` (v94) adds `unit_evidence` (`shares` | `thousands` | NULL) and
+`unit_basis`, an inference per ITR / DFP row: the same-year FRE Capital Integralizado
+total decides (0.5–2× or 0.0005–0.002×), net income ÷ filed EPS may only veto. `cvm_fre`
+rows stay NULL. Rule and measurement: #1284.
+
 **Listed-company statement values** (`cia_account.vl_conta`, #1115): a money line is
 stored in absolute reais, the published value times its `escala_moeda` factor (MIL =
 1,000). The per-share accounts, `cd_conta` `3.99` and everything under `3.99.` (earnings
@@ -251,6 +322,21 @@ refuses to start. The act links' HEAD checks go direct, without the token. A day
 `public.rj_coverage` gives, per tribunal (read from the CNJ number) and source,
 the share of cases with at least one administrador judicial document link.
 
+The DJEN watchlist reads TJSP, TJRJ, TJMG, TRF3 and TRT2 by full case number or
+exact CNPJ. Configure comma-separated `DJEN_WATCHLIST_PROCESSES` and
+`DJEN_WATCHLIST_CNPJS` in the scheduled workflow secrets or shell. The watchlist
+table keeps the publication hash, certificate link and projected source
+metadata. A CNPJ in the body is recorded as a mention, without a party role.
+An absent Brazilian route leaves a `djen:credentials` skipped audit. A
+configured route that fails raises.
+
+`legal_process_enriched` is private and unused by the analytical API. Run
+`python -m src.pipeline.ingest_datajud --process <CNJ-number>` only for a
+specifically authorized noncommercial use with `CNJ_DATAJUD_RESEARCH_AUTHORIZED=1`
+and the current `CNJ_DATAJUD_API_KEY`. It accepts only DJEN-discovered cases.
+The DataJud API terms restrict distribution and commercial use, including
+derived information. [CNJ Portaria 374/2026](https://atos.cnj.jus.br/atos/detalhar/6972)
+
 **Gap-aware daily window.** The daily run probes a **gap-aware trailing window** for monthly datasets
 (`CVM_DAILY_LOOKBACK_MONTHS`, default 4): it always refreshes the current + previous month
 and additionally re-fetches any month in the window with no successful `cvm_ingest_log`
@@ -293,3 +379,29 @@ company. They are readings of company text, not CVM fields:
   (`issue_digit_clash`). 2026-12-01: 342 of 1,389 series rows matched, 58
   ambiguous. B3 can trade a code under the issuer's older letters
   (VERO11 filed, ANET11 traded).
+
+## Escritura debt terms (model-read, #1228)
+
+`cia_escritura_debt_terms_extracted` holds the same kind of spans as the FRE
+table, read from the escritura PDFs filed on IPE (`cia_event`, category
+`Escrituras e aditamentos de debêntures`), keyed on `(protocolo, versao)`:
+
+- Text layer only (pypdf, no OCR). `cia_escritura_debt_terms_run.status` says
+  what happened to each filing: `read`, `no_text` (a scan; skipped, never
+  guessed), `no_clause` (no rate clause found; no model call) or `not_pdf`. A
+  failed or cut download is not recorded, so the next run retries it.
+  `--force` replaces a reading only with a new `read`. A filing's writes are one
+  transaction under an advisory lock, so it holds one reading per prompt version.
+  Downloads are https on the RAD host only. `--protocolo` takes the link's
+  `numProtocolo`. Explicitly empty `--protocolo` or `--cnpj` filters fail before
+  any filing is selected or downloaded.
+- The model sees only windows around "atualização monetária", "juros
+  remuneratórios" and "remuneração" that hold a `%` or an index name (at most
+  24,000 characters per filing). The FRE gates use the whole text for span context
+  and associate an unnamed rate with index evidence from the same window. Offsets
+  index the whole text, and `text_sha256` pins it.
+- `emissao` is the number printed before "emissão" in `assunto`, else null
+  (also null for "3ª e 4ª Emissões"). No link to a series is made.
+- `prompt_version` is the FRE version plus `-escritura.N`. The suffix advances when
+  window selection or escritura-specific gates change a reading. A new version
+  can read a filing again and preserves earlier versions.

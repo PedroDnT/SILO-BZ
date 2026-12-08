@@ -608,13 +608,40 @@ jobs:
       - name: Diff restated FIDC informes
         run: python -m src.pipeline.fnet_diff
 
+  # Archive the published rolling price window separately from the core ingest.
+  # Keep the slower characteristics and agenda reads in anbima_capture.yml.
+  anbima-indicative:
+    name: Indicative prices (${{ matrix.asset }})
+    needs: ingest
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event.inputs && github.event.inputs.mode == 'daily')) }}
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        asset: [debentures, cri_cra]
+    # Pinned: ubuntu-latest became 26.04, which the pinned Playwright has no Chromium for (#1332).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
+      ASSET: ${{ matrix.asset }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m src.pipeline.anbima_debenture_pipeline --asset "$ASSET" --all-priced --pages precos
+
   # Alerting: a scheduled-run failure files (or bumps) a single tracking issue,
   # so a broken credential or CVM outage emails the repo owner instead of
   # failing silently for weeks (the 2026-07/08 PAM-auth outage went a month
   # unnoticed). Issue-per-incident, comment-per-day — no new secrets needed.
   notify-failure:
     name: File failure issue
-    needs: [ingest, b3-events, market-data, fnet-register, etf-market, fnet-diff]
+    needs: [ingest, b3-events, market-data, fnet-register, etf-market, fnet-diff, anbima-indicative]
     if: ${{ failure() && github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
     permissions:

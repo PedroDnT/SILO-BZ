@@ -269,6 +269,8 @@ class Store(Protocol):
         use_copy: bool = False,
     ) -> int: ...
 
+    def upsert_sgs_versions(self, rows: List[Dict[str, Any]]) -> int: ...
+
     def replace_scoped_rows(
         self,
         table: str,
@@ -398,6 +400,10 @@ class _PgClient:
             conflict_columns=conflict_columns,
             use_copy=use_copy,
         )
+
+    def upsert_sgs_versions(self, rows: List[Dict[str, Any]]) -> int:
+        """Persist current and superseded macro observations together."""
+        return _upsert_sgs_versions(self, rows)
 
     def copy_upsert_rows(
         self,
@@ -779,6 +785,120 @@ def _with_retry(client: Any, table: str, offset: int, size: int, work) -> Any:
         table, offset, size, time.monotonic() - started, last_exc,
     )
     raise last_exc
+
+
+@contextmanager
+def transaction(client: Any):
+    """Yield one pooled cursor inside ``BEGIN ... COMMIT``; ``ROLLBACK`` and re-raise on any error.
+
+    For a caller whose statements must land together or not at all (several
+    tables for one source unit). No retry: a failed transaction leaves nothing
+    behind, and the caller decides. Write with ``execute_upsert`` inside it.
+    """
+    with client.cursor() as cur:
+        cur.execute("BEGIN")
+        try:
+            yield cur
+            cur.execute("COMMIT")
+        except BaseException:
+            try:
+                cur.execute("ROLLBACK")
+            except Exception as rb_exc:
+                logger.warning("transaction: ROLLBACK failed: %s", rb_exc)
+            raise
+
+
+class SgsVersioningNotReady(RuntimeError):
+    """The deployed current-value readers have not enabled SGS revisions."""
+
+
+def upsert_sgs_versions(client: Any, rows: List[Dict[str, Any]]) -> int:
+    """Write one new active version for each new or revised SGS observation."""
+    if _has_store_method(client, "upsert_sgs_versions"):
+        return client.upsert_sgs_versions(rows)
+    return _upsert_sgs_versions(client, rows)
+
+
+def _upsert_sgs_versions(client: Any, rows: List[Dict[str, Any]]) -> int:
+    # Preserve the normal upsert's last-write-wins behavior within one payload.
+    observations = {
+        (row["series_code"], row["reference_date"]): row for row in rows
+    }
+    values = [
+        (row["series_code"], row["series_name"], row["reference_date"], row["value"])
+        for row in observations.values()
+    ]
+    if not values:
+        return 0
+
+    # Compare against the same numeric precision the migrations persist. A
+    # value rounded by storage should not create a revision on every refresh.
+    template = "(%s, %s, %s::date, %s::numeric(28,8))"
+    incoming = "(VALUES %s) AS incoming(series_code, series_name, reference_date, value)"
+    revision = """
+        current.ativo
+        AND current.series_code = incoming.series_code
+        AND current.reference_date = incoming.reference_date
+        AND current.value IS DISTINCT FROM incoming.value
+    """
+    find_revision = f"""
+        SELECT 1 FROM public.bacen_sgs AS current JOIN {incoming} ON {revision} LIMIT 1
+    """
+    deactivate = f"""
+        UPDATE public.bacen_sgs AS current SET ativo = FALSE
+        FROM {incoming}
+        WHERE {revision}
+    """
+    insert = """
+        INSERT INTO public.bacen_sgs AS current (series_code, series_name, reference_date, value)
+        VALUES %s
+        ON CONFLICT (series_code, reference_date) WHERE ativo
+        DO UPDATE SET series_name = EXCLUDED.series_name, value = EXCLUDED.value
+        WHERE current.value IS DISTINCT FROM EXCLUDED.value
+    """
+    chunk_size = _get_upsert_chunk_size()
+    written = 0
+    with transaction(client) as cur:
+        # Serialize SGS writers and prevent analytical activation from changing
+        # the active key constraint mid-load. Readers can still use the table.
+        cur.execute("LOCK TABLE public.bacen_sgs IN SHARE ROW EXCLUSIVE MODE")
+        cur.execute("""
+            SELECT EXISTS (
+                SELECT 1 FROM pg_catalog.pg_constraint
+                WHERE conrelid = 'public.bacen_sgs'::regclass
+                  AND conname = 'uq_bacen_sgs'
+            )
+        """)
+        legacy_key = cur.fetchone()[0]
+        for offset in range(0, len(values), chunk_size):
+            batch = values[offset:offset + chunk_size]
+            if legacy_key:
+                psycopg2.extras.execute_values(cur, find_revision, batch, template, page_size=chunk_size)
+                if cur.fetchone() is not None:
+                    raise SgsVersioningNotReady(
+                        "SGS load contains a revision. Retry after applying the analytical readers."
+                    )
+            else:
+                psycopg2.extras.execute_values(cur, deactivate, batch, template, page_size=chunk_size)
+            psycopg2.extras.execute_values(cur, insert, batch, template, page_size=chunk_size)
+            written += cur.rowcount
+    return written
+
+
+def execute_upsert(
+    cur: Any, table: str, rows: List[Dict[str, Any]], conflict_columns: Optional[str] = None
+) -> int:
+    """The same ``INSERT ... ON CONFLICT DO UPDATE`` as ``upsert_rows``, on ``cur``, in one page.
+
+    For use inside ``transaction``: it neither commits nor retries. Returns the
+    rows processed, as ``upsert_rows`` does.
+    """
+    if not rows:
+        return 0
+    rows, cols, sql = _prepare_upsert(table, list(rows), conflict_columns)
+    values = [tuple(_adapt(r.get(c)) for c in cols) for r in rows]
+    psycopg2.extras.execute_values(cur, sql, values, page_size=len(values))
+    return len(rows)
 
 
 def replace_scoped_rows(

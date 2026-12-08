@@ -318,6 +318,21 @@ listed companies file with CVM IPE. It reads `cia_event` through the internal vi
 - Executed check: `tests/sql/rj_listed_documents_behaviour.sql` in CI's
   `sql-compile` job.
 
+### Special Situations (catalog v97)
+
+The v2 screens expose [forced sellers](/api-docs/v2/operations/screens/forced_sellers),
+[peer mark dispersion](/api-docs/v2/operations/screens/mark_dispersion) and
+[carve-out observations](/api-docs/v2/operations/screens/carveout_radar).
+The returned dates and keys identify the filed positions, flow windows or
+documents used. An explicit mark threshold requires the peer median basis.
+The par trigger reports that a comparable reference is unavailable.
+
+`api.rj_cases` returns archived notices with exact CNJ numbers and certidões.
+`api.signal_legal_fiscal_pulse` reports separate scopes for retained legal
+notices and fiscal observations. A case without a verified defendant link
+has unavailable fiscal identity. [Archive operation](/api-docs/v2/operations/events/rj_cases)
+· [Legal and fiscal operation](/api-docs/v2/operations/events/legal_fiscal_pulse)
+
 ### Cash dividends of a ticker (catalog v85)
 
 `api.dividends(p_ticker, p_from, p_to)` (`40_api_dividends.sql`, #1157) serves one
@@ -364,6 +379,17 @@ through time, as filed with CVM. v2: `/v2/statements?kind=shares&id=PETR4` and
   and PETR4 return the same rows. `p_id` resolves as `api.financials` resolves it.
 - `p_from` / `p_to` bound the reference date; NULL is unbounded. Raise-only above
   one page. Executed check: `tests/sql/share_counts_behaviour.sql`.
+- Units (v94, #1284): the ITR / DFP counts carry no unit and are filed in shares
+  or in thousands of shares, varying by filing. `unit_evidence` is the one inferred
+  field: `shares` when `shares_total` is 0.5–2× the same-year FRE Capital
+  Integralizado total, `thousands` when 0.0005–0.002×, and only when net income ÷
+  filed basic EPS does not contradict it (EPS only vetoes); otherwise NULL.
+  `unit_basis` names the evidence (`fre_match`, `fre_match;eps_agrees`). Both are
+  NULL on `cvm_fre` rows and do not change with `p_from` / `p_to`. The counts are
+  never rescaled.
+- `free_float.holders_corporate` is BIGINT (v95, #1292; migration 93). Some 2010
+  FRE rows file a legal-entity shareholder count above the INT ceiling; it is
+  served as filed, never clamped.
 
 ### Debt issues of a listed company (catalog v88)
 
@@ -427,6 +453,32 @@ serves one FI fund's monthly investor profile, CVM's PERFIL_MENSAL
 - `p_cnpj` is required (punctuation stripped); `p_from` / `p_to` bound `period`,
   NULL is unbounded. Raise-only above one page; one fund holds about 12 rows a
   year. Executed check: `tests/sql/fund_investors_behaviour.sql`.
+
+### Fund performance and the scorecard (catalog v96)
+
+`api.fund_performance(p_cnpj)` and `api.fund_scorecard(p_category)`
+(`49_api_fund_performance.sql`, #1286) read the newest complete run of the
+monthly fund performance job (`fund_perf_*`, migration 95). v2:
+`/v2/funds?kind=performance&id=<cnpj>` and `/v2/funds?kind=scorecard`
+(optional `category`).
+
+- One run only: the newest `fund_perf_run` row with `status = 'complete'`, by
+  `end_month`, then `computed_at`. Every row carries `run_end_month` and
+  `method_version`. With no complete run, both return no rows.
+- All returns are fractions (0.12 = 12%), compound annual, net of all fees.
+- `fund_performance`: one row per horizon (1, 3, 5, 10, 15 years) with a full
+  window. `ret_ann`, `bench_ann` (category benchmark), `excess_ann`, and `rank`
+  (1 = best) among `n_ranked` strategies of the category, precomputed by the
+  job. Clone classes share one `strategy_id`. The alpha columns repeat on each
+  row: C4+IML for Ações, MM4 for Multimercado, NULL elsewhere or under 36
+  months. `alpha_ann` is 12 x the monthly alpha. Raw factor values are not
+  served. A class outside the universe returns no rows.
+- `fund_scorecard`: one row per category, horizon, `benchmark_kind` (`category`
+  or `declared`) and `fee_basis` (`net` or `gross_mgmt_fee`).
+  `pct_underperform` counts a fund that died as not beating the benchmark.
+  `p_category` ignores accents and case; NULL returns every category.
+- Raise-only above one page (a class has at most 5 rows, the scorecard at most
+  100). Executed check: `tests/sql/fund_performance_behaviour.sql`.
 
 ### The research universe (catalog v43)
 
@@ -1254,7 +1306,7 @@ cannot be paged" — that stopped being true two catalog versions ago. **`panel`
 page with a `p_after` cursor**; the others
 (`option_history`, `termo_history`, `financials`, `company_financials`,
 `anbima_classes`, `inflation`, `inflation_items`, `fidc_tranches`, `fidc_aging`,
-`fund_investors`, `fund_documents`, `fund_restatements`, `fund_restatement_diff`,
+`fund_investors`, `fund_performance`, `fund_scorecard`, `fund_documents`, `fund_restatements`, `fund_restatement_diff`,
 `company_events`, `macro_series`, `ptax`, `future_curve`, `future_series`,
 `curve`, `curve_history`, `research_universe`, `portfolio_resolve`, `portfolio_fees`,
 `portfolio_lookthrough`, `portfolio_movement`, `portfolio_instruments`, `portfolio_fund_terms`,
@@ -1441,9 +1493,11 @@ POST /rest/v1/rpc/fund_documents
 POST /rest/v1/rpc/fund_holdings
 POST /rest/v1/rpc/fund_investors
 POST /rest/v1/rpc/fund_nav
+POST /rest/v1/rpc/fund_performance
 POST /rest/v1/rpc/fund_profile
 POST /rest/v1/rpc/fund_restatement_diff
 POST /rest/v1/rpc/fund_restatements
+POST /rest/v1/rpc/fund_scorecard
 POST /rest/v1/rpc/future_curve
 POST /rest/v1/rpc/future_nth_series
 POST /rest/v1/rpc/future_series
@@ -1475,6 +1529,7 @@ POST /rest/v1/rpc/quote_latest
 POST /rest/v1/rpc/rate_hit
 POST /rest/v1/rpc/research_universe
 POST /rest/v1/rpc/risk_decompose
+POST /rest/v1/rpc/rj_cases
 POST /rest/v1/rpc/rj_listed_documents
 POST /rest/v1/rpc/screen_captive_vehicles
 POST /rest/v1/rpc/screen_delinquency_drivers
@@ -1488,6 +1543,10 @@ POST /rest/v1/rpc/screen_silent_filers
 POST /rest/v1/rpc/screen_zombie_growth
 POST /rest/v1/rpc/search_funds
 POST /rest/v1/rpc/share_counts
+POST /rest/v1/rpc/signal_carveout_events
+POST /rest/v1/rpc/signal_forced_sellers
+POST /rest/v1/rpc/signal_legal_fiscal_pulse
+POST /rest/v1/rpc/signal_mark_dispersion
 POST /rest/v1/rpc/termo_history
 POST /rest/v1/rpc/trade_consolidated_history
 POST /rest/v1/rpc/treasury_direct

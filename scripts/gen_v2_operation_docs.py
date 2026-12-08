@@ -1,6 +1,9 @@
-"""Generate operation playgrounds and SDK contract from the shared operation definitions.
+"""Generate operation playgrounds, resource pages and SDK contract from the shared definitions.
 
 Run after gen_openapi_v2.py. --check checks every generated artifact and navigation.
+It also writes one short page per v2 resource (api-docs/v2/resources/, from the
+registry, the tier numbers of config.ts and the recorded responses) and their
+lines in llms.txt, for agents that read one page instead of the whole catalog (#1160).
 The gateway reads the same definitions. Published documentation URLs stay stable.
 """
 from __future__ import annotations
@@ -12,7 +15,134 @@ import re
 from pathlib import Path
 from urllib.parse import urlencode
 
-from scripts.gen_openapi_v2 import ROOT, build, load_registry, load_error_codes
+from scripts.gen_openapi_v2 import ROOT, SERVER, _default_text, build, id_doc, load_error_codes, load_id_docs, load_registry
+
+DOCS_HOST = "https://octo-98895abd.mintlify.site"
+CONFIG_TS = ROOT / "supabase/functions/silo-api/config.ts"
+RESOURCES_GROUP = "Resources"
+RESOURCES_START, RESOURCES_END = "<!-- BEGIN V2 RESOURCES -->", "<!-- END V2 RESOURCES -->"
+
+
+def load_tiers() -> dict:
+    """The tier numbers of config.ts (its BEGIN TIERS block), the gateway's one source."""
+    src = CONFIG_TS.read_text(encoding="utf-8")
+    block = re.search(r"// BEGIN TIERS\n(.*?)// END TIERS", src, re.S)
+    if not block:
+        raise SystemExit("the TIERS block (between BEGIN and END markers) was not found in config.ts")
+    tiers = {}
+    for tier, body in re.findall(r"^  (\w+): \{\n(.*?)^  \},", block.group(1), re.S | re.M):
+        tiers[tier] = {k: json.loads(v) for k, v in re.findall(r"^    (\w+): ([^,\n]+),", body, re.M)}
+    if set(tiers) != {"anonymous", "signed_in", "pro"}:
+        raise SystemExit(f"config.ts TIERS names {sorted(tiers)}, not anonymous, signed_in and pro")
+    return tiers
+
+
+def _mdx(text: str) -> str:
+    """Prose from the registry, safe in an MDX table cell."""
+    return (str(text).replace("|", "\\|").replace("<", "&lt;").replace("{", "\\{").replace("}", "\\}")
+            .replace("\n", " "))
+
+
+def _resource_slug(name: str) -> str:
+    return f"api-docs/v2/resources/{name}"
+
+
+def _resource_page(resource, shared, tiers, definitions, snapshots) -> str:
+    """One short page per v2 resource: what it returns, 3 main parameters, tier limits, one call, one response."""
+    name, kinds = resource["name"], resource["kinds"]
+    params = resource.get("parameters") or []
+    kind_param = next((p for p in params if p["name"] == "kind"), None)
+    default_kind = kind_param["default"] if kind_param else next(iter(kinds))
+    ops = {d["kind"]: d for d in definitions if d["resource"] == name}
+    method = resource.get("method", "GET").upper()
+    page = f'''---
+title: {json.dumps("/v2/" + name)}
+description: {json.dumps(resource["summary"])}
+keywords: [{json.dumps(name)}, "resource", "API", "MCP"]
+---
+
+{_mdx(resource["summary"])}
+
+`{method} /v2/{name}` serves {len(kinds)} {"kind" if len(kinds) == 1 else "kinds"}; the default is `{default_kind}`.
+Every parameter, kind and default: `GET /v2/{name}?help=all`.
+
+## What it returns
+
+| Kind | Returns | Operation page |
+| --- | --- | --- |
+'''
+    for kind, plan in kinds.items():
+        op = ops[kind]
+        label = f"`{kind}` (default)" if kind == default_kind else f"`{kind}`"
+        page += f"| {label} | {_mdx(plan['doc'])} | [{op['title']}](/api-docs/v2/operations/{name}/{kind}) |\n"
+    # id means something different on each resource: the same text the OpenAPI and MCP v2 give.
+    # Its meaning cell says what each kind does without one, so the default is just "none".
+    main = ([{**shared["id"], "name": "id", "default_doc": "none", "doc": id_doc(resource, load_id_docs())}]
+            if "id" in (resource.get("shared") or []) else [])
+    main += [p for p in params if p["visibility"] == "main"]
+    page += "\n## Main parameters\n\n| Parameter | Default | Meaning |\n| --- | --- | --- |\n"
+    for p in main[:3]:
+        page += f"| `{p['name']}` | {_mdx(_default_text(p))} | {_mdx(p['doc'])} |\n"
+    if resource.get("window_months"):
+        page += (f"\nWith no `from`, a windowed kind reads the {resource['window_months']} months up to `to`.\n")
+
+    def cell(value, unit=""):
+        if value is None:
+            return "no limit"
+        if isinstance(value, bool):
+            return "yes" if value else "no"
+        return f"{value:,}{unit}"
+
+    names = ["anonymous", "signed_in", "pro"]
+    rows = [("Rows per page (`limit` maximum)", "page_max", ""), ("Rows per call, across pages", "rows_per_call", "")]
+    daily = [k for k, plan in kinds.items() if plan.get("daily")]
+    if daily:
+        rows.append((f"Widest `from`..`to` on {', '.join(f'`{k}`' for k in daily)}", "daily_window_months", " months"))
+    if name in {"screens", "portfolio"}:
+        rows.append(("Served at all", name, ""))
+    if name == "panel":
+        rows += [("Ids per call", "panel_ids", ""), ("A whole family with no `id`", "panel_universe", "")]
+    rows.append(("Requests per minute", "requests_per_minute", ""))
+    page += "\n## Tier limits\n\n| Limit | Anonymous | Signed in | Pro |\n| --- | --- | --- | --- |\n"
+    for label, key, unit in rows:
+        page += f"| {label} | " + " | ".join(cell(tiers[t][key], unit) for t in names) + " |\n"
+    page += ("\nA call over a limit is refused or reports `meta.tier_cap_reached`; it is never cut silently. "
+             "See [authentication](/api-docs/v2/authentication) for the tiers.\n")
+    kind = default_kind if snapshots[ops[default_kind]["path"]]["status"] == 200 else next(
+        k for k in kinds if snapshots[ops[k]["path"]]["status"] == 200)
+    op = ops[kind]
+    snapshot = snapshots[op["path"]]
+    query = urlencode(snapshot["params"])
+    url = SERVER + op["path"] + ("?" + query if query else "")
+    page += f"\n## Example call\n\n```bash\ncurl --request {op['method'].upper()} '{url}' \\\n  --header \"Authorization: Bearer $SILO_TOKEN\""
+    if op["body"]:
+        page += " \\\n  --header 'Content-Type: application/json' \\\n  --data '" + json.dumps(snapshot["body"], ensure_ascii=False) + "'"
+    page += "\n```\n"
+    generic = resource["example"] if resource["example"].startswith(("GET ", "POST ")) else f"GET {resource['example']}"
+    page += f"\nThe same resource in its generic form: `{generic}`.\n"
+    caption = snapshot.get("caption") or "Successful response from a Pro request on 2026-11-13. This excerpt omits fields and pagination links."
+    page += f"\n## Example response\n\n{caption}\n\n```json\n" + json.dumps(snapshot["excerpt"], indent=2, ensure_ascii=False) + "\n```\n"
+    return page
+
+
+def resource_artifacts(registry, definitions, snapshots):
+    """The 14 resource pages, their navigation group and their llms.txt lines."""
+    tiers = load_tiers()
+    files, pages, lines = {}, [], []
+    for resource in registry["resources"]:
+        slug = _resource_slug(resource["name"])
+        files[f"{slug}.mdx"] = _resource_page(resource, registry["shared_parameters"], tiers, definitions, snapshots)
+        pages.append(slug)
+        lines.append(f"- [/v2/{resource['name']}]({DOCS_HOST}/{slug}.md): {resource['summary']}")
+    return files, {"group": RESOURCES_GROUP, "pages": pages}, lines
+
+
+def resource_group():
+    registry = load_registry()
+    definitions = json.loads((ROOT / "supabase/functions/silo-api/operations.json").read_text())
+    snapshots = json.loads((ROOT / "api-docs/v2/examples/operation-responses.json").read_text())
+    return resource_artifacts(registry, definitions, snapshots)[1]
+
 
 def artifacts():
     registry = load_registry()
@@ -38,7 +168,7 @@ def artifacts():
         op.update(operationId=f"v2_{name}_{kind}", summary=title, description=detail)
         op["x-mint"] = {"href": f"/{slug}"}
         snapshot = snapshots[path]
-        if snapshot["status"] == 200:
+        if snapshot["status"] == 200 and snapshot.get("capture") != "warehouse":
             op["responses"]["200"]["content"]["application/json"]["example"] = snapshot["excerpt"]
         # An optional HTTP header keeps Mintlify from labelling public access required.
         if name not in {"portfolio", "screens"}:
@@ -138,18 +268,18 @@ openapi: "{spec_path} {method.upper()} {path}"
     combined["paths"] = all_paths
     files["api-docs/v2/operations-openapi.json"] = json.dumps(combined, indent=2, ensure_ascii=False) + "\n"
     files["sdk/silo_client/operations.json"] = json.dumps(definitions, indent=2, ensure_ascii=False) + "\n"
-    files["api-docs/v2/endpoints.mdx"] = '''---
+    files["api-docs/v2/endpoints.mdx"] = f'''---
 title: "Explore the API"
 description: "Find a task, open its preconfigured playground, and query Brazilian financial data."
 keywords: ["endpoints", "API", "playground", "data"]
 icon: "compass"
 ---
 
-Browse 82 operations across 14 REST resources. Each operation
+Browse {len(definitions)} operations across {len(registry["resources"])} REST resources. Each operation
 has a dedicated route with task-specific inputs.
-These pages expose the existing API; they do not add data coverage.
+Each operation page describes its inputs and source coverage.
 
-<Columns cols={2}>
+<Columns cols={{2}}>
   <Card title="Historical prices" icon="chart-line" href="/api-docs/v2/operations/prices/history">Query a ticker and a date window.</Card>
   <Card title="Income statements" icon="file-invoice" href="/api-docs/v2/operations/statements/income">Read filed periods for a company.</Card>
   <Card title="Fund holdings" icon="briefcase" href="/api-docs/v2/operations/funds/holdings">Find what a fund holds or who holds a ticker.</Card>
@@ -164,13 +294,24 @@ Read [authentication](/api-docs/v2/authentication) before adding a key.
 
 ''' + "\n".join(links) + "\n"
     start, end = "<!-- BEGIN V2 OPERATIONS -->", "<!-- END V2 OPERATIONS -->"
-    entries = [link.replace("](/", "](https://octo-98895abd.mintlify.site/").replace("): `", ".md): `") for link in links]
+    entries = [link.replace("](/", f"]({DOCS_HOST}/").replace("): `", ".md): `") for link in links]
     block = start + "\n## v2 operations\n\n" + "\n".join(entries) + "\n" + end
     index = (ROOT / "llms.txt").read_text()
     if start in index:
         index = index[:index.index(start)] + block + index[index.index(end) + len(end):]
     else:
         index = index.replace("## Existing v1 integrations", block + "\n\n## Existing v1 integrations")
+    resource_files, _, resource_lines = resource_artifacts(registry, definitions, snapshots)
+    files.update(resource_files)
+    resource_block = (RESOURCES_START + "\n## v2 resources\n\n"
+                      + "One short page per resource: what it returns, its main parameters, tier limits, "
+                      + "one example call and one example response. Read the one you need instead of the whole catalog.\n\n"
+                      + "\n".join(resource_lines) + "\n" + RESOURCES_END)
+    if RESOURCES_START in index:
+        index = (index[:index.index(RESOURCES_START)] + resource_block
+                 + index[index.index(RESOURCES_END) + len(RESOURCES_END):])
+    else:
+        index = index.replace(start, resource_block + "\n\n" + start)
     files["llms.txt"] = index
     return files, groups
 
@@ -185,10 +326,14 @@ def main():
     nav = docs["navigation"]["tabs"][0]["groups"]
     operation_group = {"group": "Browse operations", "pages": groups}
     existing = next((g for g in nav if g["group"] == "Browse operations"), None)
+    resources = resource_group()
+    existing_resources = next((g for g in nav if g["group"] == RESOURCES_GROUP), None)
     if args.check:
         stale = [path for path, text in files.items() if not (ROOT / path).exists() or (ROOT / path).read_text() != text]
         if existing != operation_group:
             stale.append("docs.json operation navigation")
+        if existing_resources != resources:
+            stale.append("docs.json resource navigation")
         if stale:
             raise SystemExit("Stale generated operation docs: " + ", ".join(stale))
     else:
@@ -200,6 +345,10 @@ def main():
             nav[nav.index(existing)] = operation_group
         else:
             nav.insert(len(nav) - 1, operation_group)
+        if existing_resources:
+            nav[nav.index(existing_resources)] = resources
+        else:
+            nav.insert(nav.index(operation_group), resources)
         docs_path.write_text(json.dumps(docs, indent=2) + "\n")
     print(f"Checked {len(files)} generated files" if args.check else f"Wrote {len(files)} generated files")
 

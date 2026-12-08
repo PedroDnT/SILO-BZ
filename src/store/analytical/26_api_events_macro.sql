@@ -48,6 +48,11 @@
 -- 5727, % of GDP) were checked there on 2026-10-27; NFSP is a borrowing
 -- requirement, so positive = deficit. DLSP_PIB (4513, net public sector
 -- debt, consolidated public sector, % of GDP) was checked on 2026-11-12.
+-- The IC-Br set (ICBR 27574, ICBR_AGRO 27575, ICBR_METAL 27576, ICBR_ENERGIA
+-- 27577: the Índice de Commodities - Brasil, total and its agriculture, metal
+-- and energy parts) is monthly, dated the 1st of the reference month and
+-- published early in the following month; unit index_level, the published
+-- level, never rebased (#1283; codes checked 2026-09-27).
 --
 -- ptax. bacen_ptax holds one row per (currency, day): BRL per ONE unit of the
 -- currency (JPY included), compra and venda. BACEN publishes up to five
@@ -215,14 +220,18 @@ AS $$
         ('DBGG_PIB',          13762, 'pct_gdp', 'monthly'),
         ('NFSP_PRIMARIO_12M', 5793,  'pct_gdp', 'monthly'),
         ('NFSP_NOMINAL_12M',  5727,  'pct_gdp', 'monthly'),
-        ('DLSP_PIB',          4513,  'pct_gdp', 'monthly')
+        ('DLSP_PIB',          4513,  'pct_gdp', 'monthly'),
+        ('ICBR',              27574, 'index_level', 'monthly'),
+        ('ICBR_AGRO',         27575, 'index_level', 'monthly'),
+        ('ICBR_METAL',        27576, 'index_level', 'monthly'),
+        ('ICBR_ENERGIA',      27577, 'index_level', 'monthly')
     ) AS r(series, sgs_code, unit, frequency);
 $$;
 
 REVOKE ALL ON FUNCTION api.macro_registry() FROM PUBLIC;
 
 COMMENT ON FUNCTION api.macro_registry() IS
-    'Internal. The series api.macro_series serves — label, SGS code, unit, frequency — mirrored from SGS_SERIES minus INFLATION_SERIES in src/pipeline/bacen_pipeline.py. Units: pct_year = % a.a. (the Copom target), pct_day = % per business day, pct_month = % change in the month, pct_period = % over the month starting on that anniversary day (old-rule poupança), brl_per_usd / brl_per_eur = BRL per unit, brl_million = R$ millions at current prices, pct_gdp = % of GDP.';
+    'Internal. The series api.macro_series serves — label, SGS code, unit, frequency — mirrored from SGS_SERIES minus INFLATION_SERIES in src/pipeline/bacen_pipeline.py. Units: pct_year = % a.a. (the Copom target), pct_day = % per business day, pct_month = % change in the month, pct_period = % over the month starting on that anniversary day (old-rule poupança), brl_per_usd / brl_per_eur = BRL per unit, brl_million = R$ millions at current prices, pct_gdp = % of GDP, index_level = the level of an index exactly as BACEN publishes it, not a change and never rebased (the IC-Br commodity indices).';
 
 -- ---------------------------------------------------------------------------
 -- macro_series — one non-inflation SGS series, as published
@@ -291,6 +300,7 @@ BEGIN
         SELECT b.reference_date AS d, b.value AS v
         FROM public.bacen_sgs b
         WHERE b.series_code = v_code
+          AND b.ativo = TRUE
           AND b.reference_date BETWEEN v_from AND v_to
         ORDER BY b.reference_date
         LIMIT 1001
@@ -308,7 +318,7 @@ GRANT EXECUTE ON FUNCTION api.macro_series(TEXT, DATE, DATE) TO anon, authentica
 GRANT EXECUTE ON FUNCTION api.macro_series(TEXT, DATE, DATE) TO silo_api;
 
 COMMENT ON FUNCTION api.macro_series(TEXT, DATE, DATE) IS
-    'One non-inflation BACEN SGS series as published, oldest first, the unit on every row: SELIC_META (432, % a.a., the Copom target — dated per calendar day and published AHEAD to the next meeting, so an explicit p_to after today can return forward-dated rows), SELIC_DIARIA (11) and CDI (12, % per business day), IGPM (189) and INPC (188, % change in the month), POUPANCA (25, the OLD-RULE deposit return for deposits until 2012-05-03: one value per anniversary day, each the return over the month starting that day — not a calendar-month figure), USDBRL (1) and EURBRL (21619, BRL per unit, SGS''s selling rates; PTAX buy and sell per currency are api.ptax), PIB (4380, monthly GDP, R$ millions, current prices), and four fiscal series in % of GDP, monthly, published about 60 days after the reference month: DBGG_PIB (13762, general-government gross debt, 2008 methodology), DLSP_PIB (4513, consolidated public sector net debt), NFSP_PRIMARIO_12M (5793) and NFSP_NOMINAL_12M (5727), the consolidated public sector borrowing requirement over 12 months, primary and nominal result, without exchange devaluation — a positive value is a DEFICIT. p_series takes the label or the SGS code; an IPCA code is refused with a pointer to api.inflation, and an unknown series raises 22023 listing what exists. Nothing is derived, annualised or filled; a missing day stays missing. Default window 12 months for the daily series, 120 for the monthly ones. More than 1000 rows RAISES 22023 (never trimmed): narrow p_from/p_to.';
+    'One non-inflation BACEN SGS series as published, oldest first, the unit on every row: SELIC_META (432, % a.a., the Copom target — dated per calendar day and published AHEAD to the next meeting, so an explicit p_to after today can return forward-dated rows), SELIC_DIARIA (11) and CDI (12, % per business day), IGPM (189) and INPC (188, % change in the month), POUPANCA (25, the OLD-RULE deposit return for deposits until 2012-05-03: one value per anniversary day, each the return over the month starting that day — not a calendar-month figure), USDBRL (1) and EURBRL (21619, BRL per unit, SGS''s selling rates; PTAX buy and sell per currency are api.ptax), PIB (4380, monthly GDP, R$ millions, current prices), and four fiscal series in % of GDP, monthly, published about 60 days after the reference month: DBGG_PIB (13762, general-government gross debt, 2008 methodology), DLSP_PIB (4513, consolidated public sector net debt), NFSP_PRIMARIO_12M (5793) and NFSP_NOMINAL_12M (5727), the consolidated public sector borrowing requirement over 12 months, primary and nominal result, without exchange devaluation — a positive value is a DEFICIT; and the IC-Br commodity index, monthly, dated the 1st of the month and published early in the next: ICBR (27574, total), ICBR_AGRO (27575), ICBR_METAL (27576) and ICBR_ENERGIA (27577), unit index_level, the level as published, never rebased. p_series takes the label or the SGS code; an IPCA code is refused with a pointer to api.inflation, and an unknown series raises 22023 listing what exists. Nothing is derived, annualised or filled; a missing day stays missing. Default window 12 months for the daily series, 120 for the monthly ones. More than 1000 rows RAISES 22023 (never trimmed): narrow p_from/p_to.';
 
 -- ---------------------------------------------------------------------------
 -- ptax — PTAX buy / sell per currency, as published

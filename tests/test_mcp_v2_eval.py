@@ -5,7 +5,7 @@ from argparse import Namespace
 from types import SimpleNamespace
 
 import pytest
-from mcp.types import CallToolResult, TextContent
+from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 
 from research_examples import agent_eval, mcp_v2_eval as v2
 
@@ -88,6 +88,26 @@ def test_catalog_has_separate_bound_without_truncating_data():
         v2.envelope(reply([{"catalog": "x" * 160_000}]), catalog=True)
 
 
+def test_catalog_bound_counts_utf8_text_and_provenance_without_transport_escaping():
+    def catalog_result(text, provenance="source"):
+        content = json.dumps({"data": [{"catalog": text}], "meta": {}}, ensure_ascii=False)
+        return CallToolResult(content=[
+            TextContent(type="text", text=content),
+            TextContent(type="text", text=provenance),
+        ])
+
+    text = 'á"' * 30_000
+    result = catalog_result(text)
+    serialized = json.dumps(result.model_dump(by_alias=True), ensure_ascii=False, separators=(",", ":"))
+    assert len(serialized.encode("utf-8")) > v2.MAX_CATALOG_BYTES
+    assert v2.envelope(result, catalog=True)["data"] == [{"catalog": text}]
+
+    with pytest.raises(agent_eval.ToolResultLimitError, match="byte cap"):
+        v2.envelope(catalog_result("á" * 70_000), catalog=True)
+    with pytest.raises(agent_eval.ToolResultLimitError, match="byte cap"):
+        v2.envelope(catalog_result(text, "x" * 20_000), catalog=True)
+
+
 @pytest.mark.asyncio
 async def test_preflight_requires_nonempty_live_research_rows():
     class Server:
@@ -104,27 +124,45 @@ async def test_preflight_requires_nonempty_live_research_rows():
 
 
 @pytest.mark.asyncio
-async def test_list_tools_uses_live_manifest_and_rejects_missing_tool(monkeypatch):
-    class Tool:
-        def __init__(self, name):
-            self.name = name
-
-        def model_dump(self, **kwargs):
-            return {"name": self.name, "inputSchema": {}, "annotations": {"readOnlyHint": True}}
-
-    tools = [Tool("new_server_tool"), *(Tool(name) for name in v2.EXPECTED_TOOLS)]
+async def test_list_tools_keeps_the_fixed_read_only_benchmark_manifest(monkeypatch):
+    expected = [
+        Tool(name=name, inputSchema={"type": "object"}, annotations=ToolAnnotations(readOnlyHint=True))
+        for name in sorted(v2.EXPECTED_TOOLS)
+    ]
+    additional = Tool(
+        name="get_mark_dispersion",
+        inputSchema={"type": "object"},
+        annotations=ToolAnnotations(readOnlyHint=True),
+    )
+    tools = [additional, *expected]
 
     async def listing(self, *args):
         return tools
 
     monkeypatch.setattr(v2.MCPServerStreamableHttp, "list_tools", listing)
     server = v2.BoundedMCP()
-    assert {tool.name for tool in await server.list_tools()} == v2.EXPECTED_TOOLS
-    assert len(server.manifest) == 14
+    assert await server.list_tools() == expected
+    assert {tool["name"] for tool in server.manifest} == v2.EXPECTED_TOOLS
     assert server.events == [{"name": "mcp_tools_list", "tool_count": 14}]
-    tools.pop()
+    missing = tools.pop()
     with pytest.raises(ValueError, match="14 expected"):
         await server.list_tools()
+    tools.extend([missing, missing])
+    with pytest.raises(ValueError, match="exactly once"):
+        await server.list_tools()
+    tools.pop()
+    for annotations in (None, ToolAnnotations(readOnlyHint=False)):
+        additional.annotations = annotations
+        with pytest.raises(ValueError, match="declared read-only"):
+            await v2.preflight(server)
+    additional.annotations = ToolAnnotations(readOnlyHint=True)
+    tools.append(Tool(
+        name="unexpected_tool",
+        inputSchema={"type": "object"},
+        annotations=ToolAnnotations(readOnlyHint=True),
+    ))
+    with pytest.raises(ValueError, match="unrecognized tool"):
+        await v2.preflight(server)
 
 
 def test_v2_discovery_checks_require_successful_catalog_before_data():
@@ -196,12 +234,36 @@ def test_bad_budget_or_case_is_rejected(arguments):
         v2.main(arguments)
 
 
-def test_original_entry_point_dispatches_v2_without_changing_v1(monkeypatch):
+@pytest.mark.parametrize(("arguments", "forwarded"), [
+    ([], []),
+    (["--preflight", "--case-id", "L1"], ["--case-id", "L1", "--preflight"]),
+    (["--transport", "mcp-v2", "--run", "--case-id", "L1"], ["--case-id", "L1", "--run"]),
+])
+def test_evaluation_entry_point_dispatches_mcp_v2(monkeypatch, arguments, forwarded):
     observed = []
     monkeypatch.setattr(v2, "main", lambda argv: observed.append(argv) or 0)
-    monkeypatch.setattr("sys.argv", ["agent_eval.py", "--transport", "mcp-v2", "--preflight", "--case-id", "L1"])
+    monkeypatch.setattr("sys.argv", ["agent_eval.py", *arguments])
     assert agent_eval.main() == 0
-    assert observed == [["--budget-usd", "20.0", "--case-id", "L1", "--preflight"]]
+    assert observed == [["--budget-usd", "20.0", *forwarded]]
+
+
+@pytest.mark.parametrize(("arguments", "message"), [
+    (["--run"], "requires an explicit transport"),
+    (["--transport", "mcp-v2", "--preflight-report", "v1.json"], "a v1 report cannot authorize it"),
+    (["--transport", "mcp-v2", "--public-demo"], "--public-demo applies only to v1"),
+    (["--transport", "v1", "--preflight"], "--preflight requires --transport mcp-v2"),
+])
+def test_evaluation_entry_point_rejects_ambiguous_invocations(monkeypatch, capsys, arguments, message):
+    def unexpected(*args, **kwargs):
+        pytest.fail("invalid invocation must stop before entering either runner")
+
+    monkeypatch.setattr(v2, "main", unexpected)
+    monkeypatch.setattr(agent_eval, "load_spend_ledger", unexpected)
+    monkeypatch.setattr("sys.argv", ["agent_eval.py", *arguments])
+    with pytest.raises(SystemExit) as exc:
+        agent_eval.main()
+    assert exc.value.code == 2
+    assert message in capsys.readouterr().err
 
 
 @pytest.mark.asyncio

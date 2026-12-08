@@ -1,0 +1,1 @@
+| 2026-12-08 | orchestrator/1332-pin-playwright-runner | Pin the daily run's indicative-prices job to `ubuntu-24.04`: `ubuntu-latest` became 26.04, which the pinned Playwright has no Chromium build for (#1332). |

@@ -1,0 +1,1 @@
+| 2026-12-05 | codex/1228-escritura-gates | **Scope debenture deed evidence to its clause window for unnamed series (#1228).** The extraction version advances to `-escritura.2`. Explicitly empty `--cnpj` and `--protocolo` filters fail before filing selection or downloads. |

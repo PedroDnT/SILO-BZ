@@ -179,12 +179,17 @@ def norm_serie(serie: Any) -> Optional[str]:
 
 @dataclass(frozen=True)
 class Proposal:
-    """One extraction the model proposed (LangExtract's Extraction, flattened)."""
+    """One extraction the model proposed (LangExtract's Extraction, flattened).
+
+    ``window_start`` groups unnamed series by their window's offset in the full
+    text. Proposals from unwindowed input leave it unset and share one group.
+    """
 
     cls: str
     start: Optional[int]
     end: Optional[int]
     attributes: dict = field(default_factory=dict)
+    window_start: Optional[int] = None
 
 
 @dataclass
@@ -201,7 +206,7 @@ def gate(text: str, proposals: Iterable[Proposal]) -> Gated:
     """
     text = text or ""
     folded = fold(text)
-    rows: list[dict] = []
+    keyed_rows: list[tuple[dict, str | int | None]] = []
     dropped: dict[str, int] = {}
 
     def drop(reason: str) -> None:
@@ -269,18 +274,20 @@ def gate(text: str, proposals: Iterable[Proposal]) -> Gated:
                 row["rate_kind"] = None
             row["rate_unit"] = None if row["rate_kind"] == "percent_of_index" else unit_of(span)
         seen.add(key)
-        rows.append(row)
+        # Unnamed series can only use evidence from the same extraction window.
+        series_key = row["serie"] if row["serie"] is not None else p.window_start
+        keyed_rows.append((row, series_key))
 
-    by_serie: dict[Optional[str], set[str]] = {}
-    for r in rows:
+    by_serie: dict[str | int | None, set[str]] = {}
+    for r, series_key in keyed_rows:
         if r["indexer"]:
-            by_serie.setdefault(r["serie"], set()).add(r["indexer"])
+            by_serie.setdefault(series_key, set()).add(r["indexer"])
     bad = {s for s, idx in by_serie.items() if len(idx) > 1}
-    for r in rows:
-        if r["serie"] in bad:
+    for r, series_key in keyed_rows:
+        if series_key in bad:
             r["conflict"] = True
         # A rate type is only as good as the index the text names for its series:
         # "6,8770% a.a." with no index named may be IPCA + spread or prefixed.
-        if r["rate_kind"] and r["serie"] not in by_serie:
+        if r["rate_kind"] and series_key not in by_serie:
             r["rate_kind"] = None
-    return Gated(rows, dropped)
+    return Gated([row for row, _ in keyed_rows], dropped)

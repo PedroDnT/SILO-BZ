@@ -25,8 +25,10 @@ from pathlib import Path
 from typing import Any, Dict, List
 from unittest.mock import MagicMock, patch
 
+import httpx
 import pytest
 
+from src.fetchers import global_market_fetcher as gmf
 from src.fetchers.b3_fetcher import B3CotahistNotFound
 from src.fetchers.b3_pesquisapregao_fetcher import (
     B3FileDownloadError, B3FileFetchError, B3FileNotPublished, price_report_name, taxa_swap_name,
@@ -360,6 +362,40 @@ def test_an_empty_treasury_cell_is_absent_not_zero():
     assert [r["series_id"] for r in rows] == ["UST_PAR_10Y"]
 
 
+def _treasury_fetch(monkeypatch, handler):
+    """Run ``fetch_treasury_year(2026)`` with every request answered by ``handler``."""
+    real = httpx.AsyncClient
+
+    class Client(real):
+        def __init__(self, *a: Any, **kw: Any) -> None:
+            kw["transport"] = httpx.MockTransport(handler)
+            super().__init__(*a, **kw)
+
+    monkeypatch.setattr(httpx, "AsyncClient", Client)
+    return _run(gmf.GlobalMarketFetcher(max_retries=1, retry_delay=0).fetch_treasury_year(2026))
+
+
+def test_treasury_fetch_reads_the_yearly_archive_file_with_no_query(monkeypatch):
+    # #1277: the old daily-treasury-rates.csv/{year}/all?type=... path answers 404.
+    seen: List[str] = []
+    body = (FIX / "ust_par_yield_2026_sample.csv").read_text()
+
+    def handler(request):
+        seen.append(str(request.url))
+        return httpx.Response(200, text=body)
+
+    text = _treasury_fetch(monkeypatch, handler)
+    assert seen == ["https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+                    "daily-treasury-rate-archives/par-yield-curve-rates-2026.csv"]
+    rows, counts = gm.parse_treasury_par_csv(text)
+    assert counts == {"kept": 42, "dropped_invalid": 0} and rows
+
+
+def test_treasury_fetch_404_raises_never_a_fallback(monkeypatch):
+    with pytest.raises(gmf.MarketFetchError, match="Treasury par 2026: HTTP 404"):
+        _treasury_fetch(monkeypatch, lambda request: httpx.Response(404, text="Not Found"))
+
+
 def test_cboe_vix_ohlc():
     rows, counts = gm.parse_cboe_vix_csv((FIX / "cboe_vix_history_sample.csv").read_text())
     assert counts["kept"] == 20
@@ -674,12 +710,17 @@ def _daily_fetchers(b3, mkt):
 
     async def vix():
         return (FIX / "cboe_vix_history_sample.csv").read_text()
+
+    async def nefin():
+        return ("year,month,Rm_minus_Rf,SMB,HML,WML,IML,Risk_Free\n"
+                "2026,1,0.01,0.02,0.03,0.04,0.05,0.006\n")
     b3.fetch_price_report.side_effect = not_published
     b3.fetch_taxa_swap.side_effect = not_published
     mkt.fetch_treasury_year.side_effect = treasury
     mkt.fetch_eia_brent.side_effect = eia
     mkt.fetch_ofr_fsi.side_effect = ofr
     mkt.fetch_cboe_vix.side_effect = vix
+    mkt.fetch_nefin_monthly.side_effect = nefin
 
 
 def test_the_daily_run_never_fetches_vix_without_a_licence(monkeypatch):
@@ -750,14 +791,15 @@ def test_a_changed_ofr_value_keeps_the_stored_one_as_its_first_release():
 
 
 # ---------------------------------------------------------------------------
-# IC-Br rides the SGS fetch without joining api.macro_series' registry
+# IC-Br rides the SGS fetch and is in api.macro_series' registry (#1283)
 # ---------------------------------------------------------------------------
 
-def test_icbr_is_fetched_with_sgs_but_kept_out_of_the_served_registry():
+def test_icbr_is_fetched_with_sgs_and_served_by_the_registry():
     from src.pipeline import bacen_pipeline as bp
 
-    assert set(bp.RESEARCH_SGS_SERIES.values()) == {27574, 27575, 27576, 27577}
-    assert not set(bp.RESEARCH_SGS_SERIES) & set(bp.SGS_SERIES)
+    assert set(bp.COMMODITY_SERIES.values()) == {27574, 27575, 27576, 27577}
+    assert all(bp.SGS_SERIES[k] == v for k, v in bp.COMMODITY_SERIES.items())
+    assert not set(bp.COMMODITY_SERIES) & set(bp.INFLATION_SERIES)
     with patch.object(bp, "get_pg_client"), patch.object(bp, "upsert_rows", return_value=0), \
          patch.object(bp.BacenIngestor, "_last_sgs_landing", return_value=None):
         ing = bp.BacenIngestor()

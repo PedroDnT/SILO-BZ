@@ -31,9 +31,9 @@ MCP_URL = "https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-mcp-v2"
 AGENT_PROTOCOL = "evidence-scratchpad-pdf-v1"
 JSON_RESULT = Path(__file__).with_name(f"eval-v2-{baseline.MODEL}-pdf-results.json")
 MARKDOWN_RESULT = baseline.ROOT / f"docs/reference/research/agent-evaluation-v2-{baseline.MODEL}-pdf-results.md"
-# The live catalog reached 142,762 serialized characters on 2026-12-08.
-# Accept the complete catalog. The separate input filter still caps each model request.
-MAX_CATALOG_CHARS = 145_000
+# The catalog byte cap counts the UTF-8 text delivered by MCP, including
+# provenance. The model request has a separate input-token cap.
+MAX_CATALOG_BYTES = 140_000
 PRO_MODEL = "gpt-5-mini"
 PRO_INPUT_CAP = 120_000
 PRO_PRICE_BASIS = {"input": 0.25, "output": 2.0, "accounting": "uncached standard rates"}
@@ -88,7 +88,16 @@ EXPECTED_TOOLS = {f"silo_{name}" for name in (
     "search", "prices", "statements", "funds", "fidc", "derivatives", "curves",
     "macro", "positioning", "events", "screens", "panel", "portfolio", "coverage",
 )}
-# Historical prompt used by the offline December 1 context diagnosis.
+# The live server also exposes the Special Situations tools (#1322).
+# Check their annotations but keep the original 14 tools in the benchmark.
+ADDITIONAL_LIVE_TOOLS = {
+    "get_forced_sellers",
+    "get_mark_dispersion",
+    "get_carveout_and_assembly_radar",
+    "get_group_fiscal_legal_pulse",
+    "generate_special_sits_dossier",
+}
+# Historical owner's prompt (#1061), also used by the offline December 1 context diagnosis.
 INSTRUCTIONS = """You are a careful Brazilian public-markets research analyst.
 The tools supplied here are the live MCP v2 schemas. Start with the SILO catalog using silo_coverage with kind=catalog, then inspect the available public tools. Check coverage before treating a missing observation as zero or current. Choose datasets from discovery, inspect endpoint arguments, and make bounded read calls (that is, narrowly scoped queries by identifier/date/filter, not broad exhaustive pulls). State your identifiers, as-of dates, units, calculation, source limitations, and whether the result is descriptive. If coverage or a necessary source is unavailable, give a clearly limited answer. Never invent values or make causal claims from observational data alone. For a causal question, check whether the available sources identify the effect; if they do not, explain the limitation promptly instead of estimating correlation. Use no more than five substantive data calls. Synthesize a conclusion from bounded evidence, even when that conclusion is that the evidence is insufficient. Do not ask for credentials.
 
@@ -120,7 +129,13 @@ PROBES = (
 def envelope(result: CallToolResult, *, catalog: bool = False) -> dict[str, Any]:
     """The first MCP text block is the gateway JSON; later blocks carry provenance."""
     payload = result.model_dump(by_alias=True, exclude_none=True)
-    if len(json.dumps(payload)) > (MAX_CATALOG_CHARS if catalog else baseline.MAX_TOOL_CHARS):
+    if catalog:
+        if not result.content or any(not isinstance(block, TextContent) for block in result.content):
+            raise ValueError("MCP catalog must contain text blocks")
+        text_bytes = sum(len(block.text.encode("utf-8")) for block in result.content)
+        if text_bytes > MAX_CATALOG_BYTES:
+            raise baseline.ToolResultLimitError("MCP catalog exceeds the evaluation byte cap")
+    elif len(json.dumps(payload)) > baseline.MAX_TOOL_CHARS:
         raise baseline.ToolResultLimitError("MCP response exceeds the evaluation character cap")
     value = json.loads(payload["content"][0]["text"])
     if not isinstance(value, dict):
@@ -169,13 +184,17 @@ class BoundedMCP(MCPServerStreamableHttp):
         self.data_calls += 1
 
     async def list_tools(self, run_context=None, agent=None):
-        live_tools = await super().list_tools(run_context, agent)
-        tools = [tool for tool in live_tools if tool.name in EXPECTED_TOOLS]
-        if len(tools) != len(EXPECTED_TOOLS) or {tool.name for tool in tools} != EXPECTED_TOOLS:
-            raise ValueError("Live MCP v2 must expose all 14 expected tools without duplicates")
-        self.manifest = [tool.model_dump(by_alias=True, exclude_none=True) for tool in tools]
-        if any(tool.get("annotations", {}).get("readOnlyHint") is not True for tool in self.manifest):
-            raise ValueError("Every evaluation tool must be declared read-only")
+        listed = await super().list_tools(run_context, agent)
+        names = {tool.name for tool in listed}
+        if not EXPECTED_TOOLS.issubset(names) or len(names) != len(listed):
+            raise ValueError("Live MCP v2 must expose all 14 expected tools exactly once")
+        if names - EXPECTED_TOOLS - ADDITIONAL_LIVE_TOOLS:
+            raise ValueError("Live MCP v2 exposed an unrecognized tool")
+        manifest = [tool.model_dump(by_alias=True, exclude_none=True) for tool in listed]
+        if any(tool.get("annotations", {}).get("readOnlyHint") is not True for tool in manifest):
+            raise ValueError("Every live MCP v2 tool must be declared read-only")
+        tools = [tool for tool in listed if tool.name in EXPECTED_TOOLS]
+        self.manifest = [tool for tool in manifest if tool["name"] in EXPECTED_TOOLS]
         if not any(event["name"] == "mcp_tools_list" for event in self.events):
             self.events.append({"name": "mcp_tools_list", "tool_count": len(tools)})
         return tools
@@ -486,7 +505,7 @@ async def run(args, selected, ledger) -> int:
             selected = [case for case in selected if case["id"] not in recorded_ids]
             record.update(previous, preflight=report, run_note="")
         record["limits"] = {"data_calls": data_call_limit, "data_rows": baseline.MAX_DATA_ROWS,
-                            "data_characters": baseline.MAX_TOOL_CHARS, "catalog_characters": MAX_CATALOG_CHARS,
+                            "data_characters": baseline.MAX_TOOL_CHARS, "catalog_bytes": MAX_CATALOG_BYTES,
                             "pdf_bytes": eval_pdf.MAX_PDF_BYTES, "pdf_page_characters": eval_pdf.MAX_PAGE_CHARS}
         for case in selected:
             if ledger["estimated_usd"] + reserve > args.budget_usd:

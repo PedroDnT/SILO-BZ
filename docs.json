@@ -38,6 +38,25 @@
             ]
           },
           {
+            "group": "Resources",
+            "pages": [
+              "api-docs/v2/resources/search",
+              "api-docs/v2/resources/prices",
+              "api-docs/v2/resources/statements",
+              "api-docs/v2/resources/funds",
+              "api-docs/v2/resources/fidc",
+              "api-docs/v2/resources/derivatives",
+              "api-docs/v2/resources/curves",
+              "api-docs/v2/resources/macro",
+              "api-docs/v2/resources/positioning",
+              "api-docs/v2/resources/events",
+              "api-docs/v2/resources/screens",
+              "api-docs/v2/resources/panel",
+              "api-docs/v2/resources/portfolio",
+              "api-docs/v2/resources/coverage"
+            ]
+          },
+          {
             "group": "Browse operations",
             "pages": [
               {
@@ -86,7 +105,9 @@
                   "api-docs/v2/operations/funds/holdings",
                   "api-docs/v2/operations/funds/debentures",
                   "api-docs/v2/operations/funds/properties",
-                  "api-docs/v2/operations/funds/investors"
+                  "api-docs/v2/operations/funds/investors",
+                  "api-docs/v2/operations/funds/performance",
+                  "api-docs/v2/operations/funds/scorecard"
                 ]
               },
               {
@@ -155,7 +176,9 @@
                   "api-docs/v2/operations/events/restatements",
                   "api-docs/v2/operations/events/restatement_diff",
                   "api-docs/v2/operations/events/judicial_recovery",
-                  "api-docs/v2/operations/events/dividends"
+                  "api-docs/v2/operations/events/dividends",
+                  "api-docs/v2/operations/events/legal_fiscal_pulse",
+                  "api-docs/v2/operations/events/rj_cases"
                 ]
               },
               {
@@ -172,7 +195,10 @@
                   "api-docs/v2/operations/screens/overdue_securit",
                   "api-docs/v2/operations/screens/restatements",
                   "api-docs/v2/operations/screens/silent_filers",
-                  "api-docs/v2/operations/screens/zombie_growth"
+                  "api-docs/v2/operations/screens/zombie_growth",
+                  "api-docs/v2/operations/screens/forced_sellers",
+                  "api-docs/v2/operations/screens/mark_dispersion",
+                  "api-docs/v2/operations/screens/carveout_radar"
                 ]
               },
               {

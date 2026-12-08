@@ -10,8 +10,10 @@ field maps — the only difference is in how the fetcher constructs the URL.
 from __future__ import annotations
 
 import logging
+import math
+import re
 from datetime import date as _date
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from src.parsers.mapping import apply_map, assert_map_matches, derive_is_active, row_hash
 from src.parsers.field_maps import fi_diario as _diario
@@ -711,3 +713,177 @@ def ingest_fund_registry_fi(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
         transform=_prepare,
         upsert=upsert_rows,
     )
+
+
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str) -> int:
+    """Parse and store one member of the legacy FI registry history (#1287).
+
+    One call per member of cad_fi_hist.zip; ``attribute`` names the member
+    (see ``field_maps.fi_cad_hist.MEMBERS``). Values are kept as published text.
+    A row is dropped and counted, never repaired, when its CNPJ is not 14
+    digits, a non-empty date (DT_REG, start, end) does not parse, or the line
+    has more or fewer fields than the header (a truncated end date must not
+    become an open interval). Every mapped column must be in the header.
+
+    Upsert only, never a delete: a truncated or damaged file can add rows but
+    never remove stored history. When CVM closes an interval (fills the end
+    date), the closed row is added beside the open one; a reader drops an open
+    row (dt_fim NULL) that has a closed row with the same cnpj, attribute,
+    dt_ini and value. An empty member raises.
+
+    Returns:
+        number of rows written
+    """
+    from src.fetchers.cvm_fetcher import RAGGED_ROW
+    from src.parsers.field_maps import fi_cad_hist as _hist
+    from src.parsers.mapping import _norm as _norm_header, coerce
+
+    if not raw_rows:
+        # The registry history is never empty; an empty member (a header-only
+        # file, or a renamed member) must not log a successful no-op.
+        raise ValueError(f"fi/cad_hist_{attribute}: the member has no rows")
+
+    # The mapper matches headers loosely, but the checks below read the exact
+    # published names; a header spelled another way would bypass them.
+    expected = {src for sources, _ in _hist.field_map(attribute).values() for src in sources}
+    header = set(raw_rows[0])
+    # Normalize as the mapper does (case, spaces). A column absent in every
+    # form is left to the mapper's own check.
+    # Each mapped column must appear once, spelled exactly: no other spelling,
+    # and no second column the mapper would read in its place.
+    spellings = {c: [h for h in header if _norm_header(h) == _norm_header(c)] for c in expected}
+    odd = sorted(c for c, found in spellings.items() if found and found != [c])
+    if odd:
+        raise ValueError(f"fi/cad_hist_{attribute}: header spells column(s) {odd} differently or twice")
+
+    date_cols = _hist.raw_date_columns(attribute)
+    ini_col = _hist.MEMBERS[attribute][2]
+
+    def _valid(row: Dict[str, Any]) -> bool:
+        if not validate_cnpj(row.get("CNPJ_FUNDO")):
+            return False
+        ok = not row.get(RAGGED_ROW) and bool((row.get(ini_col) or "").strip())
+        for col in date_cols:
+            cell = (row.get(col) or "").strip()
+            # Exactly YYYY-MM-DD: a cut cell such as '2010-01-2' would parse as
+            # another day.
+            if cell and (not _ISO_DATE.fullmatch(cell) or coerce(cell, "date") is None):
+                ok = False
+        return ok
+
+    value_col, detail_col = _hist.MEMBERS[attribute][0], _hist.MEMBERS[attribute][1]
+
+    def _as_published(typed: Dict[str, Any], _residual: Dict[str, Any], row: Dict[str, Any]) -> Dict[str, Any]:
+        # value and detail are kept verbatim: the "text" coercion maps tokens
+        # such as '-' or 'N/A' (943 and 7 DS_TAXA_PERFM / INF_TAXA_ADM cells on
+        # 2026-12-02) to NULL, and both columns are in the key.
+        typed["value"] = (row.get(value_col) or "").strip() or None
+        if detail_col:
+            typed["detail"] = (row.get(detail_col) or "").strip() or None
+        if isinstance(typed.get("raw"), dict):
+            typed["raw"].pop(RAGGED_ROW, None)
+        return typed
+
+    def _store(conn_: Any, table: str, records: List[Dict[str, Any]], conflict_columns: Any) -> int:
+        return upsert_rows(conn_, table, records, conflict_columns=conflict_columns)
+
+    return ingest_mapped_rows(
+        conn,
+        raw_rows,
+        field_map=_hist.field_map(attribute),
+        table=_hist.TABLE,
+        conflict=_hist.CONFLICT,
+        dataset=f"fi/cad_hist_{attribute}",
+        required=_hist.required_columns(attribute),
+        extra_fields={"attribute": attribute},
+        validate=_valid,
+        require_truthy=("cnpj",),
+        require_not_none=("dt_ini",),
+        transform=_as_published,
+        upsert=_store,
+    )
+
+
+_ME_NUMERIC = ("vl_quota", "vl_patrim_liq", "vl_total", "nr_cotst", "captc_dia", "resg_dia")
+_ME_NON_NEGATIVE = ("vl_patrim_liq", "vl_total", "nr_cotst")
+
+
+def _finite(v: Any) -> bool:
+    try:
+        return math.isfinite(float(v))
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
+def reduce_fi_month_end(
+    raw_rows: List[Dict[str, Any]], year: int, month: int,
+) -> Tuple[List[Dict[str, Any]], int]:
+    """Reduce one month of FI daily reports to one row per fund (#1286 step 3).
+
+    Keeps, per CNPJ, the report with the latest DT_COMPTC as filed (quota, net
+    assets, total, holders) and sums the month's inflows and redemptions over
+    the reports that carry them (NULL when none does). A row is dropped and
+    counted when its CNPJ is not 14 digits, its date does not parse, its date
+    falls outside (year, month), a number is not finite, or its net assets,
+    total or holders are negative. A report whose quota is missing or not above
+    zero is not a price (an empty vehicle) and is left out before the reduction,
+    as the fund performance method does (fundlib.read_inf_diario_csv), so it
+    cannot hide an earlier valid month-end quota. Nothing is filled.
+
+    Returns:
+        (records, dropped)
+    """
+    assert_map_matches(raw_rows, _diario.FIELD_MAP, dataset="fi/inf_diario_month_end",
+                       required=("cnpj", "dt_comptc", "vl_quota"))
+    first = _date(year, month, 1)
+    by_cnpj: Dict[str, Dict[str, Any]] = {}
+    dropped = 0
+    for row in raw_rows:
+        typed, _ = apply_map(row, _diario.FIELD_MAP)
+        cnpj, day = typed.get("cnpj"), typed.get("dt_comptc")
+        raw_cnpj = row.get("CNPJ_FUNDO_CLASSE") or row.get("CNPJ_FUNDO")
+        if not cnpj or not validate_cnpj(raw_cnpj) or day is None or (day.year, day.month) != (year, month):
+            dropped += 1
+            continue
+        # A value that does not parse to a finite number (NaN, Infinity) or a
+        # negative net asset, total or holder count fails validation: the
+        # row is dropped and counted, never stored as the month-end.
+        if any(typed.get(c) is not None and not _finite(typed.get(c)) for c in _ME_NUMERIC) or any(
+                typed.get(c) is not None and typed.get(c) < 0 for c in _ME_NON_NEGATIVE):
+            dropped += 1
+            continue
+        quota = typed.get("vl_quota")
+        if quota is None or quota <= 0:
+            continue
+        acc = by_cnpj.get(cnpj)
+        if acc is None:
+            acc = by_cnpj[cnpj] = {
+                "cnpj": cnpj, "competencia": first, "dt_comptc_last": None,
+                "vl_quota": None, "vl_patrim_liq": None, "vl_total": None, "nr_cotst": None,
+                "captc_mes": None, "resg_mes": None, "n_reports": 0,
+            }
+        acc["n_reports"] += 1
+        for src, dst in (("captc_dia", "captc_mes"), ("resg_dia", "resg_mes")):
+            v = typed.get(src)
+            if v is not None:
+                acc[dst] = v if acc[dst] is None else acc[dst] + v
+        if acc["dt_comptc_last"] is None or day >= acc["dt_comptc_last"]:
+            acc["dt_comptc_last"] = day
+            for col in ("vl_quota", "vl_patrim_liq", "vl_total", "nr_cotst"):
+                acc[col] = typed.get(col)
+    return list(by_cnpj.values()), dropped
+
+
+def ingest_fi_month_end_hist(conn: Any, raw_rows: List[Dict[str, Any]], year: int, month: int) -> int:
+    """Upsert one month of pre-2019 FI month-end rows into cvm_fi_month_end_hist."""
+    records, dropped = reduce_fi_month_end(raw_rows, year, month)
+    if dropped:
+        logger.warning("fi/inf_diario_month_end %d-%02d: dropped %d of %d rows",
+                       year, month, dropped, len(raw_rows))
+    if not records:
+        return 0
+    return upsert_rows(conn, "cvm_fi_month_end_hist", records,
+                       conflict_columns="cnpj,competencia")
