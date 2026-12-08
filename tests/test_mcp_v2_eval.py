@@ -112,14 +112,14 @@ async def test_list_tools_uses_live_manifest_and_rejects_missing_tool(monkeypatc
         def model_dump(self, **kwargs):
             return {"name": self.name, "inputSchema": {}, "annotations": {"readOnlyHint": True}}
 
-    tools = [Tool(name) for name in v2.EXPECTED_TOOLS]
+    tools = [Tool("new_server_tool"), *(Tool(name) for name in v2.EXPECTED_TOOLS)]
 
     async def listing(self, *args):
         return tools
 
     monkeypatch.setattr(v2.MCPServerStreamableHttp, "list_tools", listing)
     server = v2.BoundedMCP()
-    await server.list_tools()
+    assert {tool.name for tool in await server.list_tools()} == v2.EXPECTED_TOOLS
     assert len(server.manifest) == 14
     assert server.events == [{"name": "mcp_tools_list", "tool_count": 14}]
     tools.pop()

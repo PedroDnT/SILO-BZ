@@ -78,7 +78,7 @@ the run and retains the full-case reserve until billing is reconciled.
 ### MCP v2 comparison
 
 The original runner remains the default. Use the same entry point with
-`--transport mcp-v2` to expose the live server's 14 native tool schemas:
+`--transport mcp-v2` to expose the benchmark's 14 native tool schemas:
 
 ```bash
 python research_examples/agent_eval.py --transport mcp-v2
@@ -97,7 +97,7 @@ V2 shares the current runner's model, questions, turn limit, five-data-call limi
 cumulative US$20 spend ledger, and the same 70,000-token input cap, which
 counts the 14 MCP tool schemas (about 18,000 estimated tokens with the
 instructions). Data results retain the 100-row/80-KB caps; catalog discovery
-permits 140 KB because the live catalog (about 129 KB) exceeds 80 KB. The
+permits 145,000 characters because the live catalog exceeds the data response cap. The
 catalog plus the tool schemas leave little room under the cap, so a v2 case
 may hit `context_cap_reached` during research. The input filter records the
 refusal before sending the request.

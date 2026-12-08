@@ -31,11 +31,9 @@ MCP_URL = "https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-mcp-v2"
 AGENT_PROTOCOL = "evidence-scratchpad-pdf-v1"
 JSON_RESULT = Path(__file__).with_name(f"eval-v2-{baseline.MODEL}-pdf-results.json")
 MARKDOWN_RESULT = baseline.ROOT / f"docs/reference/research/agent-evaluation-v2-{baseline.MODEL}-pdf-results.md"
-# The live v2 catalog is about 129 KB. Below 140,000 characters it stays under
-# the 70,000-token input cap at o200k rates (about 4.4 characters per token for
-# this JSON); with the 14 tool schemas (about 17,500 tokens) the next request
-# may still be refused by baseline.InputCapFilter, which is recorded, not trimmed.
-MAX_CATALOG_CHARS = 140_000
+# The live catalog reached 142,762 serialized characters on 2026-12-08.
+# Accept the complete catalog. The separate input filter still caps each model request.
+MAX_CATALOG_CHARS = 145_000
 PRO_MODEL = "gpt-5-mini"
 PRO_INPUT_CAP = 120_000
 PRO_PRICE_BASIS = {"input": 0.25, "output": 2.0, "accounting": "uncached standard rates"}
@@ -171,9 +169,10 @@ class BoundedMCP(MCPServerStreamableHttp):
         self.data_calls += 1
 
     async def list_tools(self, run_context=None, agent=None):
-        tools = await super().list_tools(run_context, agent)
-        if {tool.name for tool in tools} != EXPECTED_TOOLS:
-            raise ValueError("Live MCP v2 must expose exactly the 14 expected tools")
+        live_tools = await super().list_tools(run_context, agent)
+        tools = [tool for tool in live_tools if tool.name in EXPECTED_TOOLS]
+        if len(tools) != len(EXPECTED_TOOLS) or {tool.name for tool in tools} != EXPECTED_TOOLS:
+            raise ValueError("Live MCP v2 must expose all 14 expected tools without duplicates")
         self.manifest = [tool.model_dump(by_alias=True, exclude_none=True) for tool in tools]
         if any(tool.get("annotations", {}).get("readOnlyHint") is not True for tool in self.manifest):
             raise ValueError("Every evaluation tool must be declared read-only")
