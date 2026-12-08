@@ -78,6 +78,11 @@ _CALLER_TIER = re.compile(r"\bapi\.caller_tier\s*\(\s*\)", re.IGNORECASE)
 _ASSERT_TIER_CAP = re.compile(r"\bapi\.assert_(?:tier|chain)_cap\s*\(", re.IGNORECASE)
 
 
+def calls_tier_refusal(body: str) -> bool:
+    """Whether a function body calls a tier ceiling that raises SQLSTATE 22023."""
+    return bool(_ASSERT_TIER_CAP.search(strip_comments(body)))
+
+
 @dataclass(frozen=True)
 class Endpoint:
     """One object in schema `api`, as the SQL defines it."""
@@ -171,7 +176,7 @@ def manifest() -> Dict[str, Endpoint]:
                 "params": tuple(p.lower() for p in _PARAM.findall(m.group("args"))),
                 "refuses": bool(_ASSERT_ROW_CAP.search(body)),
                 "calls_caller_tier": bool(_CALLER_TIER.search(body)),
-                "tier_refuses": bool(_ASSERT_TIER_CAP.search(body)),
+                "tier_refuses": calls_tier_refusal(body),
             }
         for m in _VIEW.finditer(sql):
             found[m.group("name").lower()] = {"kind": "view", "file": path.name}
