@@ -13,9 +13,11 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from src.fetchers.anbima_debenture_fetcher import AnbimaPageError, PageCapture
+from src.parsers import anbima_cri_cra as C
 from src.parsers import anbima_debenture as P
 from src.parsers.anbima_listing import Listed
 from src.pipeline import anbima_debenture_pipeline as A
+from src.store import pg_client
 
 NOW = datetime(2026, 10, 21, 22, 0, tzinfo=timezone.utc)
 
@@ -115,6 +117,8 @@ AGENDA_HEADERS = ["Data do evento", "Data de liquidação", "Evento", "Percentua
 RATE_HEADERS = ["Data", "Intervalo indic. mín.", "Intervalo indic. máx.", "Taxa de compra",
                 "Taxa de venda", "Taxa indicativa", "Desvio padrão", "Duration (dias úteis)",
                 "% PU Par", "PU Indicativo", "% REUNE", "Referência NTN-B"]
+COMPACT_RATE_HEADERS = ["Data de referência", "PU Indicativo", "Taxa indicativa", "Duration",
+                        "REUNE", "Referência NTN-B"]
 HIST_HEADERS = ["Data de referência", "VNA", "PU PAR", "PU do evento"]
 HIST = {"headers": HIST_HEADERS, "rows": [["21/10/2026", "R$ 1.000,000000", "R$ 1.025,1", "-"]]}
 
@@ -133,8 +137,13 @@ def rates(rows):
     return cap("precos", "Preços", [{"headers": RATE_HEADERS, "rows": rows}, HIST])
 
 
+def compact_rates(rows, headers=COMPACT_RATE_HEADERS):
+    return cap("precos", "Preços", [{"headers": headers, "rows": rows}, HIST])
+
+
 RATE_ROW = ["20/10/2026", "7,91", "8,06", "8,2307", "-", "7,9891", "0,07", "1.775", "91,01",
             "R$ 959,554419", "50%", "15/05/2035"]
+COMPACT_RATE_ROW = ["22/10/2026", "R$ 1.031,234567", "0,4813", "478", "-", "-"]
 
 
 # ── remuneration text ────────────────────────────────────────────────────────
@@ -251,6 +260,41 @@ def test_bad_number_raises():
         P.parse_precos(rates([bad]))
 
 
+def test_compact_rates_carry_only_the_published_fields():
+    [row] = P.parse_precos(compact_rates([COMPACT_RATE_ROW]))
+    assert row == {
+        "codigo": "TEST11",
+        "data_referencia": date(2026, 10, 22),
+        "pu_indicativo_brl": Decimal("1031.234567"),
+        "taxa_indicativa_pct": Decimal("0.4813"),
+        "duration_du": Decimal("478"),
+        "pct_reune": None,
+        "referencia_ntnb": None,
+    }
+    with pytest.raises(P.AnbimaParseError):
+        C.parse_precos(compact_rates([COMPACT_RATE_ROW]))
+
+
+@pytest.mark.parametrize("headers", [
+    COMPACT_RATE_HEADERS[:-1],
+    [*COMPACT_RATE_HEADERS, "REUNE"],
+    [*COMPACT_RATE_HEADERS, "Coluna desconhecida"],
+])
+def test_compact_rates_require_known_unambiguous_headers(headers):
+    with pytest.raises(P.AnbimaParseError):
+        P.parse_precos(compact_rates([COMPACT_RATE_ROW], headers))
+
+
+@pytest.mark.parametrize("rows, message", [
+    ([["31/02/2026", *COMPACT_RATE_ROW[1:]]], "not a dd/mm/yyyy date"),
+    ([COMPACT_RATE_ROW, COMPACT_RATE_ROW], "duplicate rate dates"),
+    ([COMPACT_RATE_ROW[:-1]], "compact rate row"),
+])
+def test_compact_rates_reject_malformed_rows(rows, message):
+    with pytest.raises(P.AnbimaParseError, match=message):
+        P.parse_precos(compact_rates(rows))
+
+
 # ── pipeline ─────────────────────────────────────────────────────────────────
 class FakeFetcher:
     def __init__(self, pages):
@@ -341,6 +385,35 @@ def test_bond_without_rates_is_no_data_not_failure():
     assert result == 2 and log["status"] == "ok"
     st = {r[0]["page"]: r[0]["status"] for t, r, _ in written if t == A.CAPTURE_TABLE}
     assert st["precos"] == "no_data"
+
+
+def test_compact_prices_use_the_guarded_upsert_after_writing_capture():
+    pages = {("TEST11", "precos"): compact_rates([COMPACT_RATE_ROW])}
+    with patch.object(A, "upsert_compact_debenture_prices", return_value=1) as guarded:
+        result, written, log = run(pages, codes=None, page_names=("precos",))
+    assert result == 1 and log["status"] == "ok"
+    [(table, [capture], _)] = written
+    assert table == A.CAPTURE_TABLE and capture["status"] == "parsed"
+    [row] = guarded.call_args.args[1]
+    assert row["capture_id"] == capture["capture_id"]
+    assert row["observed_at"] == capture["observed_at"]
+    assert "taxa_compra_pct" not in row
+
+
+def test_compact_upsert_guards_the_entire_existing_observation():
+    [row] = P.parse_precos(compact_rates([COMPACT_RATE_ROW]))
+    row.update(capture_id="10000000-0000-4000-8000-000000000001", observed_at=NOW)
+    with patch.object(pg_client.psycopg2.extras, "execute_values") as write:
+        assert pg_client.upsert_compact_debenture_prices(MagicMock(), [row]) == 1
+    sql = " ".join(write.call_args.args[1].split())
+    update, guard = sql.split(" WHERE ", 1)
+    assert "ON CONFLICT (codigo,data_referencia) DO UPDATE" in update
+    assert "capture_id=EXCLUDED.capture_id" in update
+    for column in ("intervalo_min_pct", "intervalo_max_pct", "taxa_compra_pct",
+                   "taxa_venda_pct", "desvio_padrao", "pct_pu_par"):
+        assert column not in update
+        assert f"anbima_debenture_indicative.{column}" in guard
+    assert "IS NULL AND anbima_debenture_indicative.observed_at <= EXCLUDED.observed_at" in guard
 
 
 def test_listed_price_missing_from_price_page_is_an_audited_error():

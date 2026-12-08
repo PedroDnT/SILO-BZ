@@ -40,7 +40,7 @@ from src.fetchers.anbima_debenture_fetcher import (
 from src.parsers import anbima_cri_cra as C
 from src.parsers import anbima_debenture as P
 from src.pipeline import ingest_log
-from src.store.pg_client import get_pg_client, upsert_rows
+from src.store.pg_client import get_pg_client, upsert_compact_debenture_prices, upsert_rows
 
 logger = logging.getLogger(__name__)
 
@@ -169,6 +169,9 @@ class AnbimaDebentureIngestor:
         await asyncio.to_thread(self._write_capture, row)
         for r in records:
             r.update(capture_id=capture_id, observed_at=cap.observed_at)
+        if records and table == "anbima_debenture_indicative" and "intervalo_min_pct" not in records[0]:
+            n = await asyncio.to_thread(upsert_compact_debenture_prices, self.conn, records)
+            return row["status"], n
         n = await asyncio.to_thread(upsert_rows, self.conn, table, records, key) if records else 0
         return row["status"], n
 

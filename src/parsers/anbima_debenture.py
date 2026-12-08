@@ -265,21 +265,30 @@ _RATES = {"data": "data_referencia", "intervalo indic min": "intervalo_min_pct",
           "% pu par": "pct_pu_par", "pu indicativo": "pu_indicativo_brl",
           "% reune": "pct_reune", "referencia ntn b": "referencia_ntnb"}
 
+_COMPACT_RATES = {"data de referencia": "data_referencia", "pu indicativo": "pu_indicativo_brl",
+                  "taxa indicativa": "taxa_indicativa_pct", "duration": "duration_du",
+                  "reune": "pct_reune", "referencia ntn b": "referencia_ntnb"}
+
 
 def parse_precos(capture, columns: dict[str, str] = _RATES) -> list[dict[str, Any]]:
     """The last-5-sessions table. A bond without indicative prices yields [].
 
-    ``columns`` is the header set the page must show, each exactly once: the
-    CRI/CRA table has no indicative interval, the debenture table has one.
+    Debentures publish either the detailed table or an exact compact layout.
+    Compact rows carry only the fields published in that table. CRI/CRA callers
+    provide their own required headers.
     """
     table = _table(capture, "taxa indicativa")
     if table is None:
         if not any(_table(capture, h) for h in ("vna",)):
             raise AnbimaParseError(f"{capture.codigo}: price page rendered no table")
         return []
+    if columns is _RATES and {_norm(h) for h in table["headers"]} == _COMPACT_RATES.keys():
+        columns = _COMPACT_RATES
     idx = _columns(table, columns, capture.codigo)
     rows = []
     for cells in table["rows"]:
+        if columns is _COMPACT_RATES and len(cells) != len(columns):
+            raise AnbimaParseError(f"{capture.codigo}: compact rate row has {len(cells)} cells, expected {len(columns)}")
         r = {col: cells[i] for col, i in idx.items()}
         row = {"codigo": capture.codigo, "data_referencia": day(r["data_referencia"])}
         if row["data_referencia"] is None:
