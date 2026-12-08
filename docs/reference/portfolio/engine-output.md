@@ -895,7 +895,7 @@ show the section yet.
 
 ## The report's view (mapping)
 
-`src/portfolio/report/adapt.py` is this table as code: `python -m src.portfolio.report.build engine.json` maps an
+`src/portfolio/report/adapt.py`, with one module per section in `src/portfolio/report/sections/`, is this table as code: `python -m src.portfolio.report.build engine.json` maps an
 engine document (schema 1.x or 2.x) to the view the Redator, the Revisor and the renderer read, and it computes no
 figure (every percent it uses is an engine field). Since 2.0 it adds the return, tax and equivalent blocks'
 `*_label`, `rate_text` and pension texts from `src/portfolio/report/labels.py`. The provisional fixture
