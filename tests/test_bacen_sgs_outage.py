@@ -31,6 +31,7 @@ import pytest
 from src.fetchers.bacen_fetcher import BacenClient, BacenFetchError, BacenHostUnresolved
 from src.pipeline.bacen_pipeline import (
     FISCAL_SERIES,
+    LAGGED_SGS_SERIES,
     LOG_ENTITY,
     SGS_LAGGED_LOOKBACK_DAYS,
     BacenIngestor,
@@ -271,7 +272,7 @@ async def test_once_the_host_answers_the_days_missed_are_fetched_and_stored(monk
     assert second == 5 and len(stored) == 5
     assert {r["reference_date"] for r in stored} == {r["date"] for r in records}
     starts = [call.kwargs["start"] for call in fetch.await_args_list
-              if call.kwargs["codes"] is not FISCAL_SERIES and "ICBR" not in call.kwargs["codes"]]
+              if call.kwargs["codes"] is not LAGGED_SGS_SERIES and "ICBR" not in call.kwargs["codes"]]
     assert starts == [(last_ok - timedelta(days=1)).isoformat()] * 2, (
         "both loads start at the last good one, not at the 30-day window"
     )
@@ -288,7 +289,7 @@ async def test_the_fiscal_set_is_fetched_from_past_its_publication_delay(monkeyp
     month = _ago(70).replace(day=1).isoformat()
 
     async def fetch(codes, start, end):
-        if codes is FISCAL_SERIES:
+        if codes is LAGGED_SGS_SERIES:
             return [{"date": month, "DBGG_PIB": 82.87, "NFSP_PRIMARIO_12M": 0.62}]
         return [{"date": _ago(1).isoformat(), "CDI": 0.055}]
 
@@ -299,7 +300,7 @@ async def test_the_fiscal_set_is_fetched_from_past_its_publication_delay(monkeyp
         n = await ing.ingest_sgs(_ago(30).isoformat())
 
     calls = {id(c.kwargs["codes"]): c.kwargs["start"] for c in ing._client.get_sgs_series.await_args_list}
-    assert calls[id(FISCAL_SERIES)] == _ago(SGS_LAGGED_LOOKBACK_DAYS).isoformat()
+    assert calls[id(LAGGED_SGS_SERIES)] == _ago(SGS_LAGGED_LOOKBACK_DAYS).isoformat()
     assert len(calls) == 3 and _ago(30).isoformat() in calls.values()
     assert n == 3
     assert {(r["series_code"], r["reference_date"]) for r in stored} == {
@@ -317,6 +318,38 @@ def test_the_fiscal_set_is_served_and_the_lookback_outlasts_the_delay():
 
 
 @pytest.mark.asyncio
+async def test_the_monthly_cdi_rides_the_lagged_window(monkeypatch):
+    """SGS 4391 dates month M on 01/M and appears after M's last business day:
+    on the 1st of the next month a 31-day month's row is already outside the
+    30-day window, so it is fetched with the lagged set, as published."""
+    from src.pipeline.bacen_pipeline import INFLATION_SERIES, MONTHLY_CDI_SERIES, SGS_SERIES
+
+    assert MONTHLY_CDI_SERIES == {"CDI_MES": 4391}
+    assert LAGGED_SGS_SERIES == {**FISCAL_SERIES, **MONTHLY_CDI_SERIES}
+    assert SGS_SERIES["CDI_MES"] == 4391 and "CDI_MES" not in INFLATION_SERIES
+
+    monkeypatch.delenv("BACEN_SGS_CATCHUP_MAX_DAYS", raising=False)
+    month = _ago(31).replace(day=1).isoformat()
+
+    async def fetch(codes, start, end):
+        if codes is LAGGED_SGS_SERIES:
+            return [{"date": month, "CDI_MES": 0.97}]
+        assert "CDI_MES" not in codes
+        return []
+
+    ing = _ingestor(last_ok=_ago(1), fetch=AsyncMock(side_effect=fetch))
+    stored: List[Dict[str, Any]] = []
+    with patch("src.pipeline.bacen_pipeline.upsert_rows",
+               side_effect=lambda c, t, rows, **kw: stored.extend(rows) or len(rows)):
+        await ing.ingest_sgs(_ago(30).isoformat())
+
+    calls = {id(c.kwargs["codes"]): c.kwargs["start"] for c in ing._client.get_sgs_series.await_args_list}
+    assert calls[id(LAGGED_SGS_SERIES)] == _ago(SGS_LAGGED_LOOKBACK_DAYS).isoformat()
+    assert stored == [{"series_code": 4391, "series_name": "CDI_MES",
+                       "reference_date": month, "value": 0.97}]
+
+
+@pytest.mark.asyncio
 async def test_a_failed_commodity_series_does_not_stop_the_others(monkeypatch):
     """#1031: BCB answered ICBR_ENERGIA (27577) with its HTML page and the whole
     SGS source raised before the fiscal group ran. A failure in the commodity
@@ -331,7 +364,7 @@ async def test_a_failed_commodity_series_does_not_stop_the_others(monkeypatch):
     async def fetch(codes, start, end):
         if codes is COMMODITY_SERIES:
             raise BacenFetchError("SGS ICBR_ENERGIA (27577): response is not JSON: <html>")
-        if codes is FISCAL_SERIES:
+        if codes is LAGGED_SGS_SERIES:
             return [{"date": month, "DBGG_PIB": 82.87}]
         return [{"date": _ago(1).isoformat(), "CDI": 0.055}]
 

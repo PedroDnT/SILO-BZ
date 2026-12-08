@@ -1615,8 +1615,9 @@ class SiloClient:
             silo.macro_series("4380")                      # monthly GDP by SGS code
 
         Read `unit` on every row: SELIC_META is % a.a. (published ahead to the
-        next Copom date), SELIC_DIARIA / CDI % per business day, IGPM / INPC %
-        change in the month, POUPANCA the old-rule return over the month
+        next Copom date), SELIC_DIARIA / CDI % per business day, CDI_MES (4391)
+        BACEN's CDI accumulated over the calendar month (% in the month, dated
+        the 1st), IGPM / INPC % change in the month, POUPANCA the old-rule return over the month
         starting that anniversary day, USDBRL / EURBRL BRL per unit, PIB R$
         millions, DBGG_PIB / DLSP_PIB / NFSP_PRIMARIO_12M / NFSP_NOMINAL_12M % of GDP
         (NFSP positive = deficit), ICBR / ICBR_AGRO / ICBR_METAL / ICBR_ENERGIA

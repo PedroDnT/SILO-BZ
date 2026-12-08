@@ -22,7 +22,8 @@ def test_macro_options_match_source_registry_units():
     op=next(o for o in OPS if o['path']=='/macro/series')
     choices=next(p['choices'] for p in op['parameters'] if p['name']=='series')
     assert {(c['value'],c['code'],c['unit'],c['frequency']) for c in choices}==actual
-    assert len(choices)==17
+    assert len(choices)==18
+    assert ('CDI_MES','4391','pct_month','monthly') in actual
 
 def test_generated_sdk_contract_and_openapi_cover_all_operations():
     assert json.loads((ROOT/'sdk/silo_client/operations.json').read_text())==OPS

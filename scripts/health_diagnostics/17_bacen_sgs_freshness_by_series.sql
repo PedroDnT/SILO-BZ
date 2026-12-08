@@ -29,7 +29,7 @@ SELECT series_name,
        CASE
          WHEN series_code IN (11, 12) THEN 'daily'
          WHEN series_code IN (1, 21619, 25, 432) THEN 'daily-ish'
-         WHEN series_code IN (433, 188, 189) THEN 'monthly'
+         WHEN series_code IN (433, 188, 189, 4391) THEN 'monthly'
          WHEN series_code = 4380 THEN 'monthly (GDP proxy)'
          WHEN series_code IN (13762, 5793, 5727, 4513) THEN 'monthly, ~60 days late (fiscal)'
          WHEN series_code IN (27574, 27575, 27576, 27577) THEN 'monthly, early next month (IC-Br)'

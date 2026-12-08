@@ -2,9 +2,9 @@
 --
 -- The driver is the literal series list from SGS_SERIES in
 -- src/pipeline/bacen_pipeline.py (the ten policy / price / FX series, the
--- four fiscal series of FISCAL_SERIES, the four IC-Br series of
--- COMMODITY_SERIES and the 25 extra codes of
--- INFLATION_SERIES), so the source always returns exactly 43 rows and a series that has never been ingested shows up as an explicit
+-- four fiscal series of FISCAL_SERIES, the monthly CDI of MONTHLY_CDI_SERIES,
+-- the four IC-Br series of COMMODITY_SERIES and the 25 extra codes of
+-- INFLATION_SERIES), so the source always returns exactly 44 rows and a series that has never been ingested shows up as an explicit
 -- blank line rather than silently disappearing (or emptying the parquet and
 -- killing the build). Nothing is filled in for a missing series.
 -- tests/test_inflation_contract.py pins the inflation codes here to the
@@ -17,6 +17,7 @@ with configured (series_code, series_name, unit) as (
     (432,   'SELIC_META',   '% a.a. (policy target)'),
     (11,    'SELIC_DIARIA', '% a.d.'),
     (12,    'CDI',          '% a.d.'),
+    (4391,  'CDI_MES',      '% in the month (accumulated)'),
     (433,   'IPCA',         '% change in month'),
     (189,   'IGPM',         '% change in month'),
     (188,   'INPC',         '% change in month'),

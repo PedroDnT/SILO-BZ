@@ -4568,17 +4568,17 @@ AS $$
                    (SELECT MAX(e.data_entrega) FROM public.cia_event e) AS newest_ts
         ) x
         UNION ALL
-        -- The non-inflation SGS series (macro_series). One row for nine series
+        -- The non-inflation SGS series (macro_series). One row for eighteen series
         -- with different cadences, so as_of is the newest ELAPSED observation
         -- of any of them (SELIC_META is published ahead to the next Copom
         -- date; newest_period shows that). A published value is final by
         -- construction, so complete_through = as_of, as on the inflation row.
         SELECT 'macro_series'::text,
-               (SELECT MAX(s.reference_date) FROM public.bacen_sgs s WHERE s.series_code IN (432, 11, 12, 189, 188, 25, 1, 21619, 4380, 13762, 5793, 5727, 4513, 27574, 27575, 27576, 27577) AND s.ativo AND s.reference_date <= CURRENT_DATE),
-               (SELECT MAX(s.reference_date) FROM public.bacen_sgs s WHERE s.series_code IN (432, 11, 12, 189, 188, 25, 1, 21619, 4380, 13762, 5793, 5727, 4513, 27574, 27575, 27576, 27577) AND s.ativo AND s.reference_date <= CURRENT_DATE),
+               (SELECT MAX(s.reference_date) FROM public.bacen_sgs s WHERE s.series_code IN (432, 11, 12, 4391, 189, 188, 25, 1, 21619, 4380, 13762, 5793, 5727, 4513, 27574, 27575, 27576, 27577) AND s.ativo AND s.reference_date <= CURRENT_DATE),
+               (SELECT MAX(s.reference_date) FROM public.bacen_sgs s WHERE s.series_code IN (432, 11, 12, 4391, 189, 188, 25, 1, 21619, 4380, 13762, 5793, 5727, 4513, 27574, 27575, 27576, 27577) AND s.ativo AND s.reference_date <= CURRENT_DATE),
                'bacen'::text,
-               'Seventeen BACEN SGS series as published, units on every row: SELIC_META (432, % a.a., dated per calendar day and published AHEAD to the next Copom date — newest_period can sit in the future), SELIC_DIARIA (11) and CDI (12, % per business day), IGPM (189) and INPC (188, monthly, published in the following month), POUPANCA (25, the old-rule deposit return, one value per anniversary day), USDBRL (1) and EURBRL (21619, BRL per unit), PIB (4380, monthly, R$ millions), DBGG_PIB (13762), DLSP_PIB (4513), NFSP_PRIMARIO_12M (5793) and NFSP_NOMINAL_12M (5727) (% of GDP, monthly, published about 60 days after the month; NFSP positive = deficit), ICBR (27574), ICBR_AGRO (27575), ICBR_METAL (27576) and ICBR_ENERGIA (27577) (the IC-Br commodity index levels as published, monthly, dated the 1st and published early in the next month). The cadences differ, so as_of is the newest elapsed observation of ANY of them — read a monthly series'' own last row before calling it late.'::text,
-               (SELECT MAX(s.reference_date) FROM public.bacen_sgs s WHERE s.series_code IN (432, 11, 12, 189, 188, 25, 1, 21619, 4380, 13762, 5793, 5727, 4513, 27574, 27575, 27576, 27577) AND s.ativo), '*bacen_sgs*'::text
+               'Eighteen BACEN SGS series as published, units on every row: SELIC_META (432, % a.a., dated per calendar day and published AHEAD to the next Copom date — newest_period can sit in the future), SELIC_DIARIA (11) and CDI (12, % per business day), CDI_MES (4391, % in the calendar month, dated the 1st, published after the month''s last business day), IGPM (189) and INPC (188, monthly, published in the following month), POUPANCA (25, the old-rule deposit return, one value per anniversary day), USDBRL (1) and EURBRL (21619, BRL per unit), PIB (4380, monthly, R$ millions), DBGG_PIB (13762), DLSP_PIB (4513), NFSP_PRIMARIO_12M (5793) and NFSP_NOMINAL_12M (5727) (% of GDP, monthly, published about 60 days after the month; NFSP positive = deficit), ICBR (27574), ICBR_AGRO (27575), ICBR_METAL (27576) and ICBR_ENERGIA (27577) (the IC-Br commodity index levels as published, monthly, dated the 1st and published early in the next month). The cadences differ, so as_of is the newest elapsed observation of ANY of them — read a monthly series'' own last row before calling it late.'::text,
+               (SELECT MAX(s.reference_date) FROM public.bacen_sgs s WHERE s.series_code IN (432, 11, 12, 4391, 189, 188, 25, 1, 21619, 4380, 13762, 5793, 5727, 4513, 27574, 27575, 27576, 27577) AND s.ativo), '*bacen_sgs*'::text
         UNION ALL
         SELECT 'ptax'::text,
                (SELECT MAX(p.reference_date) FROM public.bacen_ptax p WHERE p.reference_date <= CURRENT_DATE),

@@ -35,6 +35,7 @@ arithmetic.
 | `SELIC_META` | 432 | `pct_year` | daily | the Copom target, % a.a. |
 | `SELIC_DIARIA` | 11 | `pct_day` | daily | the Selic rate, % per business day |
 | `CDI` | 12 | `pct_day` | daily | the CDI, % per business day |
+| `CDI_MES` | 4391 | `pct_month` | monthly | the CDI accumulated over the calendar month, as BACEN publishes it (two decimals), dated the 1st |
 | `IGPM` | 189 | `pct_month` | monthly | IGP-M, % change in the month |
 | `INPC` | 188 | `pct_month` | monthly | INPC, % change in the month |
 | `POUPANCA` | 25 | `pct_period` | daily | old-rule savings return (see below) |
@@ -55,7 +56,7 @@ is the published index level (`index_level`), not a change, and is never rebased
 Month M is dated the 1st of M and published early in the following month.
 
 An IPCA label or code is refused with a pointer to `inflation`; anything else
-unknown raises `22023` listing the seventeen. Default window: 12 months for the daily
+unknown raises `22023` listing the eighteen. Default window: 12 months for the daily
 series, 120 for the monthly ones.
 
 ### Four series that are easy to misread

@@ -95,6 +95,16 @@ FISCAL_SERIES: Dict[str, int] = {
 }
 SGS_LAGGED_LOOKBACK_DAYS = 150
 
+# The CDI accumulated over the calendar month, as BACEN publishes it (SGS 4391,
+# % in the month, two decimals). Month M is dated 01/M and appears only after
+# M's last business day, so on the 1st of the next month a 31-day month's row is
+# already outside the daily 30-day window: it rides with the lagged set.
+# Checked 2026-12-01 against api.bcb.gov.br (Oct/26: 1.07, Nov/26: 0.97).
+MONTHLY_CDI_SERIES: Dict[str, int] = {"CDI_MES": 4391}
+
+# Every served series fetched from SGS_LAGGED_LOOKBACK_DAYS back.
+LAGGED_SGS_SERIES: Dict[str, int] = {**FISCAL_SERIES, **MONTHLY_CDI_SERIES}
+
 # The Índice de Commodities - Brasil (IC-Br): BACEN's monthly average of
 # commodity prices in reais, weighted for Brazil, an index level dated the 1st
 # of the reference month and published early in the following month. Codes
@@ -121,9 +131,10 @@ SGS_SERIES: Dict[str, int] = {
     "EURBRL":       21619,
     "POUPANCA":     25,
     "PIB":          4380,
-    # Fiscal, % of GDP, monthly: published about 60 days after the reference
-    # month, so ingest_sgs fetches them with a longer window (FISCAL_SERIES).
-    **FISCAL_SERIES,
+    # Fiscal (% of GDP, published about 60 days after the reference month) and
+    # the monthly CDI: ingest_sgs fetches them with a longer window
+    # (LAGGED_SGS_SERIES).
+    **LAGGED_SGS_SERIES,
     # IC-Br, index levels, monthly (COMMODITY_SERIES).
     **COMMODITY_SERIES,
     # The inflation set. IPCA (433) is in both and must agree.
@@ -135,7 +146,7 @@ assert len(set(SGS_SERIES.values())) == len(SGS_SERIES), "one code per label"
 # (26_api_events_macro.sql, pinned by tests/test_wave3_contract.py), so the
 # commodity set is served: in SGS_SERIES, out of the inflation and fiscal sets.
 assert all(SGS_SERIES[k] == v for k, v in COMMODITY_SERIES.items())
-assert not set(COMMODITY_SERIES) & (set(INFLATION_SERIES) | set(FISCAL_SERIES))
+assert not set(COMMODITY_SERIES) & (set(INFLATION_SERIES) | set(LAGGED_SGS_SERIES))
 
 PTAX_CURRENCIES: List[str] = ["USD", "EUR", "GBP", "JPY", "ARS"]
 
@@ -319,16 +330,17 @@ class BacenIngestor:
         )
         total = 0
 
-        # Two calls: the lagged fiscal set needs a window that reaches back past
-        # its publication delay; the rest keeps the normal (or catch-up) start.
+        # Two calls: the lagged set (fiscal + monthly CDI) needs a window that
+        # reaches back past its publication delay; the rest keeps the normal
+        # (or catch-up) start.
         lagged_start = min(
             start, (today - timedelta(days=SGS_LAGGED_LOOKBACK_DAYS)).isoformat()
         )
         prompt = {k: v for k, v in SGS_SERIES.items()
-                  if k not in FISCAL_SERIES and k not in COMMODITY_SERIES}
+                  if k not in LAGGED_SGS_SERIES and k not in COMMODITY_SERIES}
         fetched: List[tuple] = []
         try:
-            for codes, since in ((prompt, start), (FISCAL_SERIES, lagged_start)):
+            for codes, since in ((prompt, start), (LAGGED_SGS_SERIES, lagged_start)):
                 fetched.append((codes, await self._client.get_sgs_series(
                     codes=codes,
                     start=since,

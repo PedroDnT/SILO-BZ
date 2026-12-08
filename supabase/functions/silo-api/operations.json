@@ -3365,6 +3365,13 @@
             "frequency": "daily"
           },
           {
+            "value": "CDI_MES",
+            "code": "4391",
+            "label": "CDI monthly, as published — % in the month",
+            "unit": "pct_month",
+            "frequency": "monthly"
+          },
+          {
             "value": "IGPM",
             "code": "189",
             "label": "IGP-M inflation — % per month",
