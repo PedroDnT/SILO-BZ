@@ -17,13 +17,16 @@ home = os.path.expanduser("~")
 cwd = p.get("cwd") or os.getcwd()
 parser_path = os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), "npm-install-args.cjs")
 install_commands = {"i", "install", "ci"}
+prefix_options = {"--prefix", "-C"}
+value_options = prefix_options | {
+    "--cache", "--globalconfig", "--location", "--loglevel", "--registry",
+    "--tag", "--userconfig", "--workspace", "-w",
+}
 
 def resolve(base, d):
     return os.path.normpath(os.path.join(base, os.path.expanduser(d)))
 
-def install_directory(words, cwd):
-    if not install_commands.intersection(words):
-        return None
+def read_npm_options(words, cwd):
     npm_path = shutil.which("npm")
     if npm_path is None:
         return None
@@ -37,10 +40,43 @@ def install_directory(words, cwd):
             check=True,
             timeout=5,
         )
-        options = json.loads(parsed.stdout)
+        return json.loads(parsed.stdout)
     except (OSError, subprocess.SubprocessError, ValueError):
-        print("Unable to determine the npm install directory from its options.", file=sys.stderr)
-        sys.exit(2)
+        return None
+
+def read_shell_options(words):
+    # The Bash hook can run before a Node version manager initializes, or
+    # find a launcher in place of the npm CLI. Keep the local install guard
+    # usable in those cases, including the documented prefix options.
+    options = {}
+    args = iter(words)
+    for arg in args:
+        if arg == "--":
+            options.setdefault("command", next(args, None))
+            break
+        key, equals, value = arg.partition("=")
+        if key in value_options:
+            value = value if equals else next(args, None)
+            if key in prefix_options:
+                options["prefix"] = value
+            elif key == "--location":
+                options["location"] = value
+        elif key in ("-g", "--global", "--no-global"):
+            options["globalInstall"] = key != "--no-global" and value != "false"
+        elif not arg.startswith("-") and "command" not in options:
+            if arg not in install_commands:
+                return {}
+            options["command"] = arg
+    if options.get("location") == "global":
+        options["globalInstall"] = True
+    return options
+
+def install_directory(words, cwd):
+    if not install_commands.intersection(words):
+        return None
+    options = read_npm_options(words, cwd)
+    if options is None:
+        options = read_shell_options(words)
     if options.get("command") not in install_commands or options.get("globalInstall"):
         return None
     return resolve(cwd, options["prefix"]) if options.get("prefix") else cwd
