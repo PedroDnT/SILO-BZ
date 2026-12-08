@@ -46,7 +46,7 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
 ## Analytical
 
 - Views follow new rows. `scripts/apply_analytical.sh` recreates matviews.
-- API rebuilds commit definitions and gateway grants together.
+- API rebuilds commit definitions and gateway grants together. ADTV builds before its swap.
 - `mv_b3_isin_subtype` and `mv_b3_monthly_activity` are in `schema.sql`. The same apply refreshes them
   (`22_b3_tape_matviews.sql`) and `mv_b3_cash_event` (migration 56; it reads
   `cia_ticker`): the cash events behind `close_total_return`.

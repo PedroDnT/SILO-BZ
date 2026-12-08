@@ -273,8 +273,8 @@ def test_views_are_dropped_before_recreation():
     """CREATE OR REPLACE cannot insert a column mid-list; these views grow."""
     for view in ("fact_short_interest_daily", "dim_ticker_float",
                  "vw_short_by_sector", "fact_investor_flow_daily"):
-        assert f"DROP VIEW IF EXISTS {view}" in SQL_CODE, f"{view} has no guarded DROP"
-    assert "DROP MATERIALIZED VIEW IF EXISTS mv_b3_adtv_21" in SQL_CODE
+        assert f"DROP VIEW IF EXISTS public.{view}" in SQL_CODE, f"{view} has no guarded DROP"
+    assert "DROP MATERIALIZED VIEW IF EXISTS public.mv_b3_adtv_21" in SQL_CODE
 
 
 def test_the_old_adtv_view_name_is_still_dropped():
@@ -284,7 +284,7 @@ def test_the_old_adtv_view_name_is_still_dropped():
     for the old name, a database applied before 2026-09-17 keeps a stale copy
     that still answers queries and still runs the window on every request.
     """
-    assert "DROP VIEW IF EXISTS vw_b3_adtv_21" in SQL_CODE
+    assert "DROP VIEW IF EXISTS public.vw_b3_adtv_21" in SQL_CODE
 
 
 def test_the_adtv_is_materialized_because_the_api_timed_out_without_it():
@@ -301,7 +301,7 @@ def test_the_adtv_is_materialized_because_the_api_timed_out_without_it():
     session lands, so this is the one relation in the file that loses no
     freshness worth having.
     """
-    assert "CREATE MATERIALIZED VIEW mv_b3_adtv_21" in SQL_CODE
+    assert "CREATE MATERIALIZED VIEW analytical_build_short_interest.mv_b3_adtv_21" in SQL_CODE
     assert "LEFT JOIN mv_b3_adtv_21" in SQL_CODE, "the fact must read the materialized copy"
 
 
@@ -312,7 +312,11 @@ def test_the_adtv_can_be_refreshed_concurrently():
     silently freezes at whatever the last apply built — the exact stale-copy
     failure the file header warns about.
     """
-    assert "CREATE UNIQUE INDEX ix_b3_adtv_21_pk ON mv_b3_adtv_21 (codneg, trade_date)" in SQL_CODE
+    assert re.search(
+        r"CREATE UNIQUE INDEX ix_b3_adtv_21_pk\s+"
+        r"ON analytical_build_short_interest\.mv_b3_adtv_21 \(codneg, trade_date\);",
+        SQL_CODE,
+    )
     cron = (ROOT / "src/store/analytical/08_cron_schedules.sql").read_text(encoding="utf-8")
     assert "REFRESH MATERIALIZED VIEW CONCURRENTLY mv_b3_adtv_21" in cron
 
@@ -443,6 +447,43 @@ SQL21_PATH = ROOT / "src" / "store" / "analytical" / "21_lending_participants.sq
 MIG40 = MIG40_PATH.read_text(encoding="utf-8")
 SQL21 = SQL21_PATH.read_text(encoding="utf-8")
 SQL21_CODE = strip_comments(SQL21)
+
+
+def _transactions(sql: str) -> list[str]:
+    return re.findall(r"^BEGIN;\s*$(.*?)^COMMIT;\s*$", sql, re.M | re.S)
+
+
+def test_adtv_build_and_index_finish_before_the_live_swap():
+    build, swap = _transactions(SQL_CODE)
+    staged = "analytical_build_short_interest.mv_b3_adtv_21"
+    before_swap = SQL_CODE.rsplit("\nBEGIN;", 1)[0]
+    assert re.findall(r"^DROP .*?;", before_swap, re.M) == [
+        f"DROP MATERIALIZED VIEW IF EXISTS {staged};"
+    ]
+    assert f"CREATE MATERIALIZED VIEW {staged} AS" in build
+    assert "CREATE UNIQUE INDEX ix_b3_adtv_21_pk" in build
+    assert not re.search(r"CREATE (?:MATERIALIZED VIEW|(?:UNIQUE )?INDEX)", swap)
+    move = f"ALTER MATERIALIZED VIEW {staged} SET SCHEMA public;"
+    assert swap.index("DROP MATERIALIZED VIEW IF EXISTS public.mv_b3_adtv_21") < swap.index(move)
+    assert swap.index(move) < swap.index("CREATE OR REPLACE VIEW fact_short_interest_daily")
+    assert "DROP SCHEMA analytical_build_short_interest;" in swap
+
+
+@pytest.mark.parametrize(("sql", "views"), [
+    (SQL_CODE, ("short_interest", "short_interest_by_sector", "investor_flow")),
+    (SQL21_CODE, ("lending_trades", "lending_participants")),
+], ids=("short-interest", "lending-participants"))
+def test_lending_api_views_drop_and_publish_with_grants_in_one_transaction(sql, views):
+    swap = _transactions(sql)[-1]
+    before_swap = sql.rsplit("\nBEGIN;", 1)[0]
+    assert not re.search(r"^DROP VIEW\b", before_swap, re.M)
+    for view in views:
+        drops = re.findall(rf"^DROP VIEW IF EXISTS api\.{view}\s+CASCADE;", sql, re.M)
+        assert len(drops) == 1
+        create = f"CREATE OR REPLACE VIEW api.{view} AS"
+        anon_grant = f"GRANT SELECT ON api.{view} TO anon, authenticated;"
+        gateway_grant = f"GRANT SELECT ON api.{view} TO api_gateway;"
+        assert swap.index(drops[0]) < swap.index(create) < swap.index(anon_grant) < swap.index(gateway_grant)
 
 
 def test_trade_table_is_partitioned_and_keyed():

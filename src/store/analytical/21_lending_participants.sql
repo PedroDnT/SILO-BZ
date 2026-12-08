@@ -21,6 +21,8 @@
 -- the source, so the fact is at most ~900k rows however long the pipeline runs.
 -- =============================================================================
 
+BEGIN;
+
 DROP VIEW IF EXISTS api.lending_trades              CASCADE;
 DROP VIEW IF EXISTS api.lending_participants        CASCADE;
 DROP VIEW IF EXISTS fact_lending_participant_daily  CASCADE;
@@ -126,8 +128,6 @@ COMMENT ON VIEW fact_lending_participant_daily IS
 -- Public read contract (schema api). Owner-privileged, same stance as 19/20.
 -- =============================================================================
 
-BEGIN;
-
 CREATE OR REPLACE VIEW api.lending_trades AS
 SELECT
     d.trade_date,
@@ -171,10 +171,10 @@ GRANT SELECT ON api.lending_participants TO api_gateway;
 COMMENT ON VIEW api.lending_participants IS
     'Per (ticker, session, brokerage) securities-lending flow: quantity lent, borrowed and net, with rates. broker_* identifies the B3 PARTICIPANT intermediating, not the beneficial owner; internal_legs / internal_qty measure how much is that broker crossing its own clients. Do not read a large borrow as the broker being short.';
 
-COMMIT;
-
 -- The landing table stays closed to client roles, like the rest of the group.
 REVOKE ALL ON TABLE b3_lending_trade FROM anon, authenticated;
 
 GRANT SELECT ON fact_lending_trade_daily       TO anon, authenticated;
 GRANT SELECT ON fact_lending_participant_daily TO anon, authenticated;
+
+COMMIT;

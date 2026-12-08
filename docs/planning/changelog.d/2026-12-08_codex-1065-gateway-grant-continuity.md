@@ -1,1 +1,1 @@
-| 2026-12-08 | `codex/1065-gateway-grant-continuity` | Publish existing v2 gateway grants with their API objects during analytical rebuilds (#1065). |
+| 2026-12-08 | `codex/1065-gateway-grant-continuity` | Publish v2 gateway grants with rebuilt API objects and keep lending views available during the ADTV build (#1065). |
