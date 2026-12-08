@@ -103,7 +103,6 @@ EXPECTED = {
     "wfsp.com.br": (145, "00141171420128260248", 4),
     "ajcabezon.com.br": (4, "40015071620268260260", 1),
     "safirajud.com.br": (11, "10097931720248110003", 4),
-    "ativosajce.com.br": (25, "41537157720268260100", 10),
     "innovareadministradora.com.br": (47, "50942334920248240023", 3),
     "guerreiroadmjudicial.com.br": (24, "50455104920258210022", 12),
     # Inline batch A, read 2026-10-13: (blocks in the fixture, first block's number, its documents).
@@ -626,18 +625,21 @@ def test_inline_batch_a_selects_only_recuperacao_blocks():
 
 
 # ---------------------------------------------------------------------------
-# Known-dead sites and dropped connections (#943)
+# Known-dead sites and dropped connections (#943, #1334)
 # ---------------------------------------------------------------------------
 def test_known_dead_sites_are_inventoried_and_not_collected():
     with open(ROOT / "src/fetchers/rj/aj_sites.csv", encoding="utf-8", newline="") as fh:
         inventory = {r["domain"] for r in csv.DictReader(fh)}
     assert KNOWN_DEAD and set(KNOWN_DEAD) <= inventory
     assert not set(KNOWN_DEAD) & {s.domain for s in SITES}
-    assert all("#943" in reason for reason in KNOWN_DEAD.values())
+    assert all(reason for reason in KNOWN_DEAD.values())
 
 
 def test_a_known_dead_site_logs_skipped_with_its_reason_and_is_not_a_failure():
     logged = []
+    domain = "ativosajce.com.br"
+    reason = KNOWN_DEAD[domain]
+    assert "#1334" in reason and "access screen" in reason
 
     def fake_finish(client, run_id, entity, doc_type, *, status, rows, error, **_):
         logged.append((entity, doc_type, status, rows, error))
@@ -650,12 +652,13 @@ def test_a_known_dead_site_logs_skipped_with_its_reason_and_is_not_a_failure():
     with patch.object(ingest_log, "start", lambda *a, **k: None), \
             patch.object(ingest_log, "finish", fake_finish), \
             patch.object(ingest_rj, "upsert_rows", side_effect=AssertionError("must not write")):
-        out = asyncio.run(ing.collect([], {"dead.example": "known dead: HTTP 403 (#943)"}))
-    assert out == {"dead.example": 0}
-    assert logged == [("rj", "aj_site:dead.example", "skipped", 0, "known dead: HTTP 403 (#943)")]
+        out = asyncio.run(ing.collect([], {domain: reason}))
+    assert out == {domain: 0}
+    assert logged == [("rj", "aj_site:ativosajce.com.br", "skipped", 0, reason)]
 
 
-def test_main_logs_a_known_dead_site_named_with_site_instead_of_rejecting_it():
+@pytest.mark.parametrize("domain", KNOWN_DEAD)
+def test_main_logs_a_known_dead_site_named_with_site_instead_of_rejecting_it(domain):
     seen = {}
 
     class Fake:
@@ -663,7 +666,6 @@ def test_main_logs_a_known_dead_site_named_with_site_instead_of_rejecting_it():
             seen["sites"], seen["dead"] = list(sites), dict(dead)
             return {}
 
-    domain = next(iter(KNOWN_DEAD))
     with patch.object(ingest_rj, "RJIngestor", Fake):
         assert ingest_rj.main(["--site", domain]) == 0
     assert seen == {"sites": [], "dead": {domain: KNOWN_DEAD[domain]}}
