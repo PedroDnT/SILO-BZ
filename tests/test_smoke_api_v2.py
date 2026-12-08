@@ -54,3 +54,28 @@ def test_signed_in_only_resource_must_refuse_anonymous():
     assert smoke.judge(403, {}, refused, smoke.Case(), None, False, signed_in_only=True)[0] == []
     served = json.dumps({"data": [{}], "meta": {"tier": "anonymous"}}).encode()
     assert smoke.judge(200, {}, served, smoke.Case(), None, False, signed_in_only=True)[0]
+
+
+@pytest.mark.parametrize("argv, message", [
+    (["--only", "/search/company", "--expect-tier", "signed_in"], "--expect-tier requires SILO_TOKEN"),
+    (["--only", "/search/company", "--expect-tier", "pro"], "--expect-tier requires SILO_TOKEN"),
+    (["--only", "/search/company", "--expect-tier", ""], "invalid choice"),
+    (["--only", "/unregistered-operation"], "--only did not match any API v2 operation"),
+])
+def test_live_check_rejects_missing_inputs_before_sending_requests(argv, message, monkeypatch, capsys):
+    monkeypatch.delenv("SILO_TOKEN", raising=False)
+
+    def unexpected_call(*args, **kwargs):
+        pytest.fail("invalid smoke check made a request")
+
+    monkeypatch.setattr(smoke, "call", unexpected_call)
+    with pytest.raises(SystemExit) as exc:
+        smoke.main(argv)
+    assert exc.value.code == 2
+    assert message in capsys.readouterr().err
+
+
+def test_list_can_show_a_signed_in_probe_without_a_token(monkeypatch, capsys):
+    monkeypatch.delenv("SILO_TOKEN", raising=False)
+    assert smoke.main(["--list", "--only", "/search/company", "--expect-tier", "pro"]) == 0
+    assert "/search/company?" in capsys.readouterr().out

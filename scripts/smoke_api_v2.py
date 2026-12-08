@@ -26,6 +26,8 @@ then says "passed on retry after 504".
 The token: sign in at https://silo-bz-deloslabs.vercel.app/signin.html and copy
 the access token (it expires after about 1 hour). The script sends only
 `Authorization: Bearer <token>`. It never prints the token.
+For live checks, `--expect-tier` requires `SILO_TOKEN` and `--only` must
+match at least one operation.
 
 Anonymous calls are rate limited (10 per minute at the time of writing). On a
 429 the script waits for Retry-After and tries again, so an anonymous run of
@@ -278,7 +280,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--base", default=os.environ.get("SILO_API_BASE", DEFAULT_BASE))
     ap.add_argument("--only", help="run only operation paths that contain this text, e.g. /fidc/")
-    ap.add_argument("--expect-tier", help="tier meta must report with a token (e.g. pro)")
+    ap.add_argument("--expect-tier", choices=("anonymous", "signed_in", "pro"),
+                    help="tier meta must report with a caller token")
     ap.add_argument("--timeout", type=float, default=60.0)
     ap.add_argument("--retries", type=int, default=3, help="retries after a 429")
     ap.add_argument("--list", action="store_true", help="print the calls and exit")
@@ -300,6 +303,11 @@ def main(argv: list[str] | None = None) -> int:
             line = f"{op['method']:4} {request_url(args.base, op['path'], case)}"
             print(line + (f"  {json.dumps(case.body)}" if case.body else ""))
         return 0
+
+    if args.expect_tier and not token:
+        ap.error("--expect-tier requires SILO_TOKEN")
+    if not operations:
+        ap.error("--only did not match any API v2 operation")
 
     who = "with SILO_TOKEN" if token else "anonymous (set SILO_TOKEN for your tier)"
     print(f"{len(operations)} operations against {args.base}, {who}\n")
