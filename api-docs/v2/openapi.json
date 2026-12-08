@@ -75,7 +75,7 @@
         "tags": [
           "Discovery"
         ],
-        "description": "What is this name or id? Companies, funds and listed shares, with their stable ids (CNPJ, ISIN).\n\nExample: `/v2/search?q=petrobras`\n\nKinds:\n\n- `any`: Resolve a name or id across companies, funds and tickers.\n- `company`: The company rows (id_type cd_cvm) of the lookup answer; truncated still says when more than 20 entries matched.\n- `fund`: Fund name or CNPJ search, largest latest NAV first. Refuses (over_limit) when more match than the SQL's tier ceiling: narrow q.\n- `universe`: The research universe: one row per ticker+ISIN pair of listed shares and units.\n\n`GET /v2/search?help` describes the main parameters, `?help=all` adds the hidden ones.",
+        "description": "What is this name or id? Companies, funds and listed shares, with their stable ids (CNPJ, ISIN).\n\nExample: `/v2/search?q=petrobras`\n\nKinds:\n\n- `any`: Resolve a name or id across companies, funds and tickers.\n- `company`: The company rows (id_type cd_cvm) of the lookup answer; truncated still says when more than 20 entries matched.\n- `fund`: Fund name or CNPJ search, largest latest NAV first. A CNPJ may carry punctuation (73.232.530/0001-39). Refuses (over_limit) when more match than the SQL's tier ceiling: narrow q, or ask for the largest N with top (the refusal's p_limit).\n- `universe`: The research universe: one row per ticker+ISIN pair of listed shares and units.\n\n`GET /v2/search?help` describes the main parameters, `?help=all` adds the hidden ones.",
         "x-mint": {
           "href": "/api-docs/v2/reference/search"
         },
@@ -151,6 +151,16 @@
             "schema": {
               "type": "string",
               "format": "date"
+            }
+          },
+          {
+            "name": "top",
+            "in": "query",
+            "required": false,
+            "description": "Hidden parameter (`?help=all` lists it). kind=fund: the largest N funds by latest NAV (api.search_funds p_limit), 1..the tier ceiling (25 anonymous, 200 signed in). Above the ceiling it is the whole match, refused when more match. limit stays the page size. Default: none: every match, refused (over_limit, tier_cap) above the tier ceiling (25 anonymous, 200 signed in).",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
             }
           }
         ],

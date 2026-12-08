@@ -15,7 +15,7 @@ Every parameter, kind and default: `GET /v2/search?help=all`.
 | --- | --- | --- |
 | `any` (default) | Resolve a name or id across companies, funds and tickers. | [Resolve an identifier](/api-docs/v2/operations/search/any) |
 | `company` | The company rows (id_type cd_cvm) of the lookup answer; truncated still says when more than 20 entries matched. | [Find companies](/api-docs/v2/operations/search/company) |
-| `fund` | Fund name or CNPJ search, largest latest NAV first. Refuses (over_limit) when more match than the SQL's tier ceiling: narrow q. | [Find funds](/api-docs/v2/operations/search/fund) |
+| `fund` | Fund name or CNPJ search, largest latest NAV first. A CNPJ may carry punctuation (73.232.530/0001-39). Refuses (over_limit) when more match than the SQL's tier ceiling: narrow q, or ask for the largest N with top (the refusal's p_limit). | [Find funds](/api-docs/v2/operations/search/fund) |
 | `universe` | The research universe: one row per ticker+ISIN pair of listed shares and units. | [Listed universe](/api-docs/v2/operations/search/universe) |
 
 ## Main parameters

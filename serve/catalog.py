@@ -689,7 +689,12 @@ __all__ = [
 # complete run of the monthly fund performance job (fund_perf_* tables,
 # migration 95). Trailing returns, category ranks and factor alpha per fund
 # class; the active-versus-benchmark scorecard per category. Capped count +2.
-CATALOG_VERSION = 97
+# v98: API fixes found building silo-site. search kind=fund matches a punctuated
+# CNPJ (and v2 `top` maps to p_limit); company_ref prefers the active CVM
+# registration (ITUB -> 19348); lending kinds read matviews (migration 100 adds
+# short-interest covering indexes); macro_series serves CDI_MES (4391), eighteen
+# series. Same signatures and columns; no function added.
+CATALOG_VERSION = 98
 
 B3_CASH_ASSET_CLASSES = [
     "equity",
