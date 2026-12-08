@@ -11,13 +11,35 @@ import json, os, re, shlex, sys
 
 p = json.load(sys.stdin)
 cmd = (p.get("tool_input") or {}).get("command") or ""
-if not re.search(r"\bnpm\s+(i|install|ci)\b", cmd):
+if "npm" not in cmd:
     sys.exit(0)
 home = os.path.expanduser("~")
 cwd = p.get("cwd") or os.getcwd()
 
 def resolve(base, d):
     return os.path.normpath(os.path.join(base, os.path.expanduser(d)))
+
+def install_directory(words, cwd):
+    target = cwd
+    subcommand = None
+    global_install = False
+    args = iter(words)
+    for arg in args:
+        if arg in ("--prefix", "-C"):
+            directory = next(args, None)
+            if directory is not None:
+                target = resolve(cwd, directory)
+        elif arg.startswith("--prefix="):
+            target = resolve(cwd, arg.split("=", 1)[1])
+        elif arg in ("-g", "--global"):
+            global_install = True
+        elif subcommand is None and not arg.startswith("-"):
+            if arg not in ("i", "install", "ci"):
+                return None
+            subcommand = arg
+    if subcommand is not None and not global_install:
+        return target
+    return None
 
 # Walk the command segment by segment, tracking cd.
 for seg in re.split(r"&&|\|\||;|\n", cmd):
@@ -30,16 +52,11 @@ for seg in re.split(r"&&|\|\||;|\n", cmd):
     if w[0] == "cd":
         cwd = resolve(cwd, w[1] if len(w) > 1 else "~")
         continue
-    if w[0] != "npm" or len(w) < 2 or w[1] not in ("i", "install", "ci"):
+    if w[0] != "npm":
         continue
-    if "-g" in w or "--global" in w:
+    target = install_directory(w[1:], cwd)
+    if target is None:
         continue
-    target = cwd
-    for i, a in enumerate(w):
-        if a in ("--prefix", "-C") and i + 1 < len(w):
-            target = resolve(cwd, w[i + 1])
-        elif a.startswith("--prefix="):
-            target = resolve(cwd, a.split("=", 1)[1])
     if target == home:
         why = "it would run in $HOME"
     elif not os.path.isfile(os.path.join(target, "package.json")):
