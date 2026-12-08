@@ -12,7 +12,8 @@ The first non-empty candidate (case-insensitive) wins. `residual_raw` is the
 original row minus every consumed source key, so `raw` only ever holds fields
 we have not modeled yet.
 
-coerce_type values: text, cnpj, cd_cvm, int, numeric, pct, date, bool
+coerce_type values: text, verbatim_text, cnpj, cd_cvm, int, numeric, pct,
+date, iso_date, bool
 """
 from __future__ import annotations
 
@@ -20,14 +21,15 @@ import hashlib as _hashlib
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
 from src import cnpj as cnpj_text
+from src.parsers.streaming import RAGGED_ROW
 
 logger = logging.getLogger(__name__)
 
-CoerceType = str  # one of: text, cnpj, int, numeric, pct, date, bool
+CoerceType = str
 
 _NULLISH = {"", "NULL", "NA", "N/A", "-", "NAO INFORMADO", "NÃO INFORMADO"}
 
@@ -42,6 +44,7 @@ def coerce(value: Any, type_: CoerceType) -> Any:
 
     Supported types:
         text    — strip whitespace; empty/nullish -> None
+        verbatim_text — strip outer whitespace; preserve literal nullish tokens
         cnpj    — strip non-digits, zero-pad to 14 chars
         cd_cvm  — strip non-digits and leading zeros to a canonical CVM code
                   (ITR/DFP pad CD_CVM to 6 digits, e.g. "001023"; CAD/IPE ship
@@ -51,11 +54,14 @@ def coerce(value: Any, type_: CoerceType) -> Any:
         pct     — same as numeric (CVM ships raw fractions or percentages;
                   callers normalise downstream if needed)
         date    — try ISO then BR then YYYYMMDD then 2-digit-year BR
+        iso_date — accept only a valid YYYY-MM-DD date
         bool    — S/SIM/TRUE/1/Y/YES -> True; everything else -> False
     """
     if value is None:
         return None
     s = str(value).strip()
+    if type_ == "verbatim_text":
+        return s or None
     if s.upper() in _NULLISH:
         return None
 
@@ -95,6 +101,13 @@ def coerce(value: Any, type_: CoerceType) -> Any:
                 continue
         return None
 
+    if type_ == "iso_date":
+        try:
+            parsed = date.fromisoformat(s)
+        except ValueError:
+            return None
+        return parsed if parsed.isoformat() == s else None
+
     if type_ == "bool":
         return s.upper() in {"S", "SIM", "TRUE", "1", "Y", "YES"}
 
@@ -123,7 +136,14 @@ def apply_map(
         chosen_key = None
         for cand in candidates:
             real = index.get(_norm(cand))
-            if real is not None and str(row.get(real, "")).strip() not in ("", "NULL", "NA"):
+            if real is None:
+                continue
+            raw_value = row[real]
+            if type_ == "verbatim_text":
+                present = raw_value is not None and bool(str(raw_value).strip())
+            else:
+                present = str(raw_value).strip() not in ("", "NULL", "NA")
+            if present:
                 chosen_key = real
                 break
         if chosen_key is None:
@@ -132,7 +152,10 @@ def apply_map(
             typed[col] = coerce(row.get(chosen_key), type_)
             consumed.add(chosen_key)
 
-    residual = {k: v for k, v in row.items() if k not in consumed}
+    residual = {
+        k: v for k, v in row.items()
+        if k not in consumed and not (k == RAGGED_ROW and isinstance(v, bool))
+    }
     return typed, residual
 
 
@@ -194,6 +217,8 @@ def assert_map_matches(
     dataset: str,
     required: Sequence[str] = (),
     warn_below: float = 0.5,
+    strict_headers: bool = False,
+    reject_empty: bool = False,
 ) -> MapCoverage:
     """Fail fast when a FIELD_MAP has drifted away from the source header.
 
@@ -206,9 +231,13 @@ def assert_map_matches(
     list candidates for multiple tab/format variants and are sparse by design, so
     a hard threshold there would break working ingests.
 
-    An empty `rows` is not drift (a genuinely empty slice) and returns silently.
+    With `strict_headers`, declared headers must match their exact spelling
+    and may occur only once across case/space variants. Set `reject_empty`
+    for a member that must always contain rows.
     """
     if not rows:
+        if reject_empty:
+            raise ValueError(f"{dataset}: the member has no rows")
         return MapCoverage(frozenset(), frozenset())
 
     # CSV batches are rectangular, but union a few rows in case a source ships
@@ -216,6 +245,22 @@ def assert_map_matches(
     header: set[str] = set()
     for row in rows[:10]:
         header.update(row.keys())
+
+    if strict_headers:
+        expected: dict[str, set[str]] = {}
+        spellings: dict[str, set[str]] = {}
+        for candidates, _ in field_map.values():
+            for candidate in candidates:
+                expected.setdefault(_norm(candidate), set()).add(candidate)
+        for column in header:
+            spellings.setdefault(_norm(column), set()).add(column)
+        odd: set[str] = set()
+        for key, allowed in expected.items():
+            found = spellings.get(key, set())
+            if len(found) > 1 or found - allowed:
+                odd.update(allowed)
+        if odd:
+            raise ValueError(f"{dataset}: header spells column(s) {sorted(odd)} differently or twice")
 
     cov = map_coverage(header, field_map)
 

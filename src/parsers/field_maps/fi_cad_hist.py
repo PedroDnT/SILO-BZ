@@ -69,12 +69,12 @@ def field_map(attribute: str) -> dict[str, tuple[list[str], str]]:
     value, detail, ini, fim = MEMBERS[attribute]
     fm: dict[str, tuple[list[str], str]] = {
         "cnpj":   (["CNPJ_FUNDO"], "cnpj"),
-        "dt_reg": (["DT_REG"], "date"),
-        "value":  ([value], "text"),
-        "dt_ini": ([ini], "date"),
+        "dt_reg": (["DT_REG"], "iso_date"),
+        "value":  ([value], "verbatim_text"),
+        "dt_ini": ([ini], "iso_date"),
     }
     if detail:
-        fm["detail"] = ([detail], "text")
+        fm["detail"] = ([detail], "verbatim_text")
     if fim:
-        fm["dt_fim"] = ([fim], "date")
+        fm["dt_fim"] = ([fim], "iso_date")
     return fm

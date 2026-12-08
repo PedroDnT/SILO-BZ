@@ -30,6 +30,8 @@ def ingest_mapped_rows(
     conflict: Union[str, Sequence[str]],
     dataset: str,
     required: Sequence[str] = (),
+    strict_headers: bool = False,
+    reject_empty: bool = False,
     keep_raw: bool = True,
     require_truthy: Sequence[str] = (),
     require_not_none: Sequence[str] = (),
@@ -48,7 +50,9 @@ def ingest_mapped_rows(
          or ``header_check(raw_rows)`` in its place when given: for a map that
          also lists columns read from other files, so the header of
          ``raw_rows`` is checked against its own columns only. It must raise
-         on drift exactly as ``assert_map_matches`` does
+         on drift exactly as ``assert_map_matches`` does. ``strict_headers`` enables
+         exact spelling for the default header check. ``reject_empty`` fails an
+         empty member before either check.
       2. For each raw row:
          - Run ``validate(row)`` on the raw source cells if given; returning
            ``False`` drops the row before any coercion, so a row that fails
@@ -63,10 +67,13 @@ def ingest_mapped_rows(
       5. Run ``post_process(records)`` if given (e.g. sorting, deduplicating, summarizing)
       6. If still empty, return ``0``; otherwise call ``(upsert or upsert_rows)(conn, table, records, conflict_columns=...)``
     """
-    if header_check is not None:
+    if header_check is not None and (raw_rows or not reject_empty):
         header_check(raw_rows)
     else:
-        assert_map_matches(raw_rows, field_map, dataset=dataset, required=required)
+        assert_map_matches(
+            raw_rows, field_map, dataset=dataset, required=required,
+            strict_headers=strict_headers, reject_empty=reject_empty,
+        )
 
     records: List[Dict[str, Any]] = []
     for row in raw_rows:
