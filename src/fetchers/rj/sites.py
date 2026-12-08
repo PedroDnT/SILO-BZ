@@ -611,14 +611,15 @@ SITES += (
 # carry a per-load token), murillolobo.adv.br (rows link other cases' files) and
 # joanamelloadvogados.com (an unfinished template page whose PDFs answer 404).
 SITES += (
-    # Atlas: one Elementor accordion item per case; the type is the item's <h2>, so only the
-    # recuperação blocks are read (the page also lists a falência and a perícia).
+    # Atlas: the list publishes each case as an inline article. Earlier
+    # snapshots use an Elementor details block for the same case and type.
     Site(domain="atlaspartnersaj.com.br", aj_name="Atlas Partners Administração e Consultoria Empresarial Ltda",
          list_urls=("https://atlaspartnersaj.com.br/processos/",),
          case_pattern="",
          doc_pattern=r"^https://atlaspartnersaj\.com\.br/wp-content/uploads/[^?#]+\.(?:pdf|docx?)$",
-         platform="WordPress, Elementor accordion", debtor_xpath="//summary",
-         inline_blocks_xpath="//details[contains(@class, 'e-n-accordion-item')][.//h2[contains(., 'Recuperação')]]"),
+         platform="WordPress, inline case cards", debtor_xpath="//summary | //span[@class='ap-proc__name']",
+         inline_blocks_xpath="//details[contains(@class, 'e-n-accordion-item')][.//h2[contains(., 'Recuperação')]]"
+         " | //article[./h2//span[@class='ap-proc__nat'][normalize-space()='Recuperação Judicial']]"),
     # Salgado Rocha: one Elementor container per case; the falências are the "MASSA FALIDA" ones.
     Site(domain="salgadorocha.com.br", aj_name="Salgado Rocha Sociedade Individual de Advocacia",
          list_urls=("https://salgadorocha.com.br/our_services/administracao-judicial/",),

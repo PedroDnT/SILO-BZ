@@ -431,6 +431,38 @@ def test_inline_site_reads_each_block_as_a_case():
     assert by_case["10008323520258240359"] == {("https://aj.example/files/qgc-b.pdf", "qgc")}
 
 
+def test_atlas_inline_articles_keep_judicial_recovery_and_its_documents():
+    site = next(s for s in SITES if s.domain == "atlaspartnersaj.com.br")
+    page = """
+    <article class="ap-proc">
+      <h2><button><span class="ap-proc__nat">Recuperação Judicial</span>
+        <span class="ap-proc__name">Devedor Exemplo</span></button></h2>
+      <dl><dt>Processo</dt><dd>5024740-14.2026.8.24.0023</dd></dl>
+      <div><a href="/wp-content/uploads/plano.pdf">Plano de Recuperação Judicial</a></div>
+    </article>
+    <article class="ap-proc">
+      <h2><button><span class="ap-proc__nat">Falência</span>
+        <span class="ap-proc__name">Outra Empresa</span></button></h2>
+      <dl><dt>Processo</dt><dd>1000832-35.2025.8.24.0359</dd></dl>
+      <div><a href="/wp-content/uploads/edital.pdf">Edital</a></div>
+    </article>
+    """
+
+    class Inline:
+        def get(self, url):
+            assert url == site.list_urls[0]
+            return rj_client.Page(url, 200, page)
+
+    harvest = harvest_site(site, Inline(), SEEN)
+    assert harvest.case_pages == 1
+    assert [(case["numero_processo"], case["devedor_nome"]) for case in harvest.cases] == [
+        ("50247401420268240023", "Devedor Exemplo")
+    ]
+    assert [(doc["url"], doc["tipo"]) for doc in harvest.documents] == [
+        ("https://atlaspartnersaj.com.br/wp-content/uploads/plano.pdf", "plano")
+    ]
+
+
 def test_a_list_page_failure_raises():
     site = SITES[0]
 
