@@ -10,7 +10,7 @@ Container, at `https://silo-demo-health.<account subdomain>.workers.dev`.
 | `GET /health`    | `200 ok` from the Worker itself, public, no Container                                                                                                                                                                                    |
 | `POST /diagnose` | the statement (template `.xlsx` or BTG `.pdf`, extrato or performance report; raw body, or one multipart `file` part per account, consolidated; at most 10 MB in all). Token as `x-demo-token` or `Authorization: Bearer`; `401` without it, `503` if the secret is unset, `413` over 10 MB. Returns the engine's answer, plus `x-silo-trace-key`, the R2 key the Worker writes the run's trace to (the upload page links to `/traces#<key>`; the upload page has the same opt-in "Lembrar neste aparelho") |
 | `GET /traces`    | the owner's trace page (Portuguese), a static shell with no data: asks for the access code (kept only in that browser's `localStorage`, and only when "Lembrar neste aparelho" is ticked; "Esquecer" clears it; then the runs list on load), lists the stored runs of the last 3, 7 (default), 14 or 30 days (at most 100), opens one run from its own link `/traces#traces/YYYY/MM/DD/<trace_id>.json` (the link holds no token), shows the run's report in HTML (a sandboxed frame, printable), the agents' timeline (each span's start, duration, model, tokens and cost, and what the Revisor removed), what the investigator did and found (its facts with quote, tier, source and document), where an asset's exposure comes from (an arrow diagram, one box per statement line, plus the text) and downloads a run's stored PDF when it has one. Works on a phone |
-| `GET /api/traces`, `/api/traces/exposure`, `/api/traces/report`, `/api/traces/agents`, `/api/traces/investigation`, `/api/traces/pdf` | what that page calls; same token as `/diagnose`, `GET` only. Read the private bucket through the `TRACES` binding, only through keys of the two strict shapes `traces/YYYY/MM/DD/<32 hex>.json` and `artifacts/<64 hex>.json`, `.html` or `.pdf`; `no-store`; nothing logged. `report` answers the stored HTML under a policy with no script and no request (`sandbox`) |
+| `GET /api/traces`, `/api/traces/exposure`, `/api/traces/report`, `/api/traces/agents`, `/api/traces/investigation`, `/api/traces/pdf` | what that page calls; requires `DEMO_OWNER_TOKEN`, `GET` only. Read the private bucket through the `TRACES` binding, only through keys of the two strict shapes `traces/YYYY/MM/DD/<32 hex>.json` and `artifacts/<64 hex>.json`, `.html` or `.pdf`; `no-store`; nothing logged. `report` answers the stored HTML under a policy with no script and no request (`sandbox`) |
 | anything else    | `404`                                                                                                                                                                                                                                    |
 
 Each upload gets its own Durable Object, so its own Container instance and disk;
@@ -95,6 +95,11 @@ to findings by id; they never copy portfolio data.
 
 ## Secrets and egress
 
+Set the repository secret `DEMO_OWNER_TOKEN` before running the manual deploy.
+Use a value distinct from `DEMO_ACCESS_TOKEN` and keep it for the owner. The
+Worker uses it for saved-report reads only. If it is missing or matches the
+upload token, the saved-report endpoints return 503.
+
 `DEMO_ACCESS_TOKEN` and `OPENAI_API_KEY` are Worker secrets, copied from the
 repository secrets by the deploy, and handed to the Container as environment
 variables at start with `SILO_LLM_PROVIDER=openai`, `SILO_LLM_MODEL=gpt-5.1`,
@@ -118,7 +123,7 @@ image trusts at start (`engine/start.sh`). `open` turns the internet on instead.
 
 Dispatch **Deploy Cloudflare demo** (`.github/workflows/deploy_cloudflare.yml`).
 It refuses unless `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
-`DEMO_ACCESS_TOKEN`, `OPENAI_API_KEY` and `EXA_API_KEY` exist, deploys with an immediate
+`DEMO_ACCESS_TOKEN`, `DEMO_OWNER_TOKEN`, `OPENAI_API_KEY` and `EXA_API_KEY` exist, deploys with an immediate
 Container rollout, and then checks the live address, printing status codes,
 sizes, timings and the cost header only: `/health` 200, `/` the page, `/diagnose`
 401 without a token and with wrong ones, an unknown path 404, then two real

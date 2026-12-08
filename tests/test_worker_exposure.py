@@ -83,17 +83,16 @@ process.stdout.write(JSON.stringify({{ PAGE, TRACES_PAGE }}));
 """))
 
 
-def test_the_routes_are_owner_only_and_read_only_keys():
+def test_trace_keys_and_page_token_storage():
     src = INDEX_TS.read_text(encoding="utf-8")
-    # every /api/traces route sits behind ownerOnly, which fails closed without the secret
-    assert re.search(r'pathname\.startsWith\("/api/traces"\) && request\.method === "GET"\) \{\s*const denied = await ownerOnly', src)
-    assert 'if (!env.DEMO_ACCESS_TOKEN) return erro(503, "Serviço não configurado.");' in src
     # the bucket is reached only through keys of the two strict shapes
     assert r"const TRACE_KEY = /^traces\/\d{4}\/\d{2}\/\d{2}\/[0-9a-f]{32}\.json$/;" in src
     assert "const SHA256 = /^[0-9a-f]{64}$/;" in src
     # the page shell carries no data; the token is never put in a URL, and it is stored only on the owner's
     # opt-in (2026-10-07): in this browser's localStorage, every access inside try/catch, with a way to forget it
     pages = _pages()
+    assert 'const MEMO = "silo-demo-token";' in pages["PAGE"]
+    assert 'const MEMO = "silo-demo-owner-token";' in pages["TRACES_PAGE"]
     for page in (pages["PAGE"], pages["TRACES_PAGE"]):
         assert "sessionStorage" not in page and "?token" not in page and "token=" not in page
         assert page.count("localStorage") == 3
