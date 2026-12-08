@@ -28,6 +28,8 @@ def run_guard(tmp_path, command):
         'npm --prefix="{target}" ci',
         'npm -C "{target}" i',
         'npm --silent --prefix "{target}" ci',
+        'npm --cache tmp --prefix "{target}" ci',
+        'npm --loglevel verbose --prefix "{target}" install',
     ],
 )
 def test_install_uses_prefix_before_the_subcommand(tmp_path, command):
@@ -47,6 +49,8 @@ def test_install_uses_prefix_before_the_subcommand(tmp_path, command):
         ("npm install", 2),
         ("npm install --prefix missing", 2),
         ("npm --prefix missing run install", 0),
+        ("npm --cache install root", 0),
+        ("npm -w install root", 0),
         ("npm --prefix missing install --global", 0),
         ("cd project && npm ci", 0),
     ],
