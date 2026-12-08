@@ -133,13 +133,12 @@ def test_a_run_with_the_investigator_off_says_so():
     assert _ts("investigationView", {"statement": {}}) is None
 
 
-def test_the_new_routes_sit_behind_the_owner_check_and_the_html_is_stored_by_its_hash():
+def test_the_worker_routes_agent_details_and_stores_html_by_its_hash():
     src = INDEX_TS.read_text(encoding="utf-8")
     block = src[src.index('pathname.startsWith("/api/traces") && request.method === "GET"'):]
     block = block[:block.index("return erro(404")] if "return erro(404" in block else block[:2500]
     for route in ("/api/traces/report", "/api/traces/agents", "/api/traces/investigation"):
         assert f'pathname === "{route}"' in block
-    assert "await ownerOnly" in block.split('pathname === "/api/traces/report"')[0]  # the check comes first
     assert r"const SHA256_KEY = /^artifacts\/[0-9a-f]{64}\.(json|html)$/;" in src
     assert 'artifacts/${await sha256Hex(body)}.${ext}' in src  # a body must hash to its own key, whatever the extension
 

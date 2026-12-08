@@ -264,9 +264,12 @@ review (`docs/planning/AGENTS.md`). Only the owner marks an `agent:*` PR ready.
 
 ## Database (Supabase)
 
-- Never run unbounded queries on large tables (e.g. `cvm_fi_diario`, `cia_account`,
-  `b3_lending_trade`, `cvm_fi_cda_acoes`). Always add a `LIMIT` or a filtered `WHERE`;
-  prefer `pg_class.reltuples` over a bare `COUNT(*)`, and filter any `COUNT(*)`.
+- Use both a `LIMIT` and a selective filter or indexed lookup on large tables
+  such as `cvm_fi_balancete`, `cvm_fi_diario`, `cia_account`, `b3_lending_trade`,
+  and `cvm_fi_cda_acoes`. Never run full-table scans on the production database.
+  Prefer `pg_class.reltuples` for approximate counts and filter any `COUNT(*)`.
+  When querying `api.company_financials`, specify the company and a bounded
+  period, and limit the rows returned by the query.
 - For production diagnostics, select only the columns needed and filter to the
   relevant key and time window. A recent ingest spot check can use:
 
