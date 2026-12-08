@@ -62,9 +62,14 @@
 -- a trailing 21-session average only changes when a new session lands, which
 -- is once a day, which is exactly the refresh cadence. Everything downstream
 -- stays a plain view.
--- Build and index the new copy while the live views keep serving. A retry
--- replaces the staged matview left by an interrupted swap.
+-- Build and index the new copy while the live views keep serving. The
+-- transaction lock serializes overlapping applies through the swap. Replace
+-- any staged matview left by an older apply.
 BEGIN;
+SELECT pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtext('silo-bz:analytical'),
+    pg_catalog.hashtext('short-interest')
+);
 CREATE SCHEMA IF NOT EXISTS analytical_build_short_interest;
 DROP MATERIALIZED VIEW IF EXISTS analytical_build_short_interest.mv_b3_adtv_21;
 
@@ -103,11 +108,8 @@ CREATE UNIQUE INDEX ix_b3_adtv_21_pk
 COMMENT ON MATERIALIZED VIEW analytical_build_short_interest.mv_b3_adtv_21 IS
     'Trailing 21-session average traded value and quantity per (ticker, session), from the cash tape. adtv_sessions says how many sessions the average actually covers — fewer than 21 means a shorter, noisier window, not a gap.';
 
-COMMIT;
-
 -- Swap the finished matview and replace its plain views and grants together.
 -- The guarded drops allow columns to be added anywhere in a view's column list.
-BEGIN;
 DROP VIEW IF EXISTS api.short_interest               CASCADE;
 DROP VIEW IF EXISTS api.short_interest_by_sector     CASCADE;
 DROP VIEW IF EXISTS api.investor_flow                CASCADE;

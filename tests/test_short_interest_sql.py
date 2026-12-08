@@ -454,12 +454,21 @@ def _transactions(sql: str) -> list[str]:
 
 
 def test_adtv_build_and_index_finish_before_the_live_swap():
-    build, swap = _transactions(SQL_CODE)
+    rebuild, = _transactions(SQL_CODE)
+    first_live_drop = "DROP VIEW IF EXISTS api.short_interest"
+    build, swap = rebuild.split(first_live_drop, 1)
     staged = "analytical_build_short_interest.mv_b3_adtv_21"
-    before_swap = SQL_CODE.rsplit("\nBEGIN;", 1)[0]
+    before_swap = SQL_CODE.split(first_live_drop, 1)[0]
     assert re.findall(r"^DROP .*?;", before_swap, re.M) == [
         f"DROP MATERIALIZED VIEW IF EXISTS {staged};"
     ]
+    lock = (
+        "SELECT pg_catalog.pg_advisory_xact_lock(\n"
+        "    pg_catalog.hashtext('silo-bz:analytical'),\n"
+        "    pg_catalog.hashtext('short-interest')\n"
+        ");"
+    )
+    assert build.index(lock) < build.index("CREATE SCHEMA IF NOT EXISTS analytical_build_short_interest")
     assert f"CREATE MATERIALIZED VIEW {staged} AS" in build
     assert "CREATE UNIQUE INDEX ix_b3_adtv_21_pk" in build
     assert not re.search(r"CREATE (?:MATERIALIZED VIEW|(?:UNIQUE )?INDEX)", swap)
