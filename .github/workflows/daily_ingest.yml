@@ -619,7 +619,8 @@ jobs:
       fail-fast: false
       matrix:
         asset: [debentures, cri_cra]
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest became 26.04, which the pinned Playwright has no Chromium for (#1332).
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
       POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
