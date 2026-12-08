@@ -99,7 +99,7 @@ V2 shares the current runner's model, questions, turn limit, five-data-call limi
 cumulative US$20 spend ledger, and the same 70,000-token input cap, which
 counts the 14 MCP tool schemas (about 18,000 estimated tokens with the
 instructions). Data results retain the 100-row/80-KB caps; catalog discovery
-allows 140,000 bytes for the full payload serialized as compact UTF-8 JSON.
+allows 140,000 UTF-8 bytes across the catalog and its provenance text blocks.
 The catalog plus the tool schemas leave little room under the token cap, so a
 v2 case may stop as `context_cap_reached` after its catalog read; that is recorded,
 not worked around.
