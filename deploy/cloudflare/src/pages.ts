@@ -183,7 +183,7 @@ a { color: var(--accent); }
 <main>
 <h1>Traces do diagnóstico</h1>
 <p>Só para o dono. Mostra as execuções guardadas de forma privada (nome, CPF e conta já mascarados) e de onde vem a exposição a um ativo. O código só fica guardado neste navegador se você marcar "Lembrar neste aparelho"; "Esquecer" o apaga. Cada execução tem um link próprio (/traces#chave), que só abre com o código.</p>
-<label for="token">Código de acesso</label>
+<label for="token">Código de acesso do dono</label>
 <input id="token" type="password" autocomplete="off">
 <div class="row"><label class="check"><input id="remember" type="checkbox"> Lembrar neste aparelho</label><button id="forget" type="button">Esquecer</button></div>
 <div class="row"><label for="days">Período</label><select id="days"><option value="3">3 dias</option><option value="7" selected>7 dias</option><option value="14">14 dias</option><option value="30">30 dias</option></select><button class="main" id="list">Listar execuções</button></div>
@@ -216,7 +216,7 @@ let key = null;
 let runs = [];
 // The access code is kept only when the box is ticked, only in this browser, and every storage call may throw
 // (blocked storage, private mode): then nothing is kept and the page works the same.
-const MEMO = "silo-demo-token";
+const MEMO = "silo-demo-owner-token";
 const recall = () => { try { return localStorage.getItem(MEMO) || ""; } catch (_) { return ""; } };
 const keep = (v) => { try { localStorage.setItem(MEMO, v); } catch (_) {} };
 const forget = () => { try { localStorage.removeItem(MEMO); } catch (_) {} };

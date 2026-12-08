@@ -9,7 +9,7 @@
 // GET  /traces    the owner's trace page (static shell, no data): asks for the token, lists runs, shows where an
 //                 asset's exposure comes from and downloads a run's PDF; /traces#<trace key> opens one run
 // GET  /api/traces, /api/traces/exposure, /api/traces/pdf, /api/traces/report, /api/traces/agents, /api/traces/investigation
-//                 need the same token; read the private R2 bucket through the binding (see below)
+//                 need the owner token; read the private R2 bucket through the binding (see below)
 // Anything else   404
 //
 // Clients send the token as `x-demo-token` (the scheme of the first deploy) or
@@ -41,6 +41,7 @@ export interface Env {
 	DIAGNOSE_LIMITER: RateLimit;
 	TRACES_LIMITER: RateLimit;
 	DEMO_ACCESS_TOKEN?: string;
+	DEMO_OWNER_TOKEN?: string;
 	OPENAI_API_KEY?: string;
 	// Engine 1.12 (#605): the investigator of official documents and its web fallback (Exa).
 	EXA_API_KEY?: string;
@@ -217,7 +218,7 @@ async function diagnose(request: Request, env: Env, ctx: ExecutionContext, deps:
 	if (!(await tokenMatches(givenToken(request), env.DEMO_ACCESS_TOKEN, deps.timingSafeEqual))) {
 		return erro(401, "Acesso não autorizado.");
 	}
-	const limited = await overLimit(env.DIAGNOSE_LIMITER, env, "/diagnose");
+	const limited = await overLimit(env.DIAGNOSE_LIMITER, env.DEMO_ACCESS_TOKEN, "/diagnose");
 	if (limited) return limited;
 	const declared = Number(request.headers.get("content-length") ?? "0");
 	if (declared > MAX_UPLOAD_BYTES) return erro(413, "Arquivo grande demais: o limite é 10 MB.");
@@ -380,27 +381,14 @@ async function storeTrace(bucket: R2Bucket, container: { fetch: (r: Request) => 
 	return { status: "stored", reason: "complete" };
 }
 
-// Owner-only reads of the private bucket (ADR 0003), behind the same token as /diagnose. Nothing here
-// logs, caches or stores: the answers carry portfolio data (holder, CPF and account already masked by the
-// engine's readers), so they go out `no-store` to the page that asked and nowhere else.
-async function ownerOnly(
-	request: Request,
-	env: Env,
-	timingSafeEqual: (a: ArrayBuffer, b: ArrayBuffer) => boolean,
-): Promise<Response | null> {
-	if (!env.DEMO_ACCESS_TOKEN) return erro(503, "Serviço não configurado.");
-	if (!(await tokenMatches(givenToken(request), env.DEMO_ACCESS_TOKEN, timingSafeEqual))) return erro(401, "Acesso não autorizado.");
-	return null;
-}
-
 // #892: a request over the limit gets 429 with Retry-After. The key is the SHA-256 of the token plus the route
 // (Cloudflare's advice: not the IP), so the raw token is never handed to the binding. It runs after the token
 // check, so it counts the token that spends money; the window (`period` in wrangler.jsonc) is counted per
 // Cloudflare location and is the Retry-After. A missing binding fails closed, like a missing secret.
 const LIMIT_PERIOD_SECONDS = 60;
-async function overLimit(limiter: RateLimit | undefined, env: Env, route: string): Promise<Response | null> {
+async function overLimit(limiter: RateLimit | undefined, token: string, route: string): Promise<Response | null> {
 	if (!limiter) return erro(503, "Serviço não configurado.");
-	const hex = [...new Uint8Array(await digest(env.DEMO_ACCESS_TOKEN as string))].map((b) => b.toString(16).padStart(2, "0")).join("");
+	const hex = [...new Uint8Array(await digest(token))].map((b) => b.toString(16).padStart(2, "0")).join("");
 	const { success } = await limiter.limit({ key: `${route}:${hex}` });
 	if (success) return null;
 	return reply(429, JSON.stringify({ erro: "Muitas requisições: tente de novo em instantes." }),
@@ -550,9 +538,12 @@ export function makeHandler(deps: WorkerDeps = {}): FetchHandler {
 			return reply(200, TRACES_PAGE, "text/html; charset=utf-8", PAGE_HEADERS);
 		}
 		if (pathname.startsWith("/api/traces") && request.method === "GET") {
-			const denied = await ownerOnly(request, env, resolvedDeps.timingSafeEqual);
-			if (denied) return denied;
-			const limited = await overLimit(env.TRACES_LIMITER, env, pathname);
+			const ownerToken = env.DEMO_OWNER_TOKEN;
+			if (!ownerToken || ownerToken === env.DEMO_ACCESS_TOKEN) return erro(503, "Serviço não configurado.");
+			if (!(await tokenMatches(givenToken(request), ownerToken, resolvedDeps.timingSafeEqual))) {
+				return erro(401, "Acesso não autorizado.");
+			}
+			const limited = await overLimit(env.TRACES_LIMITER, ownerToken, pathname);
 			if (limited) return limited;
 			const url = new URL(request.url);
 			try {
