@@ -73,7 +73,10 @@ def test_install_guard_when_npm_parser_is_unavailable(tmp_path, has_npm_shim):
     tools.mkdir()
     (tools / "python3").symlink_to(sys.executable)
     if has_npm_shim:
-        (tools / "node").symlink_to(shutil.which("node"))
+        node = shutil.which("node")
+        if node is None:
+            pytest.skip("Node is needed to exercise the npm launcher")
+        (tools / "node").symlink_to(node)
         npm_shim = tools / "npm"
         npm_shim.write_text("#!/bin/sh\nexit 42\n", encoding="utf-8")
         npm_shim.chmod(0o755)
