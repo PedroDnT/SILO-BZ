@@ -39,6 +39,8 @@ import sys
 from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from serve.catalog import LIMITS, _number_word  # noqa: E402
+from serve.endpoint_manifest import manifest  # noqa: E402
 from src.store import pg_client  # noqa: E402
 
 # The published Data API. Views hang off the root, functions off /rpc/.
@@ -788,7 +790,7 @@ def build_spec(conn) -> dict[str, Any]:
             "title": "SILO Data API",
             "version": _contract_version(conn),
             "summary": "Read-only Brazilian public financial data: CVM filings, BACEN series, B3 quotes and the B3 BDI group.",
-            "description": _INFO_DESCRIPTION,
+            "description": info_description(),
             "license": {"name": "See repository", "url": "https://github.com/PedroDnT/SILO-BZ"},
         },
         "servers": [{"url": SERVER_URL, "description": "Supabase PostgREST, schema `api`"}],
@@ -863,7 +865,11 @@ def build_spec(conn) -> dict[str, Any]:
     return spec
 
 
-_INFO_DESCRIPTION = """\
+# The order the paging functions are named in the info description: the order
+# they gained a cursor. A paging function not listed here follows, by name.
+_PAGED_ORDER = ("panel", "quote_history", "fund_nav", "index_history", "trade_consolidated_history")
+
+_INFO_HEAD = """\
 Schema `api` over PostgREST. Views are `GET /<view>`; functions are
 `POST /rpc/<function>` with a JSON body.
 
@@ -877,20 +883,9 @@ privilege set for which objects exist at all. It is not hand-maintained, and
 
 Reading one for the other is the most expensive mistake on this API.
 
-* **The row cap refuses.** Seventy-two set-returning functions raise SQLSTATE
-  `22023` when the query would produce more than 1000 rows.
-  Nothing is trimmed, and the error says why and how to fix it (the message,
-  plus PostgREST's `details` and `hint`). Five of them (`panel`,
-  `quote_history`, `fund_nav`, `index_history`, `trade_consolidated_history`)
-  take a `p_after` cursor so you can walk the series; the other sixty-seven ask
-  you to narrow the query. `fund_nav` paging
-  additionally REQUIRES `p_entity_type` — its cursor is a bare period, which
-  is unique only within one family, and CNPJs that file under both `fi` and
-  `fidc` in the same month would otherwise be ambiguous.
-* **The tier ceiling.** `search_funds` (since v81), `option_chain` and
-  `option_exercises` (since v91) refuse (`22023`) when more rows match than
-  their per-tier maximum. Zero other functions silently lower `p_limit` to a
-  per-tier maximum: nothing is cut to fit. Signing in raises the ceiling.
+"""
+
+_INFO_TAIL = """\
 
 Separately from both, PostgREST's server-wide `db-max-rows = 1000` cuts every
 response, on every endpoint, for every tier. On the GET views `Content-Range`
@@ -904,6 +899,40 @@ Most of this warehouse is append-only history. The **B3 BDI group** —
 days and publishes no archive. A missed session cannot be bought back. See
 Market Coverage.
 """
+
+
+def info_description() -> str:
+    """The spec's info.description. Its counts and names are not written by hand:
+    the row-cap ones come from the catalog's LIMITS declaration
+    (`serve/catalog.py`), the tier-clamp count from the analytical SQL
+    (`serve/endpoint_manifest.py`), the sources `tests/test_endpoint_manifest.py`
+    pins them to."""
+    page = LIMITS["page"]
+    refusing = list(page["all"])
+    paged = sorted(page["functions"]["paged"],
+                   key=lambda n: (_PAGED_ORDER.index(n) if n in _PAGED_ORDER else len(_PAGED_ORDER), n))
+    if "fund_nav" not in paged:
+        raise ValueError("the info description explains fund_nav paging, but fund_nav does not page")
+    n_clamp = sum(1 for e in manifest().values() if e.granted and e.tier_clamps)
+    names = [f"`{n}`" for n in paged]
+    return (
+        _INFO_HEAD
+        + f"* **The row cap refuses.** {_number_word(len(refusing)).capitalize()} set-returning functions raise SQLSTATE\n"
+        f"  `22023` when the query would produce more than {PAGE_SIZE} rows.\n"
+        "  Nothing is trimmed, and the error says why and how to fix it (the message,\n"
+        f"  plus PostgREST's `details` and `hint`). {_number_word(len(paged)).capitalize()} of them ({names[0]},\n"
+        f"  {', '.join(names[1:])})\n"
+        f"  take a `p_after` cursor so you can walk the series; the other {_number_word(len(refusing) - len(paged))} ask\n"
+        "  you to narrow the query. `fund_nav` paging\n"
+        "  additionally REQUIRES `p_entity_type` — its cursor is a bare period, which\n"
+        "  is unique only within one family, and CNPJs that file under both `fi` and\n"
+        "  `fidc` in the same month would otherwise be ambiguous.\n"
+        "* **The tier ceiling.** `search_funds` (since v81), `option_chain` and\n"
+        "  `option_exercises` (since v91) refuse (`22023`) when more rows match than\n"
+        f"  their per-tier maximum. {_number_word(n_clamp).capitalize()} other functions silently lower `p_limit` to a\n"
+        "  per-tier maximum: nothing is cut to fit. Signing in raises the ceiling.\n"
+        + _INFO_TAIL
+    )
 
 
 def _contract_version(conn) -> str:

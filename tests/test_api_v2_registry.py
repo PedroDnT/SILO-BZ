@@ -25,6 +25,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts.contract_util import read_json_block
 from serve.endpoint_manifest import manifest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,10 +56,7 @@ NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
 def _registry() -> dict:
-    src = REGISTRY_TS.read_text(encoding="utf-8")
-    m = re.search(r"// BEGIN REGISTRY\nexport const REGISTRY: Registry = (\{.*?\});\n// END REGISTRY", src, re.S)
-    assert m, "the REGISTRY block (between BEGIN and END markers) was not found in registry.ts"
-    return json.loads(m.group(1))
+    return read_json_block(REGISTRY_TS, "REGISTRY")
 
 
 def _resources() -> list[dict]:

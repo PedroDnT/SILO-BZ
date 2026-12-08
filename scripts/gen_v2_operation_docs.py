@@ -126,7 +126,7 @@ Every parameter, kind and default: `GET /v2/{name}?help=all`.
 
 
 def resource_artifacts(registry, definitions, snapshots):
-    """The 14 resource pages, their navigation group and their llms.txt lines."""
+    """One page per registry resource, their navigation group and their llms.txt lines."""
     tiers = load_tiers()
     files, pages, lines = {}, [], []
     for resource in registry["resources"]:
@@ -316,10 +316,10 @@ Read [authentication](/api-docs/v2/authentication) before adding a key.
     return files, groups
 
 
-def main():
+def main(argv: list[str] | None = None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     files, groups = artifacts()
     docs_path = ROOT / "docs.json"
     docs = json.loads(docs_path.read_text())

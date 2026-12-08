@@ -19,6 +19,8 @@ import json
 import re
 from pathlib import Path
 
+from scripts.contract_util import read_json_block
+
 ROOT = Path(__file__).resolve().parents[1]
 FN = ROOT / "supabase" / "functions"
 V2 = FN / "silo-mcp-v2"
@@ -32,10 +34,7 @@ RESOURCES = [
 
 
 def _registry() -> dict:
-    src = REGISTRY_TS.read_text(encoding="utf-8")
-    m = re.search(r"// BEGIN REGISTRY\nexport const REGISTRY: Registry = (\{.*?\});\n// END REGISTRY", src, re.S)
-    assert m, "the REGISTRY block was not found in silo-api/registry.ts"
-    return json.loads(m.group(1))
+    return read_json_block(REGISTRY_TS, "REGISTRY")
 
 
 def _tool_names() -> list[str]:
@@ -83,10 +82,7 @@ def test_main_parameters_fit_the_tool_schema_rule():
 
 
 def _id_docs() -> dict[str, str]:
-    src = (V2 / "id_docs.ts").read_text(encoding="utf-8")
-    m = re.search(r"// BEGIN ID_DOCS\nexport const ID_DOCS: Record<string, string> = (\{.*?\});\n// END ID_DOCS", src, re.S)
-    assert m, "the ID_DOCS block was not found in silo-mcp-v2/id_docs.ts"
-    return json.loads(m.group(1))
+    return read_json_block(V2 / "id_docs.ts", "ID_DOCS")
 
 
 def _id_mappings() -> dict[tuple[str, str], str]:
