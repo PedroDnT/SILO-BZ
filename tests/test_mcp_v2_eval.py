@@ -423,7 +423,8 @@ async def test_scratchpad_and_bounded_synthesis_on_the_run_path(monkeypatch, tmp
     status = await v2.run(Namespace(run=True, budget_usd=20), [case], {"entries": [], "estimated_usd": 0})
     assert len(calls) == 2
     record = json.loads(v2.JSON_RESULT.read_text())
-    assert record["agent_protocol"] == "evidence-scratchpad-v1"
+    assert record["agent_protocol"] == v2.AGENT_PROTOCOL
+    assert [tool["name"] for tool in record["local_tools"]] == ["read_pdf_page"]
     item, = record["cases"]
     assert item["synthesis"]["evidence_events"] == [1, 3]
     assert item["synthesis"]["input_cap"]["requests_checked"] == 1

@@ -17,9 +17,12 @@ research-agent catalog-discovery benchmarks.
 
 ## Live agent evaluation
 
-Install the evaluator dependencies with `.venv/bin/python -m pip install -r
-research_examples/requirements-eval.txt` in an environment with pip, or use
-`uv pip install --python .venv/bin/python -r research_examples/requirements-eval.txt`.
+Install the evaluator dependencies from `research_examples/` so the SDK path
+in the requirements file resolves correctly.
+
+```bash
+(cd research_examples && ../.venv/bin/python -m pip install -r requirements-eval.txt)
+```
 The evaluator reads `OPENAI_API_KEY` from the environment or the ignored root
 `.env`. It uses the published read-only demo SILO access with `--public-demo`.
 
@@ -103,9 +106,9 @@ professional question and the public MCP tools, never the evaluator probes
 or baseline grading. A model error or missing usage stops the run and retains
 the whole-case cost reserve in the shared ledger until billing is reconciled.
 
-New paid runs with the evidence scratchpad save
-`research_examples/eval-v2-gpt-6.1-terra-scratchpad-results.json` and
-`docs/reference/research/agent-evaluation-v2-gpt-6.1-terra-scratchpad-results.md`. They preserve the
+New paid runs with the PDF tool save
+`research_examples/eval-v2-gpt-6.1-terra-pdf-results.json` and
+`docs/reference/research/agent-evaluation-v2-gpt-6.1-terra-pdf-results.md`. They preserve the
 tool schemas, bounded public rows, errors, usage, and a per-case comparison
 against the saved v1 baseline. V2 rubric scores remain ungraded until an
 independent review; technical completion is not a pass. The original v1
@@ -119,6 +122,14 @@ including empty responses, errors and pending pages. After a local context
 refusal with usable rows, the runner can use the refused request’s slot for one
 final synthesis over the retained data envelopes. The synthesis has no tools
 and uses the same input cap. Its outcome and evidence are recorded separately.
+
+`read_pdf_page` accepts a document URL returned in the current case by an
+approved public source and a one-based page number. Each read uses one of the
+remaining data calls. The scratchpad records the link, page and extraction
+method, and the tool event retains the evidence and document hash. Install
+`requirements-eval.txt` for native PDF text and tables, and Tesseract with
+English language data for scanned pages. An HTML or XML filing viewer is
+reported as a non-PDF response.
 
 The [December 1 retrospective](../docs/reference/research/agent-evaluation-protocol.md)
 documents the claim-level evidence, offline context comparison, and review export.

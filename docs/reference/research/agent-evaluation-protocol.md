@@ -82,6 +82,20 @@ A conferência offline da entrada de síntese usando os envelopes históricos es
 
 Com os comandos abaixo, os testes pertinentes do novo protocolo tiveram 69 aprovações. A suíte completa teve 5.847 aprovações e 22 testes pulados. A reprodução do diagnóstico histórico e a exportação do pacote cego produziram os mesmos bytes da validação retrospectiva.
 
+### Leitura de PDFs no agente MCP v2
+
+A execução prospectiva oferece `read_pdf_page` junto das ferramentas MCP. Ela recebe o URL público de um documento retornado no próprio caso e o número da página, começando em 1. Cada leitura consome uma chamada do orçamento existente. Páginas consecutivas do mesmo PDF reutilizam os bytes em memória durante o caso. O scratchpad registra URL, página e método. O evento completo registra o texto, as tabelas extraídas, a página, o total de páginas e o SHA-256 do documento. Uma síntese por limite de contexto recebe esse evento se a leitura tiver sido bem-sucedida.
+
+O PyMuPDF extrai texto e tabelas da página pedida. O Tesseract processa uma página sem texto legível ou com pouco texto nativo sobre uma imagem de página inteira. A leitura tem teto de 12 MiB por documento e 12 mil caracteres de texto por página, com aviso quando precisa truncar o texto ou omitir a tabela. A ferramenta usa HTTPS em origens públicas reconhecidas, sem credenciais nem redirecionamentos. Um visualizador que devolva HTML ou XML exige outra fonte de evidência. A rodada com a ferramenta grava arquivos `-pdf-results` identificados pelo protocolo `evidence-scratchpad-pdf-v1`.
+
+Os testes usam os documentos originais com transporte simulado e sem chamadas de modelo. Conferem o relatório gerencial nas páginas 3 e 14, o informe de setembro com seu quadro de imóveis, o informe digitalizado de dezembro com o sinal negativo preservado e a coluna de 2025 da tabela do Focus. Para reproduzir, salve os quatro PDFs da seção de fontes como `fvpq-manager.pdf`, `fvpq-3t.pdf`, `fvpq-4t.pdf` e `focus-weekly.pdf` em um diretório local. [Guia de originais](agent-evaluation-sources.md)
+
+```bash
+SILO_EVAL_PDF_FIXTURES=/caminho/dos/pdfs python -m pytest --disable-socket --allow-unix-socket -q tests/test_eval_pdf.py
+```
+
+Passaram 77 testes pertinentes com os originais e os sockets de rede bloqueados. A suíte completa com conexões restritas a loopback teve 5.855 aprovações e 22 testes pulados. Uma verificação com o Runner do Agents SDK e um modelo simulado confirmou que a ferramenta abriu o original no primeiro turno e que o turno seguinte recebeu URL e página no scratchpad.
+
 ### Testes locais
 
 Com Python 3.12, Agents SDK 0.24.0, MCP 2.3.0, OpenAI 3.28.0 e tiktoken 0.12.0, o comparativo confirmou os hashes dos dez envelopes retidos e a igualdade numérica via `Decimal`. Os blocos MCP reconstruídos, inclusive proveniência e paginação, coincidiram após compactar o controle indentado. A rota padrão de download do tokenizer devolveu HTTP 403. A tabela `o200k_base` foi obtida por reconstrução do pacote `js-tiktoken` 1.0.21 e conferida pelo SHA-256 esperado pelo tiktoken antes de habilitar os testes offline.
