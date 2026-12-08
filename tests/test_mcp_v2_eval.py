@@ -88,18 +88,24 @@ def test_catalog_has_separate_bound_without_truncating_data():
         v2.envelope(reply([{"catalog": "x" * 160_000}]), catalog=True)
 
 
-def test_catalog_bound_counts_compact_utf8_bytes():
-    def catalog_result(text):
+def test_catalog_bound_counts_utf8_text_and_provenance_without_transport_escaping():
+    def catalog_result(text, provenance="source"):
         content = json.dumps({"data": [{"catalog": text}], "meta": {}}, ensure_ascii=False)
-        return CallToolResult(content=[TextContent(type="text", text=content)])
+        return CallToolResult(content=[
+            TextContent(type="text", text=content),
+            TextContent(type="text", text=provenance),
+        ])
 
-    text = "á" * 60_000
+    text = 'á"' * 30_000
     result = catalog_result(text)
-    assert len(json.dumps(result.model_dump(by_alias=True))) > v2.MAX_CATALOG_BYTES
+    serialized = json.dumps(result.model_dump(by_alias=True), ensure_ascii=False, separators=(",", ":"))
+    assert len(serialized.encode("utf-8")) > v2.MAX_CATALOG_BYTES
     assert v2.envelope(result, catalog=True)["data"] == [{"catalog": text}]
 
     with pytest.raises(agent_eval.ToolResultLimitError, match="byte cap"):
         v2.envelope(catalog_result("á" * 70_000), catalog=True)
+    with pytest.raises(agent_eval.ToolResultLimitError, match="byte cap"):
+        v2.envelope(catalog_result(text, "x" * 20_000), catalog=True)
 
 
 @pytest.mark.asyncio

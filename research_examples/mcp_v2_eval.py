@@ -29,8 +29,8 @@ from research_examples import agent_eval as baseline
 MCP_URL = "https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-mcp-v2"
 JSON_RESULT = Path(__file__).with_name(f"eval-v2-{baseline.MODEL}-results.json")
 MARKDOWN_RESULT = baseline.ROOT / f"docs/reference/research/agent-evaluation-v2-{baseline.MODEL}-results.md"
-# The catalog byte cap applies to the full compact UTF-8 payload. The model
-# request has a separate input-token cap enforced by baseline.InputCapFilter.
+# The catalog byte cap counts the UTF-8 text delivered by MCP, including
+# provenance. The model request has a separate input-token cap.
 MAX_CATALOG_BYTES = 140_000
 PRO_MODEL = "gpt-5-mini"
 PRO_INPUT_CAP = 120_000
@@ -115,8 +115,10 @@ def envelope(result: CallToolResult, *, catalog: bool = False) -> dict[str, Any]
     """The first MCP text block is the gateway JSON; later blocks carry provenance."""
     payload = result.model_dump(by_alias=True, exclude_none=True)
     if catalog:
-        compact = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-        if len(compact.encode("utf-8")) > MAX_CATALOG_BYTES:
+        if not result.content or any(not isinstance(block, TextContent) for block in result.content):
+            raise ValueError("MCP catalog must contain text blocks")
+        text_bytes = sum(len(block.text.encode("utf-8")) for block in result.content)
+        if text_bytes > MAX_CATALOG_BYTES:
             raise baseline.ToolResultLimitError("MCP catalog exceeds the evaluation byte cap")
     elif len(json.dumps(payload)) > baseline.MAX_TOOL_CHARS:
         raise baseline.ToolResultLimitError("MCP response exceeds the evaluation character cap")
