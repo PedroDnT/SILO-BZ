@@ -1,6 +1,6 @@
 {
   "note": "Model-usage estimate from observed runs. Three smoke costs are rounded from earlier run outputs; actual OpenAI billing has not been reconciled.",
-  "estimated_usd": 8.640389,
+  "estimated_usd": 10.102889,
   "entries": [
     {
       "run": "earlier-smoke-1",
@@ -264,6 +264,13 @@
       "transport": "mcp-v2",
       "case": "L3",
       "estimated_usd": 0.209348
+    },
+    {
+      "run": "2026-12-08T21:57:51.918605+00:00",
+      "model": "gpt-6.1-terra",
+      "transport": "mcp-v2",
+      "case": "Q4",
+      "estimated_usd": 1.4625000000000001
     }
   ]
 }
