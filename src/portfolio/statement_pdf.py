@@ -25,18 +25,24 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import io
 import re
-import shutil
-import subprocess
 import sys
-import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from src.portfolio.mask import Masker
+from src.portfolio.mask import Masker, _strip_accents as _unaccent
+from src.portfolio.pdf_reader import (
+    Diagnostics as PdfDiagnostics,
+    extract_pages,
+    format_br_money,
+    join_fragments,
+    key,
+    parse_br_number,
+    raw_words,
+    respace_name,
+)
 from src.portfolio.statement import (
     Position,
     Statement,
@@ -51,15 +57,6 @@ CENT = Decimal("0.01")
 # ---------------------------------------------------------------------------
 # Keys and vocabulary.
 # ---------------------------------------------------------------------------
-
-
-def _unaccent(s: str) -> str:
-    return "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c))
-
-
-def key(s: str) -> str:
-    """Accent-stripped, lowercase, with no space, hyphen, colon or asterisk: 'Fundo de Invest iment o' -> 'fundodeinvestimento'."""
-    return re.sub(r"[\s\-_:*]+", "", _unaccent(s).lower())
 
 
 CLASSES = {"rendafixa": "Renda Fixa", "fundodeinvestimento": "Fundo de Investimento", "rendavariavel": "Renda Variável"}
@@ -98,28 +95,12 @@ REGISTRY_TIPO = {"CRA": "CRA", "CRI": "CRI", "CDB": "CDB", "DEB": "debênture", 
 BACEN_TITLE = {"NTNB": "NTN-B", "NTNF": "NTN-F", "NTNC": "NTN-C", "NTNI": "NTN-I", "LTN": "LTN", "LFT": "LFT"}
 
 
-def parse_br_number(tok: str) -> Decimal:
-    t = tok.strip().rstrip("%")
-    return Decimal(t.replace(".", "").replace(",", "."))
-
-
 def is_money(tok: str) -> bool:
     return bool(_MONEY.match(tok))
 
 
 def is_pct(tok: str) -> bool:
     return bool(_PCT.match(tok))
-
-
-def join_fragments(parts: list[str]) -> str:
-    """Join the pieces of a wrapped name; a piece ending in a hyphen continues with no space ('...CRA-' + 'CRA0250001*')."""
-    out = ""
-    for part in parts:
-        part = part.strip()
-        if not part:
-            continue
-        out += part if (not out or out.endswith("-")) else " " + part
-    return out
 
 
 def split_row(line: str) -> tuple[str, list[str]]:
@@ -136,75 +117,6 @@ def shape(label: str, tail: list[str]) -> str:
     parts = ["L"] if label else []
     parts += ["M" if is_money(t) else "P" if is_pct(t) else "-" for t in tail]
     return "".join(parts) or "empty"
-
-
-# ---------------------------------------------------------------------------
-# Text extraction: in memory only.
-# ---------------------------------------------------------------------------
-
-
-def extract_pages(data: bytes) -> tuple[list[str], str]:
-    """The PDF's text, one string per page, and the extractor used. ``data`` never touches the disk."""
-    if shutil.which("pdftotext"):
-        proc = subprocess.run(["pdftotext", "-layout", "-", "-"], input=data, capture_output=True, timeout=180, check=False)
-        if proc.returncode != 0:
-            raise StatementFormatError(f"pdftotext failed (exit {proc.returncode}): the file may be encrypted or damaged")
-        pages = proc.stdout.decode("utf-8", errors="replace").split("\f")
-        if pages and not pages[-1].strip():
-            pages.pop()
-        if any(p.strip() for p in pages):
-            return pages, "poppler"
-    try:
-        from pypdf import PdfReader
-    except ImportError:
-        raise StatementFormatError(
-            "no PDF text extractor: install poppler-utils (pdftotext) or the Python package pypdf, or the file has no text layer"
-        ) from None
-    try:
-        reader = PdfReader(io.BytesIO(data))
-        pages = [(p.extract_text(extraction_mode="layout") or "") for p in reader.pages]
-    except Exception as exc:  # noqa: BLE001 - pypdf raises many types; the message names the type only
-        raise StatementFormatError(f"pypdf could not read the file ({type(exc).__name__})") from None
-    if not any(p.strip() for p in pages):
-        raise StatementFormatError("the PDF has no text layer (a scanned image): nothing to read")
-    return pages, "pypdf"
-
-
-def raw_words(data: bytes) -> frozenset[str]:
-    """The words of ``pdftotext -raw`` (STDIN, never disk), which prints them whole where the
-    layout mode splits them next to t, f and r ('Marf rig'). Empty without poppler or on failure:
-    names then stay as the layout text printed them (#756)."""
-    if not shutil.which("pdftotext"):
-        return frozenset()
-    proc = subprocess.run(["pdftotext", "-raw", "-", "-"], input=data, capture_output=True, timeout=180, check=False)
-    if proc.returncode != 0:
-        return frozenset()
-    return frozenset(proc.stdout.decode("utf-8", errors="replace").split())
-
-
-def respace_name(name: str, words: frozenset[str]) -> str:
-    """Join a run of 2 to 4 tokens when the joined word is in ``words`` and one piece is not a word there.
-
-    'Marf rig' -> 'Marfrig' and 'Invest iment o' -> 'Investimento'; 'Valor aplicado' stays, because
-    'Valoraplicado' is not a word of the raw text. Nothing outside the raw text is ever produced.
-    """
-    if not words:
-        return name
-    toks = name.split()
-    out: list[str] = []
-    i = 0
-    while i < len(toks):
-        for j in range(min(len(toks), i + 4), i + 1, -1):
-            run = toks[i:j]
-            joined = "".join(run)
-            if joined in words and any(t not in words for t in run):
-                out.append(joined)
-                i = j
-                break
-        else:
-            out.append(toks[i])
-            i += 1
-    return " ".join(out)
 
 
 # ---------------------------------------------------------------------------
@@ -239,19 +151,13 @@ class DetailRow:
 
 
 @dataclass
-class Diagnostics:
-    extractor: str = ""
-    pages: int = 0
+class Diagnostics(PdfDiagnostics):
     two_column_pages: int = 0
-    wrapped_prefix: int = 0
-    wrapped_tail: int = 0
-    wrap_ambiguous: int = 0
     detail_rows: int = 0
     detail_joined: int = 0
     detail_unmatched: int = 0
     detail_lines_unread: int = 0
     by_strategy: dict[tuple[str, str], tuple[int, Decimal]] = field(default_factory=dict)
-    checks: list[tuple[str, bool, Decimal | None]] = field(default_factory=list)  # name, ok, gap
 
 
 @dataclass
@@ -478,7 +384,7 @@ def parse_pdf_pages(pages: list[str], extractor: str = "text", words: frozenset[
             if caixa_valor is not None:
                 # The gross tie below then holds by construction; the leaves still tie to the 'Total' on their own.
                 notes.append(
-                    f"Conta corrente impressa cortada no PDF ('{cut}'): R$ {_br_money(caixa_valor)} é o patrimônio bruto "
+                    f"Conta corrente impressa cortada no PDF ('{cut}'): R$ {format_br_money(caixa_valor)} é o patrimônio bruto "
                     "menos o 'Total' da posição consolidada, conferido contra os dígitos impressos."
                 )
     caixa: Position | None = None
@@ -627,16 +533,12 @@ def _wrapped_conta_corrente(lines) -> tuple[Decimal | None, str | None]:
     return None, None
 
 
-def _br_money(v: Decimal) -> str:
-    return f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-
-
 def _derived_caixa(cut: str, gross: Decimal | None, total: Decimal | None) -> Decimal | None:
     """Gross minus the consolidated 'Total', accepted only when it is the cut amount plus one digit."""
     if gross is None or total is None:
         return None
     v = gross - total
-    shown = _br_money(v)
+    shown = format_br_money(v)
     return v if v > 0 and len(shown) == len(cut) + 1 and shown.startswith(cut) else None
 
 
@@ -1128,10 +1030,6 @@ def read_pdf_statement_with_diagnostics(path: str | Path) -> tuple[Statement, Di
     return read_pdf_statement_bytes(Path(path).read_bytes())
 
 
-def _fmt(d: Decimal) -> str:
-    return f"{d:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-
-
 def describe(stmt: Statement, diag: Diagnostics) -> list[str]:
     """Aggregate, masked lines only: counts, subtotals, checks, coverage. No name, account, CPF or asset name."""
     ps = stmt.positions
@@ -1140,13 +1038,13 @@ def describe(stmt: Statement, diag: Diagnostics) -> list[str]:
         f"data da posição: {stmt.position_date.isoformat()}; páginas: {diag.pages}; extrator: {diag.extractor}; "
         f"páginas em duas colunas: {diag.two_column_pages}",
         f"posições: {len(ps)} (por tipo: {dict(sorted(Counter(p.tipo for p in ps).items()))}); "
-        f"total das linhas R$ {_fmt(stmt.sum_of_lines)}; total declarado R$ {_fmt(stmt.stated_total)}",
+        f"total das linhas R$ {format_br_money(stmt.sum_of_lines)}; total declarado R$ {format_br_money(stmt.stated_total)}",
         "linhas não lidas: 0",
     ]
     for (cls, strat), (n, tot) in sorted(diag.by_strategy.items()):
-        out.append(f"  {cls} / {strat}: {n} posições, subtotal R$ {_fmt(tot)}")
+        out.append(f"  {cls} / {strat}: {n} posições, subtotal R$ {format_br_money(tot)}")
     for name, ok, gap in diag.checks:
-        out.append(f"  verificação [{'ok' if ok else 'FALHOU'}] {name}" + (f" (diferença R$ {_fmt(gap)})" if gap is not None else ""))
+        out.append(f"  verificação [{'ok' if ok else 'FALHOU'}] {name}" + (f" (diferença R$ {format_br_money(gap)})" if gap is not None else ""))
     n = len(ps) or 1
     out.append(
         "cobertura: "
