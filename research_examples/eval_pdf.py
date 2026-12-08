@@ -1,4 +1,4 @@
-"""Bounded, page-level PDF evidence for the MCP v2 research agent."""
+"""Bounded PDF pages and structured quarterly filing evidence."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+import xml.etree.ElementTree as ET
 from urllib.parse import urlsplit
 
 import httpx
@@ -22,6 +23,11 @@ PUBLIC_DOCUMENT_HOSTS = {
     "www.bcb.gov.br",
     "www.hedgeinvest.com.br",
 }
+PROPERTY_SECTION = "1.1.2.1.1"
+PROPERTY_PATH = (
+    "./InformeTrimestral/InfoTipoAtivo/DireitosReaisImoveis/Imoveis/"
+    "ImoveisRendaAcabados/LstImovRendaAcabados"
+)
 
 
 class PDFError(ValueError):
@@ -52,11 +58,47 @@ async def download_pdf(url: str) -> bytes:
                     content.extend(chunk)
                     if len(content) > MAX_PDF_BYTES:
                         raise PDFError("PDF exceeds the document size limit")
-                    if len(content) >= 1024 and b"%PDF-" not in content[:1024]:
-                        raise PDFError("The source returned a non-PDF document")
     except (httpx.HTTPError, TimeoutError):
         raise PDFError("Public document download failed") from None
     return bytes(content)
+
+
+def extract_document(content: bytes, page_number: int, url: str) -> dict:
+    """Read a PDF page or the property section of a structured FII filing."""
+    if b"%PDF-" in content[:1024]:
+        return extract_page(content, page_number, url)
+    if len(content) > MAX_PDF_BYTES or urlsplit(url).hostname != "fnet.bmfbovespa.com.br":
+        raise PDFError("The source did not return a supported filing within the size limit")
+    try:
+        xml = content.decode("utf-8-sig")
+        if "<!DOCTYPE" in xml or "<!ENTITY" in xml:
+            raise PDFError("Structured filings with a DTD or entity declaration are unsupported")
+        root = ET.fromstring(xml)
+    except (UnicodeError, ET.ParseError):
+        raise PDFError("The source did not return a PDF or readable quarterly FII XML") from None
+    header = root.find("./DadosGerais")
+    properties = root.find(PROPERTY_PATH)
+    if root.tag != "DadosEconomicoFinanceiros" or header is None or properties is None:
+        raise PDFError("The source did not return a supported quarterly FII property section")
+    fields = ("Nome", "Endereco", "Area", "NumUnidades", "PercentVacancia",
+              "PercentInadimplencia", "PercentReceitasFII")
+    data = [{field: row.findtext(field) for field in fields} for row in properties.findall("Imovel")]
+    result = {
+        "data": data,
+        "meta": {
+            "source": url, "method": "structured_xml", "section": PROPERTY_SECTION,
+            "section_title": "Imóveis para renda acabados",
+            "fund_name": header.findtext("NomeFundo"), "fund_cnpj": header.findtext("CNPJFundo"),
+            "quarter_end": header.findtext("DataEncerTrimestre"),
+            "units": {"Area": "m²", "PercentVacancia": "fraction",
+                      "PercentInadimplencia": "fraction; at least 90 days overdue",
+                      "PercentReceitasFII": "fraction of FII revenues"},
+            "document_sha256": hashlib.sha256(content).hexdigest(),
+        },
+    }
+    if len(json.dumps(result, ensure_ascii=False)) > MAX_PAGE_CHARS:
+        raise PDFError("Structured property section exceeds the evidence limit")
+    return result
 
 
 def _ocr(page) -> str:

@@ -189,3 +189,42 @@ def test_out_of_range_and_non_pdf_are_clear_failures(originals):
         eval_pdf.extract_page(content, 3, FOCUS_URL)
     with pytest.raises(eval_pdf.PDFError, match="did not return a PDF"):
         eval_pdf.extract_page(b"<html>public viewer</html>", 1, FOCUS_URL)
+
+
+def test_structured_reader_rejects_entity_declarations():
+    content = b'<!DOCTYPE DadosEconomicoFinanceiros [<!ENTITY x "unsafe">]><DadosEconomicoFinanceiros>&x;</DadosEconomicoFinanceiros>'
+    with pytest.raises(eval_pdf.PDFError, match="DTD"):
+        eval_pdf.extract_document(content, 1, "https://fnet.bmfbovespa.com.br/test")
+
+
+async def test_original_quarterly_xml_uses_section_instead_of_pdf_page(originals, monkeypatch):
+    url = "https://fnet.bmfbovespa.com.br/fnet/publico/downloadDocumento?id=905917"
+    server = v2.BoundedMCP()
+    discovery(server, url)
+    original = (originals / "fvpq-1t.xml").read_bytes()
+    requests = []
+    http_client = httpx.AsyncClient
+
+    def transport(request):
+        requests.append(str(request.url))
+        return httpx.Response(200, content=original, headers={"Content-Type": "application/xml"})
+
+    def unexpected_ocr(_page):
+        pytest.fail("structured XML must not invoke OCR")
+
+    monkeypatch.setattr(eval_pdf.httpx, "AsyncClient",
+                        lambda **kwargs: http_client(transport=httpx.MockTransport(transport), **kwargs))
+    monkeypatch.setattr(eval_pdf, "_ocr", unexpected_ocr)
+    result = await invoke(v2.pdf_tool(server), url, 1)
+    assert requests == [url]
+    assert result["meta"]["fund_cnpj"] == "00332266000131"
+    assert result["meta"]["quarter_end"] == "2025-03-31"
+    assert result["meta"]["section"] == "1.1.2.1.1"
+    assert "page" not in result["meta"]
+    row, = result["data"]
+    assert [row[k] for k in ("Area", "PercentVacancia", "PercentInadimplencia", "PercentReceitasFII")] == [
+        "56508.93", "0.124", "0.231726", "0.979772",
+    ]
+    note = v2.evidence_scratchpad(server.events, server.data_call_limit)["queries"][-1]
+    assert (note["url"], note["section"], note["method"]) == (url, "1.1.2.1.1", "structured_xml")
+    assert "page" not in note

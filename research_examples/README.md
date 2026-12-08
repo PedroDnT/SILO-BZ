@@ -114,8 +114,8 @@ or baseline grading. A model error or missing usage stops the run and retains
 the whole-case cost reserve in the shared ledger until billing is reconciled.
 
 New paid runs with the PDF tool save
-`research_examples/eval-v2-gpt-6.1-terra-pdf-results.json` and
-`docs/reference/research/agent-evaluation-v2-gpt-6.1-terra-pdf-results.md`. They preserve the
+`research_examples/eval-v2-gpt-6.1-terra-filings-results.json` and
+`docs/reference/research/agent-evaluation-v2-gpt-6.1-terra-filings-results.md`. They preserve the
 tool schemas, bounded public rows, errors, usage, and a per-case comparison
 against the saved v1 baseline. V2 rubric scores remain ungraded until an
 independent review; technical completion is not a pass. The original v1
@@ -135,8 +135,10 @@ approved public source and a one-based page number. Each read uses one of the
 remaining data calls. The scratchpad records the link, page and extraction
 method, and the tool event retains the evidence and document hash. Install
 `requirements-eval.txt` for native PDF text and tables, and Tesseract with
-English language data for scanned pages. An HTML or XML filing viewer is
-reported as a non-PDF response.
+English language data for scanned pages. For a structured quarterly property
+filing in XML, pass page 1. The tool returns the fields in section 1.1.2.1.1
+with the fund identity and quarter end. The scratchpad records the source
+link and section. Unsupported formats return a read error.
 
 The [December 1 retrospective](../docs/reference/research/agent-evaluation-protocol.md)
 documents the claim-level evidence, offline context comparison, and review export.
