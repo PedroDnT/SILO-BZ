@@ -548,7 +548,9 @@ def _upsert_rows_impl(
     return _execute_values_upsert(client, table, rows, cols, sql)
 
 
-def _execute_values_upsert(client: Any, table: str, rows: List[Dict[str, Any]], cols: List[str], sql: str) -> int:
+def _execute_values_upsert(
+    client: Any, table: str, rows: List[Dict[str, Any]], cols: List[str], sql: str, *, count_affected: bool = False
+) -> int:
     chunk_size = _get_upsert_chunk_size()
 
     total = 0
@@ -558,9 +560,11 @@ def _execute_values_upsert(client: Any, table: str, rows: List[Dict[str, Any]], 
 
         def _write(cur, values=values):
             psycopg2.extras.execute_values(cur, sql, values, page_size=chunk_size)
+            # Each chunk is one execute_values page, so rowcount covers the
+            # whole chunk. Ordinary upserts still report rows processed.
+            return cur.rowcount if count_affected else len(values)
 
-        _with_retry(client, table, i, len(chunk), _write)
-        total += len(chunk)
+        total += _with_retry(client, table, i, len(chunk), _write)
 
     return total
 
@@ -571,20 +575,20 @@ def upsert_compact_debenture_prices(client: Any, rows: List[Dict[str, Any]]) -> 
         return 0
     table = "anbima_debenture_indicative"
     rows, cols, sql = _prepare_upsert(table, rows, "codigo,data_referencia")
-    # A single capture identifies the whole observation. Replace it only for a
-    # compact-only row at an equal or earlier observation time.
+    # A capture id identifies a run, so match the exact price receipt for the
+    # existing instrument to confirm that its entire observation was compact.
     sql += """
-        AND ROW(
-            anbima_debenture_indicative.intervalo_min_pct,
-            anbima_debenture_indicative.intervalo_max_pct,
-            anbima_debenture_indicative.taxa_compra_pct,
-            anbima_debenture_indicative.taxa_venda_pct,
-            anbima_debenture_indicative.desvio_padrao,
-            anbima_debenture_indicative.pct_pu_par
-        ) IS NULL
+        AND EXISTS (
+            SELECT 1 FROM public.anbima_debenture_capture AS receipt
+            WHERE receipt.capture_id = anbima_debenture_indicative.capture_id
+              AND receipt.codigo = anbima_debenture_indicative.codigo
+              AND receipt.page = 'precos'
+              AND receipt.status = 'parsed'
+              AND receipt.compact_prices
+        )
         AND anbima_debenture_indicative.observed_at <= EXCLUDED.observed_at
     """
-    return _execute_values_upsert(client, table, rows, cols, sql)
+    return _execute_values_upsert(client, table, rows, cols, sql, count_affected=True)
 
 
 def _escape_copy_text(value: str) -> str:

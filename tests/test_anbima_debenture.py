@@ -6,9 +6,12 @@ Page labels and table headers are the ones data.anbima.com.br rendered on
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+import os
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
 from unittest.mock import MagicMock, patch
+from urllib.parse import urlparse
 
 import pytest
 
@@ -20,6 +23,7 @@ from src.pipeline import anbima_debenture_pipeline as A
 from src.store import pg_client
 
 NOW = datetime(2026, 10, 21, 22, 0, tzinfo=timezone.utc)
+MIGRATIONS = Path(__file__).resolve().parents[1] / "src/store/migrations"
 
 CARACTERISTICAS = """HOME
 DEBÊNTURES
@@ -351,6 +355,7 @@ def test_green_run_writes_evidence_before_data_and_one_log_row():
         assert tables.index(A.CAPTURE_TABLE) < tables.index(data_table)
     captures = [r[0] for t, r, _ in written if t == A.CAPTURE_TABLE]
     assert {c["status"] for c in captures} == {"parsed"}
+    assert all("compact_prices" not in c for c in captures)
     assert all(c["raw_text"] is None and len(c["payload_sha256"]) == 64 for c in captures)
     run_ids = {c["capture_id"] for c in captures}
     data_ids = {r["capture_id"] for t, rows, _ in written if t != A.CAPTURE_TABLE for r in rows}
@@ -387,13 +392,15 @@ def test_bond_without_rates_is_no_data_not_failure():
     assert st["precos"] == "no_data"
 
 
-def test_compact_prices_use_the_guarded_upsert_after_writing_capture():
+@pytest.mark.parametrize("affected", [0, 1])
+def test_compact_prices_use_the_guarded_upsert_after_writing_capture(affected):
     pages = {("TEST11", "precos"): compact_rates([COMPACT_RATE_ROW])}
-    with patch.object(A, "upsert_compact_debenture_prices", return_value=1) as guarded:
+    with patch.object(A, "upsert_compact_debenture_prices", return_value=affected) as guarded:
         result, written, log = run(pages, codes=None, page_names=("precos",))
-    assert result == 1 and log["status"] == "ok"
+    assert result == affected and log["status"] == "ok" and log["rows"] == affected
     [(table, [capture], _)] = written
     assert table == A.CAPTURE_TABLE and capture["status"] == "parsed"
+    assert capture["compact_prices"] is True and capture["rows_parsed"] == 1
     [row] = guarded.call_args.args[1]
     assert row["capture_id"] == capture["capture_id"]
     assert row["observed_at"] == capture["observed_at"]
@@ -403,17 +410,85 @@ def test_compact_prices_use_the_guarded_upsert_after_writing_capture():
 def test_compact_upsert_guards_the_entire_existing_observation():
     [row] = P.parse_precos(compact_rates([COMPACT_RATE_ROW]))
     row.update(capture_id="10000000-0000-4000-8000-000000000001", observed_at=NOW)
+    client = MagicMock()
+    client.cursor.return_value.__enter__.return_value.rowcount = 0
     with patch.object(pg_client.psycopg2.extras, "execute_values") as write:
-        assert pg_client.upsert_compact_debenture_prices(MagicMock(), [row]) == 1
+        assert pg_client.upsert_compact_debenture_prices(client, [row]) == 0
     sql = " ".join(write.call_args.args[1].split())
     update, guard = sql.split(" WHERE ", 1)
     assert "ON CONFLICT (codigo,data_referencia) DO UPDATE" in update
     assert "capture_id=EXCLUDED.capture_id" in update
-    for column in ("intervalo_min_pct", "intervalo_max_pct", "taxa_compra_pct",
-                   "taxa_venda_pct", "desvio_padrao", "pct_pu_par"):
-        assert column not in update
-        assert f"anbima_debenture_indicative.{column}" in guard
-    assert "IS NULL AND anbima_debenture_indicative.observed_at <= EXCLUDED.observed_at" in guard
+    assert "receipt.capture_id = anbima_debenture_indicative.capture_id" in guard
+    assert "receipt.codigo = anbima_debenture_indicative.codigo" in guard
+    assert "receipt.page = 'precos' AND receipt.status = 'parsed' AND receipt.compact_prices" in guard
+    assert "anbima_debenture_indicative.observed_at <= EXCLUDED.observed_at" in guard
+
+
+def test_real_compact_upserts_use_receipt_and_count_actual_writes(monkeypatch):
+    url = os.getenv("SILO_TEST_DEBENTURE_DATABASE_URL")
+    if not url:
+        pytest.skip("requires a disposable loopback Postgres database")
+    destination = urlparse(url)
+    assert destination.hostname in {"localhost", "127.0.0.1", "::1"}
+    assert destination.path == "/silo_debenture_test" and not destination.query
+    monkeypatch.setenv("POSTGRES_URL", url)
+    monkeypatch.setenv("CVM_UPSERT_CHUNK_SIZE", "1")
+    client = pg_client.get_pg_client()
+    try:
+        _check_compact_receipts_in_postgres(client)
+    finally:
+        client.closeall()
+
+
+def _check_compact_receipts_in_postgres(client):
+    capture_table, indicative = A.CAPTURE_TABLE, "anbima_debenture_indicative"
+    key = "codigo,data_referencia"
+    first = date(2026, 10, 21)
+    second = date(2026, 10, 22)
+
+    def receipt(capture_id, **fields):
+        rec = {"capture_id": capture_id, "codigo": "TEST11", "page": "precos", "observed_at": NOW,
+               "source_url": "https://example.test/prices", "status": "parsed", "payload_sha256": "a" * 64,
+               **fields}
+        pg_client.upsert_rows(client, capture_table, [rec], "capture_id,codigo,page")
+
+    def quote(day, capture_id, time=NOW, value="1032"):
+        [row] = P.parse_precos(compact_rates([COMPACT_RATE_ROW]))
+        row.update(data_referencia=day, capture_id=capture_id, observed_at=time, pu_indicativo_brl=Decimal(value))
+        return row
+
+    old_id = "10000000-0000-4000-8000-000000000001"
+    compact_id = "10000000-0000-4000-8000-000000000002"
+    revision_id = "10000000-0000-4000-8000-000000000003"
+    with client.cursor() as cur:
+        cur.execute("SELECT to_regclass('public.anbima_debenture_capture')")
+        assert cur.fetchone() == (None,)
+        cur.execute((MIGRATIONS / "80_anbima_debentures.sql").read_text())
+    receipt(old_id)
+    # A detailed price receipt can have all six additional fields NULL.
+    [detailed] = P.parse_precos(rates([
+        ["21/10/2026", "-", "-", "-", "-", "0,4813", "-", "478", "-", "R$ 1.031", "-", "-"],
+    ]))
+    detailed.update(capture_id=old_id, observed_at=NOW)
+    assert pg_client.upsert_rows(client, indicative, [detailed], key) == 1
+    with client.cursor() as cur:
+        for _ in range(2):
+            cur.execute((MIGRATIONS / "100_anbima_debenture_compact_prices.sql").read_text())
+
+    receipt(old_id, codigo="TEST22", compact_prices=True)
+    receipt(old_id, page="agenda", compact_prices=True)
+    receipt(compact_id, compact_prices=True)
+    receipt(revision_id, compact_prices=True)
+    batch = [quote(first, compact_id), quote(second, compact_id)]
+    assert pg_client.upsert_compact_debenture_prices(client, batch) == 1
+    assert pg_client.upsert_compact_debenture_prices(client, batch) == 0
+    revised = quote(second, revision_id, NOW + timedelta(minutes=1), "1033")
+    assert pg_client.upsert_compact_debenture_prices(client, [revised]) == 1
+    assert pg_client.upsert_compact_debenture_prices(client, batch) == 0
+
+    with client.cursor() as cur:
+        cur.execute(f"SELECT data_referencia, capture_id::text, pu_indicativo_brl FROM {indicative} ORDER BY 1")
+        assert cur.fetchall() == [(first, old_id, Decimal("1031")), (second, revision_id, Decimal("1033"))]
 
 
 def test_listed_price_missing_from_price_page_is_an_audited_error():

@@ -3063,6 +3063,7 @@ CREATE TABLE IF NOT EXISTS anbima_debenture_capture (
     payload_sha256 TEXT CHECK (payload_sha256 ~ '^[0-9a-f]{64}$'),
     raw_text       TEXT,
     error          TEXT,
+    compact_prices BOOLEAN NOT NULL DEFAULT false,
     CONSTRAINT uq_anbima_debenture_capture UNIQUE (capture_id, codigo, page),
     CONSTRAINT ck_anbima_debenture_capture_evidence CHECK (
         (status IN ('parsed', 'no_data') AND payload_sha256 IS NOT NULL AND error IS NULL)

@@ -166,10 +166,15 @@ class AnbimaDebentureIngestor:
             return row["status"], 0
         # Evidence first: a capture row exists before any data row cites it.
         row.update(status="parsed" if records else "no_data", rows_parsed=len(records))
+        compact_prices = (
+            bool(records) and table == "anbima_debenture_indicative" and "intervalo_min_pct" not in records[0]
+        )
+        if compact_prices:
+            row["compact_prices"] = True
         await asyncio.to_thread(self._write_capture, row)
         for r in records:
             r.update(capture_id=capture_id, observed_at=cap.observed_at)
-        if records and table == "anbima_debenture_indicative" and "intervalo_min_pct" not in records[0]:
+        if compact_prices:
             n = await asyncio.to_thread(upsert_compact_debenture_prices, self.conn, records)
             return row["status"], n
         n = await asyncio.to_thread(upsert_rows, self.conn, table, records, key) if records else 0
