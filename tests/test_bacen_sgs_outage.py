@@ -38,11 +38,18 @@ from src.pipeline.bacen_pipeline import (
 )
 from src.pipeline.ingest_log import Outcome
 
-TODAY = datetime.now(timezone.utc).date()
+TODAY = date(2026, 10, 27)
 
 
 def _ago(days: int) -> date:
     return TODAY - timedelta(days=days)
+
+
+@pytest.fixture(autouse=True)
+def fixed_sgs_clock():
+    with patch("src.pipeline.bacen_pipeline.datetime", wraps=datetime) as clock:
+        clock.now.return_value = datetime.combine(TODAY, datetime.min.time(), tzinfo=timezone.utc)
+        yield
 
 
 # ── fetcher: which failure is the source's ────────────────────────────────

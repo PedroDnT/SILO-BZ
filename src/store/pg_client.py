@@ -545,6 +545,12 @@ def _upsert_rows_impl(
         )
 
     rows, cols, sql = _prepare_upsert(table, rows, conflict_columns)
+    return _execute_values_upsert(client, table, rows, cols, sql)
+
+
+def _execute_values_upsert(
+    client: Any, table: str, rows: List[Dict[str, Any]], cols: List[str], sql: str, *, count_affected: bool = False
+) -> int:
     chunk_size = _get_upsert_chunk_size()
 
     total = 0
@@ -554,11 +560,35 @@ def _upsert_rows_impl(
 
         def _write(cur, values=values):
             psycopg2.extras.execute_values(cur, sql, values, page_size=chunk_size)
+            # Each chunk is one execute_values page, so rowcount covers the
+            # whole chunk. Ordinary upserts still report rows processed.
+            return cur.rowcount if count_affected else len(values)
 
-        _with_retry(client, table, i, len(chunk), _write)
-        total += len(chunk)
+        total += _with_retry(client, table, i, len(chunk), _write)
 
     return total
+
+
+def upsert_compact_debenture_prices(client: Any, rows: List[Dict[str, Any]]) -> int:
+    """Keep detailed observations intact when the incoming table omits their fields."""
+    if not rows:
+        return 0
+    table = "anbima_debenture_indicative"
+    rows, cols, sql = _prepare_upsert(table, rows, "codigo,data_referencia")
+    # A capture id identifies a run, so match the exact price receipt for the
+    # existing instrument to confirm that its entire observation was compact.
+    sql += """
+        AND EXISTS (
+            SELECT 1 FROM public.anbima_debenture_capture AS receipt
+            WHERE receipt.capture_id = anbima_debenture_indicative.capture_id
+              AND receipt.codigo = anbima_debenture_indicative.codigo
+              AND receipt.page = 'precos'
+              AND receipt.status = 'parsed'
+              AND receipt.compact_prices
+        )
+        AND anbima_debenture_indicative.observed_at <= EXCLUDED.observed_at
+    """
+    return _execute_values_upsert(client, table, rows, cols, sql, count_affected=True)
 
 
 def _escape_copy_text(value: str) -> str:
