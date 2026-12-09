@@ -321,6 +321,9 @@ refuses to start. The act links' HEAD checks go direct, without the token. A day
 `count` reaches 10,000 raises instead of paging past the cap.
 `public.rj_coverage` gives, per tribunal (read from the CNJ number) and source,
 the share of cases with at least one administrador judicial document link.
+SILO web reads indexed links by exact CNJ number through
+`silo_web.rj_case_documents`, a private server-side lookup. It returns document
+type, source, and dates with cursor pagination. The web app caches the results.
 
 The DJEN watchlist reads TJSP, TJRJ, TJMG, TRF3 and TRT2 by full case number or
 exact CNPJ. Configure comma-separated `DJEN_WATCHLIST_PROCESSES` and

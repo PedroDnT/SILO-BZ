@@ -72,7 +72,6 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
 | PostgREST, SDK, `silo-mcp`, `silo-api` (counts calls, 84) | `api.*` | live database |
 | `serve/` (local only) | `api.*` | live database |
 | dashboard | `public`, at build | last successful build |
-| SILO web Judicial Recovery | `silo_web.rj_case_documents` via the server database role | live database, cached by SILO web |
 | research job | landing tables | when dispatched |
 
 [API](../reference/API.md), [inventory](../reference/DATA_INVENTORY.md).
