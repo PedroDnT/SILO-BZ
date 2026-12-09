@@ -581,7 +581,7 @@ export const REGISTRY: Registry = {
             "scorecard"
           ],
           "default": "profile",
-          "doc": "profile: one fund's registry row and AUM (with no id: the fund registry). nav: the monthly NAV and flows series. holdings: the listed equities it holds (CDA). debentures: the debentures it holds. properties: an FII's real estate. investors: an FI fund's monthly investor profile, holder counts and shares of PL by investor type, as filed. performance: a fund class's trailing returns, category rank and factor alpha. scorecard: the share of funds per category that did not beat the benchmark (no id)."
+          "doc": "profile: one fund's registry row and AUM (with no id: the fund registry). nav: the monthly NAV and flows series. holdings: the listed equities it holds (CDA). debentures: the debentures it holds. properties: an FII's real estate. investors: an FI fund's monthly investor profile, holder counts and shares of PL by investor type, as filed. performance: a fund class's trailing quota returns, category rank and factor alpha. scorecard: the share of funds per category that did not beat the benchmark, including funds that did not survive the horizon (no id)."
         },
         {
           "name": "family",
@@ -717,7 +717,7 @@ export const REGISTRY: Registry = {
           ]
         },
         "performance": {
-          "doc": "api.fund_performance: one fund class's trailing performance from the newest complete monthly run, one row per horizon (1, 3, 5, 10, 15 years) with a full window. Returns are compound annual fractions, net of fees; rank (1 = best) is inside the category. Alpha columns (C4+IML for Ações, MM4 for Multimercado) repeat on each row. Clone classes share one strategy_id. A class outside the universe returns no rows.",
+          "doc": "api.fund_performance: one fund class's trailing performance from the newest complete monthly run, one row per horizon (1, 3, 5, 10, 15 years) with a full window. Method 1 reports compound annual quota-value returns as fractions, net of fees and excluding separate cash distributions. The category rank (1 = best) uses those quota returns. The response labels this basis in meta.fund_return_basis. Alpha columns (C4+IML for Ações, MM4 for Multimercado) repeat on each row. Clone classes share one strategy_id. A class outside the universe returns no rows.",
           "endpoint": "fund_performance",
           "paging": { "method": "single_page", "reason": "api.fund_performance returns at most 5 rows for one class" },
           "args": {
@@ -728,7 +728,7 @@ export const REGISTRY: Registry = {
           ]
         },
         "scorecard": {
-          "doc": "api.fund_scorecard: the active-versus-benchmark scorecard from the newest complete monthly run, per category, horizon, benchmark kind (category or declared) and fee basis (net or gross_mgmt_fee). pct_underperform counts a fund that died as not beating the benchmark. Returns are compound annual fractions. Takes no id.",
+          "doc": "api.fund_scorecard: the active-versus-benchmark scorecard from the newest complete monthly run, per category, horizon, benchmark kind (category or declared) and fee basis (net or gross_mgmt_fee). pct_underperform counts a fund that died as not beating the benchmark. In method 1 the fund side reports compound annual quota-value returns as fractions and excludes separate cash distributions. The response labels this basis in meta.fund_return_basis. Takes no id.",
           "endpoint": "fund_scorecard",
           "paging": { "method": "single_page", "reason": "api.fund_scorecard returns at most 100 rows" },
           "args": {
