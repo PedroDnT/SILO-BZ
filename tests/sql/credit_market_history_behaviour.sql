@@ -41,6 +41,47 @@ INSERT INTO public.cvm_ingest_log(run_id,entity,doc_type,status,rows_upserted,st
 SELECT c.capture_id,'b3','credit_consolidated','ok',c.debenture_rows*9,
  c.observed_at-interval '1 minute',c.observed_at+CASE WHEN c.capture_id::text LIKE '%000004' THEN interval '2 days' ELSE interval '1 minute' END
 FROM public.b3_credit_capture c WHERE c.capture_id::text LIKE 'cccccccc-0000-4000-8000-%';
+-- Untagged legacy capture, a proven gap, a failed audit and a later correction.
+INSERT INTO public.b3_credit_capture
+(capture_id,source,requested_from,requested_to,observed_at,source_url,payload_sha256,
+ raw_csv,status,expected_dates,delivered_dates,missing_dates,source_rows,debenture_rows,
+ dropped_rows,debenture_gap_dates)
+SELECT ('bbbbbbbb-0000-4000-8000-' || lpad(i::text,12,'0'))::uuid,
+ 'b3_bdi_consolidated_records','2001-01-03','2001-01-03',
+ ('2020-01-0' || i || ' 10:00+00')::timestamptz,'test://credit',repeat('d',64),'synthetic',
+ 'complete','["2001-01-03"]','["2001-01-03"]','[]',1,CASE WHEN i>=3 THEN 1 ELSE 0 END,0,
+ CASE i WHEN 1 THEN NULL WHEN 2 THEN '["2001-01-03"]'::jsonb ELSE '[]'::jsonb END
+FROM generate_series(1,4) i;
+INSERT INTO public.fact_credit_market
+(capture_id,source,instrument_code,trade_date,settlement_date,trade_classification,
+ metric,unit,value,row_sha256)
+SELECT ('bbbbbbbb-0000-4000-8000-' || lpad(s.i::text,12,'0'))::uuid,
+ f.source,f.instrument_code,'2001-01-03','2001-01-03',f.trade_classification,
+ f.metric,f.unit,f.value,f.row_sha256
+FROM public.fact_credit_market f CROSS JOIN (VALUES (3),(4)) s(i)
+WHERE f.capture_id='cccccccc-0000-4000-8000-000000000001' AND f.instrument_code='KEEP01'
+  AND f.settlement_date='2001-01-02' AND f.trade_classification='EXTRAGRUPO';
+INSERT INTO public.cvm_ingest_log(run_id,entity,doc_type,status,rows_upserted,started_at,finished_at)
+SELECT c.capture_id,'b3','credit_consolidated',
+ CASE WHEN c.capture_id::text LIKE '%000003' THEN 'error' ELSE 'ok' END,
+ c.debenture_rows*9,c.observed_at-interval '1 minute',c.observed_at+interval '1 minute'
+FROM public.b3_credit_capture c WHERE c.capture_id::text LIKE 'bbbbbbbb-0000-4000-8000-%';
+-- A status page also refuses oversized windows instead of serving a partial list.
+WITH dates AS (
+ SELECT jsonb_agg(to_char(DATE '2002-01-01'+i,'YYYY-MM-DD') ORDER BY i) AS days
+ FROM generate_series(0,1000) i
+)
+INSERT INTO public.b3_credit_capture
+(capture_id,source,requested_from,requested_to,observed_at,source_url,payload_sha256,
+ raw_csv,status,expected_dates,delivered_dates,missing_dates,source_rows,debenture_rows,
+ dropped_rows,debenture_gap_dates)
+SELECT 'bbbbbbbb-0000-4000-8000-000000000005','b3_bdi_consolidated_records',
+ '2002-01-01',DATE '2002-01-01'+1000,'2020-01-05 10:00+00','test://credit',
+ repeat('e',64),'synthetic','complete',days,days,'[]',1001,0,0,days
+FROM dates;
+INSERT INTO public.cvm_ingest_log(run_id,entity,doc_type,status,rows_upserted,started_at,finished_at)
+VALUES ('bbbbbbbb-0000-4000-8000-000000000005','b3','credit_consolidated','ok',0,
+        '2020-01-05 09:59+00','2020-01-05 10:01+00');
 DO $test$
 DECLARE n INT; amount NUMERIC; role_name TEXT; bad TEXT;
 BEGIN
@@ -66,6 +107,34 @@ BEGIN
  BEGIN PERFORM * FROM api.credit_market_history('KEEP01','2001-01-03','2001-01-02'); RAISE EXCEPTION 'reverse window accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  BEGIN PERFORM * FROM api.credit_market_history('KEEP01','2001-01-02','2001-01-02',NULL); RAISE EXCEPTION 'null cutoff accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  BEGIN PERFORM * FROM api.credit_market_history('KEEP01','2001-01-02','2001-01-02','infinity'); RAISE EXCEPTION 'infinite cutoff accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ IF EXISTS (SELECT 1 FROM api.credit_market_session_status('2001-01-03','2001-01-03','2020-01-01 11:00+00')) THEN
+     RAISE EXCEPTION 'untagged legacy capture became publication proof';
+ END IF;
+ SELECT publication_status INTO bad
+ FROM api.credit_market_session_status('2001-01-02','2001-01-03','2020-01-03 11:00+00')
+ WHERE trade_date='2001-01-03' AND capture_id='bbbbbbbb-0000-4000-8000-000000000002';
+ IF bad IS DISTINCT FROM 'not_published_by_source' THEN
+     RAISE EXCEPTION 'gap missing or failed audit superseded it: %',bad;
+ END IF;
+ IF EXISTS (SELECT 1 FROM api.credit_market_history('KEEP01','2001-01-03','2001-01-03','2020-01-03 11:00+00')) THEN
+     RAISE EXCEPTION 'publication gap became a trade observation';
+ END IF;
+ SELECT publication_status INTO bad
+ FROM api.credit_market_session_status('2001-01-03','2001-01-03','2020-01-04 11:00+00')
+ WHERE capture_id='bbbbbbbb-0000-4000-8000-000000000004';
+ IF bad IS DISTINCT FROM 'published' THEN RAISE EXCEPTION 'audited correction did not clear gap: %',bad; END IF;
+ SELECT count(*) INTO n FROM api.credit_market_history('KEEP01','2001-01-03','2001-01-03','2020-01-04 11:00+00');
+ IF n<>1 THEN RAISE EXCEPTION 'corrected observation missing: %',n; END IF;
+ BEGIN
+     PERFORM * FROM api.credit_market_session_status('2002-01-01',DATE '2002-01-01'+1000,'2020-01-05 11:00+00');
+     RAISE EXCEPTION 'status cap silently trimmed';
+ EXCEPTION WHEN invalid_parameter_value THEN
+     IF SQLERRM NOT LIKE 'credit_market_session_status: refused, this request would return more than 1000 rows.%' THEN RAISE; END IF;
+ END;
+ FOREACH role_name IN ARRAY ARRAY['anon','authenticated','silo_api','api_gateway'] LOOP
+ IF has_function_privilege(role_name,'api.credit_market_captures(date,date,timestamptz)','EXECUTE') THEN RAISE EXCEPTION 'internal capture selector exposed'; END IF;
+ IF NOT has_function_privilege(role_name,'api.credit_market_session_status(date,date,timestamptz)','EXECUTE') THEN RAISE EXCEPTION 'status serving grant missing'; END IF;
+ END LOOP;
  FOREACH role_name IN ARRAY ARRAY['anon','authenticated','silo_api'] LOOP
  IF has_table_privilege(role_name,'public.b3_credit_capture','SELECT') OR has_table_privilege(role_name,'public.fact_credit_market','SELECT') THEN RAISE EXCEPTION 'landing exposed'; END IF;
  IF NOT has_function_privilege(role_name,'api.credit_market_history(text,date,date,timestamptz)','EXECUTE') THEN RAISE EXCEPTION 'serving grant missing'; END IF;
@@ -73,5 +142,6 @@ BEGIN
 END $test$;
 SET LOCAL ROLE anon;
 SELECT * FROM api.credit_market_history('KEEP01','2001-01-02','2001-01-02','2020-01-01 11:00+00');
+SELECT * FROM api.credit_market_session_status('2001-01-03','2001-01-03','2020-01-03 11:00+00');
 RESET ROLE;
 ROLLBACK;

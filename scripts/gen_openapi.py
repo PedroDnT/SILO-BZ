@@ -678,7 +678,7 @@ def build_view_path(name: str, comment: str | None, columns: list[dict[str, Any]
 _TAGS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"^(quotes|equities|bdrs|units|fund_quotas|cash_securities|auctions)$"), "Quotes"),
     (re.compile(r"^quote_"), "Quotes"),
-    (re.compile(r"^(trade_consolidated_history|credit_market_history|credit_implied_rate)$"), "Quotes"),
+    (re.compile(r"^(trade_consolidated_history|credit_market_history|credit_market_session_status|credit_implied_rate)$"), "Quotes"),
     (re.compile(r"^(option_|termo_)"), "Derivatives"),
     (re.compile(r"^(funds|fund_nav|fund_profile|fund_investors|fund_performance|fund_scorecard|search_funds)$"), "Funds"),
     (re.compile(r"^(fund_holdings|fund_debentures)$"), "Holdings"),

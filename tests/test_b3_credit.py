@@ -30,11 +30,16 @@ def text():
     return FIXTURE.read_text()
 
 
+def text_without_debentures():
+    return "\n".join(line for line in text().splitlines() if ";DEB;" not in line)
+
+
 def test_source_grain_keeps_settlement_and_classification():
     parsed = P.parse(text(), DAY, DAY)
     assert parsed.source_rows == 5 and parsed.dropped_rows == 0
     assert len(parsed.rows) == 4
     assert parsed.delivered_dates == [DAY]
+    assert parsed.debenture_gap_dates == []
     rows = [r for r in parsed.rows if r["instrument_code"] == "TEST11"]
     assert len(rows) == 3
     assert {r["settlement_date"] for r in rows} == {DAY, date(2026, 10, 6)}
@@ -59,10 +64,34 @@ def test_missing_prices_are_null_reference_is_never_substituted():
 
 
 def test_only_other_instruments_is_a_real_observed_day_without_debentures():
-    source = "\n".join(line for line in text().splitlines() if ";DEB;" not in line)
-    parsed = P.parse(source, DAY, DAY)
+    parsed = P.parse(text_without_debentures(), DAY, DAY)
     assert parsed.rows == [] and parsed.delivered_dates == [DAY]
     assert parsed.source_rows == 1 and parsed.dropped_rows == 0
+    assert parsed.debenture_gap_dates == [DAY]
+
+
+@pytest.mark.parametrize("short_row", [False, True])
+def test_malformed_debenture_is_not_absent_from_source(short_row):
+    row = text().splitlines()[4]
+    malformed = ";".join(row.split(";")[:2]) if short_row else row.replace("100.000,00", "bad")
+    parsed = P.parse(text_without_debentures() + "\n" + malformed, DAY, DAY)
+    assert parsed.rows == [] and parsed.dropped_rows == 1
+    assert parsed.debenture_gap_dates == []
+
+
+def test_unclassified_instrument_is_a_dropped_row():
+    valid_source = text_without_debentures()
+    unclassified = valid_source.splitlines()[-1].replace(";CDB;", ";;")
+    parsed = P.parse(valid_source + "\n" + unclassified, DAY, DAY)
+    assert parsed.delivered_dates == [DAY]
+    assert parsed.dropped_rows == 1
+    assert parsed.debenture_gap_dates == []
+
+
+def test_debenture_classification_handles_case():
+    parsed = P.parse(text().replace(";DEB;", ";deb;"), DAY, DAY)
+    assert len(parsed.rows) == 4
+    assert parsed.debenture_gap_dates == []
 
 
 def test_columns_are_discovered_not_positional():
@@ -163,8 +192,43 @@ async def test_capture_finishes_only_after_facts_and_has_one_audit_identity(capt
     assert final["observed_at"].date() >= DAY
     assert final["missing_dates"] == []
     assert final["expected_dates"] == final["delivered_dates"] == [DAY.isoformat()]
+    assert first["debenture_gap_dates"] is None
+    assert final["debenture_gap_dates"] == []
     assert calls[0][1][0]["run_id"] == final["capture_id"] == calls[-1][1][0]["run_id"]
     assert calls[-1][1][0]["rows_upserted"] == n
+
+
+async def test_capture_records_gaps_by_date_and_preserves_later_corrected_vintage(capture):
+    ing, calls = capture
+    next_day = date(2026, 10, 6)
+    cdb_row = text_without_debentures().splitlines()[-1].replace("05/10/2026", "06/10/2026")
+    ing.fetcher.fetch_table.return_value = text() + cdb_row + "\n"
+    with patch.object(C, "known_sessions", return_value=[DAY, next_day]), \
+         patch.object(C, "yesterday", return_value=next_day):
+        assert await ing.ingest(DAY, next_day) == 36
+        deb_row = text().splitlines()[4].replace("05/10/2026", "06/10/2026")
+        ing.fetcher.fetch_table.return_value += deb_row + "\n"
+        assert await ing.ingest(DAY, next_day) == 45
+    captures = [rows[0] for table, rows, _ in calls
+                if table == C.CAPTURE_TABLE and rows[0]["status"] == "complete"]
+    first, corrected = captures
+    assert first["capture_id"] != corrected["capture_id"]
+    assert first["debenture_gap_dates"] == [next_day.isoformat()]
+    assert corrected["debenture_gap_dates"] == []
+    facts = [rows for table, rows, _ in calls if table == C.FACT_TABLE]
+    assert {row["trade_date"] for row in facts[0]} == {DAY}
+    assert {row["trade_date"] for row in facts[1]} == {DAY, next_day}
+
+
+async def test_gap_only_capture_completes_without_writing_a_fact(capture):
+    ing, calls = capture
+    ing.fetcher.fetch_table.return_value = text_without_debentures()
+    assert await ing.ingest(DAY, DAY) == 0
+    assert all(table != C.FACT_TABLE for table, _, _ in calls)
+    final, audit = calls[-2][1][0], calls[-1][1][0]
+    assert final["status"] == "complete"
+    assert final["debenture_gap_dates"] == [DAY.isoformat()]
+    assert audit["status"] == "ok" and audit["rows_upserted"] == 0
 
 
 async def test_later_fetch_is_new_vintage_even_when_values_revert(capture):
@@ -195,6 +259,7 @@ async def test_bad_row_marks_whole_capture_incomplete(capture):
         await ing.ingest(DAY, DAY)
     assert calls[-2][1][0]["dropped_rows"] == 1
     assert calls[-2][1][0]["status"] == "incomplete"
+    assert calls[-2][1][0]["debenture_gap_dates"] is None
 
 
 @pytest.mark.parametrize("error", [B3BdiEmpty("empty"), B3BdiFetchError("timeout")])
@@ -295,9 +360,11 @@ async def test_dry_run_uses_no_database(capsys):
 
 
 def test_schema_and_migration_keep_the_same_contract():
-    migration = (ROOT / "src/store/migrations/74_b3_credit_observations.sql").read_text()
-    body = migration.split("BEGIN;\n", 1)[1].rsplit("\nCOMMIT;", 1)[0]
-    assert body in (ROOT / "src/store/schema.sql").read_text()
+    schema = (ROOT / "src/store/schema.sql").read_text()
+    for name in ("74_b3_credit_observations.sql", "101_b3_credit_source_gaps.sql"):
+        migration = (ROOT / "src/store/migrations" / name).read_text()
+        body = migration.split("BEGIN;\n", 1)[1].rsplit("\nCOMMIT;", 1)[0]
+        assert body in schema
 
 
 async def test_credit_backfill_cli_runs_alone():
@@ -364,7 +431,7 @@ async def test_credit_backfill_takes_a_full_seven_day_slice():
 
 
 @pytest.mark.skipif(not os.getenv("SILO_TEST_CREDIT_DATABASE_URL"),
-                    reason="requires a disposable local credit-test Postgres with migration 74")
+                    reason="requires a disposable local credit-test Postgres with the credit schema")
 async def test_real_pg_client_writes_capture_dates_facts_and_single_audit(monkeypatch):
     """Optional local integration, using pg_client rather than a mock upsert.
 
@@ -379,6 +446,7 @@ async def test_real_pg_client_writes_capture_dates_facts_and_single_audit(monkey
     monkeypatch.setenv("CVM_DB_POOL_SIZE", "1")
     conn = C.get_pg_client()
     try:
+        next_day = date(2026, 10, 6)
         # Use the repository's actual audit shape; temp tables stay on the one
         # pooled connection, so no other test or existing database is changed.
         schema = (ROOT / "src/store/schema.sql").read_text()
@@ -389,21 +457,25 @@ async def test_real_pg_client_writes_capture_dates_facts_and_single_audit(monkey
             cur.execute("CREATE UNIQUE INDEX credit_test_audit_run ON cvm_ingest_log(run_id)")
             cur.execute("CREATE TEMP TABLE b3_cotahist (trade_date date, tpmerc text, "
                         "CONSTRAINT uq_credit_test_session UNIQUE(trade_date, tpmerc))")
-        C.upsert_rows(conn, "b3_cotahist", [{"trade_date": DAY, "tpmerc": "010"}],
+        C.upsert_rows(conn, "b3_cotahist", [{"trade_date": day, "tpmerc": "010"}
+                                         for day in (DAY, next_day)],
                       conflict_columns="trade_date,tpmerc")
         fetcher = MagicMock(base_url="https://arquivos.b3.com.br")
-        fetcher.fetch_table = AsyncMock(return_value=text())
-        with patch.object(C, "yesterday", return_value=DAY):
-            assert await C.B3CreditIngestor(conn, fetcher).ingest(DAY, DAY) == 36
+        cdb_row = text_without_debentures().splitlines()[-1].replace("05/10/2026", "06/10/2026")
+        fetcher.fetch_table = AsyncMock(return_value=text() + cdb_row + "\n")
+        with patch.object(C, "yesterday", return_value=next_day):
+            assert await C.B3CreditIngestor(conn, fetcher).ingest(DAY, next_day) == 36
         with conn.cursor() as cur:
             cur.execute("SELECT run_id, status, rows_upserted FROM cvm_ingest_log "
                         "WHERE doc_type = 'credit_consolidated' LIMIT 2")
             audits = cur.fetchall()
             assert len(audits) == 1 and audits[0][1:] == ("ok", 36)
             capture_id = audits[0][0]
-            cur.execute("SELECT status, expected_dates, delivered_dates FROM b3_credit_capture "
+            cur.execute("SELECT status, expected_dates, delivered_dates, debenture_gap_dates "
+                        "FROM b3_credit_capture "
                         "WHERE capture_id = %s", (capture_id,))
-            assert cur.fetchone() == ("complete", [DAY.isoformat()], [DAY.isoformat()])
+            span = [DAY.isoformat(), next_day.isoformat()]
+            assert cur.fetchone() == ("complete", span, span, [next_day.isoformat()])
             cur.execute("SELECT count(*) FROM fact_credit_market WHERE capture_id = %s",
                         (capture_id,))
             assert cur.fetchone()[0] == 36

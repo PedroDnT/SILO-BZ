@@ -64,7 +64,7 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
 
 ## Serving
 
-`credit_market_history`: audit vintages, then filter.
+Credit history and status use audited captures.
 `api.panel`: check ticker/ISIN once.
 
 | Path | Reads | Fresh as of |

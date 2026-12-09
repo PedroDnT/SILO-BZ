@@ -33,6 +33,19 @@ One row per `(instrument_code, trade_date, settlement_date, trade_classification
 - **Provenance** on every row: ISIN, issuer name as reported, source identifier, capture ID, raw payload hash, row hash, `observed_at` and `available_at`.
 - **Errors.** An unknown code at the cutoff raises `22023` (HTTP 404). A known code with an empty window returns zero rows. More than 1,000 groups raises `22023` (HTTP 400); narrow the window. There is no cursor, because several groups can share a date.
 
+### `credit_market_session_status`
+
+Use `credit_market_session_status(p_from, p_to, p_as_of)` to check whether B3
+published debenture data for a session. `not_published_by_source` means the
+selected export delivered other instruments without debentures. A later
+successfully audited capture with debenture rows returns `published`. Only
+sessions with explicit evidence appear. Rows include the capture ID, hash and
+audit timestamps. Narrow a window that produces more than 1,000 sessions.
+
+```python
+silo.rpc("credit_market_session_status", p_from="2026-12-04", p_to="2026-12-04")
+```
+
 ### `credit_implied_rate`
 
 One row per `(trade_date, settlement_date, trade_classification, method_version)`, oldest first. `implied_rate_pct` and `rate_basis` give the yield: `pre_aa`, `ipca_real_aa` and `di_spread_aa` are percent a year, `pct_di` is percent of DI. The row also carries the contracted `contract_rate_pct`, the PU, quantity, volume and trade count it used, `flows_used`, `b3_capture_id` and `computed_at`.
