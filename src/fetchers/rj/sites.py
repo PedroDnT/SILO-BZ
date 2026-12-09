@@ -515,12 +515,6 @@ SITES += (
          case_pattern=r"^https://safirajud\.com\.br/recuperacoes-judiciais/empresas/\d+$",
          doc_pattern=r"^https://safirajud\.com\.br/recuperacoes-judiciais/assets/uploads/[^?#]+\.(?i:pdf)$",
          platform="custom PHP", debtor_xpath='//section[@id="capa"]//strong'),
-    # Ativos: /processo?c=<id> on the recuperações list (natureza=1); same download.php as DoubleOne.
-    Site(domain="ativosajce.com.br", aj_name="Ativos Administração Judicial e Consultoria",
-         list_urls=("https://ativosajce.com.br/processos?natureza=1",),
-         case_pattern=r"^https://ativosajce\.com\.br/processo\?c=\d+$",
-         doc_pattern=DOUBLEONE_DOC, platform="custom PHP",
-         debtor_xpath='//h4'),
     # Innovare: cliente_r.php?id=N; the page prints the debtor in the first bold line and
     # the process number with no punctuation after "Número do Processo".
     Site(domain="innovareadministradora.com.br", aj_name="Innovare Administradora",
@@ -650,17 +644,18 @@ SITES += (
 )
 
 
-# Known dead (#943): inventoried sites the collector cannot read from where it runs.
+# Known dead (#943, #1334): inventoried sites the collector cannot read from where it runs.
 # Each run logs one ``skipped`` row per domain (doc_type ``aj_site:<domain>``, as
 # ``Site.source``) with this reason and sends the site no request. The skip stays
-# visible in cvm_ingest_log and heals the domain's earlier error rows, so a site
-# that never answers does not keep the watchdog red. Move a domain back to a
-# ``Site`` only once a run from the GitHub runners reads it.
+# visible in cvm_ingest_log and heals the domain's earlier error rows. Move a
+# domain back to a ``Site`` once a run from the GitHub runners reads its documents.
 _RUNNER_403 = ("known dead since 2026-10-13: HTTP 403 to the GitHub runners on every run; "
                "it answers 200 to the same User-Agent from another network (#943)")
 KNOWN_DEAD: Dict[str, str] = {
     "mdse.com.br": _RUNNER_403,
     "administracaojudicialrs.com.br": _RUNNER_403,
+    "ativosajce.com.br": ("document collection suspended since 2026-12-08: public case links "
+                         "redirect to the access screen without case documents (#1334)"),
 }
 
 
