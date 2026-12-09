@@ -753,6 +753,7 @@ $fn$;
 REVOKE ALL ON FUNCTION api.portfolio_resolve(TEXT[], TEXT[], NUMERIC[], DATE[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.portfolio_resolve(TEXT[], TEXT[], NUMERIC[], DATE[])
     TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.portfolio_resolve(TEXT[], TEXT[], NUMERIC[], DATE[]) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_resolve(TEXT[], TEXT[], NUMERIC[], DATE[]) TO silo_api;
 
 COMMENT ON FUNCTION api.portfolio_resolve(TEXT[], TEXT[], NUMERIC[], DATE[]) IS
@@ -1383,6 +1384,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_fees(TEXT[], DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.portfolio_fees(TEXT[], DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.portfolio_fees(TEXT[], DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_fees(TEXT[], DATE) TO silo_api;
 
 COMMENT ON FUNCTION api.portfolio_fees(TEXT[], DATE) IS
@@ -1650,6 +1652,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_lookthrough(TEXT[], DATE, INT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.portfolio_lookthrough(TEXT[], DATE, INT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.portfolio_lookthrough(TEXT[], DATE, INT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_lookthrough(TEXT[], DATE, INT) TO silo_api;
 
 COMMENT ON FUNCTION api.portfolio_lookthrough(TEXT[], DATE, INT) IS
@@ -1949,6 +1952,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_movement(TEXT[], DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.portfolio_movement(TEXT[], DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.portfolio_movement(TEXT[], DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_movement(TEXT[], DATE) TO silo_api;
 
 COMMENT ON FUNCTION api.portfolio_movement(TEXT[], DATE) IS
@@ -2187,6 +2191,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_instruments(TEXT[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.portfolio_instruments(TEXT[]) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.portfolio_instruments(TEXT[]) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_instruments(TEXT[]) TO silo_api;
 
 COMMENT ON FUNCTION api.portfolio_instruments(TEXT[]) IS
@@ -2394,6 +2399,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_fund_terms(TEXT[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.portfolio_fund_terms(TEXT[]) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.portfolio_fund_terms(TEXT[]) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_fund_terms(TEXT[]) TO silo_api;
 
 COMMENT ON FUNCTION api.portfolio_fund_terms(TEXT[]) IS
@@ -2611,6 +2617,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_fee_peers(TEXT[], DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.portfolio_fee_peers(TEXT[], DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.portfolio_fee_peers(TEXT[], DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_fee_peers(TEXT[], DATE) TO silo_api;
 COMMENT ON FUNCTION api.portfolio_fee_peers(TEXT[], DATE) IS
     'Administration fee comparison (catalog v63; ETF peers v66), one row per distinct input CNPJ. Latest CVM Extrato only, not a historical backtest: p_as_of (default today) dates the comparison, excludes future documents and fees older than 36 months. Fund peers have a FI quota in the three reference months ending in p_as_of month, the SAME filed ANBIMA class, FUNDO_COTAS S/N and TP_FUNDO_CLASSE FI/CLASSES - FIF. ETF peers (v66, #609): CVM files no ANBIMA class for an ETF, so an active ETF (cvm_etf_registry.is_active) joins a class only when its underlying_index is mapped to that class in public.portfolio_class_index (the owner-reviewed src/portfolio/rules/equivalents/class_index.yaml, never inferred from a name); it is a peer of every FUNDO_COTAS and scope cell of the class, once per CNPJ. Its fee is the third-party etfsbrasil.com.br value (etf_market_snapshot.taxa_adm_pct, the newest snapshot with a fee dated no later than p_as_of, as portfolio_fees serves etf_site_taxa_adm), never a CVM-disclosed fee; the same 0 < fee <= 5 and 36-month rules apply. n_peers = n_fund_peers + n_etf_peers; at least 30 usable FUND fees (the target included when eligible), and ETFs never make a group qualify (owner, #609 Q18): they join a group that already has 30 funds; no broader fallback. n_excluded counts unusable fund fees, n_etf_excluded mapped ETFs with no usable fee; peer_fee_oldest/newest date the usable fund documents, etf_peer_fee_oldest/newest the ETF snapshots; etf_peer_tickers and etf_peer_fee_source name the ETFs and say their fee is third-party. p25/median/p75 are annual administration fees over the combined group, percentile is midrank (half weight for ties), difference_pp is target minus median. No performance fee, expense ratio, alternative or saving estimate. not_compared carries a reason_code and NULL comparison statistics. Source values are never rescaled. 1 to 200 CNPJs per call, punctuation stripped and padded to 14 digits; invalid input or more than 200 raises 22023; one page, never trimmed.';
@@ -2758,6 +2765,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.class_return_distribution(TEXT, TEXT, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.class_return_distribution(TEXT, TEXT, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.class_return_distribution(TEXT, TEXT, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.class_return_distribution(TEXT, TEXT, DATE) TO silo_api;
 
 COMMENT ON FUNCTION api.class_return_distribution(TEXT, TEXT, DATE) IS
@@ -2911,6 +2919,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_equivalents(TEXT[], DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.portfolio_equivalents(TEXT[], DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.portfolio_equivalents(TEXT[], DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_equivalents(TEXT[], DATE) TO silo_api;
 
 COMMENT ON FUNCTION api.portfolio_equivalents(TEXT[], DATE) IS
@@ -3147,6 +3156,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_credit_returns(TEXT[], DATE, INT[], TEXT[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.portfolio_credit_returns(TEXT[], DATE, INT[], TEXT[]) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.portfolio_credit_returns(TEXT[], DATE, INT[], TEXT[]) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_credit_returns(TEXT[], DATE, INT[], TEXT[]) TO silo_api;
 
 COMMENT ON FUNCTION api.portfolio_credit_returns(TEXT[], DATE, INT[], TEXT[]) IS
@@ -3292,6 +3302,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_debenture_returns(TEXT[], DATE, NUMERIC) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.portfolio_debenture_returns(TEXT[], DATE, NUMERIC) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.portfolio_debenture_returns(TEXT[], DATE, NUMERIC) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_debenture_returns(TEXT[], DATE, NUMERIC) TO silo_api;
 
 COMMENT ON FUNCTION api.portfolio_debenture_returns(TEXT[], DATE, NUMERIC) IS

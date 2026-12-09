@@ -528,6 +528,7 @@ COMMENT ON FUNCTION api.risk_decompose(TEXT, DATE, DATE, TEXT) IS
 
 REVOKE ALL ON FUNCTION api.risk_decompose(TEXT, DATE, DATE, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.risk_decompose(TEXT, DATE, DATE, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.risk_decompose(TEXT, DATE, DATE, TEXT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.risk_decompose(TEXT, DATE, DATE, TEXT) TO silo_api;
 
 -- -----------------------------------------------------------------------------

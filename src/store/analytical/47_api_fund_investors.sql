@@ -260,6 +260,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.fund_investors(TEXT, DATE, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fund_investors(TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.fund_investors(TEXT, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.fund_investors(TEXT, DATE, DATE) TO silo_api;
 
 COMMENT ON FUNCTION api.fund_investors(TEXT, DATE, DATE) IS

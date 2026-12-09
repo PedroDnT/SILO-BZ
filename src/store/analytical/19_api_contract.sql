@@ -22,6 +22,8 @@
 --     is revoked from PUBLIC then granted to anon/authenticated and silo_api.
 --   * silo_api (created in 12_grants_and_rls.sql, which applies first) is the
 --     read bundle serve/ connects through. It gets schema api only.
+--   * 00_api_gateway_role.sql prepares api_gateway before this file publishes
+--     its grants in the same transaction as the API objects.
 --
 -- Row caps (SERVING.md Step 3, SQL half). ONE page size, 1000 rows, which is
 -- PostgREST's db-max-rows. Every set-returning function below fetches one page
@@ -60,6 +62,9 @@ SET statement_timeout = '30s';
 
 CREATE SCHEMA IF NOT EXISTS api;
 GRANT USAGE ON SCHEMA api TO anon, authenticated;
+GRANT USAGE ON SCHEMA api TO api_gateway;
+REVOKE CREATE ON SCHEMA api FROM api_gateway;
+REVOKE GRANT OPTION FOR USAGE ON SCHEMA api FROM api_gateway;
 
 -- ---------------------------------------------------------------------------
 -- Caller tiers
@@ -522,6 +527,7 @@ COMMENT ON VIEW api.quotes IS
 ALTER VIEW api.quotes SET (security_invoker = false);
 
 GRANT SELECT ON api.quotes TO anon, authenticated;
+GRANT SELECT ON api.quotes TO api_gateway;
 
 -- ---------------------------------------------------------------------------
 -- One endpoint per cash instrument type
@@ -609,6 +615,7 @@ COMMENT ON VIEW api.equities IS
 
 ALTER VIEW api.equities SET (security_invoker = false);
 GRANT SELECT ON api.equities TO anon, authenticated;
+GRANT SELECT ON api.equities TO api_gateway;
 
 CREATE OR REPLACE VIEW api.bdrs AS
 SELECT
@@ -659,6 +666,7 @@ COMMENT ON VIEW api.bdrs IS
 
 ALTER VIEW api.bdrs SET (security_invoker = false);
 GRANT SELECT ON api.bdrs TO anon, authenticated;
+GRANT SELECT ON api.bdrs TO api_gateway;
 
 CREATE OR REPLACE VIEW api.units AS
 SELECT
@@ -709,6 +717,7 @@ COMMENT ON VIEW api.units IS
 
 ALTER VIEW api.units SET (security_invoker = false);
 GRANT SELECT ON api.units TO anon, authenticated;
+GRANT SELECT ON api.units TO api_gateway;
 
 CREATE OR REPLACE VIEW api.fund_quotas AS
 SELECT
@@ -764,6 +773,7 @@ COMMENT ON VIEW api.fund_quotas IS
 
 ALTER VIEW api.fund_quotas SET (security_invoker = false);
 GRANT SELECT ON api.fund_quotas TO anon, authenticated;
+GRANT SELECT ON api.fund_quotas TO api_gateway;
 
 CREATE OR REPLACE VIEW api.cash_securities AS
 SELECT
@@ -814,6 +824,7 @@ COMMENT ON VIEW api.cash_securities IS
 
 ALTER VIEW api.cash_securities SET (security_invoker = false);
 GRANT SELECT ON api.cash_securities TO anon, authenticated;
+GRANT SELECT ON api.cash_securities TO api_gateway;
 
 
 -- ---------------------------------------------------------------------------
@@ -1691,6 +1702,7 @@ COMMENT ON FUNCTION api.quote_history(TEXT, DATE, DATE, TEXT, TEXT, TEXT[]) IS
 
 REVOKE ALL ON FUNCTION api.quote_history(TEXT, DATE, DATE, TEXT, TEXT, TEXT[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.quote_history(TEXT, DATE, DATE, TEXT, TEXT, TEXT[]) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.quote_history(TEXT, DATE, DATE, TEXT, TEXT, TEXT[]) TO api_gateway;
 
 DROP FUNCTION IF EXISTS api.quote_latest(TEXT, TEXT);
 CREATE OR REPLACE FUNCTION api.quote_latest(
@@ -1774,6 +1786,7 @@ $$;
 
 REVOKE ALL ON FUNCTION api.quote_latest(TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.quote_latest(TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.quote_latest(TEXT, TEXT) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
 -- Options & termo (B3 COTAHIST derivative segments; INSTRUMENTS.md Phase A)
@@ -2234,6 +2247,7 @@ COMMENT ON FUNCTION api.option_exercises(TEXT, DATE, DATE, INT) IS
 
 REVOKE ALL ON FUNCTION api.option_exercises(TEXT, DATE, DATE, INT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.option_exercises(TEXT, DATE, DATE, INT) TO anon, authenticated, silo_api;
+GRANT EXECUTE ON FUNCTION api.option_exercises(TEXT, DATE, DATE, INT) TO api_gateway;
 
 -- Auction prints: tpmerc 017 (leilão). 210 rows over the whole 2019-2026 tape,
 -- so a plain filterable view is proportionate; no cap needed at this size.
@@ -2275,6 +2289,7 @@ COMMENT ON VIEW api.auctions IS
 
 ALTER VIEW api.auctions SET (security_invoker = false);
 GRANT SELECT ON api.auctions TO anon, authenticated;
+GRANT SELECT ON api.auctions TO api_gateway;
 
 DROP FUNCTION IF EXISTS api.termo_history(TEXT, DATE, DATE);
 CREATE OR REPLACE FUNCTION api.termo_history(
@@ -2379,8 +2394,11 @@ REVOKE ALL ON FUNCTION api.option_chain(TEXT, DATE, DATE, INT) FROM PUBLIC;
 REVOKE ALL ON FUNCTION api.option_history(TEXT, DATE, DATE) FROM PUBLIC;
 REVOKE ALL ON FUNCTION api.termo_history(TEXT, DATE, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.option_chain(TEXT, DATE, DATE, INT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.option_chain(TEXT, DATE, DATE, INT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.option_history(TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.option_history(TEXT, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.termo_history(TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.termo_history(TEXT, DATE, DATE) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
 -- Funds (dim_fund + existing RPCs)
@@ -2406,6 +2424,7 @@ COMMENT ON VIEW api.funds IS
 ALTER VIEW api.funds SET (security_invoker = false);
 
 GRANT SELECT ON api.funds TO anon, authenticated;
+GRANT SELECT ON api.funds TO api_gateway;
 
 CREATE OR REPLACE FUNCTION api.fund_profile(p_cnpj TEXT)
 RETURNS TABLE (
@@ -2535,6 +2554,7 @@ COMMENT ON FUNCTION api.fund_nav(TEXT, DATE, DATE, TEXT, TEXT) IS
 
 REVOKE ALL ON FUNCTION api.fund_nav(TEXT, DATE, DATE, TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fund_nav(TEXT, DATE, DATE, TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.fund_nav(TEXT, DATE, DATE, TEXT, TEXT) TO api_gateway;
 
 -- Internal: the tier row ceiling REFUSES instead of trimming (v81, owner
 -- decision 2026-10-30: one row-limit rule, the 22023 refusal, everywhere it
@@ -2628,7 +2648,9 @@ COMMENT ON FUNCTION api.search_funds(TEXT, TEXT, INT) IS
 REVOKE ALL ON FUNCTION api.fund_profile(TEXT) FROM PUBLIC;
 REVOKE ALL ON FUNCTION api.search_funds(TEXT, TEXT, INT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fund_profile(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.fund_profile(TEXT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.search_funds(TEXT, TEXT, INT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.search_funds(TEXT, TEXT, INT) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
 -- Fund holdings — the fund → ticker edge, made queryable
@@ -2820,6 +2842,7 @@ $fn$;
 REVOKE ALL ON FUNCTION api.fund_holdings(TEXT, TEXT, DATE, DATE, TEXT, INT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fund_holdings(TEXT, TEXT, DATE, DATE, TEXT, INT)
     TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.fund_holdings(TEXT, TEXT, DATE, DATE, TEXT, INT) TO api_gateway;
 
 COMMENT ON FUNCTION api.fund_holdings(TEXT, TEXT, DATE, DATE, TEXT, INT) IS
     'Fund holdings from CDA blocks 4 (equities, by B3 ticker) and 2 (held funds, by CNPJ). Give exactly one of p_cnpj (what this fund holds) or p_ticker (which funds hold this ticker). Rows are as filed; nothing is summed across application types. fund_name is the holding fund''s name. position_kind reads tp_aplic: owned, lent (cedidos em empréstimo), borrowed (the obligation for shares received on loan, usually sold short), derivative (options, futures, forwards), or NULL for a label outside the known list. Do not sum borrowed or derivative rows with owned rows.';
@@ -2991,6 +3014,7 @@ $fn$;
 REVOKE ALL ON FUNCTION api.fund_debentures(TEXT, TEXT, DATE, DATE, INT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fund_debentures(TEXT, TEXT, DATE, DATE, INT)
     TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.fund_debentures(TEXT, TEXT, DATE, DATE, INT) TO api_gateway;
 
 COMMENT ON FUNCTION api.fund_debentures(TEXT, TEXT, DATE, DATE, INT) IS
     'Fund debenture holdings from CDA block 6. Give exactly one of p_cnpj (what this fund holds) or p_issuer (which funds hold this issuer''s paper; a listed ticker/CVM code via the published FCA map, or any CPF/CNPJ). One row per (fund, month, issuer, maturity, rate structure, application type), as filed — never summed. issuer_tickers = the issuer''s active listed codes, NULL when not listed.';
@@ -3129,6 +3153,7 @@ $fn$;
 REVOKE ALL ON FUNCTION api.fidc_cedentes(TEXT, TEXT, DATE, DATE, INT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fidc_cedentes(TEXT, TEXT, DATE, DATE, INT)
     TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.fidc_cedentes(TEXT, TEXT, DATE, DATE, INT) TO api_gateway;
 
 COMMENT ON FUNCTION api.fidc_cedentes(TEXT, TEXT, DATE, DATE, INT) IS
     'FIDC named-originator concentration from informe tab I. Give exactly one of p_cnpj (which originators this fund buys from) or p_cedente (which funds buy from this originator: any CPF/CNPJ, or a listed ticker/CVM code via the published FCA map). One row per (fund, month, block, slot) as filed; share_pct is a percent of the BLOCK (A = risks retained by the cedente, B = not), never of the fund. cedente_id was checksum-verified at ingest; cedente_tickers = its active listed codes, NULL when not listed. share_pct is as filed and carries CVM''s percentage-field outliers (9% of slots above 100 in 2026-07) — range-check it, never read it as a fraction. Slots exist from 2019-11. More than 1000 rows RAISES 22023, never trimmed: narrow p_from/p_to (a p_cedente lookup spans many funds, so it needs fewer months than one fund) or ask for the newest N rows with p_limit (1..1000).';
@@ -3193,6 +3218,7 @@ $fn$;
 REVOKE ALL ON FUNCTION api.fidc_sacados(TEXT, DATE, DATE, INT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fidc_sacados(TEXT, DATE, DATE, INT)
     TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.fidc_sacados(TEXT, DATE, DATE, INT) TO api_gateway;
 
 COMMENT ON FUNCTION api.fidc_sacados(TEXT, DATE, DATE, INT) IS
     'The 25 largest debtors of one FIDC from informe tab VIII, as filed: (rank, value), no identity — CVM publishes the concentration anonymized and its dictionary describes neither column. seq is CVM''s rank and is never recomputed from valor; a fund that files fewer than 25 ranks has fewer rows. A concentration ratio is valor / receivables (panel metric) in the notebook. From 2013-01. More than 1000 rows RAISES 22023, never trimmed: narrow p_from/p_to or ask for the newest N rows with p_limit (1..1000).';
@@ -3333,6 +3359,7 @@ $fn$;
 REVOKE ALL ON FUNCTION api.fidc_portfolio(TEXT, TEXT, DATE, DATE, INT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fidc_portfolio(TEXT, TEXT, DATE, DATE, INT)
     TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.fidc_portfolio(TEXT, TEXT, DATE, DATE, INT) TO api_gateway;
 
 COMMENT ON FUNCTION api.fidc_portfolio(TEXT, TEXT, DATE, DATE, INT) IS
     'One FIDC''s receivables book, long: kind=sector is informe tab II (TOTAL, the lettered sectors A..K, and their numbered members — `parent` names the letter a numbered code belongs to; sum leaves or parents, never both); kind=scr_debtor / scr_operation are tab X''s BACEN SCR grade ladders AA..H for the same receivables graded two ways; kind=tax_debt is TAB_X_DEBITO_TRIBUT. Values as filed. tab II from 2013-01; tab X from 2023-10 (earlier months have no scr rows, not zero-graded ones). An unknown p_kind raises 22023. More than 1000 rows RAISES 22023, never trimmed: narrow p_from/p_to, pin one p_kind, or ask for the newest N rows with p_limit (1..1000).';
@@ -3477,6 +3504,7 @@ $fn$;
 REVOKE ALL ON FUNCTION api.fidc_tranches(TEXT, DATE, DATE, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fidc_tranches(TEXT, DATE, DATE, TEXT)
     TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.fidc_tranches(TEXT, DATE, DATE, TEXT) TO api_gateway;
 
 COMMENT ON FUNCTION api.fidc_tranches(TEXT, DATE, DATE, TEXT) IS
     'One FIDC''s tranches, month by month, oldest first: one row per (fund, month, classe_serie) from informe tabs X_2 / X_3 / X_6 — quotas, quota_value, return_month, and performance_expected vs performance_realised (what the series promised vs delivered, percent) — all AS FILED, with the dirty outliers CVM''s percentage fields carry (never clipped; range-check in the notebook). flows is the tranche''s tab X_4 operations as a JSON array [{tp_oper, value, quotas}], labels verbatim (e.g. Captações no Mês, Resgates no Mês, Amortizações) and never bucketed; NULL when none were filed. tranche_filed = FALSE marks a series with flows but no X_2 row. Nothing is derived: no performance gap, no subordination ratio. HISTORY BEGINS IN 2013-01: CVM''s yearly HIST archive through 2024-12, the monthly informe from 2025-01. p_series pins one tranche label exactly. More than 1000 rows RAISES 22023 (never trimmed): narrow the window.';
@@ -3557,6 +3585,7 @@ $fn$;
 REVOKE ALL ON FUNCTION api.fidc_aging(TEXT, DATE, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fidc_aging(TEXT, DATE, DATE)
     TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.fidc_aging(TEXT, DATE, DATE) TO api_gateway;
 
 COMMENT ON FUNCTION api.fidc_aging(TEXT, DATE, DATE) IS
     'One FIDC''s receivables aging ladder from informe tab VI, long, oldest first: 21 rows per month — kind=to_maturity (credits not yet due, by days to maturity, ten bands 1-30 .. >1080), kind=overdue (by days past due, the same ten bands), and kind=overdue_total, CVM''s FILED total of overdue credits, which is not a sum of the buckets and can disagree with one. Values in BRL as filed; a blank in the filing is NULL, never 0. item names the source column. Tab VI covers the credits acquired WITHOUT substantial retention of risk by the originator (tab V, the with-risk twin, is not ingested). HISTORY BEGINS IN 2013-01: CVM''s yearly HIST archive through 2024-12, the monthly informe from 2025-01. The panel''s delinquency metric is the fund-level total; this is the ladder under it. More than 1000 rows RAISES 22023 (never trimmed): narrow the window.';
@@ -3685,6 +3714,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.anbima_classes(TEXT, TEXT, TEXT, DATE, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.anbima_classes(TEXT, TEXT, TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.anbima_classes(TEXT, TEXT, TEXT, DATE, DATE) TO api_gateway;
 
 COMMENT ON FUNCTION api.anbima_classes(TEXT, TEXT, TEXT, DATE, DATE) IS
     'ANBIMA Boletim de Fundos class series as published: AUM, net flows (month / YTD / 12m), returns (month / YTD / 12m) and fund counts per class, ANBIMA type or industry total (p_level). Industry aggregates — no fund is mapped to a class here, and there is no panel arm. Unknown category/metric/level raises 22023 listing what exists. Row cap: more than 1000 rows RAISES 22023 (never trimmed); narrow p_from/p_to or p_category.';
@@ -3809,6 +3839,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.inflation(TEXT, TEXT, DATE, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.inflation(TEXT, TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.inflation(TEXT, TEXT, DATE, DATE) TO api_gateway;
 
 COMMENT ON FUNCTION api.inflation(TEXT, TEXT, DATE, DATE) IS
     'IPCA as BACEN publishes it, long, one row per (month, series): headline (IPCA, IPCA_12M = BACEN''s own 12-month accumulation, IPCA15), the BCB cores (MS, MA, EX0, EX2, DP), BCB''s classifications (monitorados / livres, comercializáveis / não, duráveis / semi / não / serviços), the diffusion index and IBGE''s nine expenditure groups. value is the change in the month in percent (unit pct_month) except IPCA_12M (pct_12m) and IPCA_DIFUSAO (pct_items). acc_12m is DERIVED — the trailing twelve monthly changes chained, NULL unless all twelve are present and consecutive; it reproduces 13522 exactly for the headline. Group rows are variations, not contributions — weights are api.inflation_items. Unknown series/family raises 22023 listing what exists. Default window 36 months; more than 1000 rows RAISES 22023 (never trimmed): narrow the window or pin p_series / p_family.';
@@ -3971,6 +4002,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.inflation_items(INT, TEXT, DATE, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.inflation_items(INT, TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.inflation_items(INT, TEXT, DATE, DATE) TO api_gateway;
 
 COMMENT ON FUNCTION api.inflation_items(INT, TEXT, DATE, DATE) IS
     'The IPCA item tree from IBGE SIDRA (tables 1419 from 2012-01, 7060 from 2020-01), one row per (month, node): weight in the basket, change in the month, year-to-date and 12-month change AS PUBLISHED (percent), plus contribution = weight × change_month / 100 in percentage points of the headline (the one derived column; NULL when either input is NULL). Levels: 0 general index, 1 the nine groups (default), 2 subgroups, 3 items, 4 subitems. Sum contributions within ONE level only — a group and its subgroups are the same money twice. parent_number is read off IBGE''s structure number. item_code changed with the 2020-01 structure (sidra_table says which); item_number is the continuity. Unknown level/item raises 22023. Default window 36 months; more than 1000 rows RAISES 22023 (never trimmed): narrow the window or pin p_item.';
@@ -4023,6 +4055,7 @@ END;
 $fn$;
 REVOKE ALL ON FUNCTION api.fii_property_history(TEXT, DATE, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fii_property_history(TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.fii_property_history(TEXT, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.fii_property_history(TEXT, DATE, DATE) TO silo_api;
 COMMENT ON FUNCTION api.fii_property_history(TEXT, DATE, DATE) IS
     'CVM FII property-register snapshots, one row per stored source row and reference date. p_cnpj is the exact fund CNPJ. CVM publishes no stable property identifier; row_hash identifies the exact source row only. area and financial/progress fields preserve CVM nulls, not zero. Vacancy, delinquency and other pr_* fields are published percentages; source is cvm. Default date window is five years; more than 1,000 rows raises SQLSTATE 22023 rather than truncating.';
@@ -4084,6 +4117,7 @@ END;
 $fn$;
 REVOKE ALL ON FUNCTION api.focus_expectations(TEXT, TEXT, TEXT, DATE, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.focus_expectations(TEXT, TEXT, TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.focus_expectations(TEXT, TEXT, TEXT, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.focus_expectations(TEXT, TEXT, TEXT, DATE, DATE) TO silo_api;
 COMMENT ON FUNCTION api.focus_expectations(TEXT, TEXT, TEXT, DATE, DATE) IS
     'BCB Focus expectations across survey dates for one required endpoint and horizon, optionally filtered by indicator. Each survey_date is one published survey observation; successive dates form the weekly revision path. Returns median, mean and standard deviation for baseCalculo=0 (trailing 30-day respondent sample); the 12-month inflation endpoint is unsmoothed (Suavizada=N). Horizon preserves DataReferencia exactly (annual year or monthly month/year). source identifies bacen_expectativas. Default date window is five years; more than 1,000 rows raises SQLSTATE 22023. This is not a vintage archive of later corrections to an old survey date. Migration 16 repaired the key but earlier collapsed horizons are not recovered until re-fetched.';
@@ -4650,6 +4684,7 @@ COMMENT ON FUNCTION api.coverage() IS
 
 REVOKE ALL ON FUNCTION api.coverage() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.coverage() TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.coverage() TO api_gateway;
 
 -- ---------------------------------------------------------------------------
 -- metric_coverage — the filed span of every (family, metric) pair
@@ -4685,6 +4720,7 @@ COMMENT ON FUNCTION api.metric_coverage() IS
 
 REVOKE ALL ON FUNCTION api.metric_coverage() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.metric_coverage() TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.metric_coverage() TO api_gateway;
 
 -- ---------------------------------------------------------------------------
 -- Research panel — long observations a researcher can correlate / factor
@@ -5326,6 +5362,7 @@ COMMENT ON FUNCTION api.panel(TEXT[], TEXT[], DATE, DATE, TEXT, TEXT, NUMERIC, I
 
 REVOKE ALL ON FUNCTION api.panel(TEXT[], TEXT[], DATE, DATE, TEXT, TEXT, NUMERIC, INT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.panel(TEXT[], TEXT[], DATE, DATE, TEXT, TEXT, NUMERIC, INT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.panel(TEXT[], TEXT[], DATE, DATE, TEXT, TEXT, NUMERIC, INT, TEXT) TO api_gateway;
 
 
 -- Signature change (trailing truncated column, v80): drop the old shape first.
@@ -5476,6 +5513,7 @@ COMMENT ON FUNCTION api.lookup(TEXT) IS
 
 REVOKE ALL ON FUNCTION api.lookup(TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.lookup(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.lookup(TEXT) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
 -- Listed companies (CIA Aberta) — financial statements
@@ -5725,6 +5763,7 @@ $$;
 
 REVOKE ALL ON FUNCTION api.financials(TEXT, TEXT, DATE, DATE, TEXT, TEXT, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.financials(TEXT, TEXT, DATE, DATE, TEXT, TEXT, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.financials(TEXT, TEXT, DATE, DATE, TEXT, TEXT, DATE) TO api_gateway;
 
 COMMENT ON FUNCTION api.financials(TEXT, TEXT, DATE, DATE, TEXT, TEXT, DATE) IS
     'Filed statement lines for one company, one row per account, latest stored version of each document. p_as_of (a date, default NULL) makes the read point-in-time: only documents CVM had received (cia_filing.dt_receb) BEFORE that date are read, the highest remaining version of each is kept, and a document with no filing header is dropped. NULL reads the latest stored version of every document and is NOT point-in-time: a later filing or a restatement appears as if it had been known. Versions superseded before 2026 are not held, so an as-of read is stale for a restating company, never early. version is on every row. Refuses above 1,000 rows with SQLSTATE 22023; narrow the window.';
@@ -5851,6 +5890,7 @@ COMMENT ON FUNCTION api.financial_statement_history(TEXT, TEXT, DATE, DATE, TEXT
 
 REVOKE ALL ON FUNCTION api.financial_statement_history(TEXT, TEXT, DATE, DATE, TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.financial_statement_history(TEXT, TEXT, DATE, DATE, TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.financial_statement_history(TEXT, TEXT, DATE, DATE, TEXT, TEXT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.financial_statement_history(TEXT, TEXT, DATE, DATE, TEXT, TEXT) TO silo_api;
 
 -- Internal: refuse a p_period_kind company_financials does not serve (v80).
@@ -6030,6 +6070,7 @@ $$;
 
 REVOKE ALL ON FUNCTION api.company_financials(TEXT, DATE, DATE, TEXT, DATE, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.company_financials(TEXT, DATE, DATE, TEXT, DATE, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.company_financials(TEXT, DATE, DATE, TEXT, DATE, TEXT) TO api_gateway;
 
 COMMENT ON FUNCTION api.company_financials(TEXT, DATE, DATE, TEXT, DATE, TEXT) IS
     'Headline financials for one company, one row per filed period, latest stored version of each document. An ITR files a 3-month span and a year-to-date span for the same date: period_kind says which (quarter, ytd, annual; NULL for another span), and p_period_kind serves one of them (NULL = every span). roe_pct and net_margin_pct are for the row''s own span and are not annualised, so never compare a quarter row with a ytd row. p_as_of (a date, default NULL) makes the read point-in-time: only documents CVM had received (cia_filing.dt_receb) BEFORE that date are read, the highest remaining version of each is kept, and a document with no filing header is dropped. NULL reads the latest stored version of every document and is NOT point-in-time: a later filing or a restatement appears as if it had been known. Versions superseded before 2026 are not held, so an as-of read is stale for a restating company, never early.';
@@ -6209,6 +6250,7 @@ COMMENT ON FUNCTION api.income_statements(TEXT, DATE, DATE, TEXT, TEXT, DATE) IS
 
 REVOKE ALL ON FUNCTION api.income_statements(TEXT, DATE, DATE, TEXT, TEXT, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.income_statements(TEXT, DATE, DATE, TEXT, TEXT, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.income_statements(TEXT, DATE, DATE, TEXT, TEXT, DATE) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
 -- Listed companies — the balance sheet, one row per filed period
@@ -6360,6 +6402,7 @@ COMMENT ON FUNCTION api.balance_sheets(TEXT, DATE, DATE, TEXT, TEXT, DATE) IS
 
 REVOKE ALL ON FUNCTION api.balance_sheets(TEXT, DATE, DATE, TEXT, TEXT, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.balance_sheets(TEXT, DATE, DATE, TEXT, TEXT, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.balance_sheets(TEXT, DATE, DATE, TEXT, TEXT, DATE) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
 -- Listed companies — the cash flow statement, one row per filed period
@@ -6494,6 +6537,7 @@ COMMENT ON FUNCTION api.cash_flow_statements(TEXT, DATE, DATE, TEXT, TEXT, DATE)
 
 REVOKE ALL ON FUNCTION api.cash_flow_statements(TEXT, DATE, DATE, TEXT, TEXT, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.cash_flow_statements(TEXT, DATE, DATE, TEXT, TEXT, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.cash_flow_statements(TEXT, DATE, DATE, TEXT, TEXT, DATE) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
 -- Catalog — the metric map, public (INSTRUMENTS.md: discovery is contract)
@@ -8276,6 +8320,7 @@ COMMENT ON FUNCTION api.catalog() IS
 
 REVOKE ALL ON FUNCTION api.catalog() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.catalog() TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.catalog() TO api_gateway;
 
 
 -- ---------------------------------------------------------------------------

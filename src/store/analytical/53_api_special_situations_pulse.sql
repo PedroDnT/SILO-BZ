@@ -57,6 +57,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.signal_legal_fiscal_pulse(TEXT, INTEGER, INTEGER) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.signal_legal_fiscal_pulse(TEXT, INTEGER, INTEGER) TO anon, authenticated, silo_api;
+GRANT EXECUTE ON FUNCTION api.signal_legal_fiscal_pulse(TEXT, INTEGER, INTEGER) TO api_gateway;
 COMMENT ON FUNCTION api.signal_legal_fiscal_pulse(TEXT, INTEGER, INTEGER) IS
     'Official notice observations by exact CNJ or corporate identifier and scoped fiscal velocity by CNPJ root. A corporate mention establishes no party role or solvency. Fiscal data is unavailable for a case number without verified defendant identity. The limit applies to each evidence list.';
 

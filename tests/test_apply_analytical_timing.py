@@ -66,11 +66,21 @@ def test_summary_lists_every_file_slowest_first_then_total(tmp_path):
 
 
 def test_a_failure_still_exits_nonzero_and_is_timed(tmp_path):
-    bad = next(n for n in FILES if n != "08_cron_schedules.sql")
+    bad = "01_dim_fund.sql"
     p = _run(tmp_path, fail_file=bad)
     assert p.returncode == 1
     assert re.search(rf"^  FAIL {re.escape(bad)}  \(\d+\.\ds\)$", p.stdout, re.M)
     assert f"Analytical layer apply FAILED for: {bad}" in p.stderr
+    assert "  ok   19_api_contract.sql" in p.stdout
+
+
+def test_gateway_bootstrap_failure_stops_before_api_grants(tmp_path):
+    p = _run(tmp_path, fail_file="00_api_gateway_role.sql")
+    assert p.returncode == 1
+    assert "  FAIL 00_api_gateway_role.sql" in p.stdout
+    assert "  ok   19_api_contract.sql" not in p.stdout
+    assert "Applied: 0   Warnings: 0   Failures: 1" in p.stdout
+    assert not (tmp_path / "sgs_activated").exists()
 
 
 @pytest.mark.parametrize("reader", ["18_savings_flow.sql", "19_api_contract.sql", "26_api_events_macro.sql"])

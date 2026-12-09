@@ -118,6 +118,7 @@ COMMENT ON FUNCTION api.credit_market_history(TEXT, DATE, DATE, TIMESTAMPTZ) IS
 
 REVOKE ALL ON FUNCTION api.credit_market_history(TEXT, DATE, DATE, TIMESTAMPTZ) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.credit_market_history(TEXT, DATE, DATE, TIMESTAMPTZ) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.credit_market_history(TEXT, DATE, DATE, TIMESTAMPTZ) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.credit_market_history(TEXT, DATE, DATE, TIMESTAMPTZ) TO silo_api;
 
 COMMIT;

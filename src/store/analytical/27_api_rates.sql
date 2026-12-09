@@ -189,6 +189,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.future_curve(TEXT, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.future_curve(TEXT, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.future_curve(TEXT, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.future_curve(TEXT, DATE) TO silo_api;
 
 COMMENT ON FUNCTION api.future_curve(TEXT, DATE) IS
@@ -274,6 +275,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.future_series(TEXT, DATE, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.future_series(TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.future_series(TEXT, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.future_series(TEXT, DATE, DATE) TO silo_api;
 
 COMMENT ON FUNCTION api.future_series(TEXT, DATE, DATE) IS
@@ -382,6 +384,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.future_nth_series(TEXT, INTEGER, DATE, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.future_nth_series(TEXT, INTEGER, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.future_nth_series(TEXT, INTEGER, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.future_nth_series(TEXT, INTEGER, DATE, DATE) TO silo_api;
 
 COMMENT ON FUNCTION api.future_nth_series(TEXT, INTEGER, DATE, DATE) IS
@@ -454,6 +457,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.curve(TEXT, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.curve(TEXT, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.curve(TEXT, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.curve(TEXT, DATE) TO silo_api;
 
 COMMENT ON FUNCTION api.curve(TEXT, DATE) IS
@@ -556,6 +560,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.curve_history(TEXT, INT, DATE, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.curve_history(TEXT, INT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.curve_history(TEXT, INT, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.curve_history(TEXT, INT, DATE, DATE) TO silo_api;
 
 COMMENT ON FUNCTION api.curve_history(TEXT, INT, DATE, DATE) IS
@@ -584,6 +589,7 @@ COMMENT ON VIEW api.di_settlement IS
 
 ALTER VIEW api.di_settlement SET (security_invoker = false);
 GRANT SELECT ON api.di_settlement TO anon, authenticated;
+GRANT SELECT ON api.di_settlement TO api_gateway;
 
 CREATE OR REPLACE VIEW api.reference_rate AS
 SELECT
@@ -600,5 +606,6 @@ COMMENT ON VIEW api.reference_rate IS
 
 ALTER VIEW api.reference_rate SET (security_invoker = false);
 GRANT SELECT ON api.reference_rate TO anon, authenticated;
+GRANT SELECT ON api.reference_rate TO api_gateway;
 
 COMMIT;

@@ -191,6 +191,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.company_events(TEXT, DATE, DATE, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.company_events(TEXT, DATE, DATE, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.company_events(TEXT, DATE, DATE, TEXT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.company_events(TEXT, DATE, DATE, TEXT) TO silo_api;
 
 COMMENT ON FUNCTION api.company_events(TEXT, DATE, DATE, TEXT) IS
@@ -315,6 +316,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.macro_series(TEXT, DATE, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.macro_series(TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.macro_series(TEXT, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.macro_series(TEXT, DATE, DATE) TO silo_api;
 
 COMMENT ON FUNCTION api.macro_series(TEXT, DATE, DATE) IS
@@ -383,6 +385,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.ptax(TEXT, DATE, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.ptax(TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.ptax(TEXT, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.ptax(TEXT, DATE, DATE) TO silo_api;
 
 COMMENT ON FUNCTION api.ptax(TEXT, DATE, DATE) IS
@@ -407,5 +410,6 @@ COMMENT ON VIEW api.ptax_daily IS
 
 ALTER VIEW api.ptax_daily SET (security_invoker = false);
 GRANT SELECT ON api.ptax_daily TO anon, authenticated;
+GRANT SELECT ON api.ptax_daily TO api_gateway;
 
 COMMIT;

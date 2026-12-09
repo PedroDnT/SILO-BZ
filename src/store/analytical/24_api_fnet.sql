@@ -179,6 +179,7 @@ $fn$;
 REVOKE ALL ON FUNCTION api.fund_documents(TEXT, DATE, DATE, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fund_documents(TEXT, DATE, DATE, TEXT)
     TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.fund_documents(TEXT, DATE, DATE, TEXT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.fund_documents(TEXT, DATE, DATE, TEXT) TO silo_api;
 
 COMMENT ON FUNCTION api.fund_documents(TEXT, DATE, DATE, TEXT) IS
@@ -354,6 +355,7 @@ $fn$;
 REVOKE ALL ON FUNCTION api.fund_restatements(TEXT, DATE, DATE, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fund_restatements(TEXT, DATE, DATE, TEXT)
     TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.fund_restatements(TEXT, DATE, DATE, TEXT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.fund_restatements(TEXT, DATE, DATE, TEXT) TO silo_api;
 
 COMMENT ON FUNCTION api.fund_restatements(TEXT, DATE, DATE, TEXT) IS
@@ -498,6 +500,7 @@ $fn$;
 REVOKE ALL ON FUNCTION api.fund_restatement_diff(TEXT, DATE, DATE, TEXT, BIGINT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fund_restatement_diff(TEXT, DATE, DATE, TEXT, BIGINT)
     TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.fund_restatement_diff(TEXT, DATE, DATE, TEXT, BIGINT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.fund_restatement_diff(TEXT, DATE, DATE, TEXT, BIGINT) TO silo_api;
 
 COMMENT ON FUNCTION api.fund_restatement_diff(TEXT, DATE, DATE, TEXT, BIGINT) IS
