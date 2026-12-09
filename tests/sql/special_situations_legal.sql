@@ -11,6 +11,36 @@ VALUES ('10000010120268260001', 'djen', 'https://example.invalid/act', 'outros',
         (CURRENT_TIMESTAMP AT TIME ZONE 'America/Sao_Paulo')::date)
 ON CONFLICT (numero_processo, url) DO UPDATE SET data_publicacao = EXCLUDED.data_publicacao;
 
+-- The web case lookup projects public links without granting access to landing rows.
+INSERT INTO public.rj_document (numero_processo, source, url, tipo, found_on)
+VALUES ('10000010120268260001', 'aj_site:example.invalid', 'https://example.invalid/plan.pdf',
+        'plano', 'https://example.invalid/case'),
+       ('10000020120268260001', 'aj_site:example.invalid', 'https://example.invalid/another.pdf',
+        'plano', 'https://example.invalid/another-case')
+ON CONFLICT (numero_processo, url) DO UPDATE SET tipo = EXCLUDED.tipo;
+
+DO $web_documents$
+DECLARE plan_cursor bigint;
+BEGIN
+    SELECT cursor_id::bigint INTO STRICT plan_cursor
+    FROM silo_web.rj_case_documents('10000010120268260001', 'plano')
+    WHERE document_url = 'https://example.invalid/plan.pdf'
+      AND source_url = 'https://example.invalid/case';
+
+    IF (SELECT count(*) FROM silo_web.rj_case_documents('10000010120268260001', 'plano')) <> 1
+       OR EXISTS (SELECT 1 FROM silo_web.rj_case_documents('10000010120268260001', 'plano', plan_cursor))
+       OR EXISTS (SELECT 1 FROM silo_web.rj_case_documents('1000001')) THEN
+        RAISE EXCEPTION 'The web case document lookup must respect the exact case, type and cursor';
+    END IF;
+    IF has_function_privilege('anon', 'silo_web.rj_case_documents(text,text,bigint)', 'EXECUTE')
+       OR has_function_privilege('authenticated', 'silo_web.rj_case_documents(text,text,bigint)', 'EXECUTE')
+       OR NOT has_function_privilege('silo_api', 'silo_web.rj_case_documents(text,text,bigint)', 'EXECUTE')
+       OR has_table_privilege('silo_api', 'public.rj_document', 'SELECT') THEN
+        RAISE EXCEPTION 'The web case lookup must preserve landing-table and client-role restrictions';
+    END IF;
+END;
+$web_documents$;
+
 INSERT INTO public.legal_djen_notice
     (communication_hash, numero_processo, tribunal, data_disponibilizacao,
      class_code, class_name, matched_cnpj, source_url, raw)
