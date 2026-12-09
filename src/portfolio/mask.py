@@ -16,12 +16,14 @@ import hashlib
 import re
 import secrets
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 TOKEN_TITULAR = "[TITULAR]"
 TOKEN_CPF = "[CPF]"
 TOKEN_CNPJ_TITULAR = "[CNPJ_TITULAR]"
 TOKEN_CONTA = "[CONTA]"
+TOKEN_ENDERECO = "[ENDERECO]"
 
 # Any formatted CPF anywhere in a string cell is masked even when it is not
 # the holder's: a statement has no reason to print a person's CPF in a line.
@@ -70,24 +72,43 @@ def _digit_pattern(digits: str) -> re.Pattern[str]:
     return re.compile(rf"(?<!\d){body}(?!\d)")
 
 
-def _name_patterns(name: str) -> list[re.Pattern[str]]:
-    words = [w for w in re.split(r"\s+", name.strip()) if w]
-    if not words:
-        return []
+def _phrase_patterns(phrase: str) -> list[re.Pattern[str]]:
     out = []
-    for variant in {name.strip(), _strip_accents(name.strip())}:
-        vwords = [w for w in re.split(r"\s+", variant) if w]
-        out.append(re.compile(r"\s+".join(re.escape(w) for w in vwords), re.IGNORECASE))
+    for variant in {phrase, _strip_accents(phrase)}:
+        words = variant.split()
+        if words:
+            out.append(re.compile(r"\s+".join(re.escape(word) for word in words), re.IGNORECASE))
     return out
+
+
+def edit_distance(a: str, b: str) -> int:
+    """Edit distance (insert, delete, substitute)."""
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
 
 
 class Masker:
     """Scrubs the holder's originals from text. Transient: never store one."""
 
-    __slots__ = ("_patterns", "_holder")
+    __slots__ = ("_patterns", "_holder", "_ocr_name_words")
 
-    def __init__(self, titular: object = None, cpf: object = None, conta: object = None):
+    def __init__(
+        self,
+        titular: object = None,
+        cpf: object = None,
+        conta: object = None,
+        *,
+        address_parts: Iterable[str] = (),
+        fuzzy_name: bool = False,
+    ):
         patterns: list[tuple[re.Pattern[str], str]] = []
+        for part in sorted({part for part in address_parts if part}, key=len, reverse=True):
+            patterns.extend((pattern, TOKEN_ENDERECO) for pattern in _phrase_patterns(part))
         tit = _clean(titular)
         cpf_s = _clean(cpf)
         conta_s = _clean(conta)
@@ -105,9 +126,10 @@ class Masker:
                 patterns.append((_digit_pattern(d), TOKEN_CONTA))
             patterns.append((re.compile(re.escape(conta_s), re.IGNORECASE), TOKEN_CONTA))
         if tit:
-            patterns.extend((p, TOKEN_TITULAR) for p in _name_patterns(tit))
+            patterns.extend((p, TOKEN_TITULAR) for p in _phrase_patterns(tit))
         patterns.append((_FORMATTED_CPF, TOKEN_CPF))
         self._patterns = patterns
+        self._ocr_name_words = [_strip_accents(word).upper() for word in tit.split()] if tit and fuzzy_name else []
         self._holder = MaskedHolder(
             titular=TOKEN_TITULAR if tit else None,
             cpf=cpf_token,
@@ -132,7 +154,36 @@ class Masker:
         out = value
         for pattern, token in self._patterns:
             out = pattern.sub(token, out)
-        return out
+        return self._scrub_ocr_name(out) if self._ocr_name_words else out
+
+    def _scrub_ocr_name(self, s: str) -> str:
+        """Two or more consecutive words that read as consecutive holder-name words, each at most one
+        letter off (exactly, for words under four letters), with at least one long word: '[TITULAR]'."""
+        words = self._ocr_name_words
+        toks = list(re.finditer(r"\S+", s))
+        norm = [_strip_accents(m.group()).upper().strip(".,;:") for m in toks]
+
+        def close(a: str, b: str) -> bool:
+            return a == b or (len(b) >= 4 and abs(len(a) - len(b)) <= 1 and edit_distance(a, b) <= 1)
+
+        spans: list[tuple[int, int]] = []
+        i = 0
+        while i < len(toks):
+            best = 0
+            for j in range(len(words)):
+                k = 0
+                while i + k < len(toks) and j + k < len(words) and close(norm[i + k], words[j + k]):
+                    k += 1
+                if k >= 2 and any(len(words[j + q]) >= 4 for q in range(k)):
+                    best = max(best, k)
+            if best:
+                spans.append((toks[i].start(), toks[i + best - 1].end()))
+                i += best
+            else:
+                i += 1
+        for a, b in reversed(spans):
+            s = s[:a] + TOKEN_TITULAR + s[b:]
+        return s
 
 
 def _clean(value: object) -> str | None:

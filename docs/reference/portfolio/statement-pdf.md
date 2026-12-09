@@ -130,8 +130,9 @@ real PDF and both extractors). The runner says what it gets right on a real file
 python -m src.portfolio.statement_pdf_extrato FILE.pdf [FILE2.pdf ...] [--consolidate] [--mostrar-ativos]
 ```
 
-The format is picked by content, per file: a first page with "Extrato da Conta Investimento" goes
-to this reader, anything else to the performance reader (`read_any_pdf_bytes`). The server's
+The shared `src/portfolio/pdf_reader.py` extracts PDF text in memory and routes statements by
+content. `read_any_pdf_bytes` sends an "Extrato da Conta Investimento" to the extrato reader and
+other layouts to the performance reader. The server's
 `POST /diagnose` uses the same detection, and accepts several multipart `file` parts (one statement
 per account, 10 MB in all), consolidated before the engine runs. The runner prints, per file, the
 sections found (and, for an unknown heading, its first segment and whether the second is `posição`, `detalhamento` and the like, never the rest), positions by type, every sum
@@ -143,7 +144,7 @@ certificate or asset name.
 
 | Layout fact | How it is used |
 | --- | --- |
-| Cover: "Informações detalhadas sobre investimentos", then the holder name (no label), "Conta investimento N", "CPF ...", the address, "Período de DD/MM/YY a DD/MM/YY" | Read only to mask: name, account and CPF through `Masker`, the address line, its street part and CEP as `[ENDERECO]`. No name line: nothing is read. The period's second date is the position date. |
+| Cover: "Informações detalhadas sobre investimentos", then the holder name (no label), "Conta investimento N", "CPF ...", the address, "Período de DD/MM/YY a DD/MM/YY" | The cover supplies `Masker` with the name, account, CPF and address (line, street and CEP). OCR also masks near matches of the holder's name. The reader requires a holder name. The period's second date is the position date. |
 | Every page: "Extrato da Conta Investimento", "Período ...", the SAC footer, perhaps the holder | Furniture. A line with a mask token is dropped only among a page's first four and last three lines; elsewhere it stays (an exclusive fund may carry the holder's name). |
 | "Sumário - Distribuição em DD/MM/YY": `Mercados` and four Saldo columns | The third value (end-date Saldo Bruto) of each class row is that class's subtotal; `Total`'s is the statement's own total. A row without four values is a row not read. No `Total`: a format error. |
 | "Fundo de Investimento - Posição": a title line `<name> - Classe CNPJ: <cnpj> [- Cód. Subclasse: ...]` (may wrap), then a data line `<date> <8 values>`, then `Total em fundos` | `codigo` = the CNPJ, `quantidade`, the quota as `preco_unitario`, Saldo Bruto as `valor`; `FIDC` when the name has FIDC or ends in DC, `FII` when it has FII, else `fundo`. The position date stays the period's; a different quota date is counted and noted. The subclass code is not kept. |
