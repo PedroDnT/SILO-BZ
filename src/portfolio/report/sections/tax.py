@@ -60,6 +60,7 @@ def project(eng: dict) -> dict | None:
                         if ln.get("pension") else None),
             "optimization": _no_rule_source(ln.get("optimization") or []),
             "iof": _no_rule_source(ln.get("iof")) if ln.get("iof") else None,
+            "regime": _no_rule_source(ln.get("regime")) if ln.get("regime") else None,
             "a_conferir": [_pick(a, ("id", "text", "label", "decides_rate")) for a in ln.get("a_conferir") or []],
             "provenance": _prov(fee.get("sources"), est.get("sources")),
         })
@@ -182,6 +183,17 @@ def render(view: dict) -> str:
                 t += f" <span class=cit>{v(view, f'{q}.article')}</span>"
             items.append(f"<li>{t}</li>")
         out.append("<h3>IOF</h3><ul>" + "".join(items) + "</ul>")
+    reg = [(i, ln) for i, ln in enumerate(tx.get("lines") or []) if ln.get("regime")]
+    if reg:  # #1368: IR and IOF of the regime in force for CRI and CRA, each with its article
+        items = []
+        for i, ln in reg:
+            for j, r in enumerate(ln["regime"].get("results") or []):
+                q = f"{b}.lines[{i}].regime.results[{j}]"
+                t = f"{v(view, f'{b}.lines[{i}].line_id')} {e(r['tax'].upper())}: {v(view, f'{q}.reason')}"
+                if r.get("article"):
+                    t += f" <span class=cit>{v(view, f'{q}.article')}</span>"
+                items.append(f"<li>{t}</li>")
+        out.append("<h3>Regime em vigor por evento</h3><ul>" + "".join(items) + "</ul>")
     person = tx.get("person") or {}
     items = []
     for j, f in enumerate(person.get("flags") or []):

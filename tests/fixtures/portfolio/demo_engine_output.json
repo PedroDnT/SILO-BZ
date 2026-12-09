@@ -20507,11 +20507,11 @@
       {
         "file": "src/portfolio/rules/tax/cra.yaml",
         "instrument": "cra",
-        "version": 1,
+        "version": 2,
         "valid_from": "2006",
         "valid_to": null,
         "in_force": true,
-        "sha256": "501e90a6e835aeb12ae1de06caf907f7864f26e2cf15a0977f2e1851369b963b",
+        "sha256": "57f2e9f92684b829d4787e35b7483c30beb738ca0d2d17618be21061bbdca2cc",
         "not_verified": [
           "valid_from: a nota dá só o ano (2006, Lei 11.311)"
         ]
@@ -20519,11 +20519,11 @@
       {
         "file": "src/portfolio/rules/tax/cri.yaml",
         "instrument": "cri",
-        "version": 1,
+        "version": 2,
         "valid_from": "2005-01-01",
         "valid_to": null,
         "in_force": true,
-        "sha256": "06a06ddce90bd2b13599046f81e8195aa71fdd998712e94ff7129541ac51339a",
+        "sha256": "fc0307ca1679d573ce3325a3548a146ab4d6107b7b505424cd6e4f79fc4c7790",
         "not_verified": []
       },
       {
@@ -20618,11 +20618,11 @@
       {
         "file": "src/portfolio/rules/tax/iof.yaml",
         "instrument": "iof",
-        "version": 1,
+        "version": 2,
         "valid_from": "2026-01-01",
         "valid_to": null,
         "in_force": true,
-        "sha256": "a9c2e4548f0116f7ea9189f7859a3e8e8b5d008d9610446a97eebe4a9de11ea2",
+        "sha256": "a06844e164d3f1968358b092c004ee59076ab33dcca545f3498ce216bf8b0e4f",
         "not_verified": [
           "ADC 96: liminar do relator em vigor, aguardando o Plenário; uma votação posterior pode mudar o IOF sobre aportes do VGBL (nota #611, seção 6)"
         ]
@@ -20773,6 +20773,7 @@
         "pension": null,
         "optimization": [],
         "iof": null,
+        "regime": null,
         "a_conferir": [],
         "sources": [
           {
@@ -20895,6 +20896,7 @@
         "pension": null,
         "optimization": [],
         "iof": null,
+        "regime": null,
         "a_conferir": [
           {
             "id": "alienacoes_do_mes",
@@ -21067,6 +21069,7 @@
           }
         ],
         "iof": null,
+        "regime": null,
         "a_conferir": [
           {
             "id": "fia_67_pct",
@@ -21283,6 +21286,7 @@
           }
         ],
         "iof": null,
+        "regime": null,
         "a_conferir": [
           {
             "id": "data_aplicacao",
@@ -21513,6 +21517,7 @@
           }
         ],
         "iof": null,
+        "regime": null,
         "a_conferir": [
           {
             "id": "data_aplicacao",
@@ -21609,6 +21614,7 @@
         "pension": null,
         "optimization": [],
         "iof": null,
+        "regime": null,
         "a_conferir": [],
         "sources": [
           {
@@ -21817,6 +21823,7 @@
           }
         ],
         "iof": null,
+        "regime": null,
         "a_conferir": [
           {
             "id": "data_aplicacao",
@@ -22008,6 +22015,7 @@
           }
         ],
         "iof": null,
+        "regime": null,
         "a_conferir": [
           {
             "id": "fii_isencao_rendimentos",
@@ -22125,6 +22133,7 @@
         "pension": null,
         "optimization": [],
         "iof": null,
+        "regime": null,
         "a_conferir": [
           {
             "id": "data_aplicacao",
@@ -22274,10 +22283,14 @@
               "article": "art. 1º, I a IV",
               "url": "https://www.planalto.gov.br/ccivil_03/_ato2004-2006/2004/lei/l11033.htm",
               "quote": "I - 22,5% ... em aplicações com prazo de até 180 (cento e oitenta) dias; II - 20% ... de 181 (cento e oitenta e um) dias até 360 ... III - 17,5% ... de 361 ... até 720 ... IV - 15% (quinze por cento), em aplicações com prazo acima de 720 (setecentos e vinte) dias."
-            }
+            },
+            "method": "aproximacao",
+            "approximation": true,
+            "approximation_text": "aproximação X / (1 - alíquota): uma alíquota para o prazo inteiro, sem IOF, sem cupons, sem amortizações e sem a data de cada fluxo"
           }
         ],
         "iof": null,
+        "regime": null,
         "a_conferir": [],
         "sources": [
           {
@@ -22419,10 +22432,97 @@
               "article": "art. 1º, I a IV",
               "url": "https://www.planalto.gov.br/ccivil_03/_ato2004-2006/2004/lei/l11033.htm",
               "quote": "I - 22,5% ... em aplicações com prazo de até 180 (cento e oitenta) dias; II - 20% ... de 181 (cento e oitenta e um) dias até 360 ... III - 17,5% ... de 361 ... até 720 ... IV - 15% (quinze por cento), em aplicações com prazo acima de 720 (setecentos e vinte) dias."
-            }
+            },
+            "method": "aproximacao",
+            "approximation": true,
+            "approximation_text": "aproximação X / (1 - alíquota): uma alíquota para o prazo inteiro, sem IOF, sem cupons, sem amortizações e sem a data de cada fluxo"
           }
         ],
         "iof": null,
+        "regime": {
+          "mode": "vigente",
+          "instrument": "cra",
+          "event": "redemption",
+          "event_date": "2026-09-30",
+          "hypothesis": false,
+          "results": [
+            {
+              "tax": "ir",
+              "status": "resolvido",
+              "event": "redemption",
+              "event_date": "2026-09-30",
+              "regime": "cra_ir_isencao_pf",
+              "version": 1,
+              "valid_from": "2006",
+              "valid_to": null,
+              "rules_file": "src/portfolio/rules/tax/cra.yaml",
+              "rules_version": 2,
+              "base": "remuneracao",
+              "rate_pct": 0.0,
+              "exempt": true,
+              "cap": null,
+              "transition": null,
+              "transition_rule_source": null,
+              "article": "Lei 11.033/2004, art. 3º, IV (redação da Lei 11.311/2006)",
+              "rule_source": {
+                "rules_file": "src/portfolio/rules/tax/cra.yaml",
+                "source_id": "l11033_art3_iv",
+                "act": "Lei 11.033/2004",
+                "article": "art. 3º, IV (redação da Lei 11.311/2006)",
+                "url": "https://www.planalto.gov.br/ccivil_03/_ato2004-2006/2004/lei/l11033.htm",
+                "quote": "a remuneração produzida por Certificado de Depósito Agropecuário - CDA, Warrant Agropecuário - WA, Certificado de Direitos Creditórios do Agronegócio - CDCA, Letra de Crédito do Agronegócio - LCA e Certificado de Recebíveis do Agronegócio - CRA"
+              },
+              "checked": [
+                "perfil fiscal pf em pf"
+              ],
+              "missing": [],
+              "hypothesis": false,
+              "scenario": null,
+              "reason": "isento: regime cra_ir_isencao_pf v1 em vigor em 2026-09-30; perfil fiscal pf em pf"
+            },
+            {
+              "tax": "iof",
+              "status": "condicional",
+              "event": "redemption",
+              "event_date": "2026-09-30",
+              "regime": "cra_iof_aliquota_zero",
+              "version": 1,
+              "valid_from": "2011-05-25",
+              "valid_to": null,
+              "rules_file": "src/portfolio/rules/tax/cra.yaml",
+              "rules_version": 2,
+              "base": "valor_resgate_cessao_repactuacao",
+              "rate_pct": null,
+              "exempt": null,
+              "cap": null,
+              "transition": "efeitos para as aplicações contratadas a partir de 2011-05-25; aplicação anterior: sem regime registrado",
+              "transition_rule_source": {
+                "rules_file": "src/portfolio/rules/tax/cra.yaml",
+                "source_id": "d7487_art2",
+                "act": "Decreto 7.487/2011",
+                "article": "art. 2º",
+                "url": "https://www.planalto.gov.br/ccivil_03/_Ato2011-2014/2011/Decreto/D7487.htm",
+                "quote": "Este Decreto entra em vigor na data de sua publicação, produzindo efeitos em relação às alterações introduzidas no art. 32 do Decreto no 6.306, de 2007, para as aplicações contratadas a partir do primeiro dia útil subsequente à data da publicação deste ato. ... Este texto não substitui o publicado no DOU de 24.5.2011"
+              },
+              "article": "Decreto 6.306/2007 (texto compilado), art. 32, § 2º, V (redação do Decreto 7.487/2011)",
+              "rule_source": {
+                "rules_file": "src/portfolio/rules/tax/cra.yaml",
+                "source_id": "d6306c_art32_p2_v",
+                "act": "Decreto 6.306/2007 (texto compilado)",
+                "article": "art. 32, § 2º, V (redação do Decreto 7.487/2011)",
+                "url": "https://www.planalto.gov.br/ccivil_03/_ato2007-2010/2007/decreto/d6306compilado.htm",
+                "quote": "Ficam sujeitas à alíquota zero as operações, sem prejuízo do disposto no inciso III do § 1º: ... V - com Certificado de Direitos Creditórios do Agronegócio - CDCA, com Letra de Crédito do Agronegócio - LCA, e com Certificado de Recebíveis do Agronegócio - CRA, criados pelo art. 23 da Lei no 11.076, de 30 de dezembro de 2004"
+              },
+              "checked": [],
+              "missing": [
+                "acquisition_date"
+              ],
+              "hypothesis": false,
+              "scenario": null,
+              "reason": "falta data de aquisição para decidir o regime cra_iof_aliquota_zero v1"
+            }
+          ]
+        },
         "a_conferir": [],
         "sources": [
           {
@@ -22548,6 +22648,7 @@
         "pension": null,
         "optimization": [],
         "iof": null,
+        "regime": null,
         "a_conferir": [
           {
             "id": "data_aplicacao",
