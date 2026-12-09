@@ -157,7 +157,12 @@ class Masker:
                 patterns.append((_digit_pattern(d), TOKEN_CONTA))
             patterns.append((re.compile(re.escape(conta_s), re.IGNORECASE), TOKEN_CONTA))
         if tit:
+            # As for address parts: the literal patterns stay, and the accent-insensitive one
+            # masks the name whichever side, holder field or line, carries the accents (#1361).
             patterns.extend((p, TOKEN_TITULAR) for p in _phrase_patterns(tit))
+            name_pattern = _address_pattern(tit)
+            if name_pattern is not None:
+                patterns.append((name_pattern, TOKEN_TITULAR))
         patterns.append((_FORMATTED_CPF, TOKEN_CPF))
         self._patterns = patterns
         self._ocr_name_words = [_strip_accents(word).upper() for word in tit.split()] if tit and fuzzy_name else []

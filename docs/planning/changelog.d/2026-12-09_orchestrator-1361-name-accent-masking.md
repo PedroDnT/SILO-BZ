@@ -1,0 +1,1 @@
+| 2026-12-09 | orchestrator/1361-name-accent-masking | Statement holder-name masking ignores accents in both directions: an unaccented holder name now also masks its accented reading in later lines (#1361). |
