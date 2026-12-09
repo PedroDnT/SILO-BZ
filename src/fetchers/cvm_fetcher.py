@@ -9,7 +9,6 @@ Used by src/pipeline/cvm_pipeline.py.
 """
 
 import asyncio
-import csv
 import hashlib
 import io
 import itertools
@@ -18,11 +17,9 @@ import logging
 import os
 import re
 import socket
-import sys
 import time
 import zipfile
 
-from src.parsers.streaming import iter_csv_stream, iter_zip_csv_rows, strict_decode
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -30,6 +27,9 @@ import aiofiles
 import aiohttp
 import dns.resolver
 from aiohttp.abc import AbstractResolver
+
+from src.parsers.streaming import RAGGED_ROW as RAGGED_ROW
+from src.parsers.streaming import iter_csv_rows, iter_csv_stream, iter_zip_csv_rows, strict_decode
 
 from . import conditional
 from .cvm_config import config, dataset_config
@@ -133,10 +133,6 @@ def _cda_sibling_blocks(members: List[str], expected: str) -> List[str]:
         if key is not None and key[0] == fam and key[2] == per and key[1] != blk:
             out.append(m)
     return out
-
-
-# Key set on a parsed row whose field count differs from the header (quote_none only).
-RAGGED_ROW = "__ragged_row__"
 
 
 class CVMFetcher:
@@ -587,46 +583,9 @@ class CVMFetcher:
             return strict_decode(zf.read(csv_file), self.encoding)
 
     def _parse_csv(self, csv_content: str, *, quote_none: bool = False) -> List[Dict[str, Any]]:
-        # Some CVM CSVs have very long fields (e.g. FI perfil_mensal).
-        # Raise the Python csv module's default 128KB limit.
-        try:
-            csv.field_size_limit(sys.maxsize)
-        except OverflowError:
-            csv.field_size_limit(2 ** 31 - 1)
-        # quote_none: a dataset whose file never quotes a field but has literal
-        # '"' inside values (cad_fi_hist: fund names like 'CREDIT SUISSE "S" FIA').
-        # Default quoting reads such a '"' as an opening quote and folds the
-        # following lines into one field, so rows vanish without an error.
-        reader = csv.DictReader(
-            io.StringIO(csv_content), delimiter=self.separator,
-            quoting=csv.QUOTE_NONE if quote_none else csv.QUOTE_MINIMAL,
+        return list(
+            iter_csv_rows(io.StringIO(csv_content), separator=self.separator, quote_none=quote_none)
         )
-        if quote_none:
-            # DictReader keeps only the last of two equal headers (after the
-            # strip below, or in another case), so a blank second copy would
-            # silently replace a published value. Refuse the file instead.
-            seen = [(h or "").strip().upper() for h in (reader.fieldnames or [])]
-            twice = sorted({h for h in seen if h and seen.count(h) > 1})
-            if twice:
-                raise ValueError(f"CSV header repeats column(s) {twice}")
-        rows: List[Dict[str, Any]] = []
-        for row in reader:
-            cleaned = {
-                k.strip(): (v.strip() if v else None)
-                for k, v in row.items()
-                if k
-            }
-            # A row with fewer or more fields than the header. DictReader fills
-            # a missing field with None, which the cleaning above makes look
-            # like a blank cell. Marked (quote_none datasets only, whose readers
-            # check it) so a truncated line is rejected, not read as blanks.
-            # A column with an empty header counts too: a line short only by
-            # that field is still truncated.
-            if quote_none and (None in row or any(v is None for k, v in row.items() if k is not None)):
-                cleaned[RAGGED_ROW] = True
-            if cleaned:
-                rows.append(cleaned)
-        return rows
 
     # ---------------------------------------------------------------- public API
     async def fetch(

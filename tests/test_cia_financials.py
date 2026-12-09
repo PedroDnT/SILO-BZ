@@ -352,26 +352,28 @@ def _cia_zip(members: Dict[str, str]) -> bytes:
 
 
 @pytest.mark.asyncio
-async def test_fetch_zip_members_async_parses_one_member_at_a_time():
+async def test_fetch_zip_members_async_parses_one_member_at_a_time(monkeypatch):
     from src.fetchers.cia_fetcher import CIAFetcher
+    from src.parsers.streaming import iter_csv_stream
 
     parsed: List[str] = []
     inner = MagicMock()
     inner.base_url = "https://example.invalid"
-    inner.encoding = "latin-1"
+    inner.encoding = "cp1252"
+    inner.separator = ";"
 
     async def _download(url):
         return _cia_zip({
             "dfp_cia_aberta_2023.csv": "CD_CVM\n1\n",
-            "dfp_cia_aberta_DRE_con_2023.csv": "CD_CVM\n2\n",
+            "dfp_cia_aberta_DRE_con_2023.csv": "CD_CVM;DS_CONTA\n2;\x81\n",
         })
 
-    def _parse_csv(text):
-        parsed.append(text)
-        return [{"CD_CVM": text.split()[-1]}]
+    def _parse_csv(stream, **kwargs):
+        parsed.append(stream.name)
+        yield from iter_csv_stream(stream, **kwargs)
 
     inner._download = _download
-    inner._parse_csv = _parse_csv
+    monkeypatch.setattr("src.fetchers.cia_fetcher.iter_csv_stream", _parse_csv)
     fetcher = CIAFetcher.__new__(CIAFetcher)
     fetcher._fetcher = inner
 
@@ -383,6 +385,7 @@ async def test_fetch_zip_members_async_parses_one_member_at_a_time():
     assert first.is_summary and len(parsed) == 1
     second = next(members)
     assert (second.grupo, second.escopo) == ("DRE", "con") and len(parsed) == 2
+    assert second.rows == [{"CD_CVM": "2", "DS_CONTA": "\x81"}]
     assert next(members, None) is None
 
 

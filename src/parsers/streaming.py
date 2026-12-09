@@ -7,9 +7,11 @@ import csv
 import io
 import sys
 import zipfile
+from collections import Counter
 from pathlib import Path
-from typing import Any, BinaryIO, Dict, Iterator, Optional, Union
+from typing import Any, BinaryIO, Dict, Iterable, Iterator, Optional, Union
 
+# Parser metadata for a quote-none row whose field count differs from the header.
 RAGGED_ROW = "_ragged_row"
 
 _CP1252_C1_CODEC_NAME = "cp1252-c1"
@@ -108,6 +110,44 @@ def _raise_csv_field_limit() -> None:
         csv.field_size_limit(2**31 - 1)
 
 
+def iter_csv_rows(
+    text_stream: Iterable[str],
+    *,
+    separator: str = ";",
+    quote_none: bool = False,
+    composite_file_key: Optional[str] = None,
+) -> Iterator[Dict[str, Any]]:
+    """Parse decoded CSV lines with the shared header and row policies."""
+    _raise_csv_field_limit()
+    reader = csv.DictReader(
+        text_stream,
+        delimiter=separator,
+        quoting=csv.QUOTE_NONE if quote_none else csv.QUOTE_MINIMAL,
+    )
+    if quote_none:
+        # A duplicate would overwrite the first value in DictReader or when
+        # folding case and whitespace downstream.
+        headers = Counter(h.strip().upper() for h in (reader.fieldnames or []))
+        repeated = sorted(h for h, count in headers.items() if h and count > 1)
+        if repeated:
+            raise ValueError(f"CSV header repeats column(s) {repeated}")
+
+    for row in reader:
+        cleaned: Dict[str, Any] = {
+            k.strip(): (v.strip() if v else None)
+            for k, v in row.items()
+            if k
+        }
+        # DictReader uses a None key for surplus fields and fills missing
+        # fields with None. A present, blank field is not a missing field.
+        if quote_none and (None in row or any(v is None for v in row.values())):
+            cleaned[RAGGED_ROW] = True
+        if cleaned:
+            if composite_file_key is not None:
+                cleaned["composite_file_key"] = composite_file_key
+            yield cleaned
+
+
 def iter_csv_stream(
     binary_stream: BinaryIO,
     *,
@@ -117,37 +157,17 @@ def iter_csv_stream(
     composite_file_key: Optional[str] = None,
 ) -> Iterator[Dict[str, Any]]:
     """Stream CSV rows from a binary stream without loading it all into memory."""
-    _raise_csv_field_limit()
     codec_name = resolve_strict_encoding(encoding)
     text_stream = io.TextIOWrapper(
         binary_stream, encoding=codec_name, errors="strict", newline=""
     )
     try:
-        reader = csv.DictReader(
+        yield from iter_csv_rows(
             text_stream,
-            delimiter=separator,
-            quoting=csv.QUOTE_NONE if quote_none else csv.QUOTE_MINIMAL,
+            separator=separator,
+            quote_none=quote_none,
+            composite_file_key=composite_file_key,
         )
-        if quote_none:
-            seen = [(h or "").strip().upper() for h in (reader.fieldnames or [])]
-            twice = sorted({h for h in seen if h and seen.count(h) > 1})
-            if twice:
-                raise ValueError(f"CSV header repeats column(s) {twice}")
-
-        for row in reader:
-            cleaned: Dict[str, Any] = {
-                k.strip(): (v.strip() if v else None)
-                for k, v in row.items()
-                if k
-            }
-            if quote_none and (
-                None in row or any(v is None for k, v in row.items() if k is not None)
-            ):
-                cleaned[RAGGED_ROW] = True
-            if cleaned:
-                if composite_file_key is not None:
-                    cleaned["composite_file_key"] = composite_file_key
-                yield cleaned
     finally:
         # Detach so closing the TextIOWrapper does not unexpectedly close caller's stream.
         text_stream.detach()

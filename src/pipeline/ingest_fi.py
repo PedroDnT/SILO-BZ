@@ -11,11 +11,10 @@ from __future__ import annotations
 
 import logging
 import math
-import re
 from datetime import date as _date
 from typing import Any, Dict, List, Optional, Tuple
 
-from src.parsers.mapping import apply_map, assert_map_matches, derive_is_active, row_hash
+from src.parsers.mapping import apply_map, assert_map_matches, coerce, derive_is_active, row_hash
 from src.parsers.field_maps import fi_diario as _diario
 from src.parsers.field_maps import fi_cda as _cda
 from src.parsers.field_maps import fi_cda_acoes as _cda_acoes
@@ -25,10 +24,12 @@ from src.parsers.field_maps import fi_perfil as _perfil
 from src.parsers.field_maps import fi_lamina as _lamina
 from src.parsers.field_maps import fi_extrato as _extrato
 from src.parsers.field_maps import fi_balancete as _balancete
+from src.parsers.field_maps import fi_cad_hist as _hist
 from src.parsers.field_maps import fund_registry as _reg
+from src.parsers.streaming import RAGGED_ROW
+from src.parsers.validation import validate_cnpj
 from src.pipeline.mapped_ingest import ingest_mapped_rows
 from src.store.pg_client import replace_scoped_rows, upsert_rows
-from src.parsers.validation import validate_cnpj
 
 logger = logging.getLogger(__name__)
 
@@ -715,9 +716,6 @@ def ingest_fund_registry_fi(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     )
 
 
-_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-
-
 def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str) -> int:
     """Parse and store one member of the legacy FI registry history (#1287).
 
@@ -737,58 +735,15 @@ def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str
     Returns:
         number of rows written
     """
-    from src.fetchers.cvm_fetcher import RAGGED_ROW
-    from src.parsers.field_maps import fi_cad_hist as _hist
-    from src.parsers.mapping import _norm as _norm_header, coerce
-
-    if not raw_rows:
-        # The registry history is never empty; an empty member (a header-only
-        # file, or a renamed member) must not log a successful no-op.
-        raise ValueError(f"fi/cad_hist_{attribute}: the member has no rows")
-
-    # The mapper matches headers loosely, but the checks below read the exact
-    # published names; a header spelled another way would bypass them.
-    expected = {src for sources, _ in _hist.field_map(attribute).values() for src in sources}
-    header = set(raw_rows[0])
-    # Normalize as the mapper does (case, spaces). A column absent in every
-    # form is left to the mapper's own check.
-    # Each mapped column must appear once, spelled exactly: no other spelling,
-    # and no second column the mapper would read in its place.
-    spellings = {c: [h for h in header if _norm_header(h) == _norm_header(c)] for c in expected}
-    odd = sorted(c for c, found in spellings.items() if found and found != [c])
-    if odd:
-        raise ValueError(f"fi/cad_hist_{attribute}: header spells column(s) {odd} differently or twice")
-
     date_cols = _hist.raw_date_columns(attribute)
-    ini_col = _hist.MEMBERS[attribute][2]
 
     def _valid(row: Dict[str, Any]) -> bool:
-        if not validate_cnpj(row.get("CNPJ_FUNDO")):
+        if row.get(RAGGED_ROW) or not validate_cnpj(row.get("CNPJ_FUNDO")):
             return False
-        ok = not row.get(RAGGED_ROW) and bool((row.get(ini_col) or "").strip())
-        for col in date_cols:
-            cell = (row.get(col) or "").strip()
-            # Exactly YYYY-MM-DD: a cut cell such as '2010-01-2' would parse as
-            # another day.
-            if cell and (not _ISO_DATE.fullmatch(cell) or coerce(cell, "date") is None):
-                ok = False
-        return ok
-
-    value_col, detail_col = _hist.MEMBERS[attribute][0], _hist.MEMBERS[attribute][1]
-
-    def _as_published(typed: Dict[str, Any], _residual: Dict[str, Any], row: Dict[str, Any]) -> Dict[str, Any]:
-        # value and detail are kept verbatim: the "text" coercion maps tokens
-        # such as '-' or 'N/A' (943 and 7 DS_TAXA_PERFM / INF_TAXA_ADM cells on
-        # 2026-12-02) to NULL, and both columns are in the key.
-        typed["value"] = (row.get(value_col) or "").strip() or None
-        if detail_col:
-            typed["detail"] = (row.get(detail_col) or "").strip() or None
-        if isinstance(typed.get("raw"), dict):
-            typed["raw"].pop(RAGGED_ROW, None)
-        return typed
-
-    def _store(conn_: Any, table: str, records: List[Dict[str, Any]], conflict_columns: Any) -> int:
-        return upsert_rows(conn_, table, records, conflict_columns=conflict_columns)
+        return all(
+            not (row.get(col) or "").strip() or coerce(row[col], "iso_date") is not None
+            for col in date_cols
+        )
 
     return ingest_mapped_rows(
         conn,
@@ -798,12 +753,13 @@ def ingest_fi_cad_hist(conn: Any, raw_rows: List[Dict[str, Any]], attribute: str
         conflict=_hist.CONFLICT,
         dataset=f"fi/cad_hist_{attribute}",
         required=_hist.required_columns(attribute),
+        strict_headers=True,
+        reject_empty=True,
         extra_fields={"attribute": attribute},
         validate=_valid,
         require_truthy=("cnpj",),
         require_not_none=("dt_ini",),
-        transform=_as_published,
-        upsert=_store,
+        upsert=upsert_rows,
     )
 
 

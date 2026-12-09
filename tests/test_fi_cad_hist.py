@@ -3,6 +3,8 @@
 Fixture rows copy the real headers and shapes of the 2026-12-02 file.
 """
 
+import io
+import zipfile
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -107,11 +109,13 @@ def test_a_missing_mapped_column_raises(missing, column):
     assert writes == []
 
 
-def test_dash_and_na_are_kept_as_published():
+@pytest.mark.parametrize("token", ["-", "NA", "N/A", "NULL"])
+def test_nullish_fee_detail_is_kept_as_published(token):
     rows = [{"CNPJ_FUNDO": "00.017.024/0001-53", "DT_REG": "2005-03-31",
-             "VL_TAXA_PERFM": "0.000000000000", "DS_TAXA_PERFM": "-", "DT_INI_TAXA_PERFM": "2016-06-17"}]
+             "VL_TAXA_PERFM": "0.000000000000", "DS_TAXA_PERFM": token, "DT_INI_TAXA_PERFM": "2016-06-17"}]
     n, cap = _capture(rows, "taxa_perfm")
-    assert n == 1 and cap["recs"][0]["detail"] == "-"
+    assert n == 1 and cap["recs"][0]["detail"] == token
+    assert "DS_TAXA_PERFM" not in cap["recs"][0]["raw"]
 
 
 def test_malformed_dates_drop_the_row_instead_of_opening_it():
@@ -127,8 +131,10 @@ def test_malformed_dates_drop_the_row_instead_of_opening_it():
     assert len(cap["recs"]) == 1 and cap["recs"][0]["dt_fim"] is None
 
 
-def test_truncated_line_is_rejected_not_read_as_open():
-    from src.fetchers.cvm_fetcher import CVMFetcher
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streamed", [False, True])
+async def test_truncated_line_is_rejected_not_read_as_open(streamed):
+    from src.fetchers.cvm_fetcher import RAGGED_ROW, CVMFetcher
 
     text = (
         "CNPJ_FUNDO;DT_REG;CLASSE;DT_INI_CLASSE;DT_FIM_CLASSE\n"
@@ -136,15 +142,23 @@ def test_truncated_line_is_rejected_not_read_as_open():
         "00.000.432/0001-00;2005-03-31;Ações;2009-01-01\n"          # end-date field missing
         "00.017.024/0001-53;2005-03-31;Renda Fixa;2005-03-18;\n"    # blank end date: open
     )
-    fetcher = CVMFetcher.__new__(CVMFetcher)
-    fetcher.separator = ";"
-    rows = fetcher._parse_csv(text, quote_none=True)
+    fetcher = CVMFetcher()
+    if streamed:
+        archive = io.BytesIO()
+        member = DatasetConfig.FI_DATASETS["cad_hist_classe"]["csv_name_pattern"]
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr(member, text.encode(fetcher.encoding))
+        fetcher._download = AsyncMock(return_value=archive.getvalue())
+        rows = await fetcher.fetch("fi", "cad_hist_classe")
+    else:
+        rows = fetcher._parse_csv(text, quote_none=True)
+    assert rows[1][RAGGED_ROW] is True
     n, cap = _capture(rows, "classe")
     assert n == 2
     assert [r["value"] for r in cap["recs"]] == ["Multimercado", "Renda Fixa"]
     assert str(cap["recs"][0]["dt_fim"]) == "2009-01-01"
     assert cap["recs"][1]["dt_fim"] is None
-    assert all("__ragged_row__" not in (r.get("raw") or {}) for r in cap["recs"])
+    assert all(RAGGED_ROW not in r["raw"] for r in cap["recs"])
 
 
 def test_migration_and_schema_define_the_table():
