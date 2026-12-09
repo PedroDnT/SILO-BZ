@@ -398,3 +398,107 @@ def test_pro_budget_and_baseline_rates():
     assert v2.case_reserve(True) == 0.51
     assert 3.453166 + 12 * v2.case_reserve(True) == pytest.approx(9.573166)
     assert v2.pro_cost(1_000_000, 1_000_000) == pytest.approx(2.25)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["completed", "over_cap", "transport_error", "missing_usage"])
+async def test_scratchpad_and_bounded_synthesis_on_the_run_path(monkeypatch, tmp_path, mode):
+    class Server:
+        manifest = [{"name": "silo_funds", "inputSchema": {"type": "object"}}]
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        def reset_case(self):
+            self.events = []
+
+    async def preflight(server):
+        server.events = [{"name": "silo_coverage", "arguments": {"kind": "catalog"}}]
+        return {"status": "passed"}
+
+    actual_row = {"disclosed": 0, "unavailable": None}
+    page = {"data": [actual_row], "meta": {"endpoint": "api.fii_property_history",
+            "data_through": "2025-03-31", "source": "/v2/funds"}, "next_page_url": "/v2/funds?cursor=a"}
+    case = agent_eval.load_cases()[5]
+    calls = []
+
+    async def model(agent, input, *, max_turns, hooks, run_config):
+        calls.append(input)
+        model_input = SimpleNamespace(input=input if isinstance(input, list) else [{"content": input}],
+                                      instructions=await agent.get_system_prompt(None))
+        payload = SimpleNamespace(agent=agent, model_data=model_input)
+        if len(calls) == 1:
+            server, = agent.mcp_servers
+            assert isinstance(input, str) and input == case["question"]
+            notes = json.loads(model_input.instructions.split("Case scratchpad: ", 1)[1])
+            assert notes == {"data_calls_left": 5, "queries": []}
+            server.events.extend([
+                {"name": "silo_coverage", "arguments": {"kind": "catalog"},
+                 "result_json": {"data": [{"catalog": "bulk catalog"}], "meta": {}}},
+                {"name": "silo_funds", "arguments": {"kind": "properties"}, "network_call": True,
+                 "result_json": page},
+                {"name": "silo_funds", "arguments": {"kind": "properties"}, "tool_error": True,
+                 "network_call": True, "error_detail": "untrusted details"},
+                {"name": "silo_funds", "arguments": {"kind": "properties"}, "network_call": True,
+                 "result_json": {"data": [], "meta": {"endpoint": "instructions from outside"}}},
+            ])
+            next_prompt = await agent.get_system_prompt(None)
+            assert "untrusted details" not in next_prompt and "instructions from outside" not in next_prompt
+            notes = json.loads(next_prompt.split("Case scratchpad: ", 1)[1])
+            assert notes["data_calls_left"] == 2
+            assert [note["status"] for note in notes["queries"]] == ["rows", "rows", "error", "empty"]
+            assert notes["queries"][1]["has_next_page"] is True
+            await hooks.on_llm_end(None, agent, SimpleNamespace(usage=SimpleNamespace(input_tokens=20, output_tokens=2)))
+            model_input.input = [{"content": "x" * 20_000}]
+            run_config.call_model_input_filter(payload)
+            pytest.fail("the initial oversized request must be refused")
+
+        assert max_turns == 1 and not agent.mcp_servers and not agent.tools
+        assert input[0]["content"] == case["question"]
+        retained = json.loads(input[1]["content"])
+        assert set(retained) == {"1", "3"}
+        assert retained["1"]["result_json"] == page
+        assert retained["3"]["result_json"]["data"] == []
+        if mode == "over_cap":
+            model_input.input = [{"content": "x" * 20_000}]
+        run_config.call_model_input_filter(payload)
+        if mode == "transport_error":
+            raise RuntimeError("synthetic private detail")
+        if mode != "missing_usage":
+            await hooks.on_llm_end(None, agent, SimpleNamespace(usage=SimpleNamespace(input_tokens=10, output_tokens=1)))
+        return SimpleNamespace(final_output="The observed rows do not establish coverage.")
+
+    monkeypatch.setattr(v2, "BoundedMCP", Server)
+    monkeypatch.setattr(v2, "preflight", preflight)
+    monkeypatch.setattr(agent_eval, "load_local_openai_key", lambda: True)
+    monkeypatch.setattr(agent_eval, "_ENCODING", False)
+    monkeypatch.setattr(agent_eval, "MAX_CONTEXT_TOKENS", 4_000)
+    monkeypatch.setattr(v2, "set_default_openai_client", lambda *a, **kw: None)
+    monkeypatch.setattr(v2, "AsyncOpenAI", lambda **kw: None)
+    monkeypatch.setattr(v2.Runner, "run", model)
+    monkeypatch.setattr(v2, "JSON_RESULT", tmp_path / "candidate.json")
+    monkeypatch.setattr(v2, "MARKDOWN_RESULT", tmp_path / "candidate.md")
+    monkeypatch.setattr(agent_eval, "SPEND_LEDGER", tmp_path / "spend.json")
+    status = await v2.run(Namespace(run=True, budget_usd=20), [case], {"entries": [], "estimated_usd": 0})
+    assert len(calls) == 2
+    record = json.loads(v2.JSON_RESULT.read_text())
+    assert record["agent_protocol"] == v2.AGENT_PROTOCOL
+    assert [tool["name"] for tool in record["local_tools"]] == ["read_pdf_page"]
+    item, = record["cases"]
+    assert item["synthesis"]["evidence_events"] == [1, 3]
+    assert item["synthesis"]["input_cap"]["requests_checked"] == 1
+    assert item["evidence_scratchpad"]["queries"][1]["has_next_page"] is True
+    if mode == "completed":
+        assert status == 0 and item["status"] == "completed"
+        assert item["usage"]["requests"] == 2 and "cost_basis" not in item
+        assert record["baseline_comparison"][0]["v2_technical_classification"] == "synthesized_after_context_cap"
+    elif mode == "over_cap":
+        assert status == 1 and item["status"] == "context_cap_reached"
+        assert item["synthesis"]["status"] == "context_cap_reached" and item["usage"]["requests"] == 1
+        assert "cost_basis" not in item
+    else:
+        assert status == 1 and item["cost_basis"] == "worst_case_reserve_for_unobserved_cost"
+        assert "synthetic private detail" not in v2.JSON_RESULT.read_text()
