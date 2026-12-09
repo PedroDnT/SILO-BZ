@@ -11,11 +11,10 @@ wrong. A signature that changes in `19_api_contract.sql` changes here on the
 next run or it does not change at all.
 
 The behavioural half of the contract (what a function does ABOVE one page) is
-introspected too, not asserted: a function that calls `api.assert_row_cap`
-REFUSES with SQLSTATE 22023, a function that branches on `api.caller_tier()`
-CLAMPS to a per-tier ceiling, and a function taking `p_after` offers a cursor.
-Those three predicates are read off `pg_proc.prosrc`, so the spec cannot claim
-a cap the SQL does not enforce.
+introspected from `pg_proc.prosrc`. A call to `api.assert_row_cap` refuses with
+SQLSTATE 22023. Calls to `api.assert_tier_cap` and `api.assert_chain_cap` refuse
+above the caller's tier ceiling. Some functions lower the limit to that ceiling,
+and functions taking `p_after` offer a cursor.
 
 `serve/catalog.py`'s LIMITS block is the authority for the numbers; this script
 reads the same numbers out of the deployed function bodies so the two are
@@ -40,7 +39,7 @@ from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from serve.catalog import LIMITS, _number_word  # noqa: E402
-from serve.endpoint_manifest import manifest  # noqa: E402
+from serve.endpoint_manifest import calls_tier_refusal, manifest  # noqa: E402
 from src.store import pg_client  # noqa: E402
 
 # The published Data API. Views hang off the root, functions off /rpc/.
@@ -744,9 +743,7 @@ def build_spec(conn) -> dict[str, Any]:
                 "enums": argument_enums(src + "\n" + helper_blob, parse_arguments(args or "")),
                 "paged": any(a["name"] == "p_after" for a in parse_arguments(args or "")),
                 "tier_rows": tier_ceilings(src),
-                # v81: a tier ceiling that refuses (api.assert_tier_cap)
-                # instead of clamping p_limit.
-                "tier_refuses": "assert_tier_cap" in src,
+                "tier_refuses": calls_tier_refusal(src),
                 "id_cap": id_cap,
                 "auth_granted": auth_granted,
                 "tag": tag_for(name),
