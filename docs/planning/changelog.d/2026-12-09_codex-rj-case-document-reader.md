@@ -1,0 +1,1 @@
+| 2026-12-09 | codex/rj-case-document-reader | Add a private SILO web query for indexed DJEN and administrator document links by exact CNJ case number, with source, document type, and cursor pagination. |
