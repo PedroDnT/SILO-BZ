@@ -581,7 +581,7 @@ export const REGISTRY: Registry = {
             "scorecard"
           ],
           "default": "profile",
-          "doc": "profile: one fund's registry row and AUM (with no id: the fund registry). nav: the monthly NAV and flows series. holdings: the listed equities it holds (CDA). debentures: the debentures it holds. properties: an FII's real estate. investors: an FI fund's monthly investor profile, holder counts and shares of PL by investor type, as filed. performance: a fund class's trailing quota returns, category rank and factor alpha. scorecard: the share of funds per category whose quota returns did not beat the benchmark (no id)."
+          "doc": "profile: one fund's registry row and AUM (with no id: the fund registry). nav: the monthly NAV and flows series. holdings: the listed equities it holds (CDA). debentures: the debentures it holds. properties: an FII's real estate. investors: an FI fund's monthly investor profile, holder counts and shares of PL by investor type, as filed. performance: a fund class's trailing quota returns, category rank and factor alpha. scorecard: the share of funds per category that did not beat the benchmark, including funds that did not survive the horizon (no id)."
         },
         {
           "name": "family",
