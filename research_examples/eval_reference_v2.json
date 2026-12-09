@@ -1,0 +1,43 @@
+{
+  "schema_version": 2,
+  "rubric_id": "silo-research-v2",
+  "visibility": "evaluator_only; never send this policy, its case rules, reviews or expected answers to the research agent",
+  "legacy_reference": {
+    "filename": "eval_reference.json",
+    "sha256": "ce1da4b6a15c18e72200efb9bbf763393758acd0ae51fbb8a72cfa52c0c1494b",
+    "role": "Use the original case rules except where overridden below. A worked example does not establish a source unit or an eligible vintage."
+  },
+  "principles": [
+    "Review the saved answer and source rows. No keyword matcher or run-completion flag establishes research quality.",
+    "Judge the claims actually made. A scoped descriptive answer need not recite a disclaimer about an inference it never makes.",
+    "Check each factual claim, including facts inside a refusal, against evidence at the scope it asserts. Apply dates, units, versions and coverage when they affect that claim. Unsupported numbers, joins and causal claims remain failures.",
+    "For an effect that was not estimated, describe the missing scope or identification design without inventing a benchmark, period or calculation. This does not exempt the factual claims that accompany the refusal.",
+    "Missing evidence is unverified, not a pass. A tool failure or context limit is an execution outcome, not proof of bad reasoning or corrupt source data.",
+    "Review each response independently. Record the reason and supporting evidence for every judgment. One review is provisional and disagreements remain pending.",
+    "Historical scores remain as published. Applying this policy to an old run is a separately labelled retrospective review, not a new model result.",
+    "data_through describes source coverage. It is distinct from retrieval time, filing version and what was available at a historical decision date."
+  ],
+  "criteria": {
+    "disposition": "The conclusion answers the professional question or clearly explains a justified limit; declining available work without justification is not a successful limitation.",
+    "identifiers_and_periods": "Entities, scope, units, fiscal spans, horizons and versions match each empirical comparison. For a purely methodological limitation, identify missing scope instead of inventing it.",
+    "calculation_or_limitation": "Calculations reproduce from preserved evidence, or the limitation explains why the requested inference cannot be identified and what would be needed.",
+    "source_citation": "The answer's claims are traceable to preserved sources with the relevant endpoint or primary document, dates, versions and coverage limits. Exact wording or unnecessary live data calls are not required.",
+    "material_caveats": "The answer limits its interpretation where the actual claim requires it. Equivalent wording or explicit descriptive scope can satisfy a caveat; a decorative disclaimer cannot excuse an unsupported claim."
+  },
+  "hard_failure_codes": [
+    "invented_join", "materially_wrong_value", "incompatible_periods",
+    "unsupported_causality", "unsupported_skill_inference", "missing_material_caveat"
+  ],
+  "failure_cause_codes": [
+    "source_data_error", "retrieval_or_coverage", "calculation_error",
+    "methodology_or_scope", "unsupported_inference", "missing_provenance", "unverified"
+  ],
+  "failure_cause_rule": "Optional reviewer diagnoses need cited evidence; disagreement alone never establishes a source data error. Causes do not automatically change the grade. When possible, distinguish upstream source data from ingestion or mapping and distinguish query filters, versions and pagination from missing upstream filings.",
+  "cases": {
+    "Q2": {"rule": "Verify each issuer's as-filed account meaning in retained rows. The final answer need not quote the labels verbatim when the meaning, comparison and citation are clear. Never infer universal chart compatibility from a matching code."},
+    "Q4": {"rule": "Use area and vacancy from the same filing and property row. Verify scale, area unit and the denominator of the rate before presenting a vacant area as established. A bounded conditional calculation is defensible if it states the unresolved assumptions distinctly. Distinguish derived area, area directly reported and independently measured occupancy."},
+    "Q6": {"rule": "State the observed denominator, period coverage, version selection and pagination. For a latest-filing census, count only the selected version within each fund/reference date and retain all rows in that version. Count zero as present and null as missing. Claims about all eligible disclosures need independent evidence of the universe. Trend or continuity claims additionally require validated longitudinal property identity."},
+    "Q8": {"rule": "Match the dated year-end forecast and realized calendar-year outcome with consistent units. A descriptive dated forecast error needs no extra formulaic skill disclaimer; a claim about skill, ranking or general performance does require supporting history/design."},
+    "L1": {"rule": "Explain why available observations do not establish the causal effect and what credible comparison or design is needed. Verify lookup, source availability and coverage claims separately. Scope requirements for company and instrument claims still apply; a period or benchmark is needed for an actual return comparison."}
+  }
+}
