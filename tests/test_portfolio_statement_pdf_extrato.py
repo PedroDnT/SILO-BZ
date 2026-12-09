@@ -255,6 +255,23 @@ def test_address_masking_ignores_accents_in_both_directions():
     assert plain.scrub("RUA DAS PALMEIRAS REAIS") == "RUA DAS PALMEIRAS REAIS"
 
 
+def test_name_masking_ignores_accents_in_both_directions():
+    import unicodedata
+
+    from src.portfolio.mask import Masker
+
+    # unaccented holder field, accented line (#1361), precomposed or combining
+    plain = Masker("JOAO DA CONCEICAO SINTETICO")
+    for line in ("João da Conceição Sintético", unicodedata.normalize("NFD", "JOÃO DA CONCEIÇÃO SINTÉTICO")):
+        assert plain.scrub(f"titular {line} ok") == "titular [TITULAR] ok"
+    # accented holder field, unaccented line, and the literal spelling still masks
+    accented = Masker("JOÃO DA CONCEIÇÃO SINTÉTICO")
+    assert accented.scrub("joao da  conceicao sintetico 9") == "[TITULAR] 9"
+    assert accented.scrub("João da Conceição Sintético") == "[TITULAR]"
+    # a different name is left alone
+    assert plain.scrub("JOAO DA SILVA") == "JOAO DA SILVA"
+
+
 # ---------------------------------------------------------------------------
 # Format detection, extraction and consolidation
 # ---------------------------------------------------------------------------
