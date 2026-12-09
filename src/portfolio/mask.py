@@ -72,6 +72,33 @@ def _digit_pattern(digits: str) -> re.Pattern[str]:
     return re.compile(rf"(?<!\d){body}(?!\d)")
 
 
+# Each base letter -> the precomposed Latin letters that read as it once accents are stripped
+# ("e" -> "eéêèë..."), so an address part matches whichever side, cover or line, carries the accents.
+_ACCENTED: dict[str, str] = {}
+for _cp in range(0xA0, 0x250):  # Latin-1 Supplement to Latin Extended-B, ordinals º ª included
+    _ch = chr(_cp)
+    _base = _strip_accents(_ch)
+    if len(_base) == 1 and _base != _ch:
+        _ACCENTED[_base] = _ACCENTED.get(_base, _base) + _ch
+
+
+def _accent_insensitive(word: str) -> str:
+    """A regex for ``word`` that ignores accents in both directions (precomposed or combining)."""
+    out = []
+    for ch in _strip_accents(word):
+        chars = {c for k in {ch.lower(), ch.upper()} for c in _ACCENTED.get(k, k)}
+        body = re.escape(ch) if len(chars) == 1 else "[" + "".join(sorted(re.escape(c) for c in chars)) + "]"
+        out.append(body + r"[\u0300-\u036f]*" if ch.isalpha() else body)
+    return "".join(out)
+
+
+def _address_pattern(part: str) -> re.Pattern[str] | None:
+    words = part.split()
+    if not words:
+        return None
+    return re.compile(r"\s+".join(_accent_insensitive(word) for word in words), re.IGNORECASE)
+
+
 def _phrase_patterns(phrase: str) -> list[re.Pattern[str]]:
     out = []
     for variant in {phrase, _strip_accents(phrase)}:
@@ -108,7 +135,11 @@ class Masker:
     ):
         patterns: list[tuple[re.Pattern[str], str]] = []
         for part in sorted({part for part in address_parts if part}, key=len, reverse=True):
+            # The literal phrase patterns stay, so the accent-insensitive one only adds matches.
             patterns.extend((pattern, TOKEN_ENDERECO) for pattern in _phrase_patterns(part))
+            pattern = _address_pattern(part)
+            if pattern is not None:
+                patterns.append((pattern, TOKEN_ENDERECO))
         tit = _clean(titular)
         cpf_s = _clean(cpf)
         conta_s = _clean(conta)

@@ -234,6 +234,27 @@ def test_address_is_scrubbed_wherever_it_repeats():
     no_originals(repr(masker))
 
 
+def test_address_masking_ignores_accents_in_both_directions():
+    import unicodedata
+
+    from src.portfolio.mask import Masker
+
+    # unaccented cover, accented line (#1353), precomposed or combining
+    plain = Masker(address_parts=["RUA DAS PALMEIRAS SINTETICAS"])
+    for line in ("Rua das Palmeiras Sintéticas", unicodedata.normalize("NFD", "RUA DAS PALMEIRAS SINTÉTICAS")):
+        assert plain.scrub(f"plano {line} 2") == "plano [ENDERECO] 2"
+    # accented cover, unaccented line
+    accented = Masker(address_parts=["AVENIDA SÃO JOÃO"])
+    assert accented.scrub("avenida sao  joao 9") == "[ENDERECO] 9"
+    assert accented.scrub("Avenida São João") == "[ENDERECO]"
+    # ordinal marks, common in street names, mask both as printed and spelled out
+    ordinal = Masker(address_parts=["RUA 1º DE MAIO", "3ª TRAVESSA"])
+    assert ordinal.scrub("x RUA 1º DE MAIO y") == "x [ENDERECO] y"
+    assert ordinal.scrub("3a travessa") == "[ENDERECO]"
+    # a different word is left alone
+    assert plain.scrub("RUA DAS PALMEIRAS REAIS") == "RUA DAS PALMEIRAS REAIS"
+
+
 # ---------------------------------------------------------------------------
 # Format detection, extraction and consolidation
 # ---------------------------------------------------------------------------
