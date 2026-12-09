@@ -2307,7 +2307,7 @@ export const CONTRACT: Record<string, ContractEntry> = {
   "credit_market_session_status": {
     "kind": "rpc",
     "path": "/rpc/credit_market_session_status",
-    "description": "Debenture publication status for one B3 trade session per row, oldest first. The latest complete and successfully audited capture per session determines the status as of p_as_of. not_published_by_source means B3 delivered other instruments but no debenture rows. published means the selected capture contains debenture rows for that date, which can clear an earlier gap. Sessions without explicit proof are omitted. The result contains capture provenance and no trade observations or economic values. Row cap: more than 1000 rows RAISES 22023, never trimmed; narrow p_from/p_to.",
+    "description": "Debenture publication status for one B3 trade session per row, oldest first. The latest complete and successfully audited capture per session determines the status as of p_as_of. not_published_by_source means B3 delivered other instruments but no debenture rows. published means the selected capture contains debenture rows for that date, including legacy captures with stored facts. A later published capture can clear an earlier gap. Sessions without publication evidence or an explicit gap are omitted. The result contains capture provenance and no trade observations or economic values. Row cap: more than 1000 rows RAISES 22023, never trimmed; narrow p_from/p_to.",
     "inputSchema": {
       "type": "object",
       "properties": {

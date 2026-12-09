@@ -107,6 +107,12 @@ BEGIN
  BEGIN PERFORM * FROM api.credit_market_history('KEEP01','2001-01-03','2001-01-02'); RAISE EXCEPTION 'reverse window accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  BEGIN PERFORM * FROM api.credit_market_history('KEEP01','2001-01-02','2001-01-02',NULL); RAISE EXCEPTION 'null cutoff accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  BEGIN PERFORM * FROM api.credit_market_history('KEEP01','2001-01-02','2001-01-02','infinity'); RAISE EXCEPTION 'infinite cutoff accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ SELECT publication_status INTO bad
+ FROM api.credit_market_session_status('2001-01-02','2001-01-02','2020-01-01 11:00+00')
+ WHERE capture_id='cccccccc-0000-4000-8000-000000000001';
+ IF bad IS DISTINCT FROM 'published' THEN
+     RAISE EXCEPTION 'stored audited legacy debentures did not prove publication: %',bad;
+ END IF;
  IF EXISTS (SELECT 1 FROM api.credit_market_session_status('2001-01-03','2001-01-03','2020-01-01 11:00+00')) THEN
      RAISE EXCEPTION 'untagged legacy capture became publication proof';
  END IF;

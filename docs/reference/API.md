@@ -1371,8 +1371,8 @@ For publication status by B3 session, call
 `POST /rest/v1/rpc/credit_market_session_status` with `p_from`, `p_to` and
 optional `p_as_of`. The SDK and MCP use the same RPC name. A delivered
 session without debenture rows is `not_published_by_source`. A later audited
-capture with debenture rows returns `published`. Sessions without explicit
-capture evidence are omitted. The endpoint returns status and capture
+capture with debenture rows returns `published`. Stored debenture rows also
+prove publication for legacy captures. The endpoint returns status and capture
 provenance and raises `22023` above 1,000 sessions.
 
 ### Transformation and interpretation

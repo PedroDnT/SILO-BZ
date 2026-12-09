@@ -39,7 +39,9 @@ Use `credit_market_session_status(p_from, p_to, p_as_of)` to check whether B3
 published debenture data for a session. `not_published_by_source` means the
 selected export delivered other instruments without debentures. A later
 successfully audited capture with debenture rows returns `published`. Only
-sessions with explicit evidence appear. Rows include the capture ID, hash and
+sessions with a recorded gap or published debenture rows appear. A legacy
+capture with stored debentures counts as publication evidence. Rows include
+the capture ID, hash and
 audit timestamps. Narrow a window that produces more than 1,000 sessions.
 
 ```python

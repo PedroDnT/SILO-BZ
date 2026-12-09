@@ -173,7 +173,15 @@ BEGIN
                     ELSE 'published' END AS publication_status,
                c.capture_id, c.payload_sha256, c.observed_at, c.available_at, c.source
         FROM api.credit_market_captures(p_from, p_to, p_as_of) c
-        WHERE c.debenture_source_gap IS NOT NULL
+        -- Legacy captures have no explicit gap classification. Their actual
+        -- stored DEB facts still prove publication for the selected session.
+        WHERE CASE WHEN c.debenture_source_gap IS NOT NULL THEN TRUE
+                   ELSE EXISTS (
+                       SELECT 1
+                       FROM public.fact_credit_market f
+                       WHERE f.capture_id = c.capture_id AND f.trade_date = c.trade_date
+                   )
+              END
         ORDER BY c.trade_date
         LIMIT 1001
     )
@@ -184,7 +192,7 @@ END;
 $status$;
 
 COMMENT ON FUNCTION api.credit_market_session_status(DATE, DATE, TIMESTAMPTZ) IS
-    'Debenture publication status for one B3 trade session per row, oldest first. The latest complete and successfully audited capture per session determines the status as of p_as_of. not_published_by_source means B3 delivered other instruments but no debenture rows. published means the selected capture contains debenture rows for that date, which can clear an earlier gap. Sessions without explicit proof are omitted. The result contains capture provenance and no trade observations or economic values. Row cap: more than 1000 rows RAISES 22023, never trimmed; narrow p_from/p_to.';
+    'Debenture publication status for one B3 trade session per row, oldest first. The latest complete and successfully audited capture per session determines the status as of p_as_of. not_published_by_source means B3 delivered other instruments but no debenture rows. published means the selected capture contains debenture rows for that date, including legacy captures with stored facts. A later published capture can clear an earlier gap. Sessions without publication evidence or an explicit gap are omitted. The result contains capture provenance and no trade observations or economic values. Row cap: more than 1000 rows RAISES 22023, never trimmed; narrow p_from/p_to.';
 
 REVOKE ALL ON FUNCTION api.credit_market_session_status(DATE, DATE, TIMESTAMPTZ) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.credit_market_session_status(DATE, DATE, TIMESTAMPTZ) TO anon, authenticated;

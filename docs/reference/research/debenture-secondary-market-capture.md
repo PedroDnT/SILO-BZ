@@ -138,7 +138,8 @@ A complete capture records delivered dates without DEB rows in
 `debenture_gap_dates`. Historical captures and incomplete captures leave this
 field NULL. `api.credit_market_session_status` returns `not_published_by_source`
 for a confirmed gap in the latest audited capture and `published` when the
-selected capture has DEB rows for that session. A corrected export clears the
+selected capture has DEB rows for that session, including stored observations
+from legacy captures. A corrected export clears the
 gap when its audit completes. A failed retrieval preserves the last successfully
 audited capture. The observations query returns stored debenture rows only.
 
