@@ -39,7 +39,7 @@
         "tags": [
           "Companies and funds"
         ],
-        "description": "A fund class's trailing returns, category rank and factor alpha, from the newest complete monthly run.",
+        "description": "Trailing annualized quota returns, category rank and factor alpha for one fund class. For method version 1, meta.fund_return_basis is quota_value. Separate cash distributions are excluded.",
         "x-mint": {
           "href": "/api-docs/v2/operations/funds/performance"
         },

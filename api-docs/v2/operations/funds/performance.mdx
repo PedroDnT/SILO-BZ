@@ -1,6 +1,6 @@
 ---
 title: "Performance"
-description: "A fund class's trailing returns, category rank and factor alpha, from the newest complete monthly run."
+description: "Trailing annualized quota returns, category rank and factor alpha for one fund class. For method version 1, meta.fund_return_basis is quota_value. Separate cash distributions are excluded."
 keywords: ["funds", "performance", "API", "MCP"]
 openapi: "api-docs/v2/specs/funds-performance.json GET /funds/performance"
 ---
@@ -9,7 +9,7 @@ openapi: "api-docs/v2/specs/funds-performance.json GET /funds/performance"
 
 ## Overview
 
-A fund class's trailing returns, category rank and factor alpha, from the newest complete monthly run.
+Trailing annualized quota returns, category rank and factor alpha for one fund class. For method version 1, meta.fund_return_basis is quota_value. Separate cash distributions are excluded.
 
 
 ## Coverage
@@ -21,7 +21,7 @@ Coverage varies by dataset and date. [Check current dataset coverage](/api-docs/
 
 import { OperationQuery } from "/snippets/operation-query.jsx";
 
-<OperationQuery operation={{"body": [], "description": "A fund class's trailing returns, category rank and factor alpha, from the newest complete monthly run.", "group": "Funds and holdings", "kind": "performance", "method": "GET", "parameters": [{"advanced": false, "description": "Fund class CNPJ (14 digits).", "name": "cnpj", "required": true, "schema": {"type": "string"}, "target": "id"}, {"advanced": true, "description": "Rows per page, subject to your tier.", "name": "limit", "required": false, "schema": {"minimum": 1, "type": "integer"}, "target": "limit"}, {"advanced": true, "description": "Cursor from the next page URL.", "name": "cursor", "required": false, "schema": {"type": "string"}, "target": "cursor"}], "path": "/funds/performance", "resource": "funds", "title": "Performance"}} />
+<OperationQuery operation={{"body": [], "description": "Trailing annualized quota returns, category rank and factor alpha for one fund class. For method version 1, meta.fund_return_basis is quota_value. Separate cash distributions are excluded.", "group": "Funds and holdings", "kind": "performance", "method": "GET", "parameters": [{"advanced": false, "description": "Fund class CNPJ (14 digits).", "name": "cnpj", "required": true, "schema": {"type": "string"}, "target": "id"}, {"advanced": true, "description": "Rows per page, subject to your tier.", "name": "limit", "required": false, "schema": {"minimum": 1, "type": "integer"}, "target": "limit"}, {"advanced": true, "description": "Cursor from the next page URL.", "name": "cursor", "required": false, "schema": {"type": "string"}, "target": "cursor"}], "path": "/funds/performance", "resource": "funds", "title": "Performance"}} />
 
 [Request and response schema](/api-docs/v2/specs/funds-performance.json)
 

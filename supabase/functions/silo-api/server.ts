@@ -43,6 +43,7 @@ import { integrationKey, integrationSession } from "./integration.ts";
 import { liftable, paymentRequired, type PaymentPayload, readPayment, settlePayment, verifyPayment, type X402Config, x402FromEnv } from "./x402.ts";
 import { runKind } from "./resources/run.ts";
 import { prices } from "./resources/prices.ts";
+import { funds } from "./resources/funds.ts";
 import { panel } from "./resources/panel.ts"; // #1058
 import { portfolio } from "./resources/portfolio.ts"; // #1058
 import { screens } from "./resources/screens.ts"; // #1058
@@ -67,6 +68,7 @@ type Handler = (req: ParsedRequest, ctx: CallContext) => Promise<Envelope>;
 /** Resources with custom hooks beyond declarative registry + runKind dispatch. */
 const CUSTOM_HANDLERS: Record<string, Handler> = {
   prices,
+  funds,
   screens,
   panel,
   portfolio,

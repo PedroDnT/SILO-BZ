@@ -2067,7 +2067,7 @@
   },
   {
     "body": [],
-    "description": "A fund class's trailing returns, category rank and factor alpha, from the newest complete monthly run.",
+    "description": "Trailing annualized quota returns, category rank and factor alpha for one fund class. For method version 1, meta.fund_return_basis is quota_value. Separate cash distributions are excluded.",
     "group": "Funds and holdings",
     "kind": "performance",
     "method": "GET",
@@ -2110,7 +2110,7 @@
   },
   {
     "body": [],
-    "description": "The share of funds per category that did not beat the benchmark, by horizon, from the newest complete monthly run.",
+    "description": "The share of funds per category whose quota returns did not beat the benchmark, by horizon. For method version 1, meta.fund_return_basis is quota_value. Separate cash distributions are excluded on the fund side.",
     "group": "Funds and holdings",
     "kind": "scorecard",
     "method": "GET",

@@ -1,6 +1,6 @@
 ---
 title: "Scorecard"
-description: "The share of funds per category that did not beat the benchmark, by horizon, from the newest complete monthly run."
+description: "The share of funds per category whose quota returns did not beat the benchmark, by horizon. For method version 1, meta.fund_return_basis is quota_value. Separate cash distributions are excluded on the fund side."
 keywords: ["funds", "scorecard", "API", "MCP"]
 openapi: "api-docs/v2/specs/funds-scorecard.json GET /funds/scorecard"
 ---
@@ -9,7 +9,7 @@ openapi: "api-docs/v2/specs/funds-scorecard.json GET /funds/scorecard"
 
 ## Overview
 
-The share of funds per category that did not beat the benchmark, by horizon, from the newest complete monthly run.
+The share of funds per category whose quota returns did not beat the benchmark, by horizon. For method version 1, meta.fund_return_basis is quota_value. Separate cash distributions are excluded on the fund side.
 
 
 ## Coverage
@@ -21,7 +21,7 @@ Coverage varies by dataset and date. [Check current dataset coverage](/api-docs/
 
 import { OperationQuery } from "/snippets/operation-query.jsx";
 
-<OperationQuery operation={{"body": [], "description": "The share of funds per category that did not beat the benchmark, by horizon, from the newest complete monthly run.", "group": "Funds and holdings", "kind": "scorecard", "method": "GET", "parameters": [{"advanced": false, "description": "One category: Ações, Multimercado, Renda Fixa CDI, Renda Fixa outros or Cambial.", "name": "category", "required": false, "schema": {"type": "string"}, "target": "category"}, {"advanced": true, "description": "Rows per page, subject to your tier.", "name": "limit", "required": false, "schema": {"minimum": 1, "type": "integer"}, "target": "limit"}, {"advanced": true, "description": "Cursor from the next page URL.", "name": "cursor", "required": false, "schema": {"type": "string"}, "target": "cursor"}], "path": "/funds/scorecard", "resource": "funds", "title": "Scorecard"}} />
+<OperationQuery operation={{"body": [], "description": "The share of funds per category whose quota returns did not beat the benchmark, by horizon. For method version 1, meta.fund_return_basis is quota_value. Separate cash distributions are excluded on the fund side.", "group": "Funds and holdings", "kind": "scorecard", "method": "GET", "parameters": [{"advanced": false, "description": "One category: Ações, Multimercado, Renda Fixa CDI, Renda Fixa outros or Cambial.", "name": "category", "required": false, "schema": {"type": "string"}, "target": "category"}, {"advanced": true, "description": "Rows per page, subject to your tier.", "name": "limit", "required": false, "schema": {"minimum": 1, "type": "integer"}, "target": "limit"}, {"advanced": true, "description": "Cursor from the next page URL.", "name": "cursor", "required": false, "schema": {"type": "string"}, "target": "cursor"}], "path": "/funds/scorecard", "resource": "funds", "title": "Scorecard"}} />
 
 [Request and response schema](/api-docs/v2/specs/funds-scorecard.json)
 

@@ -39,7 +39,7 @@
         "tags": [
           "Companies and funds"
         ],
-        "description": "The share of funds per category that did not beat the benchmark, by horizon, from the newest complete monthly run.",
+        "description": "The share of funds per category whose quota returns did not beat the benchmark, by horizon. For method version 1, meta.fund_return_basis is quota_value. Separate cash distributions are excluded on the fund side.",
         "x-mint": {
           "href": "/api-docs/v2/operations/funds/scorecard"
         },

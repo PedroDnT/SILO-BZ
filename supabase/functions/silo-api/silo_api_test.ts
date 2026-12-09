@@ -556,6 +556,24 @@ Deno.test("funds refuses a missing id, a non-CNPJ id and a misplaced hidden para
   assertEquals(body(card.calls[0]), { p_category: "Multimercado" });
 });
 
+Deno.test("fund performance labels version 1 quota returns through both v2 routes", async () => {
+  const rows = [{ method_version: "1", ret_ann: -0.0002496, rank: 10 }];
+  for (const path of [
+    `/v2/funds?id=${CNPJ}&kind=performance`,
+    `/v2/funds/performance?cnpj=${CNPJ}`,
+    "/v2/funds/scorecard",
+  ]) {
+    const out = await get(path, 200, JSON.stringify(rows), SIGNED);
+    assertEquals(out.json.meta.fund_return_basis, "quota_value");
+    assertEquals(out.json.data, rows);
+  }
+  const future = [{ method_version: "2", ret_ann: 0.0116, rank: 3 }];
+  const unclassified = await get(`/v2/funds/performance?cnpj=${CNPJ}`, 200, JSON.stringify(future), SIGNED);
+  assertEquals(unclassified.json.meta.fund_return_basis, undefined);
+  const profile = await get(`/v2/funds?id=${CNPJ}&kind=profile`, 200, JSON.stringify(rows));
+  assertEquals(profile.json.meta.fund_return_basis, undefined);
+});
+
 Deno.test("fidc maps one kind per fidc_* function with a 2-year window, and hidden params to their p_ args", async () => {
   const cases: [string, string, Record<string, unknown>][] = [
     [`kind=portfolio&item=sector&limit=10`, "fidc_portfolio", { p_cnpj: CNPJ, p_kind: "sector", p_from: "2024-09-30", p_to: "2026-09-30" }],

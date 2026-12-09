@@ -27,6 +27,8 @@ export interface Meta {
   data_through?: string | null;
   /** The api.coverage() dataset data_through came from; null when none applies. */
   coverage_dataset?: string | null;
+  /** Fund observations and rankings use changes in quota values for method 1. */
+  fund_return_basis?: "quota_value";
   [key: string]: unknown;
 }
 
