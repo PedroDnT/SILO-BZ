@@ -1,0 +1,63 @@
+# Tax rule file (#1373). Every article, URL and quote is copied from
+# docs/reference/research/tax-rules-by-instrument.md (addendum 2026-12-10, LIG), read on planalto.gov.br on
+# 2026-12-10, never from memory. Schema: section 5 of that note (silo.tax_rule/0.1); read by src/portfolio/tax.py.
+# Only the IR of an individual resident in Brazil is recorded (Lei 13.097/2015, art. 90, I). IOF on LIG was not
+# read: it stays under not_verified, with no regime.
+schema: silo.tax_rule/0.1
+instrument: lig
+label: LIG
+version: 1
+# art. 168, V: art. 90 is in force from the law's publication, DOU of 20.1.2015
+valid_from: "2015-01-20"
+valid_from_source: l13097_art168_v
+valid_to: null
+position_date_checked: "2026-12-10"
+sources:
+  - id: l13097_art90_i
+    act: Lei 13.097/2015
+    article: art. 90, I
+    url: https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2015/lei/l13097.htm
+    accessed: "2026-12-10"
+    quote: "Ficam isentos de imposto sobre a renda os rendimentos e ganhos de capital produzidos pela LIG quando o beneficiário for: I - pessoa física residente no país"
+  - id: l13097_art168_v
+    act: Lei 13.097/2015
+    article: art. 168, V
+    url: https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2015/lei/l13097.htm
+    accessed: "2026-12-10"
+    quote: "Esta Lei entra em vigor: ... V - a partir da data de sua publicação, em relação aos demais artigos. ... Este texto não substitui o publicado no D.O.U. de 20.1.2015."
+ir:
+  events:
+    - event: redemption
+      primary: true
+      withheld_at_source: false
+      definitive: true
+      base: income
+      rate: { table: fixed, rate: 0.0 }
+      exempt: true
+      source: l13097_art90_i
+  periodic: null
+  exemptions: []
+iof:
+  applies: null
+  rule: not_verified
+# Versioned regimes (#1368), resolved per lot on the event date by src/portfolio/tax_events.py. Research scenarios
+# never live here: see tax_events.load_scenarios.
+regimes:
+  - id: lig_ir_isencao_pf
+    tax: ir
+    version: 1
+    valid_from: "2015-01-20"
+    valid_to: null
+    events: [redemption, assignment, repricing, coupon]
+    conditions:
+      profile: [pf]
+    base: rendimentos_e_ganhos_de_capital
+    rate: 0.0
+    exempt: true
+    cap: null
+    transition: null
+    source: l13097_art90_i
+engine_cannot_observe: []
+not_verified:
+  - "IOF da LIG: o Decreto 6.306/2007 não foi lido para a LIG; sem regime de IOF registrado (nota #611, adendo de 2026-12-10, LIG)"
+  - "Residente no exterior (art. 90, II e parágrafo único): não registrado; o motor cobre só a pessoa física residente"

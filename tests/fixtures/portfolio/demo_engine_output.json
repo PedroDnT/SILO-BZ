@@ -20652,6 +20652,19 @@
         ]
       },
       {
+        "file": "src/portfolio/rules/tax/lig.yaml",
+        "instrument": "lig",
+        "version": 1,
+        "valid_from": "2015-01-20",
+        "valid_to": null,
+        "in_force": true,
+        "sha256": "a6dd9af917fa555143816595905323c830793bdf60db36d980a333837f037ecf",
+        "not_verified": [
+          "IOF da LIG: o Decreto 6.306/2007 não foi lido para a LIG; sem regime de IOF registrado (nota #611, adendo de 2026-12-10, LIG)",
+          "Residente no exterior (art. 90, II e parágrafo único): não registrado; o motor cobre só a pessoa física residente"
+        ]
+      },
+      {
         "file": "src/portfolio/rules/tax/pension_progressive.yaml",
         "instrument": "pension_progressive",
         "version": 1,

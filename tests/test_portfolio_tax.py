@@ -37,7 +37,7 @@ FIXTURE = ROOT / "tests" / "fixtures" / "portfolio" / "demo_engine_output.json"
 D = dt.date(2026, 9, 30)
 FORBIDDEN = ("venda", "vendas", "vende", "vender", "venderia", "troque", "trocar", "troca", "troquem", "escolha",
              "escolher", "escolhe", "escolham")
-INSTRUMENT_FILES = {"cdb", "lci", "lca", "cri", "cra", "debenture", "debenture_incentivized", "fii", "shares",
+INSTRUMENT_FILES = {"cdb", "lci", "lca", "lig", "cri", "cra", "debenture", "debenture_incentivized", "fii", "shares",
                     "etf_equity", "etf_fixed_income", "fund_long", "fund_short", "fund_equity", "pension_regressive",
                     "pension_progressive"}
 
@@ -151,6 +151,22 @@ def test_every_rate_in_the_yaml_is_in_the_quote_it_cites():
             assert txt in q or any(w in q for w in WORD_FORMS.get(txt, ())), f"{rf.name}: {txt} not in quote {sid}"
             checked += 1
     assert checked >= 30
+
+
+def test_lig_is_exempt_for_an_individual_by_lei_13097_art_90_with_its_official_source():
+    # #1373: the article, quote and URL are the planalto text read on 2026-12-10 and quoted in the note's addendum
+    rf = load_rules()["lig"]
+    ev = rf.primary()
+    assert ev["exempt"] is True and ev["rate"] == {"table": "fixed", "rate": 0.0}
+    src = rf.source(ev["source"])
+    assert rf.article(ev["source"]).startswith("Lei 13.097/2015") and "art. 90, I" in rf.article(ev["source"])
+    assert src["url"] == "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2015/lei/l13097.htm"
+    assert "pessoa física residente no país" in src["quote"] and "produzidos pela LIG" in src["quote"]
+    assert str(rf.data["valid_from"]) == "2015-01-20" and in_force(rf, D)
+    # IOF on LIG was not read: no IOF regime, and the gap is written down
+    assert rf.data["iof"]["rule"] == "not_verified" and not [r for r in rf.data["regimes"] if r["tax"] == "iof"]
+    assert any("IOF" in n for n in rf.data["not_verified"])
+    assert norm(src["quote"]) in norm(NOTE.read_text(encoding="utf-8"))
 
 
 def test_rules_files_record_sha256_like_indexer_rules():
