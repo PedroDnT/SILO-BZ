@@ -22,20 +22,18 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
 [Local filing evidence graph](../planning/FILING_SOURCE_GRAPH.md)
 
 - A **slice** is (source, doc_type, period): `ok`, `skipped` (unpublished, file
-  unchanged, CVM probe down: `daily_scope`), or `error`.
-- The daily run sends the ETag / Last-Modified an ok slice stored
-  (`cvm_source_validator`, 7 days) for CDA, FII, FIP, SECURIT, CIA IPE/FCA/FRE; a
+  unchanged, CVM probe down: `daily_scope`; RJ site down up
+  to 7 days, then `error`), or `error`.
+- The daily run sends the ETag / Last-Modified an ok slice stored (`cvm_source_validator`, 7 days) for CDA, FII, FIP, SECURIT, CIA IPE/FCA/FRE; a
   304 is `skipped`, `unchanged:`, fresh to `check_staleness.py`.
 - Daily windows heal late publication: CVM 4 months (gap-aware), the four CDA
-  blocks every month through M+5 (~90 days late), last
-  year's FII/FIP/SECURIT files in Jan-Mar, COTAHIST and B3's consolidated trade file
-  7 days, BACEN, Tesouro Direto 30 days, fiscal SGS 150 (a failed held research SGS series ends the row `error`). Current-year ITR/DFP: full on
+  blocks monthly through M+5 (~90 days late), last year's FII/FIP/SECURIT files in Jan-Mar, COTAHIST and B3's consolidated trade file
+  7 days, BACEN, Tesouro Direto 30 days, fiscal SGS 150 (failed held research SGS series: `error`). Current-year ITR/DFP: full on
   Monday (CVM regenerates them Sunday), new documents and lineless headers
   otherwise. Deep history: `backfill.yml`, `market_backfill.yml`,
   `daily_ingest` modes `b3-backfill`, `b3-trade-consolidated` (kept from
   2025-06-10), `b3-credit`, `b3-corporate-events-full`.
-- A re-read CDA month replaces each fund's rows in the file, so a dropped
-  or re-filed position goes (`cvm_ingest_log.rows_deleted`); absent funds keep theirs.
+- A re-read CDA month replaces each fund's rows in the file, so a dropped or re-filed position goes (`cvm_ingest_log.rows_deleted`); absent funds keep theirs.
 - B3 BDI (lending, investor flow): a ratchet, no backfill ([SYSTEM](SYSTEM.md)).
 - OTC DEB (74, 102): raw CSV per session hash, knowledge time; gaps fail it.
 - ANBIMA debentures, CRI/CRA (80, 82): terms, agenda, 5-session rates. CVM
@@ -56,10 +54,10 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
   for `api.portfolio_resolve`. `portfolio_lookthrough` reads the CDA tables
   only by CNPJ and one month; `portfolio_instruments` filters `cd_ativo` by
   month; debenture returns use exact tickers and median PU from 3+ funds.
-- `api.portfolio_fee_peers` (`31_api_portfolio.sql`) groups the latest FI Extrato
+- `api.portfolio_fee_peers` (same file) groups the latest FI Extrato
   fees of active funds by class, FUNDO_COTAS and scope (30-peer minimum), plus
   ETFs via `portfolio_class_index` (reviewed YAML) and `etf_market_snapshot`. `class_return_distribution` reads `fact_fund_monthly`;
-  `portfolio_equivalents` reads the same view (approved pairs), `cvm_etf_registry`
+  `portfolio_equivalents` also reads it (approved pairs), `cvm_etf_registry`
   and `etf_market_snapshot`.
 
 ## Serving

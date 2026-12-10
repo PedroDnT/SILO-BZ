@@ -1,0 +1,1 @@
+| 2026-12-10 | orchestrator/1383-rj-skipped-doc | `docs/architecture/DATA_FLOW.md` says an RJ `skipped` slice can mean the site was down, for up to 7 days, after which it is `error`; other lines on the page are shortened so it stays under its 4,096-byte cap (#1383). |
