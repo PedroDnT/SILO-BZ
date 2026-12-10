@@ -4,7 +4,7 @@
 schema: silo.tax_rule/0.1
 instrument: lca
 label: LCA
-version: 2
+version: 3
 valid_from: "2006"
 valid_to: null
 position_date_checked: "2026-09-30"
@@ -15,6 +15,18 @@ sources:
     url: https://www.planalto.gov.br/ccivil_03/_ato2004-2006/2004/lei/l11033.htm
     accessed: "2026-10-05"
     quote: "a remuneração produzida por Certificado de Depósito Agropecuário - CDA, Warrant Agropecuário - WA, Certificado de Direitos Creditórios do Agronegócio - CDCA, Letra de Crédito do Agronegócio - LCA e Certificado de Recebíveis do Agronegócio - CRA"
+  - id: d6306c_art32_p2_v
+    act: Decreto 6.306/2007 (texto compilado)
+    article: art. 32, § 2º, V (redação do Decreto 7.487/2011)
+    url: https://www.planalto.gov.br/ccivil_03/_ato2007-2010/2007/decreto/d6306compilado.htm
+    accessed: "2026-12-09"
+    quote: "Ficam sujeitas à alíquota zero as operações, sem prejuízo do disposto no inciso III do § 1º: ... V - com Certificado de Direitos Creditórios do Agronegócio - CDCA, com Letra de Crédito do Agronegócio - LCA, e com Certificado de Recebíveis do Agronegócio - CRA, criados pelo art. 23 da Lei no 11.076, de 30 de dezembro de 2004"
+  - id: d7487_art2
+    act: Decreto 7.487/2011
+    article: art. 2º
+    url: https://www.planalto.gov.br/ccivil_03/_Ato2011-2014/2011/Decreto/D7487.htm
+    accessed: "2026-12-09"
+    quote: 'Este Decreto entra em vigor na data de sua publicação, produzindo efeitos em relação às alterações introduzidas no art. 32 do Decreto no 6.306, de 2007, para as aplicações contratadas a partir do primeiro dia útil subsequente à data da publicação deste ato. ... Este texto não substitui o publicado no DOU de 24.5.2011'
 ir:
   events:
     - event: redemption
@@ -31,8 +43,9 @@ iof:
   applies: false
   rule: zero_rate
 # Versioned regimes (#1374, format of cri.yaml / cra.yaml, #1368), resolved per lot on the event date by
-# src/portfolio/tax_events.py. IR only: the exemption of Lei 11.033/2004, art. 3º, IV for an individual,
-# the same source as the ir.events row above. Research scenarios never live here: see tax_events.load_scenarios.
+# src/portfolio/tax_events.py. IR: the exemption of Lei 11.033/2004, art. 3º, IV for an individual, the same
+# source as the ir.events row above. IOF (#1384): the zero rate of Decreto 6.306/2007, art. 32, § 2º, V, the
+# same inciso and sources as cra.yaml. Research scenarios never live here: see tax_events.load_scenarios.
 regimes:
   - id: lca_ir_isencao_pf
     tax: ir
@@ -48,6 +61,23 @@ regimes:
     cap: null
     transition: null
     source: l11033_art3_iv
+  - id: lca_iof_aliquota_zero
+    tax: iof
+    version: 1
+    valid_from: "2011-05-25"
+    valid_to: null
+    events: [redemption, assignment, repricing, coupon]
+    conditions:
+      # "aplicações contratadas a partir do primeiro dia útil subsequente à data da publicação" (DOU de 24.5.2011,
+      # uma terça-feira): 2011-05-25
+      acquisition_date_from: "2011-05-25"
+    base: valor_resgate_cessao_repactuacao
+    rate: 0.0
+    cap: null
+    transition:
+      text: "efeitos para as aplicações contratadas a partir de 2011-05-25; aplicação anterior: sem regime registrado"
+      source: d7487_art2
+    source: d6306c_art32_p2_v
 engine_cannot_observe: []
 not_verified:
   - "valid_from: a nota dá só o ano (2006, Lei 11.311)"
