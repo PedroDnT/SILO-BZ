@@ -79,6 +79,15 @@ class FetchError(RuntimeError):
         self.url, self.status, self.reason = url, status, reason
         super().__init__(f"{url}: HTTP {status} {reason}".strip())
 
+    @property
+    def unanswered(self) -> bool:
+        """The site gave no answer: a connection, timeout or transport failure.
+
+        A redirect loop or a bad URL also has no status, but it is the site's
+        (or our) mistake, not an outage, so it is not unanswered (#1376).
+        """
+        return self.status is None and isinstance(self.__cause__, httpx.TransportError)
+
 
 class RobotsDisallowed(RuntimeError):
     """robots.txt disallows the URL for our User-Agent."""
@@ -173,7 +182,9 @@ class PoliteClient:
         if rp is None:
             try:
                 resp = self._get(f"{base}/robots.txt")
-            except FetchError as e:  # no HTTP answer at all
+            except FetchError as e:
+                if not e.unanswered:  # e.g. a redirect loop: a broken site, not a down one
+                    raise
                 self._unreachable[base] = f"robots.txt {e.reason}".strip()
                 raise SiteUnreachable(url, self._unreachable[base]) from e
             # RFC 9309 2.3.1: a 4xx means there is no robots.txt to obey (S3

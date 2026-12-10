@@ -71,12 +71,13 @@ def unreachable_reason(exc: BaseException) -> Optional[str]:
     """Why a list-page failure means the site is down, or None when it is a real failure.
 
     Down: robots.txt answered 5xx or did not answer (``SiteUnreachable``), or the
-    list page answered 5xx or did not answer (``FetchError`` with a 5xx or no
-    status). Anything else, a 4xx or a robots.txt that bars us included, is None.
+    list page answered 5xx or did not answer (``FetchError`` with a 5xx, or
+    ``unanswered``: a connection, timeout or transport failure). Anything else,
+    a 4xx, a redirect loop or a robots.txt that bars us included, is None.
     """
     if isinstance(exc, SiteUnreachable):
         return exc.reason
-    if isinstance(exc, FetchError) and (exc.status is None or exc.status >= 500):
+    if isinstance(exc, FetchError) and (exc.unanswered or (exc.status or 0) >= 500):
         return str(exc)
     return None
 

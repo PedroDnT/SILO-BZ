@@ -624,6 +624,18 @@ def test_a_robots_txt_that_bars_the_list_page_is_still_an_error():
     assert ingest_rj.unreachable_reason(RobotsDisallowed(_DOWN_SITE_URL)) is None
 
 
+def test_a_list_page_redirect_loop_is_still_an_error():
+    def routes(req):
+        if req.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(302, headers={"location": _DOWN_SITE_URL})
+
+    logged, raised = _collect_one(routes, last_ok=datetime.now(timezone.utc) - timedelta(days=1))
+    assert raised is not None
+    assert [status for status, _, _ in logged] == ["error"]
+    assert "TooManyRedirects" in logged[0][2]
+
+
 def test_a_4xx_list_page_is_still_an_error():
     def routes(req):
         return httpx.Response(404) if req.url.path == "/robots.txt" else httpx.Response(410)
