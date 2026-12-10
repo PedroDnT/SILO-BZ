@@ -554,6 +554,12 @@ def _robots_500(req):
     return httpx.Response(500)
 
 
+def _list_page_times_out(req):
+    if req.url.path == "/robots.txt":
+        return httpx.Response(404)
+    raise httpx.ReadTimeout("timed out", request=req)
+
+
 def _list_page_502(req):
     return httpx.Response(404) if req.url.path == "/robots.txt" else httpx.Response(502)
 
@@ -582,6 +588,7 @@ def _collect_one(routes, last_ok):
     (_refused, "site unreachable: robots.txt (ConnectError: [Errno 111] Connection refused)"),
     (_timed_out, "site unreachable: robots.txt (ReadTimeout: timed out)"),
     (_list_page_502, f"site unreachable: {_DOWN_SITE_URL}: HTTP 502"),
+    (_list_page_times_out, f"site unreachable: {_DOWN_SITE_URL}: HTTP None (ReadTimeout: timed out)"),
 ])
 def test_a_site_that_is_down_is_skipped_and_the_run_does_not_fail(routes, reason):
     logged, raised = _collect_one(routes, last_ok=datetime.now(timezone.utc) - timedelta(days=1))
