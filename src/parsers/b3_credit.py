@@ -175,6 +175,14 @@ def sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _line_cells(line: str) -> list[str]:
+    """One line's cells, for cutting only. A line csv cannot read is undated."""
+    try:
+        return next(csv.reader([line.rstrip("\r\n")], delimiter=";"), [])
+    except csv.Error:
+        return []
+
+
 def split_by_trade_date(text: str) -> list[tuple[date | None, str]]:
     """Cut a raw export into consecutive pieces, one run of lines per trade date.
 
@@ -183,6 +191,7 @@ def split_by_trade_date(text: str) -> list[tuple[date | None, str]]:
     and any line whose trade date does not parse, form pieces dated None. A file
     whose header is not found is one undated piece. This only decides where to
     cut the stored bytes; it never validates or drops a row (``parse`` does).
+    It never raises: the raw file is saved before anything may fail on it.
     """
     lines = text.split("\n")
     lines = [line + "\n" for line in lines[:-1]] + ([lines[-1]] if lines[-1] else [])
@@ -191,8 +200,7 @@ def split_by_trade_date(text: str) -> list[tuple[date | None, str]]:
     required = {_norm(v) for v in FIELDS.values()}
     header_at = date_at = None
     for i, line in enumerate(lines):
-        cells = next(csv.reader([line.lstrip("﻿").rstrip("\r\n")], delimiter=";"), [])
-        normalized = [_norm(c) for c in cells]
+        normalized = [_norm(c) for c in _line_cells(line.lstrip("\ufeff"))]
         if required <= set(normalized):
             header_at, date_at = i, normalized.index(_norm(FIELDS["trade_date"]))
             break
@@ -201,7 +209,7 @@ def split_by_trade_date(text: str) -> list[tuple[date | None, str]]:
     pieces: list[tuple[date | None, str]] = [(None, "".join(lines[:header_at + 1]))]
     run_date, run = None, []
     for line in lines[header_at + 1:]:
-        cells = next(csv.reader([line.rstrip("\r\n")], delimiter=";"), [])
+        cells = _line_cells(line)
         session = parse_date(cells[date_at].strip()) if len(cells) > date_at else None
         if run and session != run_date:
             pieces.append((run_date, "".join(run)))
@@ -211,7 +219,7 @@ def split_by_trade_date(text: str) -> list[tuple[date | None, str]]:
     if run:
         pieces.append((run_date, "".join(run)))
     if "".join(body for _, body in pieces) != text:
-        raise B3BdiParseError("ConsolidatedRecords: raw split is not lossless")
+        return [(None, text)]  # unreachable by construction; the whole file is still exact
     return pieces
 
 

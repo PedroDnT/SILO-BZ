@@ -330,7 +330,7 @@ async def test_changed_session_stores_a_new_piece_as_evidence(capture):
 
 @pytest.mark.parametrize("raw", [
     "", "unexpected source layout", "\ufeff" + "\n" * 3, None, "crlf", "no-final-newline",
-    "interleaved",
+    "interleaved", "huge-field", "open-quote",
 ])
 def test_split_by_trade_date_is_lossless(raw):
     if raw is None:
@@ -339,6 +339,10 @@ def test_split_by_trade_date_is_lossless(raw):
         raw = text().replace("\n", "\r\n")
     elif raw == "no-final-newline":
         raw = text().rstrip("\n")
+    elif raw == "huge-field":  # past csv.field_size_limit(): csv.Error if read
+        raw = text().replace("EMISSOR TESTE", '"' + "X" * 200_000 + '"', 1)
+    elif raw == "open-quote":
+        raw = header() + '05/10/2026;"DEB\n' + session_rows(DAY)
     elif raw == "interleaved":
         raw = (header() + session_rows(DAY) + "\n" + session_rows(date(2026, 10, 6))
                + session_rows(DAY) + "Fonte: B3\n")
@@ -635,3 +639,15 @@ async def test_export_failure_with_only_one_known_session_does_not_recurse(captu
     with pytest.raises(B3BdiFetchError):
         await ing.ingest_resilient(DAY, DAY)
     assert ing.ingest.await_count == 1
+
+
+async def test_unreadable_csv_line_still_saves_the_raw_file_first(capture):
+    ing, calls = capture
+    raw = text().replace("EMISSOR TESTE", '"' + "X" * 200_000 + '"', 1)
+    ing.fetcher.fetch_table.return_value = raw
+    with pytest.raises(Exception):
+        await ing.ingest(DAY, DAY)
+    first = next(rows[0] for table, rows, _ in calls if table == C.CAPTURE_TABLE)
+    assert first["status"] == "captured"
+    assert rebuilt(calls, first["capture_id"]) == raw
+    assert calls[-1][1][0]["status"] == "error"
