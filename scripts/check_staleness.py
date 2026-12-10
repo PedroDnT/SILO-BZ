@@ -24,8 +24,10 @@ FNET and FNET diffs (#870) are not healed by run_daily, so they are kept
 out of the exit code and out of the counts above. Each gets its own verdict,
 printed and, under GitHub Actions, written to $GITHUB_OUTPUT as
 ``heal_fnet`` / ``heal_fnet_diff``; the watchdog re-runs only the
-source whose flag is ``true``. RJ is no longer collected (#877) and has no
-verdict, but stays out of the exit code: its old log rows are still there. Before #870 an FNET error re-ran run_daily,
+source whose flag is ``true``. RJ (``rj_collect.yml``, daily at 08:07 UTC-3,
+11:07 UTC) is a side source too (#1382): its verdict is printed and written as
+``heal_rj``, and it stays out of the exit code, since run_daily never writes
+it. Before #870 an FNET error re-ran run_daily,
 which never touches FNET, so it could never heal.
 
 Run standalone:
@@ -101,11 +103,12 @@ EXIT_MONTHLY_STALE = 11
 SIDE_SOURCES = {
     "fnet": ("fnet", ("register", "fund_link"), "register"),
     "fnet_diff": ("fnet", ("diff",), "diff"),
+    # rj_collect.yml, daily at 08:07 UTC-3 (11:07 UTC). It logs one row per site,
+    # per DJEN tribunal and for the resolver, so every doc_type counts and the
+    # freshness signal is the latest ok or skipped row of any of them (#1382).
+    "rj": ("rj", None, None),
 }
-# Entities no workflow writes any more (#877: the RJ collector is off). Their old
-# cvm_ingest_log rows would otherwise count toward the daily run's verdict.
-RETIRED_ENTITIES = ("rj",)
-SIDE_ENTITIES = tuple(sorted({entity for entity, _, _ in SIDE_SOURCES.values()} | set(RETIRED_ENTITIES)))
+SIDE_ENTITIES = tuple(sorted({entity for entity, _, _ in SIDE_SOURCES.values()}))
 SIDE_THRESHOLD_HOURS = 26           # one daily period + slack, like the FI slice
 
 

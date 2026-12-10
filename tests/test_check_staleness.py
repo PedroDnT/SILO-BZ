@@ -277,8 +277,9 @@ def test_side_sources_name_what_the_pipelines_log():
     assert cs.SIDE_SOURCES["fnet"][0] == "fnet"
     assert set(cs.SIDE_SOURCES["fnet"][1]) == {"register", "fund_link"}
     assert cs.SIDE_SOURCES["fnet_diff"][:2] == ("fnet", ("diff",))
-    assert "rj" not in cs.SIDE_SOURCES, "RJ is no longer collected (#877)"
-    # ...but its old log rows stay out of the daily verdict.
+    # #1382: rj_collect.yml runs daily, so RJ is a side source again, every doc_type.
+    assert cs.SIDE_SOURCES["rj"] == ("rj", None, None)
+    assert not hasattr(cs, "RETIRED_ENTITIES")
     assert cs.SIDE_ENTITIES == ("fnet", "rj")
 
 
@@ -328,7 +329,7 @@ def test_side_sources_fresh_write_false_flags(monkeypatch, tmp_path, capsys):
     with p:
         assert cs.main() == cs.EXIT_FRESH
     assert out.read_text().splitlines() == [
-        "heal_fnet=false", "heal_fnet_diff=false",
+        "heal_fnet=false", "heal_fnet_diff=false", "heal_rj=false",
     ]
 
 
@@ -341,8 +342,39 @@ def test_stale_side_source_flags_heal_without_rerunning_daily(monkeypatch, tmp_p
     with p:
         assert cs.main() == cs.EXIT_FRESH, "a stale FNET/RJ must not re-run run_daily"
     assert "heal_fnet=true" in out.read_text()
-    assert "heal_rj" not in out.read_text()
+    assert "heal_rj=true" in out.read_text()
     assert "last ok 40h ago" in capsys.readouterr().out
+
+
+def test_stale_rj_is_reported_and_leaves_the_daily_verdict_alone(monkeypatch, tmp_path, capsys):
+    """#1382: a stopped RJ collector is reported; the daily exit code does not move."""
+    out = tmp_path / "out"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    p, fixed = _patch_now(weekday=2)
+    rj_age = {"rj": 50.0}
+
+    def side_age(conn, entity, doc_type):
+        if entity == "rj":
+            assert doc_type is None, "RJ freshness reads every doc_type"
+            return rj_age["rj"]
+        return 3.0
+
+    monkeypatch.setattr(cs, "side_success_age_hours", side_age)
+    conn = _Conn(fixed - timedelta(hours=2))
+    monkeypatch.setattr(cs, "get_pg_client", lambda: conn)
+    with p:
+        assert cs.main() == cs.EXIT_FRESH
+    printed = capsys.readouterr().out
+    assert "[staleness] rj: HEAL (last ok 50h ago)" in printed
+    assert "[staleness] fnet: fresh" in printed
+    assert out.read_text().splitlines() == [
+        "heal_fnet=false", "heal_fnet_diff=false", "heal_rj=true",
+    ]
+
+    rj_age["rj"] = None
+    with p:
+        assert cs.main() == cs.EXIT_FRESH
+    assert "[staleness] rj: HEAL (never ran)" in capsys.readouterr().out
 
 
 def test_side_errors_flag_only_their_source(monkeypatch):
@@ -356,7 +388,7 @@ def test_side_errors_flag_only_their_source(monkeypatch):
     monkeypatch.setattr(cs, "stuck_running_slices", lambda *a, **k: 0)
     monkeypatch.setattr(cs, "side_success_age_hours", lambda *a: 1.0)
     verdicts = cs.side_source_verdicts(object())
-    assert verdicts == {"fnet": "", "fnet_diff": "2 unhealed error slice(s)"}
+    assert verdicts == {"fnet": "", "fnet_diff": "2 unhealed error slice(s)", "rj": ""}
     assert cs.MAIN_SCOPE not in seen
 
 
