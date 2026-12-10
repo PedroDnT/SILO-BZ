@@ -101,7 +101,7 @@ WITH captures AS MATERIALIZED (
  SELECT capture_id,source,requested_from,requested_to,observed_at,status,
         expected_dates,delivered_dates,missing_dates,debenture_rows,dropped_rows,payload_sha256,
         encode(sha256(convert_to(raw_csv, 'UTF8')), 'hex') = payload_sha256 AS hash_valid
- FROM public.b3_credit_capture
+ FROM public.b3_credit_capture_full
  WHERE requested_from <= '{end}'::date AND requested_to >= '{start}'::date
 ), census AS (
  SELECT c.capture_id,c.debenture_rows,

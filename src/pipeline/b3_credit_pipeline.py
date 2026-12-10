@@ -25,6 +25,10 @@ from src.store.pg_client import _get_upsert_chunk_size, get_pg_client, upsert_ro
 
 logger = logging.getLogger(__name__)
 CAPTURE_TABLE = "b3_credit_capture"
+# Raw bytes are stored once per trade-date piece, keyed by its SHA-256 (#1364);
+# each capture lists the pieces that rebuild its exact file, in order.
+PIECE_TABLE = "b3_credit_raw_piece"
+MANIFEST_TABLE = "b3_credit_capture_piece"
 FACT_TABLE = "fact_credit_market"
 FACT_KEY = "capture_id,instrument_code,trade_date,settlement_date,trade_classification,metric"
 MAX_RANGE_DAYS = 31
@@ -78,21 +82,40 @@ class B3CreditIngestor:
                 ) from exc
             # Knowledge time is when this response arrived, NEVER the trade date.
             observed_at = datetime.now(timezone.utc)
+            payload_sha256 = P.sha256_text(text)
+            split = P.split_by_trade_date(text)
+            pieces = [
+                {"piece_sha256": P.sha256_text(body),
+                 "byte_length": len(body.encode("utf-8")), "body": body}
+                for _, body in split
+            ]
+            manifest = [
+                {"capture_id": capture_id, "ordinal": i,
+                 "piece_sha256": piece["piece_sha256"], "trade_date": day}
+                for i, ((day, _), piece) in enumerate(zip(split, pieces))
+            ]
             capture = {
                 "capture_id": capture_id, "source": P.SOURCE,
                 "requested_from": start, "requested_to": end,
                 "observed_at": observed_at,
                 "source_url": f"{self.fetcher.base_url}/bdi/table/export/csv?lang=pt-br",
-                "payload_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
-                "raw_csv": text, "status": "captured",
+                "payload_sha256": payload_sha256,
+                "raw_csv": None, "raw_pieces": len(pieces), "status": "captured",
                 "expected_dates": [d.isoformat() for d in expected],
                 "delivered_dates": [], "missing_dates": [d.isoformat() for d in expected],
                 "debenture_gap_dates": None,
                 "source_rows": 0, "debenture_rows": 0, "dropped_rows": 0,
             }
             # Persist evidence before parsing: a layout change is recoverable.
+            # Pieces first (an unchanged one is already stored, so the upsert
+            # writes nothing), then the capture, then its ordered manifest. A
+            # capture whose manifest is short reads as no file, never a partial one.
+            await asyncio.to_thread(upsert_rows, self.conn, PIECE_TABLE, pieces,
+                                    conflict_columns="piece_sha256")
             await asyncio.to_thread(upsert_rows, self.conn, CAPTURE_TABLE, [capture],
                                     conflict_columns="capture_id")
+            await asyncio.to_thread(upsert_rows, self.conn, MANIFEST_TABLE, manifest,
+                                    conflict_columns="capture_id,ordinal")
             parsed = P.parse(text, start, end)
             _, missing = reconcile_span(
                 [{"date": d} for d in parsed.delivered_dates], "date", expected,

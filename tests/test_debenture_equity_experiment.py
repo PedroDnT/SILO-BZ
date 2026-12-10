@@ -562,7 +562,7 @@ def test_collector_export_uses_full_capture_and_exact_decimal_values(prospective
     identity = derive_identity([fca_source_archive()], links, day)
     query = export_query(day, '2026-01-01', cutoff, identity)
     assert 'f.value::text' in query
-    assert 'SELECT * FROM public.b3_credit_capture' in query
+    assert 'SELECT * FROM public.b3_credit_capture_full' in query
     assert 'ORDER BY observed_at DESC FETCH FIRST 1 ROWS WITH TIES' in query
     assert 'observed_at DESC,capture_id' not in query
     assert "requested_to='2026-07-01'" in query

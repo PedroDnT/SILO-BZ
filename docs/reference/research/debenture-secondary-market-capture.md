@@ -52,7 +52,10 @@ depth, revision frequency and original publication times remain unverified.
 
 | Object | Grain | Meaning |
 | --- | --- | --- |
-| `b3_credit_capture` | One retrieval, keyed by its ingest-log `capture_id`/`run_id` | Requested dates, response arrival time `observed_at`, decoded CSV, UTF-8 payload hash, source URL, session census and `captured`/`incomplete`/`complete` status |
+| `b3_credit_capture` | One retrieval, keyed by its ingest-log `capture_id`/`run_id` | Requested dates, response arrival time `observed_at`, UTF-8 payload hash of the whole file, source URL, session census and `captured`/`incomplete`/`complete` status. `raw_csv` holds the decoded CSV inline only for captures stored before migration 102; later ones set `raw_pieces` instead |
+| `b3_credit_raw_piece` | One distinct piece of raw bytes, keyed by its SHA-256 (`uq_b3_credit_raw_piece`) | A run of lines of one trade date, or the header lines. A CHECK ties the key to the bytes |
+| `b3_credit_capture_piece` | Capture × ordinal (`uq_b3_credit_capture_piece`) | The ordered pieces that rebuild one capture's file, each with its trade date (NULL for the header) |
+| `b3_credit_capture_full` (view) | One row per capture | The capture with `raw_csv` always holding the full file: inline, or rebuilt from its pieces. Every reader of the raw file reads it here |
 | `fact_credit_market` | Capture × original instrument code × trade date × settlement date × classification × metric | Long DEB observations, with optional original ISIN/issuer name and a complete source-row hash |
 
 Metrics: `quantity` (units), `trade_count` (trades), `volume_brl` (BRL),
@@ -60,8 +63,8 @@ Metrics: `quantity` (units), `trade_count` (trades), `volume_brl` (BRL),
 and `oscillation_pct` (percent). A blank source value remains NULL. Prices must
 be positive when present; quantities/counts/volume non-negative; count integral.
 Every position passes `DataValidator`; invalid rows are dropped and counted.
-Both tables remain private, with RLS enabled and client grants revoked.
-Migration 74 and `schema.sql` carry the same definition. There is no new API
+All four objects remain private, with RLS enabled and client grants revoked.
+Migrations 74, 101 and 102 and `schema.sql` carry the same definitions. There is no new API
 endpoint, catalog entry or raw-data redistribution.
 
 The parser discovers columns by labels and supports reordered/quoted CSV fields.
@@ -95,11 +98,29 @@ audit even if a later batch fails.
 
 Replaying rows within the same capture is idempotent. A later HTTP retrieval is
 a new vintage, including when the values are unchanged. This intentionally
-preserves both revision history and a return from version A to B to A. Storage
-therefore grows with each retrieval; raw CSV and historical snapshots currently
-have no pruning policy. The recent one-day raw export alone is about 20.7 MB;
-weekly overlapping captures can repeat that payload. Measure representative
-multi-day payloads and a storage budget before bootstrap or daily enablement.
+preserves both revision history and a return from version A to B to A.
+
+The raw file is stored once per trade date, not once per retrieval (#1364). The
+daily window moves forward one day per run, so a whole-file hash changes every
+day while most of its sessions do not. Each retrieval is cut into consecutive
+pieces: the header lines, then one run of lines per trade date. A piece is
+stored once, keyed by the SHA-256 of its UTF-8 bytes; a capture keeps its
+whole-file `payload_sha256` and lists its pieces in order. A session B3 leaves
+unchanged is stored once across every capture that includes it; a session B3
+changes gets a new hash and a new piece, so the revision stays as evidence. The
+cut is lossless: the pieces joined in order are the exact response, checked
+before any write, and `b3_credit_capture_full` rebuilds a file only when its
+manifest holds every piece (else `raw_csv` is NULL, never a partial file). A
+session's last line without a final newline hashes differently from the same
+line followed by another session, so at most one extra copy of that session is
+kept. Lines whose trade date does not parse form undated pieces; a file without
+the expected header is one undated piece.
+
+Captures stored before migration 102 keep their inline `raw_csv` and read the
+same way through the view. Moving them to pieces is a one-time rewrite of
+stored rows that needs the owner's approval; it is not part of the migration.
+Facts in `fact_credit_market` are still stored per capture (its UNIQUE key
+includes `capture_id`); that table has no pruning policy.
 
 `observed_at` is SILO's response-arrival time, not B3's original publication
 timestamp. A newly downloaded historical file cannot be used as information

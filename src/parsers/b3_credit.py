@@ -170,6 +170,51 @@ def parse(text: str, start: date, end: date) -> ParsedCredit:
     )
 
 
+def sha256_text(text: str) -> str:
+    """Hex SHA-256 of the UTF-8 bytes, the same digest as payload_sha256."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def split_by_trade_date(text: str) -> list[tuple[date | None, str]]:
+    """Cut a raw export into consecutive pieces, one run of lines per trade date.
+
+    Lossless by construction: the pieces, joined in order, are the exact input
+    (every line keeps its own newline). Lines before and including the header,
+    and any line whose trade date does not parse, form pieces dated None. A file
+    whose header is not found is one undated piece. This only decides where to
+    cut the stored bytes; it never validates or drops a row (``parse`` does).
+    """
+    lines = text.split("\n")
+    lines = [line + "\n" for line in lines[:-1]] + ([lines[-1]] if lines[-1] else [])
+    if not lines:
+        return [(None, text)]
+    required = {_norm(v) for v in FIELDS.values()}
+    header_at = date_at = None
+    for i, line in enumerate(lines):
+        cells = next(csv.reader([line.lstrip("﻿").rstrip("\r\n")], delimiter=";"), [])
+        normalized = [_norm(c) for c in cells]
+        if required <= set(normalized):
+            header_at, date_at = i, normalized.index(_norm(FIELDS["trade_date"]))
+            break
+    if header_at is None:
+        return [(None, text)]
+    pieces: list[tuple[date | None, str]] = [(None, "".join(lines[:header_at + 1]))]
+    run_date, run = None, []
+    for line in lines[header_at + 1:]:
+        cells = next(csv.reader([line.rstrip("\r\n")], delimiter=";"), [])
+        session = parse_date(cells[date_at].strip()) if len(cells) > date_at else None
+        if run and session != run_date:
+            pieces.append((run_date, "".join(run)))
+            run = []
+        run_date = session
+        run.append(line)
+    if run:
+        pieces.append((run_date, "".join(run)))
+    if "".join(body for _, body in pieces) != text:
+        raise B3BdiParseError("ConsolidatedRecords: raw split is not lossless")
+    return pieces
+
+
 def facts(parsed: ParsedCredit, capture_id: str) -> list[dict]:
     """Long facts with an explicit NULL for every unavailable source metric."""
     return [

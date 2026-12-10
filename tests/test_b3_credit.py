@@ -34,6 +34,28 @@ def text_without_debentures():
     return "\n".join(line for line in text().splitlines() if ";DEB;" not in line)
 
 
+def stored_pieces(calls) -> dict[str, dict]:
+    """Every raw piece the pipeline upserted, keyed as the UNIQUE constraint is."""
+    return {row["piece_sha256"]: row for table, rows, _ in calls
+            if table == C.PIECE_TABLE for row in rows}
+
+
+def rebuilt(calls, capture_id) -> str:
+    """Rebuild a capture's raw file the way b3_credit_capture_full does."""
+    capture = next(rows[0] for table, rows, _ in calls
+                   if table == C.CAPTURE_TABLE and rows[0]["capture_id"] == capture_id)
+    if capture["raw_csv"] is not None:
+        return capture["raw_csv"]
+    manifest = sorted((row for table, rows, _ in calls if table == C.MANIFEST_TABLE
+                       for row in rows if row["capture_id"] == capture_id),
+                      key=lambda row: row["ordinal"])
+    assert len(manifest) == capture["raw_pieces"]
+    pieces = stored_pieces(calls)
+    raw = "".join(pieces[row["piece_sha256"]]["body"] for row in manifest)
+    assert P.sha256_text(raw) == capture["payload_sha256"]
+    return raw
+
+
 def test_source_grain_keeps_settlement_and_classification():
     parsed = P.parse(text(), DAY, DAY)
     assert parsed.source_rows == 5 and parsed.dropped_rows == 0
@@ -184,11 +206,13 @@ async def test_capture_finishes_only_after_facts_and_has_one_audit_identity(capt
     ing, calls = capture
     n = await ing.ingest(DAY, DAY)
     assert n == 36
-    assert [c[0] for c in calls] == ["cvm_ingest_log", C.CAPTURE_TABLE, C.FACT_TABLE,
-                                    C.CAPTURE_TABLE, "cvm_ingest_log"]
-    first, final = calls[1][1][0], calls[3][1][0]
+    assert [c[0] for c in calls] == ["cvm_ingest_log", C.PIECE_TABLE, C.CAPTURE_TABLE,
+                                    C.MANIFEST_TABLE, C.FACT_TABLE, C.CAPTURE_TABLE,
+                                    "cvm_ingest_log"]
+    first, final = calls[2][1][0], calls[5][1][0]
     assert first["status"] == "captured" and final["status"] == "complete"
-    assert first["raw_csv"] == text()
+    assert first["raw_csv"] is None and first["raw_pieces"] == 2
+    assert rebuilt(calls, first["capture_id"]) == text()
     assert final["observed_at"].date() >= DAY
     assert final["missing_dates"] == []
     assert final["expected_dates"] == final["delivered_dates"] == [DAY.isoformat()]
@@ -242,6 +266,88 @@ async def test_later_fetch_is_new_vintage_even_when_values_revert(capture):
     assert captures[0]["payload_sha256"] != captures[1]["payload_sha256"]
 
 
+def session_rows(day: date) -> str:
+    """The fixture's data rows moved to ``day`` (settlement keeps its offset)."""
+    rows = text().split("\n", 4)[4]
+    nxt = date.fromordinal(day.toordinal() + 1)
+    return (rows.replace("06/10/2026", nxt.strftime("%d/%m/%Y"))
+                .replace("05/10/2026", day.strftime("%d/%m/%Y")))
+
+
+def header() -> str:
+    return "".join(text().splitlines(keepends=True)[:4])
+
+
+async def test_same_file_twice_stores_its_bytes_once(capture):
+    ing, calls = capture
+    await ing.ingest(DAY, DAY)
+    await ing.ingest(DAY, DAY)
+    first, second = [rows[0] for table, rows, _ in calls
+                     if table == C.CAPTURE_TABLE and rows[0]["status"] == "complete"]
+    assert first["capture_id"] != second["capture_id"]
+    assert first["payload_sha256"] == second["payload_sha256"]
+    pieces = stored_pieces(calls)
+    assert sum(p["byte_length"] for p in pieces.values()) == len(text().encode("utf-8"))
+    assert rebuilt(calls, first["capture_id"]) == rebuilt(calls, second["capture_id"]) == text()
+
+
+async def test_moving_window_stores_an_unchanged_session_once(capture):
+    ing, calls = capture
+    day2, day3 = date(2026, 10, 6), date(2026, 10, 7)
+    files = [header() + session_rows(DAY) + session_rows(day2),
+             header() + session_rows(day2) + session_rows(day3)]
+    with patch.object(C, "yesterday", return_value=day3):
+        for (start, end), raw in zip([(DAY, day2), (day2, day3)], files):
+            ing.fetcher.fetch_table.return_value = raw
+            with patch.object(C, "known_sessions", return_value=[start, end]):
+                await ing.ingest(start, end)
+    manifests = [[(row["trade_date"], row["piece_sha256"]) for row in rows]
+                 for table, rows, _ in calls if table == C.MANIFEST_TABLE]
+    assert [[d for d, _ in m] for m in manifests] == [[None, DAY, day2], [None, day2, day3]]
+    assert manifests[0][0] == manifests[1][0] and manifests[0][2] == manifests[1][1]
+    stored = sum(p["byte_length"] for p in stored_pieces(calls).values())
+    assert stored == len((header() + session_rows(DAY) + session_rows(day2)
+                          + session_rows(day3)).encode("utf-8"))
+    captures = [rows[0]["capture_id"] for table, rows, _ in calls
+                if table == C.CAPTURE_TABLE and rows[0]["status"] == "complete"]
+    assert [rebuilt(calls, cid) for cid in captures] == files
+
+
+async def test_changed_session_stores_a_new_piece_as_evidence(capture):
+    ing, calls = capture
+    for raw in (text(), text().replace("100.000,00", "101.000,00")):
+        ing.fetcher.fetch_table.return_value = raw
+        await ing.ingest(DAY, DAY)
+    old, new = [[row["piece_sha256"] for row in rows]
+                for table, rows, _ in calls if table == C.MANIFEST_TABLE]
+    assert old[0] == new[0] and old[1] != new[1]
+    assert len(stored_pieces(calls)) == 3
+    captures = [rows[0]["capture_id"] for table, rows, _ in calls
+                if table == C.CAPTURE_TABLE and rows[0]["status"] == "complete"]
+    assert rebuilt(calls, captures[0]) == text()
+    assert rebuilt(calls, captures[1]) == text().replace("100.000,00", "101.000,00")
+
+
+@pytest.mark.parametrize("raw", [
+    "", "unexpected source layout", "\ufeff" + "\n" * 3, None, "crlf", "no-final-newline",
+    "interleaved",
+])
+def test_split_by_trade_date_is_lossless(raw):
+    if raw is None:
+        raw = text()
+    elif raw == "crlf":
+        raw = text().replace("\n", "\r\n")
+    elif raw == "no-final-newline":
+        raw = text().rstrip("\n")
+    elif raw == "interleaved":
+        raw = (header() + session_rows(DAY) + "\n" + session_rows(date(2026, 10, 6))
+               + session_rows(DAY) + "Fonte: B3\n")
+    pieces = P.split_by_trade_date(raw)
+    assert pieces and "".join(body for _, body in pieces) == raw
+    if raw == text():
+        assert [day for day, _ in pieces] == [None, DAY]
+
+
 async def test_silently_clamped_range_lands_evidence_and_fails(capture):
     ing, calls = capture
     with patch.object(C, "known_sessions", return_value=[date(2026, 10, 2), DAY]):
@@ -277,8 +383,9 @@ async def test_parse_failure_keeps_raw_evidence_but_never_complete(capture):
     ing.fetcher.fetch_table.return_value = "unexpected source layout"
     with pytest.raises(B3BdiParseError):
         await ing.ingest(DAY, DAY)
-    assert calls[1][1][0]["raw_csv"] == "unexpected source layout"
-    assert calls[1][1][0]["status"] == "captured"
+    first = next(rows[0] for table, rows, _ in calls if table == C.CAPTURE_TABLE)
+    assert rebuilt(calls, first["capture_id"]) == "unexpected source layout"
+    assert first["status"] == "captured"
     assert calls[-1][1][0]["status"] == "error"
 
 
@@ -361,7 +468,8 @@ async def test_dry_run_uses_no_database(capsys):
 
 def test_schema_and_migration_keep_the_same_contract():
     schema = (ROOT / "src/store/schema.sql").read_text()
-    for name in ("74_b3_credit_observations.sql", "101_b3_credit_source_gaps.sql"):
+    for name in ("74_b3_credit_observations.sql", "101_b3_credit_source_gaps.sql",
+                 "102_b3_credit_raw_pieces.sql"):
         migration = (ROOT / "src/store/migrations" / name).read_text()
         body = migration.split("BEGIN;\n", 1)[1].rsplit("\nCOMMIT;", 1)[0]
         assert body in schema
@@ -476,6 +584,13 @@ async def test_real_pg_client_writes_capture_dates_facts_and_single_audit(monkey
                         "WHERE capture_id = %s", (capture_id,))
             span = [DAY.isoformat(), next_day.isoformat()]
             assert cur.fetchone() == ("complete", span, span, [next_day.isoformat()])
+            # The file lives in pieces; the view rebuilds exactly what B3 sent.
+            cur.execute("SELECT c.raw_csv IS NULL, f.raw_csv, f.payload_sha256 "
+                        "FROM b3_credit_capture c JOIN b3_credit_capture_full f "
+                        "USING (capture_id) WHERE capture_id = %s", (capture_id,))
+            inline_is_null, raw, digest = cur.fetchone()
+            assert inline_is_null and raw == fetcher.fetch_table.return_value
+            assert P.sha256_text(raw) == digest
             cur.execute("SELECT count(*) FROM fact_credit_market WHERE capture_id = %s",
                         (capture_id,))
             assert cur.fetchone()[0] == 36

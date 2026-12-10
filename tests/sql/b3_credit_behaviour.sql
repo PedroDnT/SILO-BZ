@@ -1,4 +1,4 @@
--- Synthetic captures only. Runs after schema/migration 74; rolls back all rows.
+-- Synthetic captures only. Runs after schema and migrations (74, 102); rolls back all rows.
 BEGIN;
 
 INSERT INTO b3_credit_capture (
@@ -103,6 +103,104 @@ BEGIN
           AND (has_table_privilege(client_role.rolname, 'b3_credit_capture', 'SELECT')
                OR has_table_privilege(client_role.rolname, 'fact_credit_market', 'SELECT'))
     ) THEN RAISE EXCEPTION 'credit landing tables exposed to client role'; END IF;
+END
+$test$;
+
+ROLLBACK;
+
+-- Synthetic captures only. Runs after migration 102; rolls back all rows.
+-- An old capture keeps its inline raw_csv; a new one is rebuilt from its pieces.
+BEGIN;
+
+INSERT INTO b3_credit_raw_piece (piece_sha256, byte_length, body)
+SELECT encode(sha256(convert_to(v.body, 'UTF8')), 'hex'),
+       octet_length(convert_to(v.body, 'UTF8')), v.body
+FROM (VALUES (E'Data Negócio;Instrumento\n'), (E'05/10/2026;DEB\n'), (E'06/10/2026;DEB\n'))
+    AS v(body)
+ON CONFLICT (piece_sha256) DO UPDATE SET body = EXCLUDED.body;
+
+INSERT INTO b3_credit_capture (
+    capture_id, source, requested_from, requested_to, observed_at, source_url,
+    payload_sha256, raw_csv, raw_pieces, status, expected_dates, delivered_dates,
+    missing_dates, source_rows, debenture_rows, dropped_rows
+)
+SELECT v.id::uuid, 'b3_bdi_consolidated_records', DATE '2026-10-05', DATE '2026-10-06',
+       '2026-10-07 09:00:00-03'::timestamptz, 'test-only',
+       encode(sha256(convert_to(v.full_text, 'UTF8')), 'hex'), v.inline, v.pieces,
+       'captured', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 0, 0, 0
+FROM (VALUES
+    ('44444444-4444-4444-8444-444444444444', E'Data Negócio;Instrumento\n05/10/2026;DEB\n06/10/2026;DEB\n',
+     E'Data Negócio;Instrumento\n05/10/2026;DEB\n06/10/2026;DEB\n', NULL::integer),
+    ('55555555-5555-4555-8555-555555555555', E'Data Negócio;Instrumento\n05/10/2026;DEB\n06/10/2026;DEB\n',
+     NULL, 3),
+    ('66666666-6666-4666-8666-666666666666', E'Data Negócio;Instrumento\n06/10/2026;DEB\n',
+     NULL, 2),
+    ('77777777-7777-4777-8777-777777777777', E'Data Negócio;Instrumento\n05/10/2026;DEB\n06/10/2026;DEB\n',
+     NULL, 3)
+) AS v(id, full_text, inline, pieces)
+ON CONFLICT (capture_id) DO UPDATE SET observed_at = EXCLUDED.observed_at;
+
+INSERT INTO b3_credit_capture_piece (capture_id, ordinal, piece_sha256, trade_date)
+SELECT v.id::uuid, v.ordinal, encode(sha256(convert_to(v.body, 'UTF8')), 'hex'), v.day::date
+FROM (VALUES
+    ('55555555-5555-4555-8555-555555555555', 0, E'Data Negócio;Instrumento\n', NULL),
+    ('55555555-5555-4555-8555-555555555555', 1, E'05/10/2026;DEB\n', '2026-10-05'),
+    ('55555555-5555-4555-8555-555555555555', 2, E'06/10/2026;DEB\n', '2026-10-06'),
+    ('66666666-6666-4666-8666-666666666666', 0, E'Data Negócio;Instrumento\n', NULL),
+    ('66666666-6666-4666-8666-666666666666', 1, E'06/10/2026;DEB\n', '2026-10-06'),
+    -- An interrupted manifest: 2 of 3 pieces. It must never read as a file.
+    ('77777777-7777-4777-8777-777777777777', 0, E'Data Negócio;Instrumento\n', NULL),
+    ('77777777-7777-4777-8777-777777777777', 1, E'05/10/2026;DEB\n', '2026-10-05')
+) AS v(id, ordinal, body, day)
+ON CONFLICT (capture_id, ordinal) DO UPDATE SET piece_sha256 = EXCLUDED.piece_sha256;
+
+DO $test$
+DECLARE n INTEGER;
+BEGIN
+    SELECT count(*) INTO n FROM b3_credit_capture_full
+    WHERE capture_id IN ('44444444-4444-4444-8444-444444444444',
+                         '55555555-5555-4555-8555-555555555555',
+                         '66666666-6666-4666-8666-666666666666')
+      AND encode(sha256(convert_to(raw_csv, 'UTF8')), 'hex') = payload_sha256;
+    IF n <> 3 THEN RAISE EXCEPTION 'raw files rebuilt with the right hash: % of 3', n; END IF;
+
+    IF (SELECT raw_csv FROM b3_credit_capture_full
+        WHERE capture_id = '77777777-7777-4777-8777-777777777777') IS NOT NULL THEN
+        RAISE EXCEPTION 'a short manifest read as a file';
+    END IF;
+
+    -- The 06/10 piece is shared by two captures and stored once.
+    SELECT count(DISTINCT piece_sha256) INTO n FROM b3_credit_capture_piece
+    WHERE capture_id IN ('55555555-5555-4555-8555-555555555555',
+                         '66666666-6666-4666-8666-666666666666');
+    IF n <> 3 THEN RAISE EXCEPTION 'shared piece stored % times', n; END IF;
+
+    BEGIN
+        INSERT INTO b3_credit_raw_piece (piece_sha256, byte_length, body)
+        VALUES (repeat('0', 64), 3, 'abc');
+        RAISE EXCEPTION 'a piece was accepted under a wrong hash';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE b3_credit_capture SET raw_pieces = 1
+        WHERE capture_id = '44444444-4444-4444-8444-444444444444';
+        RAISE EXCEPTION 'a capture held both an inline file and pieces';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE b3_credit_capture SET raw_pieces = NULL
+        WHERE capture_id = '55555555-5555-4555-8555-555555555555';
+        RAISE EXCEPTION 'a capture was accepted with no raw file at all';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+
+    IF EXISTS (
+        SELECT 1 FROM pg_roles client_role
+        WHERE client_role.rolname IN ('anon', 'authenticated', 'silo_api')
+          AND (has_table_privilege(client_role.rolname, 'b3_credit_raw_piece', 'SELECT')
+               OR has_table_privilege(client_role.rolname, 'b3_credit_capture_piece', 'SELECT')
+               OR has_table_privilege(client_role.rolname, 'b3_credit_capture_full', 'SELECT'))
+    ) THEN RAISE EXCEPTION 'credit raw pieces exposed to client role'; END IF;
 END
 $test$;
 
