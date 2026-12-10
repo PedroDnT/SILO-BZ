@@ -72,6 +72,10 @@ def decode_body(resp: httpx.Response) -> str:
     return resp.content.decode("utf-8", errors="rj_percent_bytes")
 
 
+# The site did not answer: it refused or dropped the connection, or timed out.
+_NO_ANSWER = (httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError)
+
+
 class FetchError(RuntimeError):
     """A page did not answer HTTP 200."""
 
@@ -81,12 +85,13 @@ class FetchError(RuntimeError):
 
     @property
     def unanswered(self) -> bool:
-        """The site gave no answer: a connection, timeout or transport failure.
+        """The site gave no answer: a connection, timeout or dropped-connection failure.
 
-        A redirect loop or a bad URL also has no status, but it is the site's
-        (or our) mistake, not an outage, so it is not unanswered (#1376).
+        A redirect loop, a redirect to an unsupported scheme, a bad URL or a
+        proxy error also has no status, but it is not the site being down, so
+        it is not unanswered (#1376).
         """
-        return self.status is None and isinstance(self.__cause__, httpx.TransportError)
+        return self.status is None and isinstance(self.__cause__, _NO_ANSWER)
 
 
 class RobotsDisallowed(RuntimeError):

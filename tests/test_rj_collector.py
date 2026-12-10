@@ -636,6 +636,21 @@ def test_a_list_page_redirect_loop_is_still_an_error():
     assert "TooManyRedirects" in logged[0][2]
 
 
+@pytest.mark.parametrize("cause, down", [
+    (httpx.ConnectError("refused"), True),
+    (httpx.ReadTimeout("timed out"), True),
+    (httpx.RemoteProtocolError("dropped"), True),
+    (httpx.UnsupportedProtocol("ftp://aj.example/processos"), False),
+    (httpx.TooManyRedirects("loop"), False),
+    (httpx.ProxyError("proxy"), False),
+])
+def test_only_a_site_that_gives_no_answer_counts_as_down(cause, down):
+    err = FetchError(_DOWN_SITE_URL, None, f"({type(cause).__name__}: {cause})")
+    err.__cause__ = cause
+    assert err.unanswered is down
+    assert (ingest_rj.unreachable_reason(err) is not None) is down
+
+
 def test_a_4xx_list_page_is_still_an_error():
     def routes(req):
         return httpx.Response(404) if req.url.path == "/robots.txt" else httpx.Response(410)
