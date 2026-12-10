@@ -4,7 +4,12 @@ Every request the RJ collector sends goes through ``PoliteClient``:
 
 * at most one request per second per host;
 * ``robots.txt`` is read once per host and obeyed; a disallowed URL raises
-  ``RobotsDisallowed`` and is never fetched;
+  ``RobotsDisallowed`` and is never fetched. A robots.txt that answers 5xx or
+  does not answer at all (network failure) raises ``SiteUnreachable`` instead,
+  and nothing more is fetched from that host for the life of the client
+  (RFC 9309 2.3.1: an unreachable robots.txt means everything is disallowed).
+  The two differ so a caller can tell a site that is down from one that bars
+  us (#1376);
 * the User-Agent names the repository, so a site owner can find us;
 * anything but HTTP 200 raises ``FetchError`` with the status. Nothing is
   returned for a failed page, so a caller can never mistake a failure for an
@@ -67,16 +72,45 @@ def decode_body(resp: httpx.Response) -> str:
     return resp.content.decode("utf-8", errors="rj_percent_bytes")
 
 
+# The site did not answer: it refused or dropped the connection, or timed out.
+_NO_ANSWER = (httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError)
+
+
 class FetchError(RuntimeError):
     """A page did not answer HTTP 200."""
 
     def __init__(self, url: str, status: Optional[int], reason: str = ""):
-        self.url, self.status = url, status
+        self.url, self.status, self.reason = url, status, reason
         super().__init__(f"{url}: HTTP {status} {reason}".strip())
+
+    @property
+    def unanswered(self) -> bool:
+        """The site gave no answer: a connection, timeout or dropped-connection failure.
+
+        A redirect loop, a redirect to an unsupported scheme, a bad URL or a
+        proxy error also has no status, but it is not the site being down, so
+        it is not unanswered (#1376).
+        """
+        return self.status is None and isinstance(self.__cause__, _NO_ANSWER)
 
 
 class RobotsDisallowed(RuntimeError):
     """robots.txt disallows the URL for our User-Agent."""
+
+
+class SiteUnreachable(RobotsDisallowed):
+    """robots.txt answered 5xx or did not answer, so the host is down for now (#1376).
+
+    Nothing is fetched from the host (RFC 9309 2.3.1). ``reason`` says what
+    robots.txt did, e.g. ``robots.txt HTTP 500``. It subclasses
+    ``RobotsDisallowed`` so a caller that only skips a page it may not fetch
+    (the resolver, a case page) keeps doing so; a caller that must tell an
+    outage from a real block catches ``SiteUnreachable`` first.
+    """
+
+    def __init__(self, url: str, reason: str):
+        self.url, self.reason = url, reason
+        super().__init__(f"{url}: {reason}")
 
 
 @dataclass
@@ -96,6 +130,7 @@ class PoliteClient:
         self._sleep, self._clock = sleep, clock
         self._last: Dict[str, float] = {}
         self._robots: Dict[str, urllib.robotparser.RobotFileParser] = {}
+        self._unreachable: Dict[str, str] = {}  # base -> why its robots.txt failed
 
     def close(self) -> None:
         self._http.close()
@@ -139,20 +174,36 @@ class PoliteClient:
         raise AssertionError("unreachable")
 
     def allowed(self, url: str) -> bool:
+        """Whether robots.txt lets us fetch ``url``.
+
+        Raises ``SiteUnreachable`` when the host's robots.txt answered 5xx or
+        did not answer; that answer is kept, so the host gets no other request.
+        """
         parts = urlsplit(url)
         base = f"{parts.scheme}://{parts.netloc}"
+        if base in self._unreachable:
+            raise SiteUnreachable(url, self._unreachable[base])
         rp = self._robots.get(base)
         if rp is None:
-            rp = urllib.robotparser.RobotFileParser()
-            resp = self._get(f"{base}/robots.txt")
+            try:
+                resp = self._get(f"{base}/robots.txt")
+            except FetchError as e:
+                if not e.unanswered:  # e.g. a redirect loop: a broken site, not a down one
+                    raise
+                self._unreachable[base] = f"robots.txt {e.reason}".strip()
+                raise SiteUnreachable(url, self._unreachable[base]) from e
             # RFC 9309 2.3.1: a 4xx means there is no robots.txt to obey (S3
             # answers 403 for a missing one); a 5xx means it is unreachable, and
             # the crawler must then assume everything is disallowed.
+            if resp.status_code >= 500:
+                self._unreachable[base] = f"robots.txt HTTP {resp.status_code}"
+                raise SiteUnreachable(url, self._unreachable[base])
+            rp = urllib.robotparser.RobotFileParser()
             if resp.status_code == 200:
                 rp.parse(resp.text.splitlines())
             elif 400 <= resp.status_code < 500:
                 rp.allow_all = True
-            else:
+            else:  # any other answer: obey nothing we cannot read
                 rp.disallow_all = True
             self._robots[base] = rp
         return rp.can_fetch(USER_AGENT, url)
@@ -160,7 +211,8 @@ class PoliteClient:
     def status(self, url: str) -> Optional[int]:
         """The HTTP status of a HEAD on ``url`` (GET when HEAD is refused).
 
-        None when robots.txt disallows it or the network failed, so the link
+        None when robots.txt disallows it, the site is unreachable or the
+        network failed, so the link
         stays unchecked and is tried again on a later run.
         """
         try:
@@ -173,7 +225,7 @@ class PoliteClient:
                 with self._http.stream("GET", url) as r:
                     return r.status_code
             return resp.status_code
-        except (httpx.HTTPError, FetchError):
+        except (httpx.HTTPError, FetchError, RobotsDisallowed):
             return None
 
     def get(self, url: str) -> Page:
