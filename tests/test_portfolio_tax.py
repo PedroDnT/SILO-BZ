@@ -113,8 +113,9 @@ def test_every_quote_and_url_is_in_the_611_note():
         assert rf.data["engine_cannot_observe"] is not None and "valid_from" in rf.data
 
 
-WORD_FORMS = {"20%": "vinte por cento", "15%": "quinze por cento", "10%": "dez por cento", "30%": "trinta por cento",
-              "0%": "zero por cento", "5%": "cinco por cento"}
+WORD_FORMS = {"20%": ("vinte por cento",), "15%": ("quinze por cento",), "10%": ("dez por cento",),
+              "30%": ("trinta por cento",), "0%": ("zero por cento", "alíquota zero"), "5%": ("cinco por cento",),
+              "1%": ("um por cento",)}
 
 
 def _rates_with_source(node, out):
@@ -147,7 +148,7 @@ def test_every_rate_in_the_yaml_is_in_the_quote_it_cites():
         for rate, sid in found:
             txt = pct_text(rate)
             q = quotes[sid]
-            assert txt in q or WORD_FORMS.get(txt, "\0") in q, f"{rf.name}: {txt} not in quote {sid}"
+            assert txt in q or any(w in q for w in WORD_FORMS.get(txt, ())), f"{rf.name}: {txt} not in quote {sid}"
             checked += 1
     assert checked >= 30
 

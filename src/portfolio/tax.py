@@ -68,6 +68,10 @@ CANDIDATES_NO_DATE_TEXT = (
 )
 REPRICING_TEXT = "alíquota entre {lo} e {hi} conforme o prazo médio de repactuação da carteira do ETF; a conferir"
 REGIME_LABEL = "opção do participante; não informada"
+GROSS_UP_APPROX_TEXT = (
+    "aproximação X / (1 - alíquota): uma alíquota para o prazo inteiro, sem IOF, sem cupons, sem amortizações e sem a "
+    "data de cada fluxo"
+)
 # Per-line reader text (status, rate and instrument labels, the pension's fixed sentences) is the report's
 # (src/portfolio/report/labels.py, engine 2.0); the block writes the codes and figures.
 PENSION_BASE = {"PGBL": "valor total do resgate", "VGBL": "somente o rendimento"}
@@ -189,20 +193,30 @@ def load_rules(rules_dir: Path = RULES_DIR) -> dict[str, RuleFile]:
         unknown = _source_ids({k: v for k, v in data.items() if k != "sources"}) - ids
         if unknown:
             raise ValueError(f"{path.name}: cites undefined source id(s) {sorted(unknown)}")
+        if data.get("hypothetical") is not None:
+            raise ValueError(f"{path.name}: a research scenario is not a rule in force (#1368); keep it out of the registry")
+        if data.get("regimes") is not None:
+            from src.portfolio.tax_events import check_regimes  # tax_events imports this module
+
+            check_regimes(path.name, data["regimes"], ids)
         out[path.stem] = RuleFile(path.stem, data, hashlib.sha256(raw).hexdigest())
     return out
 
 
-def in_force(rf: RuleFile, on: dt.date) -> bool:
-    """The file's [valid_from, valid_to] covers ``on``. A year-only valid_from covers the whole year after it."""
-    vf = str(rf.data["valid_from"])
+def covers(valid_from: Any, valid_to: Any, on: dt.date) -> bool:
+    """[valid_from, valid_to] covers ``on``. A year-only valid_from covers the whole year after it."""
+    vf = str(valid_from)
     if re.fullmatch(r"\d{4}", vf):
         ok_from = int(vf) <= on.year
     else:
         ok_from = dt.date.fromisoformat(vf) <= on
-    vt = rf.data.get("valid_to")
-    ok_to = vt is None or on <= dt.date.fromisoformat(str(vt))
+    ok_to = valid_to is None or on <= dt.date.fromisoformat(str(valid_to))
     return ok_from and ok_to
+
+
+def in_force(rf: RuleFile, on: dt.date) -> bool:
+    """The file's [valid_from, valid_to] covers ``on``."""
+    return covers(rf.data["valid_from"], rf.data.get("valid_to"), on)
 
 
 # ---------------------------------------------------------------------------
@@ -492,7 +506,10 @@ def _gross_up(rules: dict[str, RuleFile], p, start: dt.date | None) -> dict[str,
         shown = f"a taxa impressa ({taxa}) não é convertida" if taxa else "sem taxa impressa no extrato"
         text = f"equivalência bruta X / (1 - alíquota): {body}; {shown} ({scope})"
     return {"kind": "equivalencia_bruta", "label": INFO_LABEL, "exempt_rate_text": taxa, "term_days": term_days,
-            "brackets": brackets, "text": text, "article": cdb.article(ev["source"]), "rule_source": cdb.source(ev["source"])}
+            "brackets": brackets, "text": text, "article": cdb.article(ev["source"]), "rule_source": cdb.source(ev["source"]),
+            # #1368: the statement gives no flows, so this is the approximation; the flow-by-flow equivalence (net
+            # yield, equivalent gross yield, break-even spread) is tax_events.equivalent_gross_yield
+            "method": "aproximacao", "approximation": True, "approximation_text": GROSS_UP_APPROX_TEXT}
 
 
 def _next_bracket(c: dict, many: bool) -> dict[str, Any] | None:
@@ -525,8 +542,11 @@ def _iof(rules: dict[str, RuleFile], cands: list[RuleFile], start: dt.date | Non
         return {"days_held": days, "rate_pct": 0.0 if z.get("zero_rate") else None, "text": z["text"], "article": iof.article(z["source"]),
                 "rule_source": iof.source(z["source"])}
     if "iof_30_day_table" in kinds:
+        anexo = {int(r["day"]): int(r["income_limit_pct"]) for r in table.get("anexo") or []}
         return {"days_held": days, "rate_pct": None, "text": table["text"], "article": iof.article(table["source"]),
-                "rule_source": iof.source(table["source"])}
+                "rule_source": iof.source(table["source"]),
+                # #1368: the Anexo's limit for the days held today, as a share of the income; no R$ figure
+                "income_limit_pct": anexo.get(days)}
     return None
 
 
@@ -638,6 +658,7 @@ def _line(li: LineId, rules: dict[str, RuleFile], fee_line: dict | None, ret_lin
         "pension": None,
         "optimization": [],
         "iof": None,
+        "regime": None,
         "a_conferir": a_conferir,
         "sources": [statement_source(p.line_no, p.data_posicao)],
     }
@@ -731,7 +752,17 @@ def _line(li: LineId, rules: dict[str, RuleFile], fee_line: dict | None, ret_lin
     for cc in tax["come_cotas"]:
         out["optimization"].append({"kind": "come_cotas", "label": INFO_LABEL, **cc})
     out["iof"] = _iof(rules, cands_rf, start, today)
+    if not many and cands_rf[0].data.get("regimes"):
+        out["regime"] = _regime(rules, cands_rf[0], start, today)
     return out
+
+
+def _regime(rules: dict[str, RuleFile], rf: RuleFile, start: dt.date | None, today: dt.date) -> dict[str, Any]:
+    """#1368: the versioned regimes of the line's instrument (CRI, CRA), resolved before any 30-day window, in the
+    default mode only, for a redemption on the position date by an individual (the report's scope)."""
+    from src.portfolio.tax_events import Lot, resolve_lot  # tax_events imports this module
+
+    return resolve_lot(rules, rf.name, Lot(acquisition_date=start, profile="pf"), today)
 
 
 # ---------------------------------------------------------------------------

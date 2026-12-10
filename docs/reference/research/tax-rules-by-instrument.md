@@ -561,3 +561,26 @@ The STF's own news item of 2025-07-16 ("STF restabelece parcialmente decreto que
 eleva alíquotas do IOF", noticias.stf.jus.br, cache 2026-10-03 20:31 UTC) says the
 same and that "A determinação será analisada pelo Plenário do Supremo, em data a
 ser definida"; it is used only as a cross-check of the progress page.
+
+## Addendum 2026-12-09 (UTC-3): IOF table, CRI and CRA zero rate (#1368)
+
+Read on 2026-12-09 from the compiled text of Decreto 6.306/2007
+([d6306compilado.htm](https://www.planalto.gov.br/ccivil_03/_ato2007-2010/2007/decreto/d6306compilado.htm))
+and from Decreto 7.487/2011
+([D7487.htm](https://www.planalto.gov.br/ccivil_03/_Ato2011-2014/2011/Decreto/D7487.htm)), for #1368.
+On that date art. 32 §2º V and VI still gave CRA and CRI operations the zero rate, and the
+Anexo had the 30 rows below. The Anexo row is transcribed as "day percentage", one pair per
+row, in the table's own order. Decreto 7.487 was published in the DOU of 24.5.2011 (a
+Tuesday); its art. 2º gives the §2º V and VI effect "para as aplicações contratadas a partir
+do primeiro dia útil subsequente", which the rule files write as 2011-05-25. Lots bought
+before that date have no regime in the rule files. The rule files keep research scenarios
+out of the registry: `src/portfolio/tax_events.py` reads them only from a directory the
+caller names, in `pesquisa` mode.
+
+| Item                 | Quote                                                                                                                                                                                                                                                                                                                                     | Article                                  |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| IOF, caput           | "O IOF será cobrado à alíquota de um por cento ao dia sobre o valor do resgate, cessão ou repactuação, limitado ao rendimento da operação, em função do prazo, conforme tabela constante do Anexo"                                                                                                                                          | Decreto 6.306 art. 32 caput              |
+| IOF, Anexo           | "Nº de dias / % LIMITE DO RENDIMENTO: 01 96; 02 93; 03 90; 04 86; 05 83; 06 80; 07 76; 08 73; 09 70; 10 66; 11 63; 12 60; 13 56; 14 53; 15 50; 16 46; 17 43; 18 40; 19 36; 20 33; 21 30; 22 26; 23 23; 24 20; 25 16; 26 13; 27 10; 28 06; 29 03; 30 00"                                                                                       | Decreto 6.306 Anexo                      |
+| IOF zero, CRA        | "Ficam sujeitas à alíquota zero as operações, sem prejuízo do disposto no inciso III do § 1º: ... V - com Certificado de Direitos Creditórios do Agronegócio - CDCA, com Letra de Crédito do Agronegócio - LCA, e com Certificado de Recebíveis do Agronegócio - CRA, criados pelo art. 23 da Lei no 11.076, de 30 de dezembro de 2004"     | Decreto 6.306 art. 32 §2º V              |
+| IOF zero, CRI        | "Ficam sujeitas à alíquota zero as operações, sem prejuízo do disposto no inciso III do § 1º: ... VI - com debêntures de que trata o art. 52 da Lei no 6.404, de 15 de dezembro de 1976, com Certificados de Recebíveis Imobiliários de que trata o art. 6o da Lei no 9.514, de 20 de novembro de 1997, e com Letras Financeiras de que trata o art. 37 da Lei no 12.249, de 11 de junho de 2010." | Decreto 6.306 art. 32 §2º VI             |
+| Decreto 7.487, effect | "Este Decreto entra em vigor na data de sua publicação, produzindo efeitos em relação às alterações introduzidas no art. 32 do Decreto no 6.306, de 2007, para as aplicações contratadas a partir do primeiro dia útil subsequente à data da publicação deste ato. ... Este texto não substitui o publicado no DOU de 24.5.2011"                | Decreto 7.487/2011 art. 2º               |
