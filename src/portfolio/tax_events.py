@@ -42,7 +42,8 @@ SCENARIO_SCHEMA = "silo.tax_scenario/0.1"
 EVENTS = ("redemption", "assignment", "repricing", "coupon")
 TAXES = ("ir", "iof")
 CONDITION_KEYS = ("profile", "market", "acquisition_date_from", "acquisition_date_before", "issue_date_from",
-                  "issue_date_before")
+                  "issue_date_before", "settlement_date_from", "settlement_date_before")
+_DATE_FIELD = {"acquisition": "acquisition_date", "issue": "issue_date", "settlement": "settlement_date"}
 REGIME_KEYS = ("id", "tax", "version", "valid_from", "valid_to", "events", "conditions", "base", "rate", "cap",
                "transition", "source")
 # Gross-up: the solver stops when the comparator's after-tax yield is within this of the title's net yield (a.a.).
@@ -51,8 +52,8 @@ TOLERANCE = 1e-9
 S_RESOLVED = "resolvido"
 S_CONDITIONAL = "condicional"
 S_NO_REGIME = "sem_regime"
-FIELD_TEXT = {"acquisition_date": "data de aquisição", "issue_date": "data de emissão", "market": "mercado",
-              "profile": "perfil fiscal"}
+FIELD_TEXT = {"acquisition_date": "data de aquisição", "issue_date": "data de emissão",
+              "settlement_date": "data de integralização", "market": "mercado", "profile": "perfil fiscal"}
 
 
 # ---------------------------------------------------------------------------
@@ -140,6 +141,9 @@ class Lot:
     acquisition_date: dt.date | None = None
     issue_date: dt.date | None = None
     market: str | None = None  # "primario" | "secundario"
+    # The title's integralização (first payment by an investor), not this holder's purchase: a lot bought on the
+    # secondary market keeps the title's date (#1371).
+    settlement_date: dt.date | None = None
     profile: str | None = None  # "pf"
 
 
@@ -216,7 +220,7 @@ def _conditions(cond: dict | None, lot: Lot) -> tuple[bool | None, list[str], li
             ok = have in val
             checked.append(f"{FIELD_TEXT[key]} {have} {'em' if ok else 'fora de'} {', '.join(val)}")
         else:
-            attr = "acquisition_date" if key.startswith("acquisition") else "issue_date"
+            attr = _DATE_FIELD[key.rsplit("_date_", 1)[0]]
             have = getattr(lot, attr)
             if have is None:
                 missing.append(attr)
