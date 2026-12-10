@@ -324,3 +324,100 @@ def test_research_leaves_default_results_rules_and_files_unchanged(rules, tmp_pa
     assert before == after and by_tax(after)["ir"]["exempt"] is True
     assert {k: v.data for k, v in rules.items()} == snapshot
     assert {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in RULES_DIR.glob("*.yaml")} == shas
+
+
+# ---------------------------------------------------------------------------
+# 6. PL 6.155/2026 (#1371): a research scenario, never a rule in force. The bill is not law; the scenario lives in a
+#    test fixture directory, out of the registry, and runs only in pesquisa.
+# ---------------------------------------------------------------------------
+
+PL_DIR = Path(__file__).parent / "fixtures" / "portfolio" / "tax_scenarios" / "pl_6155_2026"
+PL_INSTRUMENTS = {"cri", "cra", "lci", "lca"}  # LIG has no rule file in the registry, so no scenario (see the note)
+PL_EVENT = dt.date(2027, 6, 1)
+NOTE = Path(__file__).resolve().parents[1] / "docs" / "reference" / "research" / "tax-rules-by-instrument.md"
+
+
+@pytest.fixture(scope="module")
+def pl():
+    return te.load_scenarios(PL_DIR)
+
+
+def pl_lot(issue, settle, acq=None, market=None):
+    return te.Lot(acquisition_date=acq, issue_date=issue, market=market, profile="pf", settlement_date=settle)
+
+
+@pytest.mark.parametrize("inst", ["cri", "cra"])
+@pytest.mark.parametrize("on", [dt.date(2027, 1, 1), PL_EVENT, dt.date(2035, 1, 1)])
+def test_pl6155_default_mode_keeps_cri_cra_exempt_after_2027(rules, pl, inst, on):
+    new = pl_lot(dt.date(2027, 2, 1), dt.date(2027, 2, 1), dt.date(2027, 2, 1), "primario")
+    for kw in ({}, {"scenarios": pl}):
+        res = te.resolve_lot(rules, inst, new, on, **kw)
+        ir, iof = by_tax(res)["ir"], by_tax(res)["iof"]
+        assert res["mode"] == te.MODE_VIGENTE and res["hypothesis"] is False
+        assert ir["regime"] == f"{inst}_ir_isencao_pf" and ir["exempt"] is True and ir["rate_pct"] == 0.0
+        assert iof["rate_pct"] == 0.0 and not ir["hypothesis"] and not iof["hypothesis"]
+
+
+@pytest.mark.parametrize("inst", sorted(PL_INSTRUMENTS))
+@pytest.mark.parametrize("issue,settle,acq,market,status,rate,regime_tail,missing", [
+    # issued and paid in by 2026-12-31: exempt, also when bought later on the secondary market
+    (dt.date(2026, 6, 1), dt.date(2026, 6, 15), None, None, te.S_RESOLVED, 0.0, "estoque_isento", []),
+    (dt.date(2026, 12, 31), dt.date(2026, 12, 31), None, None, te.S_RESOLVED, 0.0, "estoque_isento", []),
+    (dt.date(2026, 6, 1), dt.date(2026, 6, 15), dt.date(2027, 3, 1), "secundario", te.S_RESOLVED, 0.0,
+     "estoque_isento", []),
+    # issued in 2026, paid in on 2027-01-04: 5%
+    (dt.date(2026, 12, 20), dt.date(2027, 1, 4), None, None, te.S_RESOLVED, 5.0, "5pct_integralizacao", []),
+    # issued on 2027-01-01: 5%, even without the paid-in date (the issue date already decides)
+    (dt.date(2027, 1, 1), None, None, None, te.S_RESOLVED, 5.0, "5pct_emissao", []),
+    # issued in 2026 without the paid-in date: conditional, naming the missing field
+    (dt.date(2026, 6, 1), None, None, None, te.S_CONDITIONAL, None, "estoque_isento", ["settlement_date"]),
+    (None, None, None, None, te.S_CONDITIONAL, None, "estoque_isento", ["issue_date", "settlement_date"]),
+])
+def test_pl6155_research_cutoff_by_issue_and_settlement(rules, pl, inst, issue, settle, acq, market, status, rate,
+                                                        regime_tail, missing):
+    res = te.resolve_lot(rules, inst, pl_lot(issue, settle, acq, market), PL_EVENT, mode=te.MODE_PESQUISA,
+                         scenarios=pl)
+    ir = by_tax(res)["ir"]
+    sid = f"pl_6155_2026_camara_{inst}"
+    assert res["hypothesis"] is True and ir["hypothesis"] is True and ir["scenario"] == sid
+    assert ir["status"] == status and ir["rate_pct"] == rate and ir["missing"] == missing
+    assert ir["regime"] == f"{inst}_ir_pl6155_{regime_tail}"
+    assert ir["rules_version"] == "PL 6.155/2026, texto da Câmara de 09/12/2026"
+    assert ir["reason"].startswith(f"hipótese de pesquisa ({sid})")
+    if status == te.S_CONDITIONAL:
+        assert "data de integralização" in ir["reason"]
+    else:
+        assert ir["exempt"] is (rate == 0.0)
+
+
+def test_pl6155_research_before_2027_and_iof_fall_back_to_the_registry(rules, pl):
+    new = pl_lot(dt.date(2026, 12, 20), dt.date(2027, 1, 4), dt.date(2026, 12, 20), "primario")
+    early = by_tax(te.resolve_lot(rules, "cri", new, dt.date(2026, 12, 31), mode=te.MODE_PESQUISA, scenarios=pl))
+    assert early["ir"]["hypothesis"] is False and early["ir"]["regime"] == "cri_ir_isencao_pf"
+    late = by_tax(te.resolve_lot(rules, "cri", new, PL_EVENT, mode=te.MODE_PESQUISA, scenarios=pl))
+    assert late["ir"]["rate_pct"] == 5.0 and late["iof"]["hypothesis"] is False and late["iof"]["rate_pct"] == 0.0
+
+
+def test_pl6155_leaves_other_instruments_alone(rules, pl):
+    assert {s.instrument for s in pl} == PL_INSTRUMENTS
+    for name in ("debenture_incentivized", "lh", "lcd", "cpr", "cdca", "cda", "wa", "fii"):
+        assert not any(s.instrument == name for s in pl)
+    the_lot = pl_lot(dt.date(2027, 2, 1), dt.date(2027, 2, 1), dt.date(2027, 2, 1), "primario")
+    for name in ("debenture_incentivized", "fii", "cdb"):
+        vig = te.resolve_lot(rules, name, the_lot, PL_EVENT)
+        hyp = te.resolve_lot(rules, name, the_lot, PL_EVENT, mode=te.MODE_PESQUISA, scenarios=pl)
+        assert hyp["results"] == vig["results"]
+
+
+def test_pl6155_scenario_is_marked_as_a_bill_and_the_note_records_the_cutoff_dispute(pl):
+    note = NOTE.read_text(encoding="utf-8")
+    flat = " ".join(note.split())
+    assert PL_DIR.resolve() != RULES_DIR.resolve() and RULES_DIR.resolve() not in PL_DIR.resolve().parents
+    for s in pl:
+        assert s.data["hypothetical"] is True and s.data["version"] == "PL 6.155/2026, texto da Câmara de 09/12/2026"
+        assert s.label.startswith("Hipótese: PL 6.155/2026")
+        for src in s.data["sources"]:
+            assert "PL 6.155/2026, texto da Câmara de 09/12/2026" in src["act"] and "não lei" in src["act"]
+            assert " ".join(src["quote"].split()) in flat and src["url"] in note
+    assert "emitidos até a publicação da lei" in flat and "emitidos e integralizados" in flat
+    assert "PL 6.155/2026" in note and "not law" in flat

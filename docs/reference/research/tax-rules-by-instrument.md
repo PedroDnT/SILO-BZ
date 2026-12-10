@@ -584,3 +584,52 @@ caller names, in `pesquisa` mode.
 | IOF zero, CRA        | "Ficam sujeitas à alíquota zero as operações, sem prejuízo do disposto no inciso III do § 1º: ... V - com Certificado de Direitos Creditórios do Agronegócio - CDCA, com Letra de Crédito do Agronegócio - LCA, e com Certificado de Recebíveis do Agronegócio - CRA, criados pelo art. 23 da Lei no 11.076, de 30 de dezembro de 2004"     | Decreto 6.306 art. 32 §2º V              |
 | IOF zero, CRI        | "Ficam sujeitas à alíquota zero as operações, sem prejuízo do disposto no inciso III do § 1º: ... VI - com debêntures de que trata o art. 52 da Lei no 6.404, de 15 de dezembro de 1976, com Certificados de Recebíveis Imobiliários de que trata o art. 6o da Lei no 9.514, de 20 de novembro de 1997, e com Letras Financeiras de que trata o art. 37 da Lei no 12.249, de 11 de junho de 2010." | Decreto 6.306 art. 32 §2º VI             |
 | Decreto 7.487, effect | "Este Decreto entra em vigor na data de sua publicação, produzindo efeitos em relação às alterações introduzidas no art. 32 do Decreto no 6.306, de 2007, para as aplicações contratadas a partir do primeiro dia útil subsequente à data da publicação deste ato. ... Este texto não substitui o publicado no DOU de 24.5.2011"                | Decreto 7.487/2011 art. 2º               |
+
+## Addendum 2026-12-10 (UTC-3): PL 6.155/2026, a bill and not law (#1371)
+
+**Status on 2026-12-10: PL 6.155/2026 is a bill, not law.** The Câmara approved it on
+2026-12-09 (361 to 122, per #1371); it still goes to the Senate and to sanction, and its
+text can change. Nothing in the rule registry changes: CRI and CRA of an individual keep
+IOF zero and the IR exemption of Lei 11.033/2004, art. 3º, in the default mode, whatever
+the reference date, including after 2027-01-01.
+
+What the Câmara text says, according to press reports of 2026-12-09 and 2026-12-10 (the
+official text was not read for this addendum; read it before promoting anything):
+
+- IR of 5% withheld at source, for individuals, on the income of new LCI, LCA, CRI, CRA
+  and LIG, from 2027-01-01.
+- Titles issued and paid in (integralizados) by 2026-12-31 stay exempt until maturity,
+  also when sold later on the secondary market.
+- Still exempt: debêntures incentivadas and infrastructure funds, FII and Fiagro holdings
+  of those titles within the legal requirements, LH, LCD, CPR, CDCA, CDA and WA.
+- It replaces the IOF by decree announced on 2026-12-07 (#1368): no IOF scenario is kept
+  for CRI and CRA.
+
+**The cutoff date is disputed.** One report gives the exemption to titles "emitidos e
+integralizados" by 2026-12-31; two others give it to titles issued before the
+publication of the law. Only the sanctioned text settles it. The research scenario
+models the first (issue date **and** integralização date by 2026-12-31) because the
+issue asks for it; the other reading would move the cutoff to the date of publication.
+
+| Item                         | Quote                                                                                                                                                                                                                                             | Source                                                                                                                                                  |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 5%, from 2027, cutoff 31/12  | "A cobrança começa em 1º de janeiro de 2027, com retenção de 5% na fonte, e vale para pessoas físicas. Pagam os rendimentos destes títulos, exceto os emitidos e integralizados (pagos pelo investidor) até 31 de dezembro de 2026"                  | [eixos](https://eixos.com.br/politica/congresso/camara-mantem-taxa-em-lci-e-lca-e-poupa-debentures-incentivadas-no-ajuste-fiscal/), read 2026-12-10      |
+| Cutoff at publication        | "O texto preserva a isenção para papéis emitidos até a publicação da lei, inclusive no mercado secundário."                                                                                                                                         | [Agência Brasil](https://agenciabrasil.ebc.com.br/politica/noticia/2026-12/relator-exclui-taxacao-de-alta-renda-do-agro-de-pacote-fiscal), 2026-12-09 |
+| Cutoff at publication        | "Proposta preserva a isenção para títulos e valores mobiliários emitidos antes da publicação da nova lei."                                                                                                                                          | [Times Brasil](https://timesbrasil.com.br/brasil/pl-fiscal-estabelecemos-5-de-ir-sobre-lcis-cris-lcas-e-cras-diz-cajado/), 2026-12-09                  |
+
+**The research scenario.** `tests/fixtures/portfolio/tax_scenarios/pl_6155_2026/`
+(`cri.yaml`, `cra.yaml`, `lci.yaml`, `lca.yaml`), schema `silo.tax_scenario/0.1`,
+`hypothetical: true`, version "PL 6.155/2026, texto da Câmara de 09/12/2026". It lives
+outside the registry, as #1368 requires, and `src/portfolio/tax_events.py` reads it only in
+`pesquisa` mode from a directory the caller names. From 2027-01-01, for an individual: a
+lot whose title was issued and paid in by 2026-12-31 is exempt; issued or paid in later, it
+pays 5%. The paid-in date is a new lot field, `settlement_date`: the title's own
+integralização, not the holder's purchase. A lot without it, when the issue date does not
+already decide, is `condicional` and names the missing "data de integralização". IOF is
+untouched. LIG is not covered: it has no rule file in the registry, and `resolve` needs one
+for the instrument, so a LIG scenario would need a registry file first, which this bill
+does not justify yet.
+
+**Promotion (after sanction only).** Promote the scenario to `src/portfolio/rules/tax/`
+(`cri.yaml`, `cra.yaml`, the LCI, LCA and LIG rules) with the article, quote and URL of the
+law published in the DOU, and the cutoff the sanctioned text gives.
