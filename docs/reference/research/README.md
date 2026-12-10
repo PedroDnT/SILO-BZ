@@ -178,3 +178,14 @@ months the median of 620 funds was 11.03 points behind the index and the
 holder-weighted figure 7.05 points. The code is
 `research_examples/equity_vs_ibov/study.py`, tested offline in
 `tests/test_equity_vs_ibov.py`. Read-only, measured 2026-10-09 (UTC-3).
+
+## CRI and CRA repricing after PL 6.155/2026
+
+[`pl-6155-repricing.md`](pl-6155-repricing.md) (#1375) measures, in Portuguese,
+how CRI and CRA indicative rates moved against incentivized debentures on the
+session of the lower house vote (2026-12-09), by indexer and duration. For IPCA
+bonds the difference in differences is -0.8 to +6.1 bp per duration bucket
+against a no-pass-through bound of -73 to -87 bp: the full pass-through end. One
+event session only; 2026-11-25 to 2026-11-30 were never captured. The code is
+`research_examples/pl6155_repricing/study.py`. Read-only, measured 2026-12-10
+(UTC-3).
