@@ -491,11 +491,13 @@ def test_pl6155_scenario_is_marked_as_a_bill_and_the_note_records_the_cutoff_dis
 # ---------------------------------------------------------------------------
 
 LCI_LCA_LAW = {"lci": "Lei 11.033/2004, art. 3º, II", "lca": "Lei 11.033/2004, art. 3º, IV (redação da Lei 11.311/2006)"}
+LCI_LCA_RULES_VERSION = {"lci": 2, "lca": 3}  # lca.yaml 3: the IOF zero-rate regime (#1384)
 
 
 def _assert_registry_exempt(ir, inst):
     assert ir["status"] == te.S_RESOLVED and ir["exempt"] is True and ir["rate_pct"] == 0.0
-    assert ir["regime"] == f"{inst}_ir_isencao_pf" and ir["version"] == 1 and ir["rules_version"] == 2
+    assert ir["regime"] == f"{inst}_ir_isencao_pf" and ir["version"] == 1
+    assert ir["rules_version"] == LCI_LCA_RULES_VERSION[inst]
     assert ir["rules_file"] == f"src/portfolio/rules/tax/{inst}.yaml" and ir["article"] == LCI_LCA_LAW[inst]
     assert ir["rule_source"]["url"].startswith("https://www.planalto.gov.br/") and ir["rule_source"]["quote"]
     assert ir["hypothesis"] is False and ir["scenario"] is None
@@ -528,3 +530,60 @@ def test_lci_lca_regime_is_only_for_an_individual(rules, inst):
     assert pj["status"] == te.S_NO_REGIME and f"{inst}_ir_isencao_pf v1" in pj["reason"]
     unknown = by_tax(te.resolve_lot(rules, inst, lot(REF, profile=None), REF))["ir"]
     assert unknown["status"] == te.S_CONDITIONAL and unknown["missing"] == ["profile"]
+
+
+# ---------------------------------------------------------------------------
+# 8. LCA IOF (#1384): the zero rate of Decreto 6.306/2007, art. 32, § 2º, V, versioned like CRA's, so the report no
+#    longer says "nenhum regime registrado" next to "IOF à alíquota zero".
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("acq", [dt.date(2011, 5, 25), dt.date(2020, 1, 1), dt.date(2026, 12, 1)])
+@pytest.mark.parametrize("event", te.EVENTS)
+def test_lca_iof_is_the_zero_rate_of_art32_p2_v_with_its_source(rules, acq, event):
+    iof = by_tax(te.resolve_lot(rules, "lca", lot(acq), REF, event))["iof"]
+    assert iof["status"] == te.S_RESOLVED and iof["rate_pct"] == 0.0 and iof["exempt"] is False
+    assert iof["regime"] == "lca_iof_aliquota_zero" and iof["version"] == 1 and iof["rules_version"] == 3
+    assert iof["rules_file"] == "src/portfolio/rules/tax/lca.yaml" and iof["hypothesis"] is False
+    assert iof["article"] == "Decreto 6.306/2007 (texto compilado), art. 32, § 2º, V (redação do Decreto 7.487/2011)"
+    src = iof["rule_source"]
+    assert src["url"] == "https://www.planalto.gov.br/ccivil_03/_ato2007-2010/2007/decreto/d6306compilado.htm"
+    assert "alíquota zero" in src["quote"] and "Letra de Crédito do Agronegócio - LCA" in src["quote"]
+    assert iof["transition_rule_source"]["act"] == "Decreto 7.487/2011"
+    assert iof["reason"].startswith("alíquota 0%: regime lca_iof_aliquota_zero v1 em vigor em")
+
+
+def test_lca_iof_before_decreto_7487_or_without_a_date_is_not_claimed(rules):
+    before = by_tax(te.resolve_lot(rules, "lca", lot(dt.date(2011, 5, 24)), REF))["iof"]
+    assert before["status"] == te.S_NO_REGIME and before["rate_pct"] is None
+    assert "lca_iof_aliquota_zero v1" in before["reason"] and "não atendida" in before["reason"]
+    no_date = by_tax(te.resolve_lot(rules, "lca", lot(None), REF))["iof"]
+    assert no_date["status"] == te.S_CONDITIONAL and no_date["missing"] == ["acquisition_date"]
+    assert no_date["rate_pct"] is None and no_date["regime"] == "lca_iof_aliquota_zero"
+
+
+def _lca_iof_items(acq):
+    p = Position(line_no=1, source_row=1, linha_extrato="LCA X", tipo="LCA", codigo=None, quantidade=None,
+                 preco_unitario=None, valor=Decimal("50000"), data_posicao=REF, vencimento=None, taxa_texto=None,
+                 estrategia_corretora=None, classe_corretora=None, data_aplicacao=acq)
+    tax = compute_tax([LineId(p)], {"lines": []}, {"lines": []}, REF)
+    sec = render._tax_section({"tax": adapt._tax_view({"tax": tax})})
+    items = [" ".join(html.unescape(re.sub(r"<[^>]+>", " ", x)).split()) for x in re.findall(r"<li>(.*?)</li>", sec)]
+    return sec, [t for t in items if "IOF" in t]
+
+
+def test_the_lca_report_shows_one_iof_line_the_zero_rate_with_its_source():
+    sec, iof = _lca_iof_items(dt.date(2020, 1, 1))
+    assert "nenhum regime registrado" not in html.unescape(sec)
+    assert len(iof) == 1
+    assert iof[0].startswith("L1 IOF: alíquota 0%: regime lca_iof_aliquota_zero v1")
+    assert "Decreto 6.306/2007 (texto compilado), art. 32, § 2º, V (redação do Decreto 7.487/2011)" in iof[0]
+
+
+def test_an_lca_inside_30_days_no_longer_has_contradicting_iof_lines():
+    # Inside the 30-day window the legacy IOF block (shared with CRI and CRA) also prints "IOF à alíquota zero";
+    # both lines now say the zero rate, and none says that no regime applies.
+    sec, iof = _lca_iof_items(dt.date(2026, 12, 1))
+    assert "nenhum regime registrado" not in html.unescape(sec)
+    assert iof and all("alíquota 0" in t or "alíquota zero" in t for t in iof)
+    assert sum("lca_iof_aliquota_zero" in t for t in iof) == 1

@@ -20630,11 +20630,11 @@
       {
         "file": "src/portfolio/rules/tax/lca.yaml",
         "instrument": "lca",
-        "version": 2,
+        "version": 3,
         "valid_from": "2006",
         "valid_to": null,
         "in_force": true,
-        "sha256": "a99570041626fcd61a29e261a54f8b7a0b233e1b7a31a2ba5d929847fb72b94d",
+        "sha256": "6ee0a94436afc45718b6746df02fd5ddb96528007062df64e3d2046a372ee753",
         "not_verified": [
           "valid_from: a nota dá só o ano (2006, Lei 11.311)"
         ]
@@ -22320,7 +22320,7 @@
               "valid_from": "2006",
               "valid_to": null,
               "rules_file": "src/portfolio/rules/tax/lca.yaml",
-              "rules_version": 2,
+              "rules_version": 3,
               "base": "remuneracao",
               "rate_pct": 0.0,
               "exempt": true,
@@ -22346,22 +22346,44 @@
             },
             {
               "tax": "iof",
-              "status": "sem_regime",
+              "status": "condicional",
               "event": "redemption",
               "event_date": "2026-09-30",
-              "regime": null,
-              "version": null,
+              "regime": "lca_iof_aliquota_zero",
+              "version": 1,
+              "valid_from": "2011-05-25",
+              "valid_to": null,
               "rules_file": "src/portfolio/rules/tax/lca.yaml",
-              "rules_version": 2,
+              "rules_version": 3,
+              "base": "valor_resgate_cessao_repactuacao",
               "rate_pct": null,
               "exempt": null,
-              "article": null,
-              "rule_source": null,
+              "cap": null,
+              "transition": "efeitos para as aplicações contratadas a partir de 2011-05-25; aplicação anterior: sem regime registrado",
+              "transition_rule_source": {
+                "rules_file": "src/portfolio/rules/tax/lca.yaml",
+                "source_id": "d7487_art2",
+                "act": "Decreto 7.487/2011",
+                "article": "art. 2º",
+                "url": "https://www.planalto.gov.br/ccivil_03/_Ato2011-2014/2011/Decreto/D7487.htm",
+                "quote": "Este Decreto entra em vigor na data de sua publicação, produzindo efeitos em relação às alterações introduzidas no art. 32 do Decreto no 6.306, de 2007, para as aplicações contratadas a partir do primeiro dia útil subsequente à data da publicação deste ato. ... Este texto não substitui o publicado no DOU de 24.5.2011"
+              },
+              "article": "Decreto 6.306/2007 (texto compilado), art. 32, § 2º, V (redação do Decreto 7.487/2011)",
+              "rule_source": {
+                "rules_file": "src/portfolio/rules/tax/lca.yaml",
+                "source_id": "d6306c_art32_p2_v",
+                "act": "Decreto 6.306/2007 (texto compilado)",
+                "article": "art. 32, § 2º, V (redação do Decreto 7.487/2011)",
+                "url": "https://www.planalto.gov.br/ccivil_03/_ato2007-2010/2007/decreto/d6306compilado.htm",
+                "quote": "Ficam sujeitas à alíquota zero as operações, sem prejuízo do disposto no inciso III do § 1º: ... V - com Certificado de Direitos Creditórios do Agronegócio - CDCA, com Letra de Crédito do Agronegócio - LCA, e com Certificado de Recebíveis do Agronegócio - CRA, criados pelo art. 23 da Lei no 11.076, de 30 de dezembro de 2004"
+              },
+              "checked": [],
+              "missing": [
+                "acquisition_date"
+              ],
               "hypothesis": false,
               "scenario": null,
-              "checked": [],
-              "missing": [],
-              "reason": "nenhum regime registrado se aplica ao lote"
+              "reason": "falta data de aquisição para decidir o regime lca_iof_aliquota_zero v1"
             }
           ]
         },
