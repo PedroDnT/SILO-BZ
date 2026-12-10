@@ -4,7 +4,7 @@
 schema: silo.tax_rule/0.1
 instrument: lca
 label: LCA
-version: 1
+version: 2
 valid_from: "2006"
 valid_to: null
 position_date_checked: "2026-09-30"
@@ -30,6 +30,24 @@ ir:
 iof:
   applies: false
   rule: zero_rate
+# Versioned regimes (#1374, format of cri.yaml / cra.yaml, #1368), resolved per lot on the event date by
+# src/portfolio/tax_events.py. IR only: the exemption of Lei 11.033/2004, art. 3º, IV for an individual,
+# the same source as the ir.events row above. Research scenarios never live here: see tax_events.load_scenarios.
+regimes:
+  - id: lca_ir_isencao_pf
+    tax: ir
+    version: 1
+    valid_from: "2006"
+    valid_to: null
+    events: [redemption, assignment, repricing, coupon]
+    conditions:
+      profile: [pf]
+    base: remuneracao
+    rate: 0.0
+    exempt: true
+    cap: null
+    transition: null
+    source: l11033_art3_iv
 engine_cannot_observe: []
 not_verified:
   - "valid_from: a nota dá só o ano (2006, Lei 11.311)"

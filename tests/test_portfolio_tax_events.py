@@ -421,3 +421,48 @@ def test_pl6155_scenario_is_marked_as_a_bill_and_the_note_records_the_cutoff_dis
             assert " ".join(src["quote"].split()) in flat and src["url"] in note
     assert "emitidos até a publicação da lei" in flat and "emitidos e integralizados" in flat
     assert "PL 6.155/2026" in note and "not law" in flat
+
+
+# ---------------------------------------------------------------------------
+# 7. LCI and LCA (#1374): versioned IR regimes in the registry, so an individual's lot is exempt in the default mode
+#    and, in pesquisa, wherever the PL 6.155/2026 scenario does not decide (before 2027).
+# ---------------------------------------------------------------------------
+
+LCI_LCA_LAW = {"lci": "Lei 11.033/2004, art. 3º, II", "lca": "Lei 11.033/2004, art. 3º, IV (redação da Lei 11.311/2006)"}
+
+
+def _assert_registry_exempt(ir, inst):
+    assert ir["status"] == te.S_RESOLVED and ir["exempt"] is True and ir["rate_pct"] == 0.0
+    assert ir["regime"] == f"{inst}_ir_isencao_pf" and ir["version"] == 1 and ir["rules_version"] == 2
+    assert ir["rules_file"] == f"src/portfolio/rules/tax/{inst}.yaml" and ir["article"] == LCI_LCA_LAW[inst]
+    assert ir["rule_source"]["url"].startswith("https://www.planalto.gov.br/") and ir["rule_source"]["quote"]
+    assert ir["hypothesis"] is False and ir["scenario"] is None
+    assert ir["reason"].startswith(f"isento: regime {inst}_ir_isencao_pf v1 em vigor em")
+
+
+@pytest.mark.parametrize("inst", ["lci", "lca"])
+@pytest.mark.parametrize("on", [REF, dt.date(2026, 12, 31), PL_EVENT, dt.date(2035, 1, 1)])
+@pytest.mark.parametrize("event", te.EVENTS)
+def test_lci_lca_pf_ir_exempt_in_default_mode(rules, pl, inst, on, event):
+    new = pl_lot(dt.date(2027, 2, 1), dt.date(2027, 2, 1), dt.date(2027, 2, 1), "primario")
+    for kw in ({}, {"scenarios": pl}):  # scenarios are ignored outside pesquisa
+        res = te.resolve_lot(rules, inst, new, on, event, **kw)
+        assert res["mode"] == te.MODE_VIGENTE and res["hypothesis"] is False
+        _assert_registry_exempt(by_tax(res)["ir"], inst)
+
+
+@pytest.mark.parametrize("inst", ["lci", "lca"])
+@pytest.mark.parametrize("on", [REF, dt.date(2026, 12, 31)])
+def test_lci_lca_pf_research_mode_before_the_cutoff_falls_back_to_the_registry(rules, pl, inst, on):
+    new = pl_lot(dt.date(2026, 12, 20), dt.date(2027, 1, 4), dt.date(2026, 12, 20), "primario")
+    res = te.resolve_lot(rules, inst, new, on, mode=te.MODE_PESQUISA, scenarios=pl)
+    assert res["hypothesis"] is True
+    _assert_registry_exempt(by_tax(res)["ir"], inst)
+
+
+@pytest.mark.parametrize("inst", ["lci", "lca"])
+def test_lci_lca_regime_is_only_for_an_individual(rules, inst):
+    pj = by_tax(te.resolve_lot(rules, inst, lot(REF, profile="pj"), REF))["ir"]
+    assert pj["status"] == te.S_NO_REGIME and f"{inst}_ir_isencao_pf v1" in pj["reason"]
+    unknown = by_tax(te.resolve_lot(rules, inst, lot(REF, profile=None), REF))["ir"]
+    assert unknown["status"] == te.S_CONDITIONAL and unknown["missing"] == ["profile"]

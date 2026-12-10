@@ -20630,11 +20630,11 @@
       {
         "file": "src/portfolio/rules/tax/lca.yaml",
         "instrument": "lca",
-        "version": 1,
+        "version": 2,
         "valid_from": "2006",
         "valid_to": null,
         "in_force": true,
-        "sha256": "489d67053f9f89ce211a01edbce415f316af76fefdc15782fe700eef64848e70",
+        "sha256": "a99570041626fcd61a29e261a54f8b7a0b233e1b7a31a2ba5d929847fb72b94d",
         "not_verified": [
           "valid_from: a nota dá só o ano (2006, Lei 11.311)"
         ]
@@ -20642,11 +20642,11 @@
       {
         "file": "src/portfolio/rules/tax/lci.yaml",
         "instrument": "lci",
-        "version": 1,
+        "version": 2,
         "valid_from": "2005-01-01",
         "valid_to": null,
         "in_force": true,
-        "sha256": "da0a0c2e3f7133f755b3d7250d9aebc020d623341b0c3df759326932ad2f1a1a",
+        "sha256": "80dccc0eb1a47c26e182dd2f849780f1144993b52876b2cce318d6d3f5bfae10",
         "not_verified": [
           "IOF: a LCI não está na lista de alíquota zero do art. 32 §2º, então a tabela de 30 dias se aplica pelo texto; um prazo mínimo do CMN que torne isso irrelevante não foi verificado (nota #611, seção 6)"
         ]
@@ -22290,7 +22290,68 @@
           }
         ],
         "iof": null,
-        "regime": null,
+        "regime": {
+          "mode": "vigente",
+          "instrument": "lca",
+          "event": "redemption",
+          "event_date": "2026-09-30",
+          "hypothesis": false,
+          "results": [
+            {
+              "tax": "ir",
+              "status": "resolvido",
+              "event": "redemption",
+              "event_date": "2026-09-30",
+              "regime": "lca_ir_isencao_pf",
+              "version": 1,
+              "valid_from": "2006",
+              "valid_to": null,
+              "rules_file": "src/portfolio/rules/tax/lca.yaml",
+              "rules_version": 2,
+              "base": "remuneracao",
+              "rate_pct": 0.0,
+              "exempt": true,
+              "cap": null,
+              "transition": null,
+              "transition_rule_source": null,
+              "article": "Lei 11.033/2004, art. 3º, IV (redação da Lei 11.311/2006)",
+              "rule_source": {
+                "rules_file": "src/portfolio/rules/tax/lca.yaml",
+                "source_id": "l11033_art3_iv",
+                "act": "Lei 11.033/2004",
+                "article": "art. 3º, IV (redação da Lei 11.311/2006)",
+                "url": "https://www.planalto.gov.br/ccivil_03/_ato2004-2006/2004/lei/l11033.htm",
+                "quote": "a remuneração produzida por Certificado de Depósito Agropecuário - CDA, Warrant Agropecuário - WA, Certificado de Direitos Creditórios do Agronegócio - CDCA, Letra de Crédito do Agronegócio - LCA e Certificado de Recebíveis do Agronegócio - CRA"
+              },
+              "checked": [
+                "perfil fiscal pf em pf"
+              ],
+              "missing": [],
+              "hypothesis": false,
+              "scenario": null,
+              "reason": "isento: regime lca_ir_isencao_pf v1 em vigor em 2026-09-30; perfil fiscal pf em pf"
+            },
+            {
+              "tax": "iof",
+              "status": "sem_regime",
+              "event": "redemption",
+              "event_date": "2026-09-30",
+              "regime": null,
+              "version": null,
+              "rules_file": "src/portfolio/rules/tax/lca.yaml",
+              "rules_version": 2,
+              "rate_pct": null,
+              "exempt": null,
+              "article": null,
+              "rule_source": null,
+              "hypothesis": false,
+              "scenario": null,
+              "checked": [],
+              "missing": [],
+              "reason": "nenhum regime registrado se aplica ao lote"
+            }
+          ]
+        },
         "a_conferir": [],
         "sources": [
           {
