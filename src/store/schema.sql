@@ -4219,8 +4219,12 @@ CREATE TABLE IF NOT EXISTS b3_credit_raw_piece (
     )
 );
 
+-- No foreign key to b3_credit_capture, on purpose: the manifest is written
+-- BEFORE its capture row, so a capture row exists only once every piece of its
+-- file is listed. A failed run can leave a manifest with no capture; its
+-- capture_id is the cvm_ingest_log run_id of that failed run.
 CREATE TABLE IF NOT EXISTS b3_credit_capture_piece (
-    capture_id    UUID NOT NULL REFERENCES b3_credit_capture(capture_id),
+    capture_id    UUID NOT NULL,
     ordinal       INTEGER NOT NULL CHECK (ordinal >= 0),
     piece_sha256  TEXT NOT NULL REFERENCES b3_credit_raw_piece(piece_sha256),
     trade_date    DATE,

@@ -109,8 +109,11 @@ whole-file `payload_sha256` and lists its pieces in order. A session B3 leaves
 unchanged is stored once across every capture that includes it; a session B3
 changes gets a new hash and a new piece, so the revision stays as evidence. The
 cut is lossless: the pieces joined in order are the exact response, checked
-before any write, and `b3_credit_capture_full` rebuilds a file only when its
-manifest holds every piece (else `raw_csv` is NULL, never a partial file). A
+before any write. Pieces and the manifest are written before the capture row,
+so a capture exists only once its file can be rebuilt; `b3_credit_capture_full`
+also rebuilds a file only when its manifest holds every piece (else `raw_csv`
+is NULL, never a partial file). Pieces are cut by CSV record, so a quoted field
+spanning lines stays with its record. A
 session's last line without a final newline hashes differently from the same
 line followed by another session, so at most one extra copy of that session is
 kept. Lines whose trade date does not parse form undated pieces; a file without

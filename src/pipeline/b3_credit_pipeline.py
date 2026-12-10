@@ -108,14 +108,14 @@ class B3CreditIngestor:
             }
             # Persist evidence before parsing: a layout change is recoverable.
             # Pieces first (an unchanged one is already stored, so the upsert
-            # writes nothing), then the capture, then its ordered manifest. A
-            # capture whose manifest is short reads as no file, never a partial one.
+            # writes nothing), then the ordered manifest, then the capture: a
+            # capture row exists only once its whole file can be rebuilt.
             await asyncio.to_thread(upsert_rows, self.conn, PIECE_TABLE, pieces,
                                     conflict_columns="piece_sha256")
-            await asyncio.to_thread(upsert_rows, self.conn, CAPTURE_TABLE, [capture],
-                                    conflict_columns="capture_id")
             await asyncio.to_thread(upsert_rows, self.conn, MANIFEST_TABLE, manifest,
                                     conflict_columns="capture_id,ordinal")
+            await asyncio.to_thread(upsert_rows, self.conn, CAPTURE_TABLE, [capture],
+                                    conflict_columns="capture_id")
             parsed = P.parse(text, start, end)
             _, missing = reconcile_span(
                 [{"date": d} for d in parsed.delivered_dates], "date", expected,

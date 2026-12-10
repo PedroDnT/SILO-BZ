@@ -206,10 +206,10 @@ async def test_capture_finishes_only_after_facts_and_has_one_audit_identity(capt
     ing, calls = capture
     n = await ing.ingest(DAY, DAY)
     assert n == 36
-    assert [c[0] for c in calls] == ["cvm_ingest_log", C.PIECE_TABLE, C.CAPTURE_TABLE,
-                                    C.MANIFEST_TABLE, C.FACT_TABLE, C.CAPTURE_TABLE,
+    assert [c[0] for c in calls] == ["cvm_ingest_log", C.PIECE_TABLE, C.MANIFEST_TABLE,
+                                    C.CAPTURE_TABLE, C.FACT_TABLE, C.CAPTURE_TABLE,
                                     "cvm_ingest_log"]
-    first, final = calls[2][1][0], calls[5][1][0]
+    first, final = calls[3][1][0], calls[5][1][0]
     assert first["status"] == "captured" and final["status"] == "complete"
     assert first["raw_csv"] is None and first["raw_pieces"] == 2
     assert rebuilt(calls, first["capture_id"]) == text()
@@ -330,7 +330,7 @@ async def test_changed_session_stores_a_new_piece_as_evidence(capture):
 
 @pytest.mark.parametrize("raw", [
     "", "unexpected source layout", "\ufeff" + "\n" * 3, None, "crlf", "no-final-newline",
-    "interleaved", "huge-field", "open-quote",
+    "interleaved", "huge-field", "open-quote", "multiline-quote",
 ])
 def test_split_by_trade_date_is_lossless(raw):
     if raw is None:
@@ -343,12 +343,15 @@ def test_split_by_trade_date_is_lossless(raw):
         raw = text().replace("EMISSOR TESTE", '"' + "X" * 200_000 + '"', 1)
     elif raw == "open-quote":
         raw = header() + '05/10/2026;"DEB\n' + session_rows(DAY)
+    elif raw == "multiline-quote":
+        raw = text().replace("EMISSOR TESTE", '"EMISSOR\n06/10/2026;TESTE"', 1)
     elif raw == "interleaved":
         raw = (header() + session_rows(DAY) + "\n" + session_rows(date(2026, 10, 6))
                + session_rows(DAY) + "Fonte: B3\n")
     pieces = P.split_by_trade_date(raw)
     assert pieces and "".join(body for _, body in pieces) == raw
-    if raw == text():
+    if raw == text() or "\n06/10/2026;TESTE" in raw:
+        # A quoted continuation line stays with its record and its date.
         assert [day for day, _ in pieces] == [None, DAY]
 
 
@@ -650,4 +653,20 @@ async def test_unreadable_csv_line_still_saves_the_raw_file_first(capture):
     first = next(rows[0] for table, rows, _ in calls if table == C.CAPTURE_TABLE)
     assert first["status"] == "captured"
     assert rebuilt(calls, first["capture_id"]) == raw
+    assert calls[-1][1][0]["status"] == "error"
+
+
+async def test_failed_manifest_write_leaves_no_capture_row(capture):
+    ing, calls = capture
+    writer = C.upsert_rows.side_effect
+
+    def fail(conn, table, rows, **kwargs):
+        if table == C.MANIFEST_TABLE:
+            raise RuntimeError("manifest write failed")
+        return writer(conn, table, rows, **kwargs)
+
+    with patch.object(C, "upsert_rows", side_effect=fail):
+        with pytest.raises(RuntimeError):
+            await ing.ingest(DAY, DAY)
+    assert all(table != C.CAPTURE_TABLE for table, _, _ in calls)
     assert calls[-1][1][0]["status"] == "error"

@@ -175,47 +175,70 @@ def sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _line_cells(line: str) -> list[str]:
-    """One line's cells, for cutting only. A line csv cannot read is undated."""
+def _units(lines: list[str]) -> list[tuple[str, list[str]]]:
+    """Group physical lines into csv records: (exact text, cells) per record.
+
+    A quoted field may span lines, so a record's continuation lines go with it
+    and never take a date from text inside the quotes. If csv cannot read the
+    file (a field past csv.field_size_limit, a broken quote), each physical
+    line is its own unit, and a line csv cannot read has no cells.
+    """
+    readable = [lines[0].lstrip("\ufeff")] + lines[1:]
+    reader = csv.reader(iter(readable), delimiter=";")
+    units, first = [], 0
     try:
-        return next(csv.reader([line.rstrip("\r\n")], delimiter=";"), [])
+        for cells in reader:
+            units.append(("".join(lines[first:reader.line_num]), cells))
+            first = reader.line_num
     except csv.Error:
-        return []
+        units = []
+        for line, text in zip(readable, lines):
+            try:
+                cells = next(csv.reader([line.rstrip("\r\n")], delimiter=";"), [])
+            except csv.Error:
+                cells = []
+            units.append((text, cells))
+        return units
+    if first < len(lines):  # never expected; keep any unread tail as bytes
+        units.append(("".join(lines[first:]), []))
+    return units
 
 
 def split_by_trade_date(text: str) -> list[tuple[date | None, str]]:
-    """Cut a raw export into consecutive pieces, one run of lines per trade date.
+    """Cut a raw export into consecutive pieces, one run of records per trade date.
 
     Lossless by construction: the pieces, joined in order, are the exact input
-    (every line keeps its own newline). Lines before and including the header,
-    and any line whose trade date does not parse, form pieces dated None. A file
-    whose header is not found is one undated piece. This only decides where to
-    cut the stored bytes; it never validates or drops a row (``parse`` does).
+    (every line keeps its own newline). Records before and including the header,
+    and any record whose trade date does not parse, form pieces dated None. A
+    file whose header is not found is one undated piece. This only decides where
+    to cut the stored bytes; it never validates or drops a row (``parse`` does).
     It never raises: the raw file is saved before anything may fail on it.
     """
     lines = text.split("\n")
     lines = [line + "\n" for line in lines[:-1]] + ([lines[-1]] if lines[-1] else [])
     if not lines:
         return [(None, text)]
+    units = _units(lines)
     required = {_norm(v) for v in FIELDS.values()}
     header_at = date_at = None
-    for i, line in enumerate(lines):
-        normalized = [_norm(c) for c in _line_cells(line.lstrip("\ufeff"))]
+    for i, (_, cells) in enumerate(units):
+        normalized = [_norm(c) for c in cells]
         if required <= set(normalized):
             header_at, date_at = i, normalized.index(_norm(FIELDS["trade_date"]))
             break
     if header_at is None:
         return [(None, text)]
-    pieces: list[tuple[date | None, str]] = [(None, "".join(lines[:header_at + 1]))]
+    pieces: list[tuple[date | None, str]] = [
+        (None, "".join(body for body, _ in units[:header_at + 1]))
+    ]
     run_date, run = None, []
-    for line in lines[header_at + 1:]:
-        cells = _line_cells(line)
+    for body, cells in units[header_at + 1:]:
         session = parse_date(cells[date_at].strip()) if len(cells) > date_at else None
         if run and session != run_date:
             pieces.append((run_date, "".join(run)))
             run = []
         run_date = session
-        run.append(line)
+        run.append(body)
     if run:
         pieces.append((run_date, "".join(run)))
     if "".join(body for _, body in pieces) != text:
