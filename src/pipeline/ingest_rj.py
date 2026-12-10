@@ -10,7 +10,12 @@ Links only; no file is downloaded or stored.
 Integrity (AGENTS.md):
 
 * A list page that fails raises: the site's audit row is ``error`` and the run
-  is red. A case page that fails is counted, named in the audit row, and the
+  is red. One exception (#1376): a site that is down (its robots.txt answers
+  5xx or does not answer, or a list page answers 5xx or does not answer) is
+  ``skipped`` with the reason, and the run stays green. A site down for longer
+  than ``UNREACHABLE_GRACE_DAYS`` since its last ``ok`` row is ``error`` again,
+  so an outage never goes silent. A 4xx list page, a robots.txt that bars us,
+  a parse error and the watchdog below stay ``error``. A case page that fails is counted, named in the audit row, and the
   site ends ``error`` with the rows it did land; it is never skipped silently.
 * A case page without a CNJ process number yields no case (a key is never
   synthesized); the count is in the audit row.
@@ -32,10 +37,10 @@ import asyncio
 import logging
 import os
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
-from src.fetchers.rj.client import FetchError, PoliteClient, RobotsDisallowed
+from src.fetchers.rj.client import FetchError, PoliteClient, RobotsDisallowed, SiteUnreachable
 from src.fetchers.rj.parse import case_blocks, case_links, classify_tipo, parse_case_page
 from src.fetchers.rj.sites import KNOWN_DEAD, SITES, Site, dead_source
 from src.pipeline.ingest_log import Outcome, audited
@@ -45,6 +50,8 @@ logger = logging.getLogger(__name__)
 
 ENTITY = "rj"
 CONCURRENT_SITES = 8
+# A site down on every run is ``skipped`` until its last ``ok`` row is older than this (#1376).
+UNREACHABLE_GRACE_DAYS = 7
 
 
 def _env_int(name: str, default: int) -> int:
@@ -54,6 +61,24 @@ def _env_int(name: str, default: int) -> int:
 
 class EmptySiteError(RuntimeError):
     """The site listed no cases although cases from it are stored."""
+
+
+class SiteDownTooLongError(RuntimeError):
+    """The site has been unreachable since its last ``ok`` row, more than the grace period ago."""
+
+
+def unreachable_reason(exc: BaseException) -> Optional[str]:
+    """Why a list-page failure means the site is down, or None when it is a real failure.
+
+    Down: robots.txt answered 5xx or did not answer (``SiteUnreachable``), or the
+    list page answered 5xx or did not answer (``FetchError`` with a 5xx or no
+    status). Anything else, a 4xx or a robots.txt that bars us included, is None.
+    """
+    if isinstance(exc, SiteUnreachable):
+        return exc.reason
+    if isinstance(exc, FetchError) and (exc.status is None or exc.status >= 500):
+        return str(exc)
+    return None
 
 
 @dataclass
@@ -135,6 +160,17 @@ class RJIngestor:
             cur.execute("SELECT count(*) FROM rj_case WHERE source = %s", (source,))
             return int(cur.fetchone()[0])
 
+    def _last_ok(self, source: str) -> Optional[datetime]:
+        """When this site last ended ``ok`` in ``cvm_ingest_log``; None if it never did."""
+        with self._pg.cursor() as cur:
+            cur.execute(
+                "SELECT max(finished_at) FROM cvm_ingest_log "
+                "WHERE entity = %s AND doc_type = %s AND status = 'ok'",
+                (ENTITY, source),
+            )
+            row = cur.fetchone()
+            return row[0] if row else None
+
     def _unchecked_documents(self, source: str, limit: int) -> List[tuple]:
         with self._pg.cursor() as cur:
             cur.execute(
@@ -166,7 +202,13 @@ class RJIngestor:
         client = self._client_factory()
         try:
             had = self._stored_cases(site.source)
-            h = harvest_site(site, client, seen_at)
+            try:
+                h = harvest_site(site, client, seen_at)
+            except (FetchError, RobotsDisallowed) as e:  # a list page: case pages are counted inside
+                reason = unreachable_reason(e)
+                if reason is None:
+                    raise
+                return self._skip_unreachable(site, reason, seen_at)
             if not h.cases and had:
                 raise EmptySiteError(
                     f"{site.domain}: no case found ({h.case_pages} case pages read, "
@@ -181,6 +223,17 @@ class RJIngestor:
         if h.failed_pages:
             return Outcome(rows, status="error", error=f"{note}; first failures: {'; '.join(h.failed_pages[:3])}")
         return Outcome(rows, error=note)
+
+    def _skip_unreachable(self, site: Site, reason: str, seen_at: datetime) -> Outcome:
+        """``skipped`` for a site that is down, unless it has been down past the grace period."""
+        last_ok = self._last_ok(site.source)
+        if last_ok is None or seen_at - last_ok > timedelta(days=UNREACHABLE_GRACE_DAYS):
+            since = last_ok.isoformat() if last_ok else "never"
+            raise SiteDownTooLongError(
+                f"{site.domain}: site unreachable: {reason}; last ok run {since}, "
+                f"more than {UNREACHABLE_GRACE_DAYS} days ago")
+        logger.warning("%s: site unreachable, skipped: %s", site.domain, reason)
+        return Outcome(0, status="skipped", error=f"site unreachable: {reason}")
 
     async def collect(self, sites: Sequence[Site],
                       dead: Optional[Mapping[str, str]] = None) -> Dict[str, int]:
