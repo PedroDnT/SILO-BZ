@@ -127,6 +127,7 @@ export const TOOL_TITLES: ToolSpec[] = [
   t("risk_decompose", "Split a B3 share's daily return variance into Ibovespa, sector index and residual, with betas and hedge ratios (realized, not advice)"),
   // B3's FORWARD segment: the fixed-income ETFs COTAHIST does not carry.
   t("credit_market_history", "Debenture market observations with audited capture cutoffs"),
+  t("credit_market_session_status", "B3 debenture publication status by trading session"),
   t("credit_implied_rate", "Debenture implied rate: the CALCULATED yield of a B3 traded PU, with check tags"),
   t("trade_consolidated_history", "Fixed-income ETF prints (B3 FORWARD), close = last_price"),
   // The portfolio-diagnosis reads: statement lines to funds (ambiguity flagged,

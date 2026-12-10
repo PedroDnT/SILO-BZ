@@ -2,6 +2,7 @@
 
 Only complete captures are eligible for a research read. Partial writes and
 clamped date ranges remain visible as incomplete; no date/price is filled.
+Delivered dates with no debenture rows are recorded as publication gaps.
 Daily use is opt-in until the source export and deployment have been verified.
 """
 
@@ -86,6 +87,7 @@ class B3CreditIngestor:
                 "raw_csv": text, "status": "captured",
                 "expected_dates": [d.isoformat() for d in expected],
                 "delivered_dates": [], "missing_dates": [d.isoformat() for d in expected],
+                "debenture_gap_dates": None,
                 "source_rows": 0, "debenture_rows": 0, "dropped_rows": 0,
             }
             # Persist evidence before parsing: a layout change is recoverable.
@@ -112,7 +114,13 @@ class B3CreditIngestor:
                         upsert_rows, self.conn, FACT_TABLE, records[offset:offset + batch_size],
                         conflict_columns=FACT_KEY,
                     )
-                capture["status"] = "incomplete" if missing or parsed.dropped_rows else "complete"
+                if missing or parsed.dropped_rows:
+                    capture["status"] = "incomplete"
+                else:
+                    capture.update(
+                        status="complete",
+                        debenture_gap_dates=[d.isoformat() for d in parsed.debenture_gap_dates],
+                    )
                 await asyncio.to_thread(upsert_rows, self.conn, CAPTURE_TABLE, [capture],
                                         conflict_columns="capture_id")
             except Exception as exc:
@@ -191,6 +199,9 @@ async def main(args: argparse.Namespace) -> None:
             "source": P.SOURCE, "source_rows": parsed.source_rows,
             "debenture_rows": len(parsed.rows), "dropped_rows": parsed.dropped_rows,
             "delivered_dates": [d.isoformat() for d in parsed.delivered_dates],
+            "debenture_gap_dates": (
+                [d.isoformat() for d in parsed.debenture_gap_dates] if not parsed.dropped_rows else None
+            ),
             "payload_sha256": hashlib.sha256(text.encode()).hexdigest(),
             "calendar_reconciled": False,
         }))

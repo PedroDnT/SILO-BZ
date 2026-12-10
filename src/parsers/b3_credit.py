@@ -56,6 +56,7 @@ _VALIDATOR = DataValidator()
 class ParsedCredit:
     rows: list[dict]
     delivered_dates: list[date]
+    debenture_gap_dates: list[date]
     source_rows: int
     dropped_rows: int
 
@@ -83,9 +84,9 @@ def _number(text: str, field: str) -> Decimal | None:
 def parse(text: str, start: date, end: date) -> ParsedCredit:
     """Parse a range, counting invalid rows and refusing ambiguous identity.
 
-    Dates are reconciled using ALL instruments, before filtering DEB: an export
-    with other instruments but no debentures is different from a missing day.
-    The caller must mark any drop/missing session incomplete, never a clean zero.
+    Count publication dates across all instruments and note delivered dates with
+    no DEB rows. Only a parse without dropped rows can confirm those gaps.
+    The caller must mark any drop/missing session incomplete.
     """
     if end < start:
         raise ValueError("end precedes start")
@@ -100,26 +101,30 @@ def parse(text: str, start: date, end: date) -> ParsedCredit:
     if any(normalized.count(label) != 1 for label in required):
         raise B3BdiParseError("ConsolidatedRecords: duplicate column labels")
     ix = {name: normalized.index(_norm(label)) for name, label in FIELDS.items()}
+    last_column = max(ix.values())
     out: dict[tuple, dict] = {}
     dates: set[date] = set()
+    debenture_dates: set[date] = set()
     source_rows = dropped = 0
     for cells in lines[header_at + 1:]:
         if not any(c.strip() for c in cells):
             continue
         source_rows += 1
-        if len(cells) <= max(ix.values()):
+        if len(cells) <= last_column:
             dropped += 1
             continue
-        raw = {k: cells[i].strip() for k, i in ix.items()}
-        session = parse_date(raw["trade_date"])
-        if session is None:
+        session = parse_date(cells[ix["trade_date"]].strip())
+        instrument_type = cells[ix["instrument_type"]].strip().upper()
+        if session is None or instrument_type in {"", "-", "--"}:
             dropped += 1
             continue
         if not start <= session <= end:
             raise B3BdiParseError(f"ConsolidatedRecords: date {session} outside {start}..{end}")
         dates.add(session)
-        if raw["instrument_type"] != "DEB":
+        if instrument_type != "DEB":
             continue
+        debenture_dates.add(session)
+        raw = {k: cells[i].strip() for k, i in ix.items()}
         settlement = parse_date(raw["settlement_date"])
         if settlement is None:
             dropped += 1
@@ -156,7 +161,13 @@ def parse(text: str, start: date, end: date) -> ParsedCredit:
         out[key] = record
     if not source_rows:
         raise B3BdiParseError("ConsolidatedRecords: header without data, not a proven empty slice")
-    return ParsedCredit(list(out.values()), sorted(dates), source_rows, dropped)
+    return ParsedCredit(
+        rows=list(out.values()),
+        delivered_dates=sorted(dates),
+        debenture_gap_dates=[] if dropped else sorted(dates - debenture_dates),
+        source_rows=source_rows,
+        dropped_rows=dropped,
+    )
 
 
 def facts(parsed: ParsedCredit, capture_id: str) -> list[dict]:

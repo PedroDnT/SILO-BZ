@@ -1367,6 +1367,14 @@ The local adapter equivalent is
 The SDK uses `silo.rpc("credit_market_history", p_code=..., p_from=...,
 p_to=..., p_as_of=...)`; the remote tool has the same RPC name and parameters.
 
+For publication status by B3 session, call
+`POST /rest/v1/rpc/credit_market_session_status` with `p_from`, `p_to` and
+optional `p_as_of`. The SDK and MCP use the same RPC name. A delivered
+session without debenture rows is `not_published_by_source`. A later audited
+capture with debenture rows returns `published`. Stored debenture rows also
+prove publication for legacy captures. The endpoint returns status and capture
+provenance and raises `22023` above 1,000 sessions.
+
 ### Transformation and interpretation
 
 The read transformation selects the latest complete, successfully reconciled
@@ -1462,7 +1470,7 @@ fails while a route in that section is missing here, so a new endpoint ships
 with its line. The prose above covers a subset in depth; the catalog's own
 entry is the description of record.
 
-Functions (77), called with `POST`:
+Functions (86), called with `POST`:
 
 ```
 POST /rest/v1/rpc/anbima_classes
@@ -1474,6 +1482,7 @@ POST /rest/v1/rpc/company_financials
 POST /rest/v1/rpc/coverage
 POST /rest/v1/rpc/credit_implied_rate
 POST /rest/v1/rpc/credit_market_history
+POST /rest/v1/rpc/credit_market_session_status
 POST /rest/v1/rpc/curve
 POST /rest/v1/rpc/curve_history
 POST /rest/v1/rpc/debt_issues

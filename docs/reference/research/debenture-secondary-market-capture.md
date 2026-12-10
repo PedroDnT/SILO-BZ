@@ -134,10 +134,14 @@ WHERE f.instrument_code = :code
 ORDER BY f.trade_date, f.settlement_date, f.trade_classification, f.metric;
 ```
 
-No eligible capture means unknown at that cutoff. A complete capture with no
-DEB rows means no DEB observations in that export. This query does not forward-fill
-either state. It keeps the last complete capture if a newer retrieval failed;
-callers must inspect the capture/audit history for freshness and failed updates.
+A complete capture records delivered dates without DEB rows in
+`debenture_gap_dates`. Historical captures and incomplete captures leave this
+field NULL. `api.credit_market_session_status` returns `not_published_by_source`
+for a confirmed gap in the latest audited capture and `published` when the
+selected capture has DEB rows for that session, including stored observations
+from legacy captures. A corrected export clears the
+gap when its audit completes. A failed retrieval preserves the last successfully
+audited capture. The observations query returns stored debenture rows only.
 
 ## Operator entrypoints
 
@@ -147,8 +151,8 @@ Verify one completed session without DB credentials or writes:
 python -m src.pipeline.b3_credit_pipeline --start 2026-10-05 --end 2026-10-05 --dry-run
 ```
 
-This reports source/debenture/drop counts, delivered dates and the payload hash;
-it does not reconcile a DB calendar and is not a completeness certificate.
+This reports source/debenture/drop counts, delivered dates, debenture gap dates
+and the payload hash. Calendar reconciliation happens during persisted ingestion.
 For a single persisted range, omit `--dry-run` after migration rollout is approved.
 The single-range entrypoint accepts at most 31 calendar days and refuses today's
 or future sessions. Dates are computed in America/Sao_Paulo; timestamps are stored
