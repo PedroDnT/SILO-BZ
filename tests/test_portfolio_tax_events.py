@@ -332,7 +332,7 @@ def test_research_leaves_default_results_rules_and_files_unchanged(rules, tmp_pa
 # ---------------------------------------------------------------------------
 
 PL_DIR = Path(__file__).parent / "fixtures" / "portfolio" / "tax_scenarios" / "pl_6155_2026"
-PL_INSTRUMENTS = {"cri", "cra", "lci", "lca"}  # LIG has no rule file in the registry, so no scenario (see the note)
+PL_INSTRUMENTS = {"cri", "cra", "lci", "lca", "lig"}  # LIG since #1373, once lig.yaml was in the registry
 PL_EVENT = dt.date(2027, 6, 1)
 NOTE = Path(__file__).resolve().parents[1] / "docs" / "reference" / "research" / "tax-rules-by-instrument.md"
 
@@ -407,6 +407,68 @@ def test_pl6155_leaves_other_instruments_alone(rules, pl):
         vig = te.resolve_lot(rules, name, the_lot, PL_EVENT)
         hyp = te.resolve_lot(rules, name, the_lot, PL_EVENT, mode=te.MODE_PESQUISA, scenarios=pl)
         assert hyp["results"] == vig["results"]
+
+
+# ---------------------------------------------------------------------------
+# 6b. LIG (#1373): IR exempt for an individual in the default mode (Lei 13.097/2015, art. 90, I), and the PL
+#    6.155/2026 scenario like LCI and LCA in pesquisa.
+# ---------------------------------------------------------------------------
+
+LIG_URL = "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2015/lei/l13097.htm"
+
+
+@pytest.mark.parametrize("on", [REF, dt.date(2027, 1, 1), PL_EVENT, dt.date(2035, 1, 1)])
+@pytest.mark.parametrize("event", te.EVENTS)
+def test_lig_pf_is_ir_exempt_in_the_default_mode_with_article_quote_and_url(rules, pl, on, event):
+    the_lot = pl_lot(dt.date(2027, 2, 1), dt.date(2027, 2, 1), dt.date(2027, 2, 1), "primario")
+    for kw in ({}, {"scenarios": pl}):  # the default mode ignores scenarios
+        res = te.resolve_lot(rules, "lig", the_lot, on, event, **kw)
+        ir, iof = by_tax(res)["ir"], by_tax(res)["iof"]
+        assert res["mode"] == te.MODE_VIGENTE and res["hypothesis"] is False and ir["hypothesis"] is False
+        assert ir["status"] == te.S_RESOLVED and ir["exempt"] is True and ir["rate_pct"] == 0.0
+        assert ir["regime"] == "lig_ir_isencao_pf" and ir["version"] == 1
+        assert ir["rules_file"] == "src/portfolio/rules/tax/lig.yaml"
+        assert ir["article"] == "Lei 13.097/2015, art. 90, I"
+        assert ir["rule_source"]["url"] == LIG_URL
+        assert "pessoa física residente no país" in ir["rule_source"]["quote"]
+        # IOF on LIG was not read: no regime is claimed
+        assert iof["status"] == te.S_NO_REGIME and iof["rate_pct"] is None
+
+
+def test_lig_exemption_needs_the_profile_and_starts_with_the_law(rules):
+    no_profile = te.resolve(rules, "lig", "ir", lot(dt.date(2020, 1, 1), profile=None), REF)
+    assert no_profile["status"] == te.S_CONDITIONAL and no_profile["missing"] == ["profile"]
+    before = te.resolve(rules, "lig", "ir", lot(dt.date(2014, 1, 1)), dt.date(2015, 1, 19))
+    assert before["status"] == te.S_NO_REGIME
+    first_day = te.resolve(rules, "lig", "ir", lot(dt.date(2015, 1, 20)), dt.date(2015, 1, 20))
+    assert first_day["status"] == te.S_RESOLVED and first_day["exempt"] is True
+
+
+def test_lig_research_follows_the_pl_like_lci_and_lca_and_falls_back_before_2027(rules, pl):
+    sc = next(s for s in pl if s.instrument == "lig")
+    lca = next(s for s in pl if s.instrument == "lca")
+    strip = lambda rs: [{k: v for k, v in r.items() if k != "id"} for r in rs]  # noqa: E731
+    assert strip(sc.data["regimes"]) == strip(lca.data["regimes"]) and sc.data["sources"] == lca.data["sources"]
+    new = pl_lot(dt.date(2026, 12, 20), dt.date(2027, 1, 4), dt.date(2026, 12, 20), "primario")
+    early = by_tax(te.resolve_lot(rules, "lig", new, dt.date(2026, 12, 31), mode=te.MODE_PESQUISA, scenarios=pl))
+    assert early["ir"]["hypothesis"] is False and early["ir"]["regime"] == "lig_ir_isencao_pf"
+    late = by_tax(te.resolve_lot(rules, "lig", new, PL_EVENT, mode=te.MODE_PESQUISA, scenarios=pl))
+    assert late["ir"]["hypothesis"] is True and late["ir"]["rate_pct"] == 5.0
+    assert late["iof"]["hypothesis"] is False and late["iof"]["status"] == te.S_NO_REGIME
+
+
+def test_adding_lig_leaves_the_default_mode_of_every_other_instrument_alone(rules, tmp_path):
+    for f in RULES_DIR.glob("*.yaml"):
+        if f.name != "lig.yaml":
+            shutil.copy(f, tmp_path / f.name)
+    without = load_rules(tmp_path)
+    assert set(rules) - set(without) == {"lig"}
+    the_lot = pl_lot(dt.date(2027, 2, 1), dt.date(2027, 2, 1), dt.date(2020, 1, 1), "primario")
+    for name in without:
+        if name in ("iof", "person"):
+            continue
+        for on in (REF, PL_EVENT):
+            assert te.resolve_lot(rules, name, the_lot, on) == te.resolve_lot(without, name, the_lot, on)
 
 
 def test_pl6155_scenario_is_marked_as_a_bill_and_the_note_records_the_cutoff_dispute(pl):
