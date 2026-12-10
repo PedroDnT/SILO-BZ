@@ -115,7 +115,22 @@ def test_incomplete_or_late_persisted_capture_is_not_verified(damage):
 class Warehouse:
     """Mock the external SQL/upsert boundary, retaining actual ingestor writes."""
     def __init__(self):
-        self.tables = {'b3_credit_capture': {}, 'fact_credit_market': {}, 'cvm_ingest_log': {}}
+        self.tables = {'b3_credit_capture': {}, 'fact_credit_market': {}, 'cvm_ingest_log': {},
+                       'b3_credit_raw_piece': {}, 'b3_credit_capture_piece': {}}
+
+    def full_captures(self):
+        """What b3_credit_capture_full returns: raw_csv rebuilt from its pieces."""
+        out = []
+        for capture in self.tables['b3_credit_capture'].values():
+            manifest = sorted((m for m in self.tables['b3_credit_capture_piece'].values()
+                               if m['capture_id'] == capture['capture_id']),
+                              key=lambda m: m['ordinal'])
+            raw = capture.get('raw_csv')
+            if raw is None and len(manifest) == capture['raw_pieces']:
+                raw = ''.join(self.tables['b3_credit_raw_piece'][(m['piece_sha256'],)]['body']
+                              for m in manifest)
+            out.append({**capture, 'raw_csv': raw})
+        return out
 
     def upsert(self, conn, table, records, conflict_columns):
         for record in records:
@@ -139,6 +154,9 @@ class Warehouse:
                 elif 'delivered_dates @>' in query:
                     self.result = [(r['capture_id'],) for r in
                         warehouse.tables['b3_credit_capture'].values() if r['status'] == 'complete']
+                elif 'public.b3_credit_capture_full' in query:
+                    rows = json.loads(json.dumps(warehouse.full_captures(), default=str))
+                    self.result = [(r,) for r in rows]
                 else:
                     table = next(t for t in warehouse.tables if f'public.{t}' in query)
                     rows = list(warehouse.tables[table].values())

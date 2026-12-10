@@ -6,7 +6,7 @@ WITH capture AS MATERIALIZED (
            debenture_rows, dropped_rows, payload_sha256,
            octet_length(raw_csv) AS raw_bytes,
            encode(sha256(convert_to(raw_csv, 'UTF8')), 'hex') = payload_sha256 AS hash_valid
-    FROM public.b3_credit_capture WHERE capture_id = '__CAPTURE_ID__'::uuid
+    FROM public.b3_credit_capture_full WHERE capture_id = '__CAPTURE_ID__'::uuid
 ), facts AS MATERIALIZED (
     SELECT f.* FROM public.fact_credit_market f JOIN capture c USING (capture_id)
 ), tape AS MATERIALIZED (
