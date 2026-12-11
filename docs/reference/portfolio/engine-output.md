@@ -755,7 +755,9 @@ of the line's rule files, plus `data_aplicacao` when the rate depends on a date 
   `to_pct`, "em N dias a alíquota cai de X% para Y%", only with the date), `equivalencia_bruta` (exempt lines:
   `brackets[]` of `cdb_rate_pct`, `factor` = 1 / (1 - alíquota), `equivalent_pct` for "N% do CDI" or "N% a.a." only;
   one bracket when application date and maturity give the term, else the four) and `come_cotas`. No imperative verb.
-- `iof`: null unless the application date shows fewer than 30 days held: `days_held`, `rate_pct` (0 for the art. 32
+- `iof`: null unless the application date shows fewer than 30 days held, and null when the instrument's versioned
+  IOF regime (`regime.results[]`, tax `iof`) resolves the lot, whose result is then the line's one IOF line (#1396):
+  `days_held`, `rate_pct` (0 for the art. 32
   §2º zero-rate operations, else null), `text` ("IOF regressivo nos primeiros 30 dias; a conferir": the note does not
   quote the Anexo's table), `article`, `rule_source`.
 

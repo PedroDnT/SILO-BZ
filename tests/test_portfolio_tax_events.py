@@ -562,28 +562,50 @@ def test_lca_iof_before_decreto_7487_or_without_a_date_is_not_claimed(rules):
     assert no_date["rate_pct"] is None and no_date["regime"] == "lca_iof_aliquota_zero"
 
 
-def _lca_iof_items(acq):
-    p = Position(line_no=1, source_row=1, linha_extrato="LCA X", tipo="LCA", codigo=None, quantidade=None,
-                 preco_unitario=None, valor=Decimal("50000"), data_posicao=REF, vencimento=None, taxa_texto=None,
-                 estrategia_corretora=None, classe_corretora=None, data_aplicacao=acq)
+def _iof_items(inst, acq):
+    p = Position(line_no=1, source_row=1, linha_extrato=f"{inst.upper()} X", tipo=inst.upper(), codigo=None,
+                 quantidade=None, preco_unitario=None, valor=Decimal("50000"), data_posicao=REF, vencimento=None,
+                 taxa_texto=None, estrategia_corretora=None, classe_corretora=None, data_aplicacao=acq)
     tax = compute_tax([LineId(p)], {"lines": []}, {"lines": []}, REF)
     sec = render._tax_section({"tax": adapt._tax_view({"tax": tax})})
     items = [" ".join(html.unescape(re.sub(r"<[^>]+>", " ", x)).split()) for x in re.findall(r"<li>(.*?)</li>", sec)]
-    return sec, [t for t in items if "IOF" in t]
+    return tax["lines"][0], sec, [t for t in items if "IOF" in t]
 
 
 def test_the_lca_report_shows_one_iof_line_the_zero_rate_with_its_source():
-    sec, iof = _lca_iof_items(dt.date(2020, 1, 1))
+    _, sec, iof = _iof_items("lca", dt.date(2020, 1, 1))
     assert "nenhum regime registrado" not in html.unescape(sec)
     assert len(iof) == 1
     assert iof[0].startswith("L1 IOF: alíquota 0%: regime lca_iof_aliquota_zero v1")
     assert "Decreto 6.306/2007 (texto compilado), art. 32, § 2º, V (redação do Decreto 7.487/2011)" in iof[0]
 
 
-def test_an_lca_inside_30_days_no_longer_has_contradicting_iof_lines():
-    # Inside the 30-day window the legacy IOF block (shared with CRI and CRA) also prints "IOF à alíquota zero";
-    # both lines now say the zero rate, and none says that no regime applies.
-    sec, iof = _lca_iof_items(dt.date(2026, 12, 1))
-    assert "nenhum regime registrado" not in html.unescape(sec)
-    assert iof and all("alíquota 0" in t or "alíquota zero" in t for t in iof)
-    assert sum("lca_iof_aliquota_zero" in t for t in iof) == 1
+# ---------------------------------------------------------------------------
+# 9. One IOF line inside 30 days (#1396): where the instrument's versioned IOF regime decides the lot, the legacy
+#    30-day IOF block steps aside, so the line shows only the regime's IOF, with its article and source.
+# ---------------------------------------------------------------------------
+
+IOF_INCISO = {"lca": "V (redação do Decreto 7.487/2011)", "cri": "VI", "cra": "V"}
+
+
+@pytest.mark.parametrize("inst", ["lca", "cri", "cra"])
+def test_a_lot_held_10_days_shows_exactly_one_iof_line_from_its_versioned_regime(inst):
+    ln, _, iof = _iof_items(inst, REF - dt.timedelta(days=10))
+    assert ln["holding"]["days_held"] == 10
+    assert ln["iof"] is None
+    assert len(iof) == 1, iof
+    assert iof[0].startswith(f"L1 IOF: alíquota 0%: regime {inst}_iof_aliquota_zero v1")
+    assert f"Decreto 6.306/2007 (texto compilado), art. 32, § 2º, {IOF_INCISO[inst]}" in iof[0]
+    res = by_tax(ln["regime"])["iof"]
+    assert res["status"] == te.S_RESOLVED and res["rate_pct"] == 0.0
+    assert res["rule_source"]["rules_file"] == f"src/portfolio/rules/tax/{inst}.yaml"
+    assert res["rule_source"]["url"].startswith("https://www.planalto.gov.br/") and res["rule_source"]["quote"]
+
+
+@pytest.mark.parametrize("inst", ["lca", "cri", "cra"])
+@pytest.mark.parametrize("days", [30, 31, 400])
+def test_a_lot_held_30_days_or_more_has_no_iof_block_line(inst, days):
+    ln, sec, iof = _iof_items(inst, REF - dt.timedelta(days=days))
+    assert ln["iof"] is None
+    assert "<h3>IOF</h3>" not in sec
+    assert len(iof) == 1 and iof[0].startswith(f"L1 IOF: alíquota 0%: regime {inst}_iof_aliquota_zero v1")

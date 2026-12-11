@@ -23,7 +23,9 @@ What the block does, per statement line:
 * **"Otimização"**: three factual kinds, each "informativo; não é recomendação": the next bracket change (only
   with the application date), the gross-up equivalence of an exempt product, X / (1 - alíquota), against the CDB
   bracket of the same term, and whether come-cotas applies. No imperative verb.
-* **IOF**: only when the application date shows the position is under 30 days old.
+* **IOF**: only when the application date shows the position is under 30 days old, and only when no versioned IOF
+  regime of the instrument (``regimes``, resolved per lot by ``tax_events``) decides the lot: that regime's result is
+  then the line's one IOF line (#1396).
 * **Person level**: dividends and JCP flagged with their rule; the minimum tax as one line, no figure.
 
 Every ``engine_cannot_observe`` item of a rule file is printed per position as "a conferir". The block makes no
@@ -751,9 +753,12 @@ def _line(li: LineId, rules: dict[str, RuleFile], fee_line: dict | None, ret_lin
                                   "label": CHECK_LABEL, "decides_rate": True, "rules_file": None})
     for cc in tax["come_cotas"]:
         out["optimization"].append({"kind": "come_cotas", "label": INFO_LABEL, **cc})
-    out["iof"] = _iof(rules, cands_rf, start, today)
     if not many and cands_rf[0].data.get("regimes"):
         out["regime"] = _regime(rules, cands_rf[0], start, today)
+    # #1396: where the instrument's versioned IOF regime decides the lot, its result is the line's one IOF line
+    regime_iof = next((r for r in (out["regime"] or {}).get("results") or [] if r["tax"] == "iof"), None)
+    if not (regime_iof and regime_iof["status"] == "resolvido"):
+        out["iof"] = _iof(rules, cands_rf, start, today)
     return out
 
 
