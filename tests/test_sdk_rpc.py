@@ -26,12 +26,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdk"))
 from silo_client import SiloClient  # noqa: E402
 
 
-def _recording_client(rows=None):
-    sent: list[tuple[str, dict]] = []
+V2 = "/functions/v1/silo-api/v2"
+
+
+def _recording_client(rows=None, meta=None):
+    """Records (path, body) of a v1 call and (path, query, body) of a v2 call."""
+    sent: list[tuple] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        sent.append((request.url.path, json.loads(request.content or b"{}")))
-        return httpx.Response(200, json=rows if rows is not None else [])
+        body = json.loads(request.content or b"{}")
+        data = rows if rows is not None else []
+        if V2 in request.url.path:
+            sent.append((request.url.path, dict(request.url.params), body))
+            return httpx.Response(200, json={"data": data if isinstance(data, list) else [data],
+                                             "meta": {"tier": "anonymous", **(meta or {})}})
+        sent.append((request.url.path, body))
+        return httpx.Response(200, json=data)
 
     client = SiloClient(
         url="https://example.supabase.co", key="test-key",
@@ -60,16 +70,18 @@ def test_rpc_posts_the_named_function_with_its_arguments():
     got = silo.rpc("termo_history", p_codneg="PETRT100",
                    p_from=date(2026, 1, 2), p_to=None)
     assert got == rows
-    # A date goes as ISO; a None is left out so the server default applies.
-    assert sent == [("/rest/v1/rpc/termo_history",
-                     {"p_codneg": "PETRT100", "p_from": "2026-01-02"})]
+    # API v2 (#1398): the operation's parameter names; a date goes as ISO and a
+    # None is left out, as before.
+    assert sent == [(f"{V2}/derivatives/termo",
+                     {"ticker": "PETRT100", "from": "2026-01-02", "limit": "1000"}, {})]
 
 
 def test_rpc_reaches_a_function_with_no_named_method():
     silo, sent = _recording_client()
     assert not hasattr(SiloClient, "portfolio_fees")
     silo.rpc("portfolio_fees", p_cnpjs=["05754060000113"])
-    assert sent == [("/rest/v1/rpc/portfolio_fees", {"p_cnpjs": ["05754060000113"]})]
+    # A portfolio list goes in the POST body, as v2 takes it.
+    assert sent == [(f"{V2}/portfolio/fees", {"limit": "1000"}, {"cnpjs": ["05754060000113"]})]
 
 
 def test_an_unknown_function_is_refused_before_any_request():
@@ -101,10 +113,11 @@ def test_the_named_methods_send_what_they_sent_before():
     silo.option_exercises(" petr ", end="2026-03-01", limit=10)
     silo.curve()
     assert sent == [
-        ("/rest/v1/rpc/termo_history", {"p_codneg": "PETRT100", "p_from": "2026-01-02"}),
+        (f"{V2}/derivatives/termo", {"ticker": "PETRT100", "from": "2026-01-02", "limit": "1000"}, {}),
+        # p_limit has no v2 parameter (v2's limit is the page size): stays on v1.
         ("/rest/v1/rpc/option_exercises",
          {"p_prefix": "PETR", "p_to": "2026-03-01", "p_limit": 10}),
-        ("/rest/v1/rpc/curve", {"p_curve": "PRE"}),
+        (f"{V2}/curves/snapshot", {"curve": "PRE", "limit": "1000"}, {}),
     ]
 
 
@@ -119,3 +132,109 @@ def test_credit_rpc_preserves_explicit_capture_cutoff():
     with pytest.raises(ValueError, match="requires p_code"):
         silo.rpc("credit_market_history", p_from="2026-10-02")
     assert len(sent) == 1
+
+
+# ---------------------------------------------------------------- API v2 (#1398)
+
+
+def test_a_call_without_a_bound_the_gateway_would_fill_stays_on_v1():
+    """v2 fills an omitted `from` with its own window; the SQL has another
+    default. The answer would differ, so the call keeps the function's."""
+    silo, sent = _recording_client()
+    silo.rpc("termo_history", p_codneg="PETRT100")
+    assert sent == [("/rest/v1/rpc/termo_history", {"p_codneg": "PETRT100"})]
+
+
+def test_a_function_v2_does_not_serve_stays_on_v1():
+    silo, sent = _recording_client()
+    silo.rpc("class_return_distribution", **{p: "x" for p in silo_contract("class_return_distribution")})
+    assert sent[0][0] == "/rest/v1/rpc/class_return_distribution"
+
+
+def test_an_empty_id_that_v2_reads_as_a_listing_stays_on_v1():
+    silo, sent = _recording_client()
+    silo.rpc("ptax", p_currency="all", p_from="2026-01-02")
+    assert sent == [("/rest/v1/rpc/ptax", {"p_currency": "all", "p_from": "2026-01-02"})]
+
+
+def test_a_sql_enum_value_is_sent_as_its_v2_name():
+    silo, sent = _recording_client()
+    silo.rpc("company_financials", p_id="PETR4", p_from="2024-01-01", p_scope="ind")
+    assert sent == [(f"{V2}/statements/headline",
+                     {"identifier": "PETR4", "from": "2024-01-01", "scope": "individual",
+                      "limit": "1000"}, {})]
+
+
+def test_a_list_is_comma_joined_and_an_empty_one_left_out():
+    silo, sent = _recording_client()
+    silo.rpc("panel", p_ids=["PETR4", "VALE3"], p_metrics=["close"], p_from="2026-01-02", p_freq="day")
+    silo.rpc("panel", p_ids=[], p_metrics=["nav"], p_from="2026-01-02", p_freq="month", p_entity_type="fidc")
+    assert sent[0][1]["identifiers"] == "PETR4,VALE3" and sent[0][1]["metric"] == "close"
+    assert "identifiers" not in sent[1][1] and sent[1][1]["family"] == "fidc"
+
+
+def test_quote_columns_are_asked_for_in_full():
+    """`fields=core` would drop columns the function returns."""
+    silo, sent = _recording_client()
+    silo.rpc("quote_latest", p_ticker="PETR4")
+    assert sent[0][1]["fields"] == "all"
+
+
+def test_a_single_object_function_is_unwrapped_from_the_envelope():
+    catalog = {"kind": "catalog", "version": 1}
+    silo, sent = _recording_client(catalog)
+    assert silo.rpc("catalog") == catalog
+    assert sent[0][0] == f"{V2}/coverage/catalog"
+
+
+def test_every_page_is_followed_and_a_tier_cap_raises():
+    from silo_client import SiloTruncated
+
+    pages = {"1": ([{"n": 1}], f"https://example.supabase.co{V2}/derivatives/termo?cursor=2"),
+             "2": ([{"n": 2}], None)}
+
+    def handler(request):
+        data, nxt = pages[request.url.params.get("cursor", "1")]
+        body = {"data": data, "meta": {"tier": "anonymous"}}
+        if nxt:
+            body["next_page_url"] = nxt
+        return httpx.Response(200, json=body)
+
+    silo = SiloClient(url="https://example.supabase.co", key="k", transport=httpx.MockTransport(handler))
+    assert silo.rpc("termo_history", p_codneg="PETRT100", p_from="2026-01-02") == [{"n": 1}, {"n": 2}]
+
+    capped, _ = _recording_client([{"n": 1}], meta={"tier_cap_reached": True})
+    with pytest.raises(SiloTruncated) as exc:
+        capped.rpc("termo_history", p_codneg="PETRT100", p_from="2026-01-02")
+    assert exc.value.rows == [{"n": 1}] and "tier_cap_reached" in str(exc.value)
+
+
+def test_a_v2_refusal_keeps_its_error_class_and_hint():
+    from silo_client import SiloOverCap, SiloTimeout
+
+    def answer(status, code, hint=None):
+        body = {"error": {"code": code, "reason": None, "message": "m", "target": None,
+                          "innererror": {"sqlstate": None, "hint": hint}}}
+        return SiloClient(url="https://example.supabase.co", key="k",
+                          transport=httpx.MockTransport(lambda r: httpx.Response(status, json=body)))
+
+    with pytest.raises(SiloOverCap) as exc:
+        answer(400, "over_limit", "narrow it").rpc("termo_history", p_codneg="X", p_from="2026-01-02")
+    assert exc.value.server_hint == "narrow it"
+    with pytest.raises(SiloTimeout):
+        answer(504, "timeout").rpc("termo_history", p_codneg="X", p_from="2026-01-02")
+
+
+def test_the_v2_routes_cover_every_function_but_the_named_ones():
+    """The functions no v2 operation answers unchanged. Each one here is a
+    v1 call that breaks when v1 is revoked (#1065); a new one must be named."""
+    contract = json.loads(gen_sdk_contract.OUT.read_text(encoding="utf-8"))
+    assert sorted(set(contract["rpc"]) - set(contract["v2"])) == [
+        "anbima_classes", "class_return_distribution", "coverage", "credit_implied_rate",
+        "credit_market_history", "credit_market_session_status", "my_tier",
+        "portfolio_credit_returns", "rate_hit",
+    ]
+
+
+def silo_contract(fn):
+    return json.loads(gen_sdk_contract.OUT.read_text(encoding="utf-8"))["rpc"][fn]["required"]

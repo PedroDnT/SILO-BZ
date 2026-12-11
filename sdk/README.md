@@ -29,6 +29,23 @@ df.corr()                         # reductions happen HERE, not over HTTP
 silo.panel("PETR4", "close")      # one id, one metric — brackets optional
 ```
 
+## Which API a call goes through
+
+A function call (`rpc()` and the named methods built on it) goes through API v2,
+the `silo-api` gateway, whenever a v2 operation answers it unchanged:
+`contract.json`'s `v2` block names the operation and the parameter each `p_`
+argument becomes (`scripts/gen_sdk_contract.py`). The gateway's tier limits then
+apply: anonymously 10 rows a page, 50 rows a call and 10 calls a minute; a call
+the gateway stops short of raises `SiloTruncated` with the rows it sent. Pass
+`token=` to sign in. A call stays on PostgREST (`/rest/v1`) when no v2 operation
+answers it as the function would: the function has none (`anbima_classes`,
+`class_return_distribution`, `coverage`, the three `credit_*` functions,
+`my_tier`, `portfolio_credit_returns`, `rate_hit`), it sends an argument v2 has
+no parameter for (`p_after`, so the `iter_*` walkers, and `p_limit`), or it
+leaves out one the gateway would fill with its own default (most often `p_from`).
+View reads (`view()`, `view_all()` and the view wrappers) stay on PostgREST too.
+Those calls stop working when v1 is retired (#1065).
+
 ## Two things that will bite you if nobody says them
 
 **A capped response raises.** PostgREST stops at **1,000 rows** and answers

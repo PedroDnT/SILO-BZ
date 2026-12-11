@@ -16,6 +16,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdk"))
 
+from tests.sdk_v2_shim import legacy  # noqa: E402
 from silo_client import (  # noqa: E402
     DEFAULT_ANON_KEY,
     DEFAULT_URL,
@@ -48,7 +49,8 @@ def make_client(handler):
     return SiloClient(
         url="https://example.supabase.co",
         key="test-key",
-        transport=httpx.MockTransport(handler),
+        # The SDK's v2 calls answered by the v1 handler (tests/sdk_v2_shim.py, #1398).
+        transport=httpx.MockTransport(legacy(handler)),
     )
 
 
@@ -144,7 +146,7 @@ def test_a_token_moves_the_caller_to_the_authenticated_tier():
     seen, responder = _header_probe()
     c = SiloClient(
         url="https://example.supabase.co", key="test-key", token="jwt-abc",
-        transport=httpx.MockTransport(catalog_then(responder)),
+        transport=httpx.MockTransport(legacy(catalog_then(responder))),
     )
     assert c.tier == "authenticated"
     c.coverage()
@@ -157,7 +159,7 @@ def test_the_token_can_come_from_the_environment(monkeypatch):
     seen, responder = _header_probe()
     c = SiloClient(
         url="https://example.supabase.co", key="test-key",
-        transport=httpx.MockTransport(catalog_then(responder)),
+        transport=httpx.MockTransport(legacy(catalog_then(responder))),
     )
     c.coverage()
     assert seen.get("authorization") == "Bearer env-jwt"
@@ -202,7 +204,10 @@ def test_a_capped_response_raises_instead_of_returning_a_short_series():
     with pytest.raises(SiloTruncated) as exc:
         c.quote_history("PETR4", start="2019-01-01")
     assert exc.value.returned == SERVER_ROW_CAP
-    assert exc.value.total == 4382
+    # quote_history goes through API v2 (#1398): the gateway says the tier's
+    # cap was reached (meta.tier_cap_reached), not how many rows exist.
+    assert exc.value.total is None
+    assert "tier_cap_reached" in str(exc.value)
     # The message must name what the caller can actually do about it.
     for lever in ("Narrow the window", "fewer ids", "one metric"):
         assert lever in str(exc.value)

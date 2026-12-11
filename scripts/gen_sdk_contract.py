@@ -12,6 +12,11 @@ requires. `SiloClient.rpc()` checks a call against it before any request is
 sent, so a typo in a function or argument name fails offline instead of coming
 back as PostgREST's 404 against a function that exists.
 
+The `v2` key routes those functions through API v2 (#1398): for each function
+one v2 operation serves unchanged, its path and the operation parameter each
+`p_` argument becomes. It is read from the gateway's registry
+(`supabase/functions/silo-api/registry.ts`) and `sdk/silo_client/operations.json`.
+
 Only names, never the prose: the descriptions change with every catalog
 version, the signatures only when an endpoint does. `tests/test_sdk_rpc.py`
 fails while the file is stale.
@@ -28,6 +33,10 @@ from typing import Any, Dict
 ROOT = Path(__file__).resolve().parents[1]
 OPENAPI = ROOT / "openapi.json"
 OUT = ROOT / "sdk" / "silo_client" / "contract.json"
+REGISTRY = ROOT / "supabase" / "functions" / "silo-api" / "registry.ts"
+OPERATIONS = ROOT / "sdk" / "silo_client" / "operations.json"
+if str(ROOT) not in sys.path:  # run as a script: make `scripts` importable
+    sys.path.insert(0, str(ROOT))
 
 
 def build(openapi: Dict[str, Any]) -> Dict[str, Dict[str, list]]:
@@ -45,8 +54,108 @@ def build(openapi: Dict[str, Any]) -> Dict[str, Dict[str, list]]:
     return dict(sorted(out.items()))
 
 
-def render(openapi: Dict[str, Any]) -> str:
-    return json.dumps({"rpc": build(openapi)}, indent=1, ensure_ascii=False) + "\n"
+# Resources the anonymous tier is refused (silo-api config.ts). A function two
+# kinds serve goes to the kind outside them (catalog: coverage, not screens).
+_GATED = {"screens", "portfolio"}
+
+
+def _v2_route(resource: dict, kind_name: str, kind: dict, op: dict, shared: dict) -> Dict[str, Any]:
+    """One function's API v2 operation, and when a call may take it (#1398).
+
+    ``args`` maps each ``p_`` argument to its operation parameter: ``in`` is
+    ``query`` or ``body``, ``from_sql`` turns a SQL value back into the v2
+    enum value, ``values`` lists the enum values the gateway accepts.
+    ``needs`` lists the ``p_`` arguments the gateway would fill with its own
+    default when left out (the default window's ``from``, a non-null default):
+    a call without one of them would get a different answer from v2, so it
+    stays on v1. ``empty`` is the same for a ``when_empty`` parameter, with the
+    value that also means empty.
+    """
+    specs = {p["name"]: p for p in resource.get("parameters", [])}
+    for name in resource.get("shared", []):
+        specs.setdefault(name, {"name": name, **shared.get(name, {})})
+    for b in resource.get("body", []):
+        specs.setdefault(b["name"], b)
+    targets: Dict[str, tuple] = {}
+    for p in op["parameters"]:
+        targets[p["target"]] = ("query", p["name"])
+    for p in op["body"]:
+        targets[p["target"]] = ("body", p["name"])
+    args: Dict[str, Dict[str, Any]] = {}
+    needs = []
+    for v2_name, p_name in kind.get("args", {}).items():
+        where, op_name = targets[v2_name]
+        spec = specs.get(v2_name, {})
+        entry: Dict[str, Any] = {"in": where, "name": op_name}
+        if spec.get("sql_values"):
+            entry["from_sql"] = {sql: v2 for v2, sql in sorted(spec["sql_values"].items())}
+        if spec.get("type") == "enum":
+            entry["values"] = list(spec["values"])
+        args[p_name] = entry
+        default = spec.get("default")
+        if default is not None and default != spec.get("null_value"):
+            needs.append(p_name)
+    window = kind.get("window_months", resource.get("window_months"))
+    if "from" in kind.get("args", {}) and window:
+        needs.append(kind["args"]["from"])
+    route: Dict[str, Any] = {
+        "path": op["path"],
+        "method": op["method"],
+        "args": dict(sorted(args.items())),
+        "needs": sorted(set(needs)),
+        "query": {},
+    }
+    names = {p["name"] for p in op["parameters"]}
+    if "limit" in names:
+        route["query"]["limit"] = 1000  # the gateway coerces it to the tier's page maximum
+    if "fields" in names:
+        route["query"]["fields"] = "all"  # "core" drops columns the function returns
+    empty = kind.get("when_empty")
+    if empty:
+        route["empty"] = {"arg": kind["args"][empty["parameter"]], "value": empty.get("value")}
+    if kind.get("single"):
+        route["single"] = True
+    return route
+
+
+def build_v2(rpc: Dict[str, Any], registry: Dict[str, Any], operations: list) -> Dict[str, Any]:
+    """{function: route} for every contract function one untransformed v2 kind serves.
+
+    A kind that renames columns (``rename``) or keeps only some rows (``where``)
+    answers a different question than the function, so it is no route; a
+    function with no such kind, or two that are not told apart by ``_GATED``,
+    has none either and stays on v1.
+    """
+    ops = {(o["resource"], o["kind"]): o for o in operations}
+    out: Dict[str, Any] = {}
+    for fn in rpc:
+        found = []
+        for r in registry["resources"]:
+            for kind_name, kind in r["kinds"].items():
+                if kind.get("endpoint") != fn or kind.get("rename") or kind.get("where"):
+                    continue
+                if (r["name"], kind_name) in ops:
+                    found.append((r, kind_name, kind))
+        if len(found) > 1:
+            found = [f for f in found if f[0]["name"] not in _GATED]
+        if len(found) != 1:
+            continue
+        r, kind_name, kind = found[0]
+        out[fn] = _v2_route(r, kind_name, kind, ops[(r["name"], kind_name)], registry["shared_parameters"])
+    return out
+
+
+def render(openapi: Dict[str, Any], registry: Dict[str, Any] | None = None,
+           operations: list | None = None) -> str:
+    rpc = build(openapi)
+    if registry is None:
+        from scripts.contract_util import read_json_block
+
+        registry = read_json_block(REGISTRY, "REGISTRY")
+    if operations is None:
+        operations = json.loads(OPERATIONS.read_text(encoding="utf-8"))
+    doc = {"rpc": rpc, "v2": build_v2(rpc, registry, operations)}
+    return json.dumps(doc, indent=1, ensure_ascii=False) + "\n"
 
 
 def main(argv: list | None = None) -> int:
