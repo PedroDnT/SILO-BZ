@@ -1,6 +1,6 @@
 # Wedge A: FIDC Delinquency, Subordination & Restatement Monitor — Sample Output
 
-**Executed:** `2026-12-10 23:39:13 UTC-3` (`2026-12-11T02:39:13Z`)  
+**Executed:** `2026-12-10 23:49:14 UTC-3` (`2026-12-11T02:49:14Z`)  
 **Mode:** `live_readonly`  
 **Row Cap Enforced:** `1000` rows (SQLSTATE `22023` refusal, never silent truncation)  
 **Command:** `.venv/bin/python -m wedges.fidc_monitor.run_demo --max-funds 5 --restatement-days 3`  

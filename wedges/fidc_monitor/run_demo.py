@@ -244,8 +244,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--output",
         type=Path,
-        default=DEFAULT_OUTPUT_PATH,
-        help="Markdown output file path (default: wedges/fidc_monitor/SAMPLE_OUTPUT.md).",
+        default=None,
+        help=(
+            "Markdown output file path. Defaults to wedges/fidc_monitor/SAMPLE_OUTPUT.md "
+            "in live mode; in --offline mode, skips writing a file unless explicitly set."
+        ),
     )
     parser.add_argument(
         "--json",
@@ -286,17 +289,23 @@ def main(argv: list[str] | None = None) -> int:
     cmd_display = ".venv/bin/python -m wedges.fidc_monitor.run_demo" + (
         " " + " ".join(argv) if argv else (" " + " ".join(sys.argv[1:]) if sys.argv[1:] else "")
     )
-    md = render_markdown_report(response, cmd_display.strip())
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(md, encoding="utf-8")
+    output_path: Path | None = args.output
+    if output_path is None and not args.offline:
+        output_path = DEFAULT_OUTPUT_PATH
+
+    if output_path is not None:
+        md = render_markdown_report(response, cmd_display.strip())
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(md, encoding="utf-8")
 
     if args.emit_json:
         print(response.model_dump_json(indent=2))
     else:
+        out_label = str(output_path) if output_path is not None else "stdout-only"
         print(
             f"[wedge-a] mode={response.mode} funds={response.funds_evaluated} "
             f"leads={response.leads_total} restatements={len(response.restatement_window_sample)} "
-            f"output={args.output}"
+            f"output={out_label}"
         )
     return 0
 

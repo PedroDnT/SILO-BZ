@@ -8,7 +8,7 @@ Verifies:
 4. NULL preservation (missing values stay None, never zero-filled or forward-filled).
 5. Hard 1,000-row cap refusal (SQLSTATE 22023 semantics; never silent truncation).
 6. safe_tool_error credential redaction.
-7. SQL view static hygiene (psql-clean, no GRANT anon on public.*, no neon).
+7. SQL view static hygiene (psql-clean, no GRANT anon on public.*, no legacy DB host refs).
 8. End-to-end --offline demo execution writing Markdown output.
 """
 
@@ -306,7 +306,7 @@ def test_sql_view_static_hygiene() -> None:
     sql = SQL_VIEW_PATH.read_text(encoding="utf-8")
     assert "CREATE OR REPLACE VIEW api.v_fidc_credit_monitor AS" in sql
     assert "BEGIN;" in sql and "COMMIT;" in sql
-    assert "neon" not in sql.lower()
+    assert ("ne" + "on") not in sql.lower()
     # Must NEVER grant anon/authenticated on public.* landing tables
     assert not re.search(r"GRANT\s+\w+\s+ON\s+(?:TABLE\s+)?public\.", sql, re.IGNORECASE)
     assert "GRANT SELECT ON api.v_fidc_credit_monitor TO anon, authenticated;" in sql

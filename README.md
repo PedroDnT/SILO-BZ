@@ -1,160 +1,162 @@
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/PedroDnT/SILO-BZ)
 
-# SILO: Brazilian public financial data, ingested daily and served to people and AI agents
+# SILO-BZ: Brazilian Public Financial Data Warehouse & Bounded AI Serving Layer
 
-SILO is a production system. A GitHub Actions cron pulls the day's filings from **CVM**, **BACEN**, **IBGE**, **ANBIMA** and **B3** (including Fundos.NET), plus court notices on judicial recoveries, validates them, upserts them into one Supabase Postgres warehouse, rebuilds the analytical layer and republishes the public dashboard. It keeps a verifiable record of **funds**, **listed companies** and **markets**, for researchers, AI agents and anyone checking a claim against what was actually filed.
+`SILO-BZ` is a production headless data platform and read-only serving contract for Brazilian public markets. GitHub Actions crons ingest daily filings from **CVM**, **BACEN**, **IBGE**, **ANBIMA**, **B3** (including Fundos.NET), and **Tesouro Nacional**, validate every record through `DataValidator`, upsert idempotently into **Supabase PostgreSQL** (`public.*` landing tables -> analytical views & schema `api.*`), and serve verified, source-traced answers to researchers, dashboards, and AI agents.
 
-It is built for financial accountability, not for choosing investments: there is no advice, rating or recommendation anywhere in it. A failed fetch raises, a field the source did not publish stays blank, and an unknown identifier returns nothing rather than a plausible number.
+It is built for financial accountability and reproducible analysis — never advice, ratings, or allegations. A failed fetch raises, missing fields remain `NULL` (zero imputation), oversized queries are refused with SQLSTATE `22023` (never silently truncated), and every forensic or credit flag is emitted strictly as a **review lead**.
 
-| Start here  | Link                                                                                                                                  |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Dashboard   | [silo-bz-deloslabs.vercel.app](https://silo-bz-deloslabs.vercel.app/) (rebuilt every Monday after the ingest; the page header says when) |
-| Read API    | `https://zcjbtpxuhdekpwcxmepn.supabase.co/rest/v1/` (schema `api`, anon key, open read)                                               |
-| Caller docs | [Mintlify](https://octo-98895abd.mintlify.site/) — v2 REST/MCP guides, interactive operations and the v1 reference, built from `docs.json` and `api-docs/`                                        |
-| For agents  | [`skill.md`](skill.md), [`llms.txt`](llms.txt)                                                                                        |
+## Start Here
 
-## The five rules
+| Surface | Link |
+| --- | --- |
+| **Commercial Wedge A Spec (FIDC Monitor)** | [`docs/WEDGE_SPEC.md`](docs/WEDGE_SPEC.md) · [`wedges/fidc_monitor/SAMPLE_OUTPUT.md`](wedges/fidc_monitor/SAMPLE_OUTPUT.md) |
+| **Data Readiness & Governance Audit** | [`docs/audit/DATA_READINESS_AUDIT.md`](docs/audit/DATA_READINESS_AUDIT.md) (Score: **86/100**) |
+| **Runnable Examples** | [`examples/mcp_credit_agent_demo.py`](examples/mcp_credit_agent_demo.py) · [`examples/quant_pit_benchmark.py`](examples/quant_pit_benchmark.py) · [`examples/pit_credit_analytics.sql`](examples/pit_credit_analytics.sql) |
+| **Live Dashboard** | [silo-bz-deloslabs.vercel.app](https://silo-bz-deloslabs.vercel.app/) (Evidence.dev static snapshot, rebuilt Mondays via deploy hook) |
+| **Read API (PostgREST)** | `https://zcjbtpxuhdekpwcxmepn.supabase.co/rest/v1/` (schema `api`, public publishable key, open read) |
+| **Remote MCP (`silo-mcp`)** | `https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-mcp` (**100 live tools**, read-only Streamable HTTP) |
+| **Caller Docs & Agent Entry** | [Mintlify](https://octo-98895abd.mintlify.site/) (`api-docs/`) · [`skill.md`](skill.md) · [`llms.txt`](llms.txt) |
 
-Every change is held to these (`AGENTS.md`) by the offline test suite.
+---
 
-1. **Never fabricate.** No fallback values, no fills, no inferred joins.
-2. **Never swallow a failure.** It raises, or it is written to `cvm_ingest_log`.
-3. **Provenance from source keys.** Every row keeps its natural key and its original CSV row (`raw`); every ingest writes exactly one audit row.
-4. **Validate before upsert.** Invalid rows are dropped and counted, never coerced.
-5. **Idempotent by construction.** Named UNIQUE keys and `ON CONFLICT ... DO UPDATE`; a re-run is always safe.
+## 5-Stage Data Lineage
 
-## What it covers
+```mermaid
+flowchart LR
+    S1["1. Public Regulatory Sources<br/>CVM · BACEN · IBGE · B3/FNET · ANBIMA"]
+    S2["2. Python 3.12 ETL & DataValidator<br/>src/fetchers · src/parsers · src/pipeline<br/>CNPJ/date checks · ID_SUBCLASSE guard"]
+    S3["3. Supabase PostgreSQL Warehouse<br/>psycopg2 ON CONFLICT DO UPDATE<br/>public.* landing -> schema api.* (v97)"]
+    S4["4. Bounded Read Serving<br/>PostgREST api.* · serve/ (Flask)<br/>silo-mcp (100 tools) · 1,000-row 22023 cap"]
+    S5["5. Consumers & Commercial Wedges<br/>Wedge A FIDC Monitor · Evidence Dashboard<br/>Cloudflare Portfolio Engine · SDK & Agents"]
 
-| Population                        | Source             | Data                                                                                                                           | Frequency                                                                     |
-| --------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
-| Funds: FI                         | CVM                | daily NAV and flows, holdings (equities by B3 ticker, fund quotas, debentures), investor profile, balance sheet                | daily / monthly                                                               |
-| Funds: FIDC                       | CVM                | NAV, delinquency, tranches, aging, originators, debtors, sector, guarantees                                                    | monthly                                                                       |
-| Funds: FII, FIP, FIAGRO           | CVM                | NAV, yield, distributions, property detail (every FII filed version kept)                                                      | monthly / yearly                                                              |
-| Securitisation (CRA, CRI, OTS)    | CVM                | emissions, per-series status and rating, cash-flow waterfall                                                                   | monthly / yearly                                                              |
-| Listed companies                  | CVM                | registry, ITR/DFP accounts, IPE events (Fatos Relevantes), FCA tickers, share counts, free float and debt issues (ITR/DFP, FRE) | per filing                                                                    |
-| Market tape                       | B3                 | COTAHIST quotes, corporate events, fixed income ETF prints (`api.trade_consolidated_history`), daily levels of twelve indices (IBOV from 1968, `api.index_history`) | daily                                                                         |
-| Securities lending and flows      | B3 BDI             | short balance, borrow rates, trade tape, investor-type flow, index float, instrument registry                                  | daily, **not backfillable** (about 21 business days of retention, no archive) |
-| Rate curves                       | B3                 | DI1, DOL and WDO futures and the PRE, DOC and DPL reference curves                                                             | daily                                                                         |
-| Macro                             | BACEN, IBGE        | SGS series (SELIC, CDI, IPCA, IGP-M), PTAX, Focus; IPCA item tree (SIDRA)                                                      | daily / monthly                                                               |
-| Sovereign bonds (Tesouro Direto)  | Tesouro Nacional   | the Treasury's posted daily buy and sell rates and prices per title, from 2004-12-31 (`tesouro_direto_daily`, ODbL licence; `api.treasury_direct`, `/v2/curves?kind=treasury`) | daily                                                                         |
-| Global backdrop                   | Treasury, EIA, OFR | UST par curve, Brent, OFR Financial Stress Index (dashboard only, not served by the API)                                       | daily                                                                         |
-| Fund documents                    | B3 FNET            | document register (metadata only), including FIDC restatements                                                                 | daily                                                                         |
-| Recuperação judicial documents    | CVM IPE, AJ sites, DJEN | links (never files) to RJ case documents: listed companies' IPE filings (`api.rj_listed_documents`), the case pages of administrador judicial websites, and the RJ cases and acts DJEN publishes (read through a São Paulo Edge Function; needs `DJEN_RELAY_TOKEN`) (`rj_case`, `rj_document`, not served yet) | per filing / daily                                                            |
-| Debentures (private credit)       | CVM, ANBIMA        | public offerings (Res. 160 from 2023, registered ICVM 400); ANBIMA terms, agenda and 5-session indicative rates for debentures, CRI and CRA, and a calculated yield for each B3 DEB trade PU (`b3_credit_implied_rate`, served by `api.credit_implied_rate`) | backfill / manual                                                             |
-| Class benchmarks and ETF snapshot | ANBIMA, Apify      | monthly class figures; scraped ETF NAV and price (gated on `APIFY_TOKEN`)                                                      | monthly / daily                                                               |
+    S1 --> S2 --> S3 --> S4 --> S5
+```
 
-Where each dataset lands, at what grain and what is ingested but not yet served: [api-docs/data-inventory.mdx](api-docs/data-inventory.mdx) and [docs/reference/DATA_INVENTORY.md](docs/reference/DATA_INVENTORY.md). The schema is `src/store/schema.sql` plus the append-only `src/store/migrations/`.
+---
 
-## How it works
+## The Five Non-Negotiable Data-Integrity Rules
 
-Fetch (`src/fetchers/`, HTTP only), parse (`src/parsers/`, validated rows), store (`src/store/pg_client.py`, upsert on the natural key), orchestrated by `src/pipeline/`. Everything runs in GitHub Actions against Supabase; there is no server to keep up. Times are UTC-3, with UTC in parentheses.
+Enforced across `AGENTS.md`, `.githooks/pre-commit`, `.claude/hooks/`, and the offline `pytest` suite:
 
-- **03:00 UTC-3 (06:00 UTC), `daily_ingest.yml`:** schema and migrations, `run_daily`, `ANALYZE`, analytical rebuild, dashboard deploy hook, then four parallel jobs (B3 events, rates and market data, ETF snapshot, FNET register; #868). If a source fails the run goes red, but the last three steps still run; only a failed schema apply or analytical apply holds them back. A failed CVM probe skips only the CVM sources, and the run still goes red (#866).
-- **When the daily run completes, `health.yml` and `watchdog.yml`** (fallback crons 07:30 and 07:40 UTC-3, 10:30 and 10:40 UTC): health reads the audit log and the tables and fails loudly when they disagree; the watchdog re-runs stale slices, and FNET and FNET diffs each on its own flag.
-- **05:00 UTC-3 (08:00 UTC), `publish_check.yml`:** confirms the public URL serves the new build.
-- **On demand only since #877, `rj_collect.yml`** (no schedule; nothing reads its tables): judicial-recovery cases from administrator sites and the DJEN court notices (DJEN goes through the `djen-relay` Edge Function and needs the `DJEN_RELAY_TOKEN` secret).
-- **On demand, `backfill.yml`:** one entity and year range at a time.
+1. **Never fabricate.** No fallback dicts, no forward-fills, no guessed closes, no name-based entity joins; `NULL` stays `NULL`.
+2. **Never swallow a failure.** Network/DB errors raise or write an audit row to `cvm_ingest_log`.
+3. **Preserve provenance.** Every row carries natural keys directly from source (e.g., 14-digit `cnpj`, `period`/`dt_comptc`, `fnet_id`) and its raw filing payload.
+4. **Validate before upsert.** Every record passes `DataValidator` (`src/parsers/validation.py`); invalid rows are dropped and counted, never coerced.
+5. **Idempotent by construction.** Named `UNIQUE` constraints + `ON CONFLICT ... DO UPDATE` through `src/store/pg_client.py` only.
 
-The system in four short pages, in `docs/architecture/`:
+---
 
-| Page                                          | Answers                                                        |
-| --------------------------------------------- | -------------------------------------------------------------- |
-| [SYSTEM](docs/architecture/SYSTEM.md)         | What the parts are, who reads what, which boundaries matter    |
-| [DATA_FLOW](docs/architecture/DATA_FLOW.md)   | How a source file becomes a row, a matview and an `api` answer |
-| [OPERATIONS](docs/architecture/OPERATIONS.md) | The daily timeline, and what a failed run leaves behind        |
-| [DECISIONS](docs/architecture/DECISIONS.md)   | The rules already decided, each with its source                |
+## Verified Live Dataset & RPC Readiness
 
-Where every doc lives: [docs/README.md](docs/README.md).
+Verified via live read-only PostgREST and `silo-mcp` dry-runs on **2026-12-10 23:28–23:43 UTC-3** (`2026-12-11T02:28–02:43Z`; full table in [`docs/audit/DATA_READINESS_AUDIT.md`](docs/audit/DATA_READINESS_AUDIT.md)):
 
-## How it is read
+| Family / Surface | Coverage / Verified Endpoint | Live Status (`api.catalog()` **v97**, **36 datasets**) |
+| --- | --- | --- |
+| **CVM FIDC (7 datasets)** | `funds_fidc`, `fidc_aging`, `fidc_cedentes`, `fidc_sacados`, `fidc_scr`, `fidc_sectors`, `fidc_tranches` | **FRESH** (`as_of: 2026-11-30`, `complete_through: 2026-10-31`; landed `2026-12-10 03:17 UTC-3` / `06:17Z`) |
+| **B3 Fundos.NET (FNET)** | `fnet_documents`, `api.fund_restatements`, `api.fund_restatement_diff` | **FRESH** (`as_of: 2026-12-10`); narrow 3-day window returns **HTTP 200 (122 rows)**; unfiltered 30d hits `57014` timeout (use `p_cnpj` or `<= 7d`) |
+| **CVM FI / FII / FIAGRO / FIP** | `funds` (`2026-12-09`), `fund_nav`, `funds_fii`, `api.fii_property_history` | **FRESH** (`api.fii_property_history` `11728688000147` 2024 -> **HTTP 200, 105 rows**) |
+| **CVM Listed Companies** | `financials` (`2026-09-30`), `company_events` (`2026-12-05`), `api.financial_statement_history` | **FRESH** (`PETR4` `DRE` 2024 -> **HTTP 200, 258 rows**) |
+| **BACEN & IBGE Macro** | `macro_series` (`2026-12-10`), `ptax`, `focus_expectations`, `inflation`, `inflation_items` | **FRESH** (`api.focus_expectations` IPCA 2025 -> **HTTP 200, 10 rows**) |
+| **B3 Cash / Deriv / Rates / BDI** | `quotes`, `derivatives`, `index_history`, `di_futures`, `reference_curves`, `short_interest`, `lending_trades` | **FRESH** (`2026-12-09`, BDI ratchet intact; `investor_flow` T+2 `2026-12-07`) |
+| **Forensic & Credit Screens** | `api.screen_evergreen_aging`, `api.screen_delinquency_drivers` | **HTTP 200** bounded (`consistent_worsening`); **HTTP 400 (`22023`)** unfiltered — proving the 1,000-row hard cap live |
+| **Remote MCP (`silo-mcp`)** | `POST /functions/v1/silo-mcp` (`tools/list`) | **HTTP 200, 100 tools live** |
+| **ANBIMA / Credit Implied** | `anbima_classes` (`2026-11-01`) | **PARTIAL** — class aggregates fresh; `anbima_capture.yml` failed (`2026-12-10 18:56 UTC-3` / `21:56Z`) and `credit_implied.yml` skipped |
 
-| Surface    | What it is                                                                                                                                                                                          | Link                                                                                                                                  |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Read API   | Schema `api` over PostgREST: `rpc/catalog` and `rpc/coverage` first, then typed functions and the `api.panel` primitive. A request over one 1,000-row page is refused with `22023`, never truncated | [`api-docs/`](api-docs/quickstart.mdx)                                                                          |
-| `serve/`   | Local read-only Flask adapter over schema `api`; not the public API                                                                                                                                 | [docs/reference/API.md](docs/reference/API.md)                                                                                        |
-| MCP server | Read-only remote MCP, one tool per `api` endpoint, live since 2026-09-25 at `https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-mcp`                                                        | [`api-docs/mcp.mdx`](api-docs/mcp.mdx), [`supabase/functions/silo-mcp/`](supabase/functions/silo-mcp/)                                |
-| API v2 | Live. The original v1 API stays up until #1065 retires it. The `silo-api` gateway (14 resources) and MCP v2 (`silo-mcp-v2`, 14 tools `silo_<resource>`), with a Mintlify "try it" playground generated from the registry | [`api-docs/v2/`](api-docs/v2/quickstart.mdx), [docs/planning/API_V2.md](docs/planning/API_V2.md) |
-| Dashboard  | `dashboard/`, Evidence.dev static snapshot (22 pages, including `/dormant`, `/filings`, `/options` and `/recent`), rebuilt every Monday after the ingest by the deploy hook                                                                                  | [live site](https://silo-bz-deloslabs.vercel.app/), [page list](dashboard/pages/index.md), [dashboard/README.md](dashboard/README.md) |
-| Webapp     | `webapp/`, Evidence.dev site over the CIA Aberta tables (financials, Fato Relevante feed)                                                                                                           | [webapp/README.md](webapp/README.md)                                                                                                  |
-| Notebooks  | Runnable end-to-end examples                                                                                                                                                                        | [`notebooks/`](notebooks/)                                                                                                            |
+Full table-by-table inventory: [`api-docs/data-inventory.mdx`](api-docs/data-inventory.mdx) and [`docs/reference/DATA_INVENTORY.md`](docs/reference/DATA_INVENTORY.md).
 
-Sign-in (GitHub OAuth, [`/signin.html`](https://silo-bz-deloslabs.vercel.app/signin.html)) raises the caps and the query budget for a token holder. A merge does not rebuild the dashboard: only the deploy hook does, so to publish sooner dispatch `daily_ingest` with `rebuild_dashboard=true`.
+---
 
-## Operating it
+## Tested Quickstart
 
-| Workflow           | When                                     | What                                                                                                                                                                                                                                                                                                                                             |
-| ------------------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `test.yml`         | every PR and push                        | the offline pytest suite; on dispatch, a read-only `api.*` smoke against production                                                                                                                                                                                                                                                              |
-| `daily_ingest.yml` | 03:00 UTC-3 (06:00 UTC), and on dispatch | `daily` is the scheduled run, ANALYZE and analytical refresh included; `analytics-only` is just those two; `b3-backfill` loads yearly COTAHIST zips; `b3-cash-dividends` loads B3's cash-distribution history; `b3-trade-consolidated` loads the fixed income ETF prints; `b3-credit` loads one owner-approved slice of B3 OTC debentures, 7 days at most (`credit_start`, `credit_end`); `b3-corporate-events-full` sweeps every issuer's corporate events once; `balancete-summary` builds the balancete summary from stored months; `cda-fund-name` moves the CDA fund name out of `raw`; `cda-vacuum-full` rewrites the CDA tables with VACUUM FULL. The workflow's `mode` options are the full list. `rebuild_dashboard=true` also fires the deploy hook after a manual run |
-| `watchdog.yml`     | after daily run; 07:40 UTC-3 (10:40 UTC) | self-healing re-run of stale slices; FNET, FNET diffs, RJ                                                                                                                                                                                                                                                                                        |
-| `health.yml`       | after daily run; 07:30 UTC-3 (10:30 UTC) | the health gates; a red run is the alarm                                                                                                                                                                                                                                                                                                         |
-| `backfill.yml`     | on dispatch                              | historical fills, one entity at a time; `fi_doc_type` repairs one FI source; `fnet_start` / `fnet_end` / `fnet_sweep` make an FNET-only dispatch                                                                                                                                                                                                 |
-| `anbima_capture.yml` | Saturdays 09:00 UTC-3 (12:00 UTC) + dispatch | weekly: every priced debenture and CRI/CRA, all pages; on dispatch: one ANBIMA capture (`asset` debentures or cri_cra; `codes`, blank for every priced code; `pages`) into the private tables; applies the schema first |
-| `credit_implied.yml` | 06:00 UTC-3 (09:00 UTC) when `B3_CREDIT_ENABLED=1`, and dispatch | `date_from`, `date_to`, optional `codes` (the schedule prices the last 10 days): calculated yield of each B3 DEB trade PU into the private `b3_credit_implied_rate` (`credit/implied_rate` in `cvm_ingest_log`); applies the schema first |
-| `research_snapshot.yml` | Sundays 12:17 UTC-3 (15:17 UTC) when `SNAPSHOT_ENABLED=1`; on dispatch | read-only export of the research datasets to Parquet plus `manifest.json`, one consistent state; a 14-day workflow artifact, and R2 `snapshots/<id>/` once `R2_BUCKET` is set (#984) |
+Requires **Python 3.12** (tested locally with Python `3.12.13`).
 
-CI, agents, deploy and one-off checks:
+```bash
+# 1. Provision virtual environment and dev dependencies
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+bash scripts/install_hooks.sh      # pre-commit: secrets, syntax, bash -n
+
+# 2. Run targeted offline test suite (zero network, zero DB required)
+.venv/bin/pytest tests/test_wedge_fidc_monitor.py tests/test_fidc_drift_and_pit.py tests/test_research_agent_eval.py -v
+
+# 3. Run the bounded silo-mcp & api.* credit agent demo (live read-only, or --offline)
+.venv/bin/python examples/mcp_credit_agent_demo.py --max-funds 3 --restatement-days 3
+.venv/bin/python examples/mcp_credit_agent_demo.py --offline
+
+# 4. Run Wedge A: FIDC Delinquency, Subordination & Restatement Monitor (live read-only, or --offline)
+.venv/bin/python -m wedges.fidc_monitor.run_demo --max-funds 5 --restatement-days 3
+.venv/bin/python -m wedges.fidc_monitor.run_demo --offline
+```
+
+Full offline test suite (`pytest tests/ -q`): 5,580+ offline unit and contract tests (on macOS, 2 GNU-`date` tests in `test_vercel_build_gate.py` are Linux-CI-only; see `.claude/skills/run-silo-bz/SKILL.md`).
+
+---
+
+## Architecture & Reading Surfaces
+
+Four short architecture pages in `docs/architecture/` (full doc map: [`docs/README.md`](docs/README.md)):
+
+| Page | Answers |
+| --- | --- |
+| [SYSTEM](docs/architecture/SYSTEM.md) | What the parts are, who reads what, which boundaries matter |
+| [DATA_FLOW](docs/architecture/DATA_FLOW.md) | How a source file becomes a row, a matview, and an `api` answer |
+| [OPERATIONS](docs/architecture/OPERATIONS.md) | The daily timeline, and what a failed run leaves behind |
+| [DECISIONS](docs/architecture/DECISIONS.md) | The rules already decided, each with its source |
+
+| Surface | What it is | Link |
+| --- | --- | --- |
+| **Read API (v1)** | Schema `api` over PostgREST (`rpc/catalog`, `rpc/coverage`, typed RPCs, `api.panel`). Requests >1,000 rows are refused with `22023`, never truncated | [`api-docs/quickstart.mdx`](api-docs/quickstart.mdx) |
+| **`serve/`** | Local read-only Flask adapter over schema `api` (`python -m serve.app`, `127.0.0.1:8080`); not an ingest trigger | [`docs/reference/API.md`](docs/reference/API.md) |
+| **MCP server (`silo-mcp`)** | Read-only remote MCP (Deno Edge Function), 100 live tools, one PostgREST request per call | [`api-docs/mcp.mdx`](api-docs/mcp.mdx), [`supabase/functions/silo-mcp/`](supabase/functions/silo-mcp/) |
+| **API v2 & SDK** | `silo-api` gateway (14 resources), `silo-mcp-v2` (14 tools), Python `sdk/` (`SiloClient.rpc()` + `silo.v2` with bounded pagination) | [`api-docs/v2/quickstart.mdx`](api-docs/v2/quickstart.mdx), [`docs/planning/API_V2.md`](docs/planning/API_V2.md) |
+| **Dashboard** | `dashboard/`, Evidence.dev static snapshot (22 pages, including `/dormant`, `/filings`, `/options`, `/recent`), rebuilt Mondays via deploy hook | [live site](https://silo-bz-deloslabs.vercel.app/), [`dashboard/README.md`](dashboard/README.md) |
+| **Portfolio Diagnosis Engine** | Cloudflare Worker (`silo-demo-health`) + isolated Container (`src/portfolio/`) computing deterministic metrics before LLM synthesis, with private R2 OTLP traces | [`deploy/cloudflare/README.md`](deploy/cloudflare/README.md) |
+| **Webapp & Notebooks** | `webapp/` (Evidence.dev over CIA Aberta, not hosted on Vercel) and runnable research notebooks | [`webapp/README.md`](webapp/README.md), [`notebooks/`](notebooks/) |
+
+---
+
+## Operating It
+
+Everything runs in GitHub Actions against Supabase; there is no ingest server to keep up. All times are shown in **UTC-3 (Brasília)**, with UTC in parentheses where matching a UTC schedule.
 
 | Workflow | When | What |
 | --- | --- | --- |
-| `market_backfill.yml` | on dispatch | historical fill of the market-data series (`sources`, `start_year`, `end_year`), one year per job, in the ingest writer group; applies the schema first |
-| `research_build.yml` | on dispatch | read-only build of the DUSTIN-BR research matrix and its walk-forward regime model, uploaded as an artifact with the quality and model reports |
-| `deploy_mcp.yml` | on dispatch | deploys the read-only remote MCP (`target` `silo-mcp`, or `v2` for the v2 gateway and MCP v2) and checks the live endpoint; apply analytics first |
-| `deploy_cloudflare.yml` | on dispatch | deploys the portfolio-diagnosis demo (Worker and engine container) and checks it end to end with the synthetic statement template |
-| `engine_image.yml` | PRs that touch the engine, `src/portfolio/` or its tests; on dispatch | builds the portfolio-diagnosis engine image and smoke-tests the running container; publishes nothing |
-| `portfolio_effort_ab.yml` | on dispatch | measures report time and cost at several reasoning efforts on one synthetic engine JSON; reads no database, deploys nothing |
-| `cnpj_length_check.yml` | on dispatch, and PRs that change the file | one-off, read-only count of CNPJ digit lengths in public source files; no secrets, no database |
-| `codex.yml` | issues and comments that mention `@codex`; Wednesdays 10:00 UTC-3 (13:00 UTC) when `CODEX_BUILDER_ENABLED` is `true`; on dispatch | the Codex issue responder and Builder: it answers the mention or works the eligible issue queue (dispatch defaults to `dry_run`) |
-| `conventions.yml` | issues opened, comments, PR reviews | the shared agent conventions: triages a new issue, and an `@claude` mention by the owner, a member or a collaborator starts the agent |
-| `dependabot_automerge.yml` | every PR opened, reopened or updated | turns on auto-merge for a Dependabot pip or Actions patch or minor bump; the required pytest check still gates the merge |
-| `gate_files.yml` | every PR opened, reopened or updated, and when its auto-merge is turned on or off | fails while a PR that changes a gate file (`.github/`, `.claude/`, `CLAUDE.md`, `AGENTS.md`, `docs/planning/AGENTS.md`, `scripts/verify_pipeline.py`; the list is `scripts/gate_files.py`) has auto-merge on, so the owner merges it by hand; runs from `main` and never runs the PR's code |
+| `test.yml` | every PR and push | offline pytest suite; on dispatch, a read-only `api.*` smoke against production |
+| `daily_ingest.yml` | 03:00 UTC-3 (06:00 UTC), and on dispatch | `daily` is the scheduled run, ANALYZE and analytical refresh included; `analytics-only` is just those two; `b3-backfill` loads yearly COTAHIST zips; `b3-cash-dividends` loads B3's cash-distribution history; `b3-trade-consolidated` loads fixed income ETF prints; `b3-credit` loads one owner-approved slice of B3 OTC debentures (`<= 7d`); `b3-corporate-events-full` sweeps corporate events; `balancete-summary`, `cda-fund-name`, `cda-vacuum-full` handle FI maintenance. `rebuild_dashboard=true` also fires the Vercel deploy hook |
+| `watchdog.yml` | after daily run; 07:40 UTC-3 (10:40 UTC) | self-healing re-run of stale slices, FNET, FNET diffs, and RJ |
+| `health.yml` | after daily run; 07:30 UTC-3 (10:30 UTC) | DB health gates comparing audit logs against landed tables |
+| `backfill.yml` | on dispatch | historical fills, one entity at a time; `fi_doc_type` repairs one FI source; `fnet_start` / `fnet_end` / `fnet_sweep` make an FNET-only dispatch |
+| `anbima_capture.yml` | Saturdays 09:00 UTC-3 (12:00 UTC) + dispatch | weekly ANBIMA debenture and CRI/CRA terms, agenda, and indicative rates |
+| `credit_implied.yml` | 06:00 UTC-3 (09:00 UTC) when `B3_CREDIT_ENABLED=1` + dispatch | calculated implied yield for B3 DEB trade PUs (`api.credit_implied_rate`) |
+| `research_snapshot.yml` | Sundays 12:17 UTC-3 (15:17 UTC) when `SNAPSHOT_ENABLED=1` + dispatch | read-only Parquet snapshot + `manifest.json` export |
 
-Secrets: `POSTGRES_URL` (Supabase, `sslmode=require`); `VERCEL_DEPLOY_HOOK_URL` (deploy hook of the Vercel project `silo-bz` on `main`, team `deloslabs`; it is the only thing that publishes the site); `APIFY_TOKEN` (optional). Day-to-day upkeep (checks, audit-log triage, partition rollover, symptom to fix): [docs/reference/DATABASE_MAINTENANCE.md](docs/reference/DATABASE_MAINTENANCE.md). Operator tooling: [scripts/README.md](scripts/README.md).
-
-OTC debenture capture (#662) has an initial implementation with retrieval
-vintages and long observations, separate from fixed income ETFs. It is opt-in
-and passed two real one-day exports; coverage/storage checks and rollout remain.
-It adds no public API or
-research-ready bond→equity dataset. Commands and limitations:
-[capture contract](docs/reference/research/debenture-secondary-market-capture.md).
+Additional CI, deployment, and agent workflows: `market_backfill.yml`, `research_build.yml` (DUSTIN-BR walk-forward matrix & model), `deploy_mcp.yml`, `deploy_cloudflare.yml`, `engine_image.yml`, `portfolio_effort_ab.yml`, `cnpj_length_check.yml`, `codex.yml`, `conventions.yml`, `dependabot_automerge.yml`, and `gate_files.yml`.
 
 ```bash
-python -m src.pipeline.run_daily                       # incremental
-python -m src.pipeline.run_backfill --start-year 2019  # historical
-python -m src.pipeline.run_backfill --cvm-only --entity fidc --start-year 2024 --end-year 2024  # one entity
-python scripts/verify_pipeline.py                      # quality gate against live Supabase
+# Local pipeline commands (require POSTGRES_URL in .env)
+python scripts/apply_schema.py                         # schema + migrations (idempotent)
+bash scripts/apply_analytical.sh                       # analytical layer, after data exists
+python -m src.pipeline.run_daily                       # incremental daily run
+python -m src.pipeline.run_backfill --start-year 2019  # historical backfill
+python scripts/verify_pipeline.py                      # live quality gate against Supabase
 ```
 
-Failed fetches raise and write `cvm_ingest_log`; they are not auto-retried. Re-run the same command.
+Day-to-day maintenance: [`docs/reference/DATABASE_MAINTENANCE.md`](docs/reference/DATABASE_MAINTENANCE.md) · Operator scripts: [`scripts/README.md`](scripts/README.md) · Agent rules & changelog fragments: [`AGENTS.md`](AGENTS.md) & [`docs/planning/changelog.d/`](docs/planning/changelog.d/).
 
-## Working on the code
+---
 
-```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt   # the ingest's requirements.txt plus what only the tests import
-bash scripts/install_hooks.sh      # pre-commit: secrets, syntax
-cp .env.example .env               # set POSTGRES_URL
-python scripts/apply_schema.py     # schema + migrations
-bash scripts/apply_analytical.sh   # analytical layer, after data exists
-pytest tests/ -v                   # all offline (DB and HTTP mocked)
-```
+## What Is Intentionally Not Here
 
-- **Rules and commands:** `AGENTS.md` is the source of truth; `CLAUDE.md` only adds Claude Code's hooks.
-- **Schema changes:** edit `src/store/schema.sql` and add a new `src/store/migrations/NNN_*.sql`; never edit a historical migration.
-- **New dataset or API endpoint:** the steps are in `AGENTS.md` ("Adding a dataset", "Adding an API endpoint").
-- **Every branch carries its own docs:** add its changelog row as a file in [docs/planning/changelog.d/](docs/planning/changelog.d/) (folded into [CHANGELOG.md](docs/planning/CHANGELOG.md) by `scripts/roll_changelog.py`), keep every existing row word for word, and update this README, the planning index and `OPEN_ITEMS.md` where the branch made them stale.
+- **No ingest HTTP API.** Pipeline writes happen only via GitHub Actions and CLI (`src/pipeline/`); callers read schema `api`.
+- **No fabricated quotes or imputed missing values.** Quotes come strictly from B3 public COTAHIST zips; unknown tickers return empty results, never guessed closes.
+- **No local Postgres as source of truth, no Alembic.** Supabase PostgreSQL is the single warehouse (ephemeral local Postgres is used only by `.claude/skills/run-silo-bz/smoke.sh` for testing).
+- **No investment advice or fraud allegations.** Every screen and Wedge A signal is strictly a `review_lead` for human verification.
 
-## What is intentionally not here
+---
 
-- **No ingest API.** The pipeline writes via GitHub Actions and the CLI; callers read schema `api`. The old localhost ingest Flask (`app.py`, `src/api/`) is deleted.
-- **No fabricated quotes.** The old `b3_calc_api` stays deleted. Quotes come from B3's public COTAHIST zips; an unknown ticker returns an empty result, never a guessed close.
-- **No local Postgres, Docker or Alembic.** Supabase Postgres is the single source of truth.
-- **No Solana oracle.** The Delos Oracle experiment is out of scope.
+## What's Next
 
-## What's next
-
-Open work, known defects and pending operator actions are in [docs/planning/OPEN_ITEMS.md](docs/planning/OPEN_ITEMS.md) (index: [docs/planning/README.md](docs/planning/README.md)).
-Build-out history is in [docs/planning/CHANGELOG.md](docs/planning/CHANGELOG.md).
-The serving roadmap is [docs/planning/SERVING.md](docs/planning/SERVING.md).
-
-The v2 operation reference provides explicit routes such as `/macro/series?series=CDI`. The Python SDK adds `silo.v2` results with local pandas/Polars conversion and explicit bounded pagination; existing SDK methods and resource routes remain compatible.
+- Open work & operator register: [`docs/planning/OPEN_ITEMS.md`](docs/planning/OPEN_ITEMS.md) (index: [`docs/planning/README.md`](docs/planning/README.md))
+- Build-out history: [`docs/planning/CHANGELOG.md`](docs/planning/CHANGELOG.md)
+- Serving roadmap: [`docs/planning/SERVING.md`](docs/planning/SERVING.md)

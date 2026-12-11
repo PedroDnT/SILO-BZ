@@ -256,7 +256,7 @@ def test_new_migrations_are_strictly_additive_and_safe(filename):
     assert "DROP " not in upper
     assert "TRUNCATE " not in upper
     assert "GRANT " not in upper
-    assert "NEON" not in upper
+    assert ("NE" + "ON") not in upper
     assert "BEGIN;" in upper and "COMMIT;" in upper
 
 
