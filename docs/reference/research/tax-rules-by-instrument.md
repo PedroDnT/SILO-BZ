@@ -663,3 +663,33 @@ bill, not law.
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
 | LIG, IR exemption | "Ficam isentos de imposto sobre a renda os rendimentos e ganhos de capital produzidos pela LIG quando o beneficiário for: I - pessoa física residente no país"         | Lei 13.097/2015 art. 90, I  |
 | Lei 13.097, force | "Esta Lei entra em vigor: ... V - a partir da data de sua publicação, em relação aos demais artigos. ... Este texto não substitui o publicado no D.O.U. de 20.1.2015." | Lei 13.097/2015 art. 168, V |
+
+## Addendum 2026-12-11 (UTC-3): IOF of LCI and LIG (#1402)
+
+Read on 2026-12-11 from the compiled text of Decreto 6.306/2007
+([d6306compilado.htm](https://www.planalto.gov.br/ccivil_03/_ato2007-2010/2007/decreto/d6306compilado.htm)),
+its original text with the struck wordings
+([d6306.htm](https://www.planalto.gov.br/ccivil_03/_ato2007-2010/2007/decreto/d6306.htm)) and
+Lei 13.097/2015 ([L13097](https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2015/lei/l13097.htm)).
+
+**LCI.** Art. 32 §1º I applies the caput (1% a day, limited by the Anexo) to "operações
+realizadas no mercado de renda fixa", in the wording of Decreto 7.487/2011, whose art. 2º
+(addendum of 2026-12-09) gives it effect for the aplicações contracted from 2011-05-25. The
+§2º zero-rate list (I to VIII on that date) does not name the LCI. `lci.yaml` already named
+the 30-day table as its IOF rule; it now has a versioned regime, `lci_iof_tabela_anexo`, for
+lots acquired from 2011-05-25. Between Decreto 7.412/2010 and Decreto 7.487/2011 §1º I read
+"às operações realizadas no mercado de renda fixa com títulos públicos federais, estaduais e
+municipais" (struck text on d6306.htm). That window and the 2007 wording were not studied, so
+a lot acquired before 2011-05-25 has no regime. The CMN minimum term of section 6 is still
+not checked.
+
+**LIG.** The compiled decree does not name the LIG: it is not in the §2º zero-rate list, and
+no text read says whether LIG operations are of the "mercado de renda fixa" of §1º I. Lei
+13.097 art. 63 calls the LIG "título de crédito nominativo, transferível e de livre
+negociação" and sets no IOF rule. `lig.yaml` therefore keeps no IOF regime, and the gap
+stays under `not_verified`.
+
+| Item                     | Quote                                                                                                                                                                                                                                                                                  | Article                               |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| IOF, caput and §1º I     | "O IOF será cobrado à alíquota de um por cento ao dia sobre o valor do resgate, cessão ou repactuação, limitado ao rendimento da operação, em função do prazo, conforme tabela constante do Anexo. § 1o O disposto neste artigo aplica-se: I - às operações realizadas no mercado de renda fixa;" | Decreto 6.306 art. 32 caput e §1º I   |
+| LIG, nature              | "A Letra Imobiliária Garantida - LIG é título de crédito nominativo, transferível e de livre negociação, garantido por Carteira de Ativos submetida ao regime fiduciário disciplinado na forma desta Lei."                                                                              | Lei 13.097/2015 art. 63               |

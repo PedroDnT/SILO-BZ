@@ -20642,25 +20642,26 @@
       {
         "file": "src/portfolio/rules/tax/lci.yaml",
         "instrument": "lci",
-        "version": 2,
+        "version": 3,
         "valid_from": "2005-01-01",
         "valid_to": null,
         "in_force": true,
-        "sha256": "80dccc0eb1a47c26e182dd2f849780f1144993b52876b2cce318d6d3f5bfae10",
+        "sha256": "f2d28e71e21947d901a6221ad520d49c3f71e159db40ceeeac8a74e5621ffc70",
         "not_verified": [
-          "IOF: a LCI não está na lista de alíquota zero do art. 32 §2º, então a tabela de 30 dias se aplica pelo texto; um prazo mínimo do CMN que torne isso irrelevante não foi verificado (nota #611, seção 6)"
+          "IOF: a LCI não está na lista de alíquota zero do art. 32 §2º, então a tabela de 30 dias se aplica pelo texto; um prazo mínimo do CMN que torne isso irrelevante não foi verificado (nota #611, seção 6)",
+          "IOF de aplicação anterior a 2011-05-25: o § 1º, I teve outras redações (a de 2007; a do Decreto 7.412/2010, só títulos públicos), não estudadas; sem regime registrado"
         ]
       },
       {
         "file": "src/portfolio/rules/tax/lig.yaml",
         "instrument": "lig",
-        "version": 1,
+        "version": 2,
         "valid_from": "2015-01-20",
         "valid_to": null,
         "in_force": true,
-        "sha256": "a6dd9af917fa555143816595905323c830793bdf60db36d980a333837f037ecf",
+        "sha256": "3350b03063db26a7468efd0ec1a36b90443839d6977376fdb7f59fa1c28a056a",
         "not_verified": [
-          "IOF da LIG: o Decreto 6.306/2007 não foi lido para a LIG; sem regime de IOF registrado (nota #611, adendo de 2026-12-10, LIG)",
+          "IOF da LIG: o Decreto 6.306/2007 (texto compilado, lido em 2026-12-11) não nomeia a LIG: ela não está na alíquota zero do art. 32 § 2º, e nenhum texto lido diz se a LIG é operação do mercado de renda fixa do § 1º, I; sem regime de IOF registrado (nota #611, adendo de 2026-12-11, #1402)",
           "Residente no exterior (art. 90, II e parágrafo único): não registrado; o motor cobre só a pessoa física residente"
         ]
       },
