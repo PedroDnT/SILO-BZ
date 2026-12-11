@@ -2136,7 +2136,8 @@
    "needs": [],
    "query": {
     "limit": 1000
-   }
+   },
+   "signed_in": true
   },
   "portfolio_equivalents": {
    "path": "/portfolio/equivalents",
@@ -2154,7 +2155,8 @@
    "needs": [],
    "query": {
     "limit": 1000
-   }
+   },
+   "signed_in": true
   },
   "portfolio_fee_peers": {
    "path": "/portfolio/fee-peers",
@@ -2172,7 +2174,8 @@
    "needs": [],
    "query": {
     "limit": 1000
-   }
+   },
+   "signed_in": true
   },
   "portfolio_fees": {
    "path": "/portfolio/fees",
@@ -2190,7 +2193,8 @@
    "needs": [],
    "query": {
     "limit": 1000
-   }
+   },
+   "signed_in": true
   },
   "portfolio_fund_terms": {
    "path": "/portfolio/fund-terms",
@@ -2204,7 +2208,8 @@
    "needs": [],
    "query": {
     "limit": 1000
-   }
+   },
+   "signed_in": true
   },
   "portfolio_instruments": {
    "path": "/portfolio/instruments",
@@ -2218,7 +2223,8 @@
    "needs": [],
    "query": {
     "limit": 1000
-   }
+   },
+   "signed_in": true
   },
   "portfolio_lookthrough": {
    "path": "/portfolio/lookthrough",
@@ -2242,7 +2248,8 @@
    ],
    "query": {
     "limit": 1000
-   }
+   },
+   "signed_in": true
   },
   "portfolio_movement": {
    "path": "/portfolio/movement",
@@ -2260,7 +2267,8 @@
    "needs": [],
    "query": {
     "limit": 1000
-   }
+   },
+   "signed_in": true
   },
   "portfolio_resolve": {
    "path": "/portfolio/resolve",
@@ -2286,7 +2294,8 @@
    "needs": [],
    "query": {
     "limit": 1000
-   }
+   },
+   "signed_in": true
   },
   "ptax": {
    "path": "/macro/fx",
@@ -2376,9 +2385,7 @@
     }
    },
    "needs": [],
-   "query": {
-    "limit": 1000
-   }
+   "query": {}
   },
   "rj_listed_documents": {
    "path": "/events/judicial-recovery",
@@ -2428,7 +2435,8 @@
    "needs": [],
    "query": {
     "limit": 1000
-   }
+   },
+   "signed_in": true
   },
   "screen_delinquency_drivers": {
    "path": "/screens/delinquency-drivers",
@@ -2470,7 +2478,8 @@
    "needs": [],
    "query": {
     "limit": 1000
-   }
+   },
+   "signed_in": true
   },
   "screen_dormant_funds": {
    "path": "/screens/dormant-funds",
@@ -2497,7 +2506,8 @@
    "needs": [],
    "query": {
     "limit": 1000
-   }
+   },
+   "signed_in": true
   },
   "screen_dormant_trend": {
    "path": "/screens/dormant-trend",
@@ -2515,7 +2525,8 @@
    "needs": [],
    "query": {
     "limit": 1000
-   }
+   },
+   "signed_in": true
   },
   "screen_evergreen_aging": {
    "path": "/screens/evergreen-aging",
@@ -2537,7 +2548,8 @@
    "needs": [],
    "query": {
     "limit": 1000
-   }
+   },
+   "signed_in": true
   },
   "screen_late_filers": {
    "path": "/screens/late-filers",
@@ -2574,7 +2586,8 @@
    "needs": [],
    "query": {
     "limit": 1000
-   }
+   },
+   "signed_in": true
   },
   "screen_overdue_securit": {
    "path": "/screens/overdue-securit",
@@ -2588,7 +2601,8 @@
    "needs": [],
    "query": {
     "limit": 1000
-   }
+   },
+   "signed_in": true
   },
   "screen_restatements": {
    "path": "/screens/restatements",
@@ -2623,7 +2637,8 @@
    "needs": [],
    "query": {
     "limit": 1000
-   }
+   },
+   "signed_in": true
   },
   "screen_silent_filers": {
    "path": "/screens/silent-filers",
@@ -2652,7 +2667,8 @@
    "needs": [],
    "query": {
     "limit": 1000
-   }
+   },
+   "signed_in": true
   },
   "screen_zombie_growth": {
    "path": "/screens/zombie-growth",
@@ -2674,7 +2690,8 @@
    "needs": [],
    "query": {
     "limit": 1000
-   }
+   },
+   "signed_in": true
   },
   "search_funds": {
    "path": "/search/fund",
@@ -2757,9 +2774,8 @@
     }
    },
    "needs": [],
-   "query": {
-    "limit": 1000
-   }
+   "query": {},
+   "signed_in": true
   },
   "signal_forced_sellers": {
    "path": "/screens/forced-sellers",
@@ -2786,9 +2802,8 @@
     }
    },
    "needs": [],
-   "query": {
-    "limit": 1000
-   }
+   "query": {},
+   "signed_in": true
   },
   "signal_legal_fiscal_pulse": {
    "path": "/events/legal-fiscal-pulse",
@@ -2808,9 +2823,7 @@
     }
    },
    "needs": [],
-   "query": {
-    "limit": 1000
-   }
+   "query": {}
   },
   "signal_mark_dispersion": {
    "path": "/screens/mark-dispersion",
@@ -2845,9 +2858,8 @@
     }
    },
    "needs": [],
-   "query": {
-    "limit": 1000
-   }
+   "query": {},
+   "signed_in": true
   },
   "termo_history": {
    "path": "/derivatives/termo",

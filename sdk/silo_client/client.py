@@ -238,7 +238,8 @@ def _v2_value(v: Any) -> Any:
     return v
 
 
-def _v2_plan(fn: str, sent: Dict[str, Any]) -> Optional[Tuple[str, str, Optional[Dict[str, Any]], bool]]:
+def _v2_plan(fn: str, sent: Dict[str, Any],
+             signed_in: bool = False) -> Optional[Tuple[str, str, Optional[Dict[str, Any]], bool]]:
     """(method, path with query, body, single) for a call v2 answers as the
     function would; None when it must stay on /rest/v1.
 
@@ -249,6 +250,8 @@ def _v2_plan(fn: str, sent: Dict[str, Any]) -> Optional[Tuple[str, str, Optional
     route = _v2_routes().get(fn)
     if route is None:
         return None
+    if route.get("signed_in") and not signed_in:
+        return None  # portfolio and screens refuse the anonymous tier on v2; v1 still serves it
     args = route["args"]
     if any(k not in args for k in sent) or any(k not in sent for k in route["needs"]):
         return None
@@ -430,7 +433,7 @@ class SiloClient:
 
     def _rpc(self, fn: str, body: Dict[str, Any], page: bool = False) -> Any:
         sent = {k: v for k, v in body.items() if v is not None}
-        plan = _v2_plan(fn, sent)
+        plan = _v2_plan(fn, sent, signed_in=bool(self._token))
         if plan is not None:
             method, path, v2_body, single = plan
             return self._rpc_v2(method, self._v2_base + path, v2_body, single)
@@ -455,7 +458,8 @@ class SiloClient:
         seen = set()
         while next_url:
             target = httpx.URL(next_url)
-            if (target.scheme, target.host, target.path) != (first.scheme, first.host, first.path):
+            if ((target.scheme, target.host, target.port, target.path)
+                    != (first.scheme, first.host, first.port, first.path)):
                 raise SiloError(502, f"next_page_url left the operation: {next_url}", url)
             if next_url in seen:
                 raise SiloError(502, f"next_page_url repeated: {next_url}", url)

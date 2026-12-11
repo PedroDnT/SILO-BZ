@@ -37,7 +37,8 @@ the `silo-api` gateway, whenever a v2 operation answers it unchanged:
 argument becomes (`scripts/gen_sdk_contract.py`). The gateway's tier limits then
 apply: anonymously 10 rows a page, 50 rows a call and 10 calls a minute; a call
 the gateway stops short of raises `SiloTruncated` with the rows it sent. Pass
-`token=` to sign in. A call stays on PostgREST (`/rest/v1`) when no v2 operation
+`token=` to sign in. Portfolio, screen and signal functions go through v2 only
+for a signed-in client: v2 refuses them to the anonymous tier. A call stays on PostgREST (`/rest/v1`) when no v2 operation
 answers it as the function would: no v2 operation answers the function unchanged (`anbima_classes`,
 `class_return_distribution`, `coverage`, the three `credit_*` functions,
 `index_history`, `inflation_items`, `my_tier`, `portfolio_credit_returns`,

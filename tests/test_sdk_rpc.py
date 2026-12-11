@@ -29,7 +29,7 @@ from silo_client import SiloClient  # noqa: E402
 V2 = "/functions/v1/silo-api/v2"
 
 
-def _recording_client(rows=None, meta=None):
+def _recording_client(rows=None, meta=None, token=None):
     """Records (path, body) of a v1 call and (path, query, body) of a v2 call."""
     sent: list[tuple] = []
 
@@ -44,7 +44,7 @@ def _recording_client(rows=None, meta=None):
         return httpx.Response(200, json=data)
 
     client = SiloClient(
-        url="https://example.supabase.co", key="test-key",
+        url="https://example.supabase.co", key="test-key", token=token,
         transport=httpx.MockTransport(handler),
     )
     return client, sent
@@ -77,10 +77,10 @@ def test_rpc_posts_the_named_function_with_its_arguments():
 
 
 def test_rpc_reaches_a_function_with_no_named_method():
-    silo, sent = _recording_client()
+    silo, sent = _recording_client(token="user-jwt")
     assert not hasattr(SiloClient, "portfolio_fees")
     silo.rpc("portfolio_fees", p_cnpjs=["05754060000113"])
-    # A portfolio list goes in the POST body, as v2 takes it.
+    # Signed in, a portfolio list goes in the POST body, as v2 takes it.
     assert sent == [(f"{V2}/portfolio/fees", {"limit": "1000"}, {"cnpjs": ["05754060000113"]})]
 
 
@@ -243,3 +243,48 @@ def test_the_v2_routes_cover_every_function_but_the_named_ones():
 
 def silo_contract(fn):
     return json.loads(gen_sdk_contract.OUT.read_text(encoding="utf-8"))["rpc"][fn]["required"]
+
+
+def test_portfolio_screen_and_signal_routes_stay_on_v1_for_an_anonymous_client():
+    """v2 refuses the anonymous tier on portfolio and screens (config.ts);
+    v1 still serves it, so an anonymous call keeps the v1 path."""
+    silo, sent = _recording_client(token=None)
+    silo.rpc("portfolio_fees", p_cnpjs=["05754060000113"])
+    silo.rpc("screen_late_filers")
+    silo.rpc("signal_forced_sellers")
+    assert [s[0] for s in sent] == ["/rest/v1/rpc/portfolio_fees", "/rest/v1/rpc/screen_late_filers",
+                                     "/rest/v1/rpc/signal_forced_sellers"]
+    signed, sent = _recording_client(token="user-jwt")
+    signed.rpc("screen_late_filers")
+    signed.rpc("signal_forced_sellers")
+    assert [s[0] for s in sent] == [f"{V2}/screens/late-filers", f"{V2}/screens/forced-sellers"]
+
+
+def test_limit_is_not_sent_where_a_function_argument_owns_it():
+    """On signal_forced_sellers v2's `limit` is the SQL p_limit: sending the page
+    size would replace the function's default of 15."""
+    silo, sent = _recording_client(token="user-jwt")
+    silo.rpc("signal_forced_sellers")
+    silo.rpc("signal_forced_sellers", p_limit=5)
+    silo.rpc("rj_cases", p_process="00010288220268160159")
+    assert sent[0][1] == {}
+    assert sent[1][1] == {"limit": "5"}
+    assert "limit" not in sent[2][1]
+
+
+def test_a_next_page_url_on_another_port_is_refused():
+    from silo_client import SiloError
+
+    calls = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(200, json={
+            "data": [{"n": 1}], "meta": {"tier": "anonymous"},
+            "next_page_url": f"https://example.supabase.co:8443{V2}/derivatives/termo?cursor=2"})
+
+    silo = SiloClient(url="https://example.supabase.co", key="k", token="user-jwt",
+                      transport=httpx.MockTransport(handler))
+    with pytest.raises(SiloError, match="left the operation"):
+        silo.rpc("termo_history", p_codneg="PETRT100", p_from="2026-01-02")
+    assert len(calls) == 1, "the Authorization header must never reach another port"

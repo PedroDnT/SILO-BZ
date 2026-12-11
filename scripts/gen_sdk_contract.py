@@ -114,7 +114,10 @@ def _v2_route(resource: dict, kind_name: str, kind: dict, op: dict, shared: dict
         "query": {},
     }
     names = {p["name"] for p in op["parameters"]}
-    if "limit" in names:
+    # `limit` is the page size, unless a function argument owns it (p_limit,
+    # result_limit: how many rows the SQL selects). Then it is sent only when
+    # the caller sends that argument, so the function's own default applies.
+    if "limit" in names and not any(a["in"] == "query" and a["name"] == "limit" for a in args.values()):
         route["query"]["limit"] = 1000  # the gateway coerces it to the tier's page maximum
     if "fields" in names:
         route["query"]["fields"] = "all"  # "core" drops columns the function returns
@@ -123,6 +126,8 @@ def _v2_route(resource: dict, kind_name: str, kind: dict, op: dict, shared: dict
         route["empty"] = {"arg": kind["args"][empty["parameter"]], "value": empty.get("value")}
     if kind.get("single"):
         route["single"] = True
+    if resource["name"] in _GATED:
+        route["signed_in"] = True  # the anonymous tier is refused (config.ts): an anonymous call stays on v1
     return route
 
 
