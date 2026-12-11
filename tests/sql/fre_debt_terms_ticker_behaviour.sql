@@ -114,6 +114,15 @@ FROM (VALUES
     ('dddddddd-0000-4000-8000-000000000007', '2026-11-03 13:00+00')
 ) v(id, t);
 
+-- A later run that linked its rows and then failed (status captured) never
+-- overrides a complete capture of the same date: ZQNN11.
+INSERT INTO public.b3_credit_capture
+(capture_id,source,requested_from,requested_to,observed_at,source_url,payload_sha256,
+ raw_csv,status,expected_dates,delivered_dates,missing_dates,source_rows,debenture_rows,dropped_rows)
+VALUES ('dddddddd-0000-4000-8000-000000000008','b3_bdi_consolidated_records','2026-11-03','2026-11-03',
+        '2026-11-03 14:00+00','test://fre-ticker-tie',repeat('a',64),'synthetic','captured',
+        '["2026-11-03"]','[]','[]',0,0,0);
+
 -- ZQJJ11, legacy table: the later capture (higher id) inserted last.
 -- ZQLL11, legacy table: same observed_at, the higher id wins, inserted first.
 -- ZQMM11, both tables on one date: the later capture is in the new table.
@@ -127,7 +136,8 @@ FROM (VALUES
     ('dddddddd-0000-4000-8000-000000000003', 'ZQJJ11', 'ZQ IOTA NOVA S.A.'),
     ('dddddddd-0000-4000-8000-000000000007', 'ZQLL11', 'ZQ LAMBDA NOVA S.A.'),
     ('dddddddd-0000-4000-8000-000000000006', 'ZQLL11', 'ZQ LAMBDA ANTIGA S.A.'),
-    ('dddddddd-0000-4000-8000-000000000003', 'ZQMM11', 'ZQ MI ANTIGA S.A.')
+    ('dddddddd-0000-4000-8000-000000000003', 'ZQMM11', 'ZQ MI ANTIGA S.A.'),
+    ('dddddddd-0000-4000-8000-000000000003', 'ZQNN11', 'ZQ NI NOVA S.A.')
 ) v(cap, code, issuer);
 
 -- ZQKK11, new table: the later capture has the lower id and is inserted
@@ -140,11 +150,14 @@ VALUES ('b3_bdi_consolidated_records','ZQKK11','2026-11-03','2026-11-03','EXTRAG
        ('b3_bdi_consolidated_records','ZQKK11','2026-11-03','2026-11-03','EXTRAGRUPO',
         NULL,'ZQ KAPA ANTIGA S.A.','quantity','units',1,repeat('9',64)),
        ('b3_bdi_consolidated_records','ZQMM11','2026-11-03','2026-11-03','EXTRAGRUPO',
-        NULL,'ZQ MI NOVA S.A.','quantity','units',1,repeat('2',64));
+        NULL,'ZQ MI NOVA S.A.','quantity','units',1,repeat('2',64)),
+       ('b3_bdi_consolidated_records','ZQNN11','2026-11-03','2026-11-03','EXTRAGRUPO',
+        NULL,'ZQ NI FALHA S.A.','quantity','units',1,repeat('3',64));
 INSERT INTO public.b3_credit_capture_row (capture_id,trade_date,row_sha256)
 VALUES ('dddddddd-0000-4000-8000-000000000004','2026-11-03',repeat('1',64)),
        ('dddddddd-0000-4000-8000-000000000005','2026-11-03',repeat('9',64)),
-       ('dddddddd-0000-4000-8000-000000000004','2026-11-03',repeat('2',64));
+       ('dddddddd-0000-4000-8000-000000000004','2026-11-03',repeat('2',64)),
+       ('dddddddd-0000-4000-8000-000000000008','2026-11-03',repeat('3',64));
 
 INSERT INTO public.cia_company (cd_cvm, cnpj_cia, denom_cia, raw) VALUES
     ('99810', '99900000000010', 'ZQ Iota Nova S.A.', '{}'),
@@ -154,7 +167,9 @@ INSERT INTO public.cia_company (cd_cvm, cnpj_cia, denom_cia, raw) VALUES
     ('99814', '99900000000014', 'ZQ Lambda Nova S.A.', '{}'),
     ('99815', '99900000000015', 'ZQ Lambda Antiga S.A.', '{}'),
     ('99816', '99900000000016', 'ZQ Mi Nova S.A.', '{}'),
-    ('99817', '99900000000017', 'ZQ Mi Antiga S.A.', '{}');
+    ('99817', '99900000000017', 'ZQ Mi Antiga S.A.', '{}'),
+    ('99818', '99900000000018', 'ZQ Ni Nova S.A.', '{}'),
+    ('99819', '99900000000019', 'ZQ Ni Falha S.A.', '{}');
 
 INSERT INTO public.cvm_fre_outro_valor_mobiliario
     (cnpj_cia, data_refer, versao, id_documento, row_hash, identificacao, data_emissao, caracteristicas_divida)
@@ -163,7 +178,8 @@ FROM (VALUES
     ('99900000000010','zq10','h13'), ('99900000000011','zq11','h14'),
     ('99900000000012','zq12','h15'), ('99900000000013','zq13','h16'),
     ('99900000000014','zq14','h17'), ('99900000000015','zq15','h18'),
-    ('99900000000016','zq16','h19'), ('99900000000017','zq17','h20')
+    ('99900000000016','zq16','h19'), ('99900000000017','zq17','h20'),
+    ('99900000000018','zq18','h21'), ('99900000000019','zq19','h22')
 ) v(cnpj, doc, h);
 
 INSERT INTO public.cvm_fre_debt_terms_extracted
@@ -174,7 +190,8 @@ FROM (VALUES
     ('99900000000010','zq10','h13'), ('99900000000011','zq11','h14'),
     ('99900000000012','zq12','h15'), ('99900000000013','zq13','h16'),
     ('99900000000014','zq14','h17'), ('99900000000015','zq15','h18'),
-    ('99900000000016','zq16','h19'), ('99900000000017','zq17','h20')
+    ('99900000000016','zq16','h19'), ('99900000000017','zq17','h20'),
+    ('99900000000018','zq18','h21'), ('99900000000019','zq19','h22')
 ) v(cnpj, doc, h);
 
 DO $$
@@ -202,7 +219,9 @@ BEGIN
         ('h17', 'matched',        'ZQLL11'),  -- same observed_at: higher capture_id
         ('h18', 'no_issuer',      NULL),
         ('h19', 'matched',        'ZQMM11'),  -- the later capture is in the new table
-        ('h20', 'no_issuer',      NULL)
+        ('h20', 'no_issuer',      NULL),
+        ('h21', 'matched',        'ZQNN11'),  -- complete capture over a later failed run
+        ('h22', 'no_issuer',      NULL)
     ) w(h, status, code)
     LOOP
         SELECT match_status, instrument_code INTO got
@@ -220,7 +239,7 @@ BEGIN
     IF has_table_privilege('anon', 'vw_fre_debt_terms_ticker', 'SELECT') THEN
         RAISE EXCEPTION 'fre ticker: anon can read the internal view';
     END IF;
-    RAISE NOTICE 'vw_fre_debt_terms_ticker: 20 cases pass';
+    RAISE NOTICE 'vw_fre_debt_terms_ticker: 22 cases pass';
 END
 $$;
 
