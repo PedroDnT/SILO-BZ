@@ -43,6 +43,9 @@ The hooks in `.claude/settings.json`:
 - **SessionStart** (`.claude/hooks/session-start.sh`) fetches `origin/main` and
   prints its last 5 commits and the open PRs (REST), so a session sees parallel
   work before it starts. It never blocks; a failed step prints `(unavailable)`.
+- **SessionStart** (`.claude/hooks/decision-popups.sh`) puts the owner's decision
+  rule in the context: when 2 or more owner decisions are pending, give each one
+  with pros, cons and a recommendation, and ask with `AskUserQuestion` pop-ups.
 
 Project skills are in `.claude/skills/` and the scheduled agents' prompts in
 `.claude/agents/`. Root `skills-lock.json` pins the vendored skills that the
