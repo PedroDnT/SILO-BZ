@@ -51,7 +51,13 @@ BEGIN
 
     FOREACH t IN ARRAY ARRAY['anbima_debenture_event', 'anbima_cri_cra_event'] LOOP
         -- Fails, and rolls the whole migration back, if any NULL rate exists.
-        EXECUTE format('ALTER TABLE public.%I ALTER COLUMN percentual_taxa_pct SET NOT NULL', t);
+        IF NOT EXISTS (
+            SELECT 1 FROM pg_attribute
+             WHERE attrelid = format('public.%I', t)::regclass
+               AND attname = 'percentual_taxa_pct' AND attnotnull
+        ) THEN
+            EXECUTE format('ALTER TABLE public.%I ALTER COLUMN percentual_taxa_pct SET NOT NULL', t);
+        END IF;
         IF NOT EXISTS (
             SELECT 1 FROM pg_constraint
              WHERE conrelid = format('public.%I', t)::regclass
