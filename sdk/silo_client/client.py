@@ -10,9 +10,11 @@ client and drives metric validation.
 from __future__ import annotations
 
 import json
+import math
 import os
 import warnings
 from datetime import date
+from decimal import Decimal
 from importlib import resources
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
@@ -238,6 +240,21 @@ def _v2_value(v: Any) -> Any:
     return v
 
 
+def _v2_query_text(v: Any) -> Any:
+    """A float as a fixed-point decimal with every digit of its repr: the v2
+    query parser reads only fixed-point decimals, and str(1e-07) is '1e-07'
+    (#1416). Never rounded. Anything else is returned as it is."""
+    if isinstance(v, float):
+        return format(Decimal(repr(v)), "f")
+    return v
+
+
+def _non_finite(v: Any) -> bool:
+    if isinstance(v, list):
+        return any(_non_finite(x) for x in v)
+    return isinstance(v, float) and not math.isfinite(v)
+
+
 def _v2_plan(fn: str, sent: Dict[str, Any],
              signed_in: bool = False) -> Optional[Tuple[str, str, Optional[Dict[str, Any]], bool]]:
     """(method, path with query, body, single) for a call v2 answers as the
@@ -270,6 +287,8 @@ def _v2_plan(fn: str, sent: Dict[str, Any],
     for k, v in sent.items():
         spec = args[k]
         v = _v2_value(v)
+        if _non_finite(v):
+            return None  # nan or inf has no v2 spelling; v1 answers it as it always did
         if "dropped" in spec and (v == spec["dropped"] or (isinstance(v, list) and spec["dropped"] in v)):
             return None  # the gateway drops this value, the function would get (or refuse) it
         if spec["in"] == "body":
@@ -279,6 +298,7 @@ def _v2_plan(fn: str, sent: Dict[str, Any],
             # which is not what an explicit empty list asks the function for.
             return None
         else:
+            v = [_v2_query_text(x) for x in v] if isinstance(v, list) else _v2_query_text(v)
             query[spec["name"]] = ",".join(map(str, v)) if isinstance(v, list) else v
     path = route["path"] + ("?" + str(httpx.QueryParams(query)) if query else "")
     return route["method"], path, (body if route["method"] == "POST" else None), bool(route.get("single"))
