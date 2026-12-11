@@ -288,3 +288,18 @@ def test_a_next_page_url_on_another_port_is_refused():
     with pytest.raises(SiloError, match="left the operation"):
         silo.rpc("termo_history", p_codneg="PETRT100", p_from="2026-01-02")
     assert len(calls) == 1, "the Authorization header must never reach another port"
+
+
+def test_a_value_the_gateway_drops_stays_on_v1():
+    """v2 sends no SQL argument for its 'all' alias; the function rejects 'all'."""
+    silo, sent = _recording_client(token="user-jwt")
+    silo.rpc("signal_forced_sellers", p_asset_type="all")
+    silo.rpc("signal_forced_sellers", p_asset_type="cri")
+    assert sent[0][0] == "/rest/v1/rpc/signal_forced_sellers"
+    assert sent[1][0] == f"{V2}/screens/forced-sellers" and sent[1][1] == {"asset_type": "cri"}
+
+
+def test_a_whitespace_only_id_is_empty_and_stays_on_v1():
+    silo, sent = _recording_client()
+    silo.rpc("lookup", p_query="   ")
+    assert sent == [("/rest/v1/rpc/lookup", {"p_query": "   "})]

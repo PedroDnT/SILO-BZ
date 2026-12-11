@@ -854,7 +854,8 @@
       "both",
       "quarterly",
       "annual"
-     ]
+     ],
+     "dropped": "both"
     },
     "p_from": {
      "in": "query",
@@ -912,7 +913,8 @@
       "both",
       "quarterly",
       "annual"
-     ]
+     ],
+     "dropped": "both"
     },
     "p_from": {
      "in": "query",
@@ -967,7 +969,8 @@
    "args": {
     "p_category": {
      "in": "query",
-     "name": "category"
+     "name": "category",
+     "dropped": "all"
     },
     "p_from": {
      "in": "query",
@@ -1172,7 +1175,8 @@
    "args": {
     "p_cedente": {
      "in": "query",
-     "name": "cedente"
+     "name": "cedente",
+     "dropped": "all"
     },
     "p_cnpj": {
      "in": "query",
@@ -1215,7 +1219,8 @@
       "scr_debtor",
       "scr_operation",
       "tax_debt"
-     ]
+     ],
+     "dropped": "all"
     },
     "p_to": {
      "in": "query",
@@ -1271,7 +1276,8 @@
     },
     "p_series": {
      "in": "query",
-     "name": "series"
+     "name": "series",
+     "dropped": "all"
     },
     "p_to": {
      "in": "query",
@@ -1324,7 +1330,8 @@
       "both",
       "quarterly",
       "annual"
-     ]
+     ],
+     "dropped": "both"
     },
     "p_from": {
      "in": "query",
@@ -1397,7 +1404,8 @@
       "both",
       "quarterly",
       "annual"
-     ]
+     ],
+     "dropped": "both"
     },
     "p_from": {
      "in": "query",
@@ -1460,7 +1468,8 @@
       "monthly",
       "selic",
       "inflation_12m"
-     ]
+     ],
+     "dropped": "all"
     },
     "p_from": {
      "in": "query",
@@ -1552,7 +1561,8 @@
     },
     "p_tipo": {
      "in": "query",
-     "name": "category"
+     "name": "category",
+     "dropped": "all"
     },
     "p_to": {
      "in": "query",
@@ -1636,7 +1646,8 @@
       "fii",
       "fip",
       "fiagro"
-     ]
+     ],
+     "dropped": "all"
     },
     "p_from": {
      "in": "query",
@@ -1700,7 +1711,8 @@
     },
     "p_tipo": {
      "in": "query",
-     "name": "category"
+     "name": "category",
+     "dropped": "all"
     },
     "p_to": {
      "in": "query",
@@ -1734,7 +1746,8 @@
       "fii",
       "fidc",
       "etf"
-     ]
+     ],
+     "dropped": "all"
     },
     "p_to": {
      "in": "query",
@@ -1851,7 +1864,8 @@
       "both",
       "quarterly",
       "annual"
-     ]
+     ],
+     "dropped": "both"
     },
     "p_from": {
      "in": "query",
@@ -1914,7 +1928,8 @@
       "monthly",
       "selic",
       "inflation_12m"
-     ]
+     ],
+     "dropped": "all"
     },
     "p_from": {
      "in": "query",
@@ -2073,7 +2088,8 @@
       "fii",
       "fip",
       "fiagro"
-     ]
+     ],
+     "dropped": "auto"
     },
     "p_freq": {
      "in": "query",
@@ -2093,7 +2109,8 @@
     },
     "p_metrics": {
      "in": "query",
-     "name": "metric"
+     "name": "metric",
+     "dropped": "auto"
     },
     "p_min_months": {
      "in": "query",
@@ -2393,7 +2410,8 @@
    "args": {
     "p_doc_type": {
      "in": "query",
-     "name": "category"
+     "name": "category",
+     "dropped": "all"
     },
     "p_from": {
      "in": "query",
@@ -2452,7 +2470,8 @@
       "denominator_only",
       "improvement",
       "stable"
-     ]
+     ],
+     "dropped": "all"
     },
     "p_end": {
      "in": "query",
@@ -2492,7 +2511,8 @@
       "all",
       "empty_shell",
       "parked_capital"
-     ]
+     ],
+     "dropped": "all"
     },
     "p_lookback_months": {
      "in": "query",
@@ -2568,7 +2588,8 @@
       "fidc",
       "fii",
       "fiagro"
-     ]
+     ],
+     "dropped": "all"
     },
     "p_min_days_late": {
      "in": "query",
@@ -2627,7 +2648,8 @@
       "all",
       "RE",
       "RC"
-     ]
+     ],
+     "dropped": "all"
     },
     "p_months": {
      "in": "query",
@@ -2653,7 +2675,8 @@
       "fidc",
       "fii",
       "fiagro"
-     ]
+     ],
+     "dropped": "all"
     },
     "p_max_silent_months": {
      "in": "query",
@@ -2707,7 +2730,8 @@
       "fii",
       "fip",
       "fiagro"
-     ]
+     ],
+     "dropped": "all"
     },
     "p_query": {
      "in": "query",
@@ -2766,7 +2790,8 @@
       "fnet",
       "fidc_delinquency",
       "securit"
-     ]
+     ],
+     "dropped": "all"
     },
     "p_limit": {
      "in": "query",
@@ -2790,7 +2815,8 @@
       "cri",
       "cra",
       "fidc_quota"
-     ]
+     ],
+     "dropped": "all"
     },
     "p_limit": {
      "in": "query",
@@ -2838,7 +2864,8 @@
       "cri",
       "cra",
       "fidc_quota"
-     ]
+     ],
+     "dropped": "all"
     },
     "p_basis": {
      "in": "query",
@@ -2846,7 +2873,8 @@
      "values": [
       "none",
       "peer_median"
-     ]
+     ],
+     "dropped": "none"
     },
     "p_limit": {
      "in": "query",

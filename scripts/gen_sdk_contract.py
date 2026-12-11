@@ -99,6 +99,10 @@ def _v2_route(resource: dict, kind_name: str, kind: dict, op: dict, shared: dict
             entry["from_sql"] = {sql: v2 for v2, sql in sorted(spec["sql_values"].items())}
         if spec.get("type") == "enum":
             entry["values"] = list(spec["values"])
+        if spec.get("null_value") is not None:
+            # The gateway sends no SQL argument for this value (params.ts
+            # buildArgs): the function would see a different call.
+            entry["dropped"] = spec["null_value"]
         args[p_name] = entry
         default = spec.get("default")
         if default is not None and default != spec.get("null_value"):

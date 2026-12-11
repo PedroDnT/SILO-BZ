@@ -256,7 +256,10 @@ def _v2_plan(fn: str, sent: Dict[str, Any],
     if any(k not in args for k in sent) or any(k not in sent for k in route["needs"]):
         return None
     empty = route.get("empty")
-    if empty and (empty["arg"] not in sent or sent[empty["arg"]] in (empty["value"], "", [])):
+    blank = sent.get(empty["arg"]) if empty else None
+    if isinstance(blank, str):
+        blank = blank.strip()
+    if empty and (empty["arg"] not in sent or blank in (empty["value"], "", [])):
         return None  # v2 answers an empty id with a listing, not the function's answer
     query: Dict[str, Any] = dict(route.get("query") or {})
     body: Dict[str, Any] = {}
@@ -267,6 +270,8 @@ def _v2_plan(fn: str, sent: Dict[str, Any],
             v = spec["from_sql"].get(v, v)
         if "values" in spec and v not in spec["values"]:
             return None
+        if "dropped" in spec and v == spec["dropped"]:
+            return None  # the gateway drops this value, the function would get (or refuse) it
         if spec["in"] == "body":
             body[spec["name"]] = v
         elif isinstance(v, list) and not v:
