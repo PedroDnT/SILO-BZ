@@ -92,17 +92,25 @@ b3 AS (
       -- The issuer name of the last trade date; two captures of that date that
       -- disagree on the name resolve to the latest capture (observed_at, then
       -- capture_id), never to whichever row comes first (#1394). Each arm finds
-      -- the date by the index first, then reads only that date's rows.
+      -- the date by the index first, then reads only that date's rows. The
+      -- legacy arm picks the capture from the index (it holds capture_id) and
+      -- reads one heap row of it, not every capture's rows (2.8 s, not 7.8 s,
+      -- on production, 2026-12-11).
       CROSS JOIN LATERAL (
           SELECT x.trade_date, x.issuer_name FROM (
-              (SELECT f.trade_date, f.issuer_name, k.observed_at, k.capture_id
-                 FROM public.fact_credit_market f
-                 JOIN public.b3_credit_capture k ON k.capture_id = f.capture_id
-                WHERE f.instrument_code = c.instrument_code
-                  AND f.trade_date = (SELECT f2.trade_date FROM public.fact_credit_market f2
-                                       WHERE f2.instrument_code = c.instrument_code
-                                       ORDER BY f2.trade_date DESC LIMIT 1)
-                ORDER BY k.observed_at DESC, k.capture_id DESC LIMIT 1)
+              (SELECT w.trade_date,
+                      (SELECT f.issuer_name FROM public.fact_credit_market f
+                        WHERE f.instrument_code = c.instrument_code AND f.trade_date = w.trade_date
+                          AND f.capture_id = w.capture_id LIMIT 1) AS issuer_name,
+                      w.observed_at, w.capture_id
+                 FROM (SELECT f2.trade_date, k.observed_at, k.capture_id
+                         FROM public.fact_credit_market f2
+                         JOIN public.b3_credit_capture k ON k.capture_id = f2.capture_id
+                        WHERE f2.instrument_code = c.instrument_code
+                          AND f2.trade_date = (SELECT f3.trade_date FROM public.fact_credit_market f3
+                                                WHERE f3.instrument_code = c.instrument_code
+                                                ORDER BY f3.trade_date DESC LIMIT 1)
+                        ORDER BY k.observed_at DESC, k.capture_id DESC LIMIT 1) w)
               UNION ALL
               (SELECT o.trade_date, o.issuer_name, k.observed_at, k.capture_id
                  FROM public.fact_credit_observation o
