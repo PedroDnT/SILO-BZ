@@ -3058,7 +3058,7 @@ CREATE TABLE IF NOT EXISTS anbima_debenture_capture (
     page           TEXT NOT NULL CHECK (page IN ('caracteristicas', 'agenda', 'precos')),
     observed_at    TIMESTAMPTZ NOT NULL,
     source_url     TEXT NOT NULL,
-    status         TEXT NOT NULL CHECK (status IN ('parsed', 'no_data', 'fetch_error', 'parse_error')),
+    status         TEXT NOT NULL CHECK (status IN ('parsed', 'no_data', 'not_published', 'fetch_error', 'parse_error')),
     rows_parsed    INTEGER NOT NULL DEFAULT 0 CHECK (rows_parsed >= 0),
     payload_sha256 TEXT CHECK (payload_sha256 ~ '^[0-9a-f]{64}$'),
     raw_text       TEXT,
@@ -3066,7 +3066,7 @@ CREATE TABLE IF NOT EXISTS anbima_debenture_capture (
     compact_prices BOOLEAN NOT NULL DEFAULT false,
     CONSTRAINT uq_anbima_debenture_capture UNIQUE (capture_id, codigo, page),
     CONSTRAINT ck_anbima_debenture_capture_evidence CHECK (
-        (status IN ('parsed', 'no_data') AND payload_sha256 IS NOT NULL AND error IS NULL)
+        (status IN ('parsed', 'no_data', 'not_published') AND payload_sha256 IS NOT NULL AND error IS NULL)
         OR (status = 'parse_error' AND raw_text IS NOT NULL AND error IS NOT NULL)
         OR (status = 'fetch_error' AND error IS NOT NULL)
     )
@@ -3116,12 +3116,12 @@ CREATE TABLE IF NOT EXISTS anbima_debenture_event (
     data_evento         DATE NOT NULL,
     evento              TEXT NOT NULL CHECK (btrim(evento) <> ''),
     data_liquidacao     DATE,
-    percentual_taxa_pct NUMERIC,
+    percentual_taxa_pct NUMERIC NOT NULL,
     valor_pago_brl      NUMERIC,
     status              TEXT,
     capture_id          UUID NOT NULL,
     observed_at         TIMESTAMPTZ NOT NULL,
-    CONSTRAINT uq_anbima_debenture_event UNIQUE (codigo, data_evento, evento)
+    CONSTRAINT uq_anbima_debenture_event UNIQUE (codigo, data_evento, evento, percentual_taxa_pct)
 );
 CREATE TABLE IF NOT EXISTS anbima_debenture_indicative (
     codigo              TEXT NOT NULL CHECK (btrim(codigo) <> ''),
@@ -3144,11 +3144,11 @@ CREATE TABLE IF NOT EXISTS anbima_debenture_indicative (
 CREATE INDEX IF NOT EXISTS idx_anbima_debenture_indicative_date
     ON anbima_debenture_indicative (data_referencia DESC);
 COMMENT ON TABLE anbima_debenture_capture IS
-    'One ANBIMA public debenture page read per run (capture_id = cvm_ingest_log run_id). raw_text is kept only for parse_error. observed_at is SILO retrieval time.';
+    'One ANBIMA public debenture page read per run (capture_id = cvm_ingest_log run_id). raw_text is kept only for parse_error. not_published: the agenda tab of a rendered asset says the page does not exist, so no event row is written (not the same as no_data, a published empty agenda). observed_at is SILO retrieval time.';
 COMMENT ON TABLE anbima_debenture IS
     'Latest characteristics of each debenture as ANBIMA publishes them (data.anbima.com.br/debentures/<codigo>/caracteristicas). remuneracao is the published text; indexador, forma_remuneracao and taxa_remuneracao_pct are split from it and NULL when the text is not recognised. Private: no serving grant.';
 COMMENT ON TABLE anbima_debenture_event IS
-    'Event agenda (interest, amortisation, maturity) as published. A later capture updates a row; an event ANBIMA drops keeps its old capture_id, so read the rows of the latest capture per codigo. Private.';
+    'Event agenda (interest, amortisation, maturity) as published, keyed on (codigo, data_evento, evento, percentual_taxa_pct): two events on one date and name with different rates are two rows. A later capture updates a row with the same key; an event ANBIMA drops, or whose rate it changes, keeps its old row and capture_id, so read the rows of the latest capture per codigo. Private.';
 COMMENT ON TABLE anbima_debenture_indicative IS
     'ANBIMA indicative prices for the last 5 sessions, as published, captured forward only. taxa_indicativa_pct is an ANBIMA model value, not a trade; for percentual (% DI) bonds every rate is a percent of DI. Private.';
 ALTER TABLE anbima_debenture_capture ENABLE ROW LEVEL SECURITY;
@@ -3272,14 +3272,14 @@ CREATE TABLE IF NOT EXISTS anbima_cri_cra_capture (
     page           TEXT NOT NULL CHECK (page IN ('caracteristicas', 'agenda', 'precos')),
     observed_at    TIMESTAMPTZ NOT NULL,
     source_url     TEXT NOT NULL,
-    status         TEXT NOT NULL CHECK (status IN ('parsed', 'no_data', 'fetch_error', 'parse_error')),
+    status         TEXT NOT NULL CHECK (status IN ('parsed', 'no_data', 'not_published', 'fetch_error', 'parse_error')),
     rows_parsed    INTEGER NOT NULL DEFAULT 0 CHECK (rows_parsed >= 0),
     payload_sha256 TEXT CHECK (payload_sha256 ~ '^[0-9a-f]{64}$'),
     raw_text       TEXT,
     error          TEXT,
     CONSTRAINT uq_anbima_cri_cra_capture UNIQUE (capture_id, codigo, page),
     CONSTRAINT ck_anbima_cri_cra_capture_evidence CHECK (
-        (status IN ('parsed', 'no_data') AND payload_sha256 IS NOT NULL AND error IS NULL)
+        (status IN ('parsed', 'no_data', 'not_published') AND payload_sha256 IS NOT NULL AND error IS NULL)
         OR (status = 'parse_error' AND raw_text IS NOT NULL AND error IS NOT NULL)
         OR (status = 'fetch_error' AND error IS NOT NULL)
     )
@@ -3328,12 +3328,12 @@ CREATE TABLE IF NOT EXISTS anbima_cri_cra_event (
     data_evento         DATE NOT NULL,
     evento              TEXT NOT NULL CHECK (btrim(evento) <> ''),
     data_liquidacao     DATE,
-    percentual_taxa_pct NUMERIC,
+    percentual_taxa_pct NUMERIC NOT NULL,
     valor_pago_brl      NUMERIC,
     status              TEXT,
     capture_id          UUID NOT NULL,
     observed_at         TIMESTAMPTZ NOT NULL,
-    CONSTRAINT uq_anbima_cri_cra_event UNIQUE (codigo, data_evento, evento)
+    CONSTRAINT uq_anbima_cri_cra_event UNIQUE (codigo, data_evento, evento, percentual_taxa_pct)
 );
 CREATE TABLE IF NOT EXISTS anbima_cri_cra_indicative (
     codigo              TEXT NOT NULL CHECK (btrim(codigo) <> ''),
@@ -3354,11 +3354,11 @@ CREATE TABLE IF NOT EXISTS anbima_cri_cra_indicative (
 CREATE INDEX IF NOT EXISTS idx_anbima_cri_cra_indicative_date
     ON anbima_cri_cra_indicative (data_referencia DESC);
 COMMENT ON TABLE anbima_cri_cra_capture IS
-    'One ANBIMA public CRI/CRA page read per run (capture_id = cvm_ingest_log run_id). raw_text is kept only for parse_error. observed_at is SILO retrieval time.';
+    'One ANBIMA public CRI/CRA page read per run (capture_id = cvm_ingest_log run_id). raw_text is kept only for parse_error. not_published: the agenda tab of a rendered asset says the page does not exist, so no event row is written (not the same as no_data, a published empty agenda). observed_at is SILO retrieval time.';
 COMMENT ON TABLE anbima_cri_cra IS
     'Latest characteristics of each CRI and CRA as ANBIMA publishes them (data.anbima.com.br/certificado-de-recebiveis/<codigo>/caracteristicas). The issuer is the securitizadora; the devedor has no CNPJ on the page. remuneracao is the published text; indexador, forma_remuneracao and taxa_remuneracao_pct are split from it and NULL when the text is not recognised. Private: no serving grant.';
 COMMENT ON TABLE anbima_cri_cra_event IS
-    'CRI/CRA event agenda (interest, amortisation, maturity) as published. An event ANBIMA drops keeps its old capture_id, so read the rows of the latest capture per codigo. Private.';
+    'CRI/CRA event agenda (interest, amortisation, maturity) as published, keyed on (codigo, data_evento, evento, percentual_taxa_pct): two events on one date and name with different rates are two rows. An event ANBIMA drops, or whose rate it changes, keeps its old row and capture_id, so read the rows of the latest capture per codigo. Private.';
 COMMENT ON TABLE anbima_cri_cra_indicative IS
     'ANBIMA CRI/CRA indicative prices for the last 5 sessions, as published, captured forward only. taxa_indicativa_pct is an ANBIMA model value, not a trade; for a DI-indexed CRI/CRA it is the spread over DI (or the percent of DI). Private.';
 ALTER TABLE anbima_cri_cra_capture ENABLE ROW LEVEL SECURITY;
