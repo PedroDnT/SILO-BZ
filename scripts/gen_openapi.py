@@ -36,10 +36,17 @@ import json
 import os
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from serve.catalog import LIMITS, _number_word  # noqa: E402
+from serve.endpoint_manifest import manifest  # noqa: E402
 from src.store import pg_client  # noqa: E402
+
+OUT = ROOT / "openapi.json"
 
 # The published Data API. Views hang off the root, functions off /rpc/.
 SERVER_URL = "https://zcjbtpxuhdekpwcxmepn.supabase.co/rest/v1"
@@ -780,13 +787,19 @@ def build_spec(conn) -> dict[str, Any]:
 
     tags_used = sorted({tag_for(v["name"]) for v in views} | {f["tag"] for f in functions})
 
+    n_refusing = sum(1 for f in functions if f["refuses"])
+    paged_set = {f["name"] for f in functions if f["refuses"] and f["paged"]}
+    paged_names = [n for n in LIMITS["page"]["functions"]["paged"] if n in paged_set]
+    paged_names.extend(sorted(paged_set - set(paged_names)))
+    n_clamp = sum(1 for f in functions if f["tier_rows"] and not f["refuses"] and not f["tier_refuses"])
+
     spec = {
         "openapi": SPEC_VERSION,
         "info": {
             "title": "SILO Data API",
             "version": _contract_version(conn),
             "summary": "Read-only Brazilian public financial data: CVM filings, BACEN series, B3 quotes and the B3 BDI group.",
-            "description": _INFO_DESCRIPTION,
+            "description": build_info_description(n_refusing, len(paged_names), n_clamp, paged_names),
             "license": {"name": "See repository", "url": "https://github.com/PedroDnT/SILO-BZ"},
         },
         "servers": [{"url": SERVER_URL, "description": "Supabase PostgREST, schema `api`"}],
@@ -861,46 +874,59 @@ def build_spec(conn) -> dict[str, Any]:
     return spec
 
 
-_INFO_DESCRIPTION = """\
-Schema `api` over PostgREST. Views are `GET /<view>`; functions are
-`POST /rpc/<function>` with a JSON body.
+def build_info_description(
+    n_refusing: int,
+    n_paged: int,
+    n_clamp: int,
+    paged_names: list[str] | None = None,
+) -> str:
+    """Compose the OpenAPI info.description with dynamically computed function counts."""
+    names = list(paged_names) if paged_names is not None else list(LIMITS["page"]["functions"]["paged"])
+    paged_list = ", ".join(f"`{name}`" for name in names)
+    return (
+        "Schema `api` over PostgREST. Views are `GET /<view>`; functions are\n"
+        "`POST /rpc/<function>` with a JSON body.\n\n"
+        "**This document is generated** from the live Postgres catalog by\n"
+        "`scripts/gen_openapi.py` — `pg_get_function_arguments` for the RPC signatures,\n"
+        "`information_schema.columns` for the view columns, and the granted-to-`anon`\n"
+        "privilege set for which objects exist at all. It is not hand-maintained, and\n"
+        "`tests/test_openapi_spec.py` fails the build when it drifts from the SQL.\n\n"
+        "### Two different ceilings\n\n"
+        "Reading one for the other is the most expensive mistake on this API.\n\n"
+        f"* **The row cap refuses.** {_number_word(n_refusing).capitalize()} set-returning functions raise SQLSTATE\n"
+        f"  `22023` when the window they were handed would produce more than {PAGE_SIZE} rows.\n"
+        "  Nothing is trimmed, and the error says why and how to fix it (the message,\n"
+        f"  plus PostgREST's `details` and `hint`). {_number_word(n_paged).capitalize()} of them ({paged_list})\n"
+        f"  take a `p_after` cursor so you can walk the series; the other {_number_word(n_refusing - n_paged)} ask you to narrow the window. `fund_nav` paging\n"
+        "  additionally REQUIRES `p_entity_type` — its cursor is a bare period, which\n"
+        "  is unique only within one family, and CNPJs that file under both `fi` and\n"
+        "  `fidc` in the same month would otherwise be ambiguous.\n"
+        "* **The tier ceiling.** `search_funds` (since v81), `option_chain` and\n"
+        "  `option_exercises` (since v91) refuse (`22023`) when more rows match than\n"
+        f"  their per-tier maximum. {_number_word(n_clamp).capitalize()} other functions silently lower `p_limit` to a\n"
+        "  per-tier maximum: nothing is cut to fit. Signing in raises the ceiling.\n\n"
+        f"Separately from both, PostgREST's server-wide `db-max-rows = {PAGE_SIZE}` cuts every\n"
+        "response, on every endpoint, for every tier. On the GET views `Content-Range`\n"
+        "is the signal (`0-999/*`); `Prefer: count=exact` turns the `*` into a total.\n\n"
+        "### Retention\n\n"
+        "Most of this warehouse is append-only history. The **B3 BDI group** —\n"
+        "`short_interest`, `short_interest_by_sector`, `investor_flow`,\n"
+        "`lending_trades`, `lending_participants` — is not: B3 keeps roughly 21 business\n"
+        "days and publishes no archive. A missed session cannot be bought back. See\n"
+        "Market Coverage.\n"
+    )
 
-**This document is generated** from the live Postgres catalog by
-`scripts/gen_openapi.py` — `pg_get_function_arguments` for the RPC signatures,
-`information_schema.columns` for the view columns, and the granted-to-`anon`
-privilege set for which objects exist at all. It is not hand-maintained, and
-`tests/test_openapi_spec.py` fails the build when it drifts from the SQL.
 
-### Two different ceilings
+def _manifest_info_description() -> str:
+    public = {n: e for n, e in manifest().items() if e.granted}
+    n_refusing = sum(1 for e in public.values() if e.refuses)
+    paged_names = [n for n in LIMITS["page"]["functions"]["paged"] if n in public and public[n].pages]
+    paged_names.extend(sorted(n for n, e in public.items() if e.pages and n not in paged_names))
+    n_clamp = sum(1 for e in public.values() if e.tier_clamps)
+    return build_info_description(n_refusing, len(paged_names), n_clamp, paged_names)
 
-Reading one for the other is the most expensive mistake on this API.
 
-* **The row cap refuses.** Sixty-seven set-returning functions raise SQLSTATE
-  `22023` when the window they were handed would produce more than 1000 rows.
-  Nothing is trimmed, and the error says why and how to fix it (the message,
-  plus PostgREST's `details` and `hint`). Five of them (`panel`,
-  `quote_history`, `fund_nav`, `index_history`, `trade_consolidated_history`)
-  take a `p_after` cursor so you can walk the series; the other sixty-two ask you to narrow the window. `fund_nav` paging
-  additionally REQUIRES `p_entity_type` — its cursor is a bare period, which
-  is unique only within one family, and CNPJs that file under both `fi` and
-  `fidc` in the same month would otherwise be ambiguous.
-* **The tier ceiling.** `search_funds` (since v81), `option_chain` and
-  `option_exercises` (since v91) refuse (`22023`) when more rows match than
-  their per-tier maximum. Zero other functions silently lower `p_limit` to a
-  per-tier maximum: nothing is cut to fit. Signing in raises the ceiling.
-
-Separately from both, PostgREST's server-wide `db-max-rows = 1000` cuts every
-response, on every endpoint, for every tier. On the GET views `Content-Range`
-is the signal (`0-999/*`); `Prefer: count=exact` turns the `*` into a total.
-
-### Retention
-
-Most of this warehouse is append-only history. The **B3 BDI group** —
-`short_interest`, `short_interest_by_sector`, `investor_flow`,
-`lending_trades`, `lending_participants` — is not: B3 keeps roughly 21 business
-days and publishes no archive. A missed session cannot be bought back. See
-Market Coverage.
-"""
+_INFO_DESCRIPTION = _manifest_info_description()
 
 
 def _contract_version(conn) -> str:
@@ -928,6 +954,17 @@ def main(argv: list[str] | None = None) -> int:
         default=os.environ.get("POSTGRES_URL") or os.environ.get("SILO_API_DATABASE_URL"),
         help="Postgres connection string. Defaults to $POSTGRES_URL / $SILO_API_DATABASE_URL.",
     )
+    ap.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Write the spec to this file instead of stdout (or compare against it with --check).",
+    )
+    ap.add_argument(
+        "--check",
+        action="store_true",
+        help="Exit 1 when the target file (defaults to openapi.json) differs from the live catalog.",
+    )
     args = ap.parse_args(argv)
 
     if not args.dsn:
@@ -939,8 +976,20 @@ def main(argv: list[str] | None = None) -> int:
     with pg_client.connect(args.dsn) as conn:
         spec = build_spec(conn)
 
-    json.dump(spec, sys.stdout, indent=2, ensure_ascii=False)
-    sys.stdout.write("\n")
+    text = json.dumps(spec, indent=2, ensure_ascii=False) + "\n"
+    if args.check:
+        target = args.out or OUT
+        current = target.read_text(encoding="utf-8") if target.exists() else ""
+        if current != text:
+            print(f"{target} is stale; run scripts/gen_openapi.py --out {target}", file=sys.stderr)
+            return 1
+        return 0
+    if args.out is not None:
+        args.out.write_text(text, encoding="utf-8")
+        print(f"wrote {args.out} ({len(spec['paths'])} paths)")
+        return 0
+
+    sys.stdout.write(text)
     return 0
 
 

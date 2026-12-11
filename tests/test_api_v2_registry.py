@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from serve.endpoint_manifest import manifest
+from serve.endpoint_manifest import extract_fenced_json, extract_fenced_tiers, manifest
 
 ROOT = Path(__file__).resolve().parents[1]
 FN_DIR = ROOT / "supabase" / "functions" / "silo-api"
@@ -55,10 +55,7 @@ NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
 def _registry() -> dict:
-    src = REGISTRY_TS.read_text(encoding="utf-8")
-    m = re.search(r"// BEGIN REGISTRY\nexport const REGISTRY: Registry = (\{.*?\});\n// END REGISTRY", src, re.S)
-    assert m, "the REGISTRY block (between BEGIN and END markers) was not found in registry.ts"
-    return json.loads(m.group(1))
+    return extract_fenced_json(REGISTRY_TS, "REGISTRY")
 
 
 def _resources() -> list[dict]:
@@ -698,13 +695,7 @@ def test_daily_flags_are_well_formed():
 
 
 def _tiers() -> dict:
-    src = CONFIG_TS.read_text(encoding="utf-8")
-    block = re.search(r"// BEGIN TIERS\n(.*?)// END TIERS", src, re.S)
-    assert block, "the TIERS block (between BEGIN and END markers) was not found in config.ts"
-    out: dict = {}
-    for tier, body in re.findall(r"^  (\w+): \{\n(.*?)^  \},", block.group(1), re.S | re.M):
-        out[tier] = {k: json.loads(v) for k, v in re.findall(r"^    (\w+): ([^,\n]+),", body, re.M)}
-    return out
+    return extract_fenced_tiers(CONFIG_TS)
 
 
 def test_tier_numbers_are_the_owner_decision_in_one_block():

@@ -18,11 +18,12 @@ declared intent, never from a parse.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 ROOT = Path(__file__).resolve().parents[1]
 ANALYTICAL = ROOT / "src" / "store" / "analytical"
@@ -203,3 +204,37 @@ def function_chunks(path: Path) -> Dict[str, str]:
 def mcp_tool_names() -> List[str]:
     """The granted endpoints the MCP serves as tools: all but GATEWAY_ONLY, sorted."""
     return sorted(n for n, e in manifest().items() if e.granted and n not in GATEWAY_ONLY)
+
+
+# ---------------------------------------------------------------------------
+# Fenced TypeScript declarations (// BEGIN <MARKER> ... // END <MARKER>).
+# Shared by the v2 OpenAPI / docs generators and contract tests so TS-to-JSON
+# parsing lives in one module.
+# ---------------------------------------------------------------------------
+
+
+def extract_fenced_block(path: Path, marker: str) -> str:
+    """Return the raw text between ``// BEGIN <marker>`` and ``// END <marker>``."""
+    src = path.read_text(encoding="utf-8")
+    m = re.search(rf"// BEGIN {re.escape(marker)}\n(.*?)// END {re.escape(marker)}", src, re.S)
+    if not m:
+        raise ValueError(f"the {marker} block (between BEGIN and END markers) was not found in {path.name}")
+    return m.group(1)
+
+
+def extract_fenced_json(path: Path, marker: str) -> Any:
+    """Parse a strict-JSON TypeScript export fenced by ``// BEGIN <marker>`` .. ``// END <marker>``."""
+    block = extract_fenced_block(path, marker).strip()
+    m = re.match(r"^export\s+const\s+[A-Za-z_][A-Za-z0-9_]*(?:\s*:\s*[^=]+)?\s*=\s*(.+?);?\s*$", block, re.S)
+    if not m:
+        raise ValueError(f"the {marker} block in {path.name} is not an `export const ... = <JSON>;` declaration")
+    return json.loads(m.group(1))
+
+
+def extract_fenced_tiers(path: Path, marker: str = "TIERS") -> Dict[str, Dict[str, Any]]:
+    """Parse the nested tier-limits object literal inside ``// BEGIN TIERS`` .. ``// END TIERS``."""
+    block = extract_fenced_block(path, marker)
+    tiers: Dict[str, Dict[str, Any]] = {}
+    for tier, body in re.findall(r"^  (\w+): \{\n(.*?)^  \},", block, re.S | re.M):
+        tiers[tier] = {k: json.loads(v) for k, v in re.findall(r"^    (\w+): ([^,\n]+),", body, re.M)}
+    return tiers

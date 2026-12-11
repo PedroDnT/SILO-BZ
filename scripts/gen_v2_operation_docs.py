@@ -11,11 +11,16 @@ from __future__ import annotations
 import argparse
 import copy
 import json
-import re
+import sys
 from pathlib import Path
 from urllib.parse import urlencode
 
-from scripts.gen_openapi_v2 import ROOT, SERVER, _default_text, build, id_doc, load_error_codes, load_id_docs, load_registry
+_ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from scripts.gen_openapi_v2 import ROOT, SERVER, _default_text, build, id_doc, load_error_codes, load_id_docs, load_registry  # noqa: E402
+from serve.endpoint_manifest import extract_fenced_tiers  # noqa: E402
 
 DOCS_HOST = "https://octo-98895abd.mintlify.site"
 CONFIG_TS = ROOT / "supabase/functions/silo-api/config.ts"
@@ -25,13 +30,10 @@ RESOURCES_START, RESOURCES_END = "<!-- BEGIN V2 RESOURCES -->", "<!-- END V2 RES
 
 def load_tiers() -> dict:
     """The tier numbers of config.ts (its BEGIN TIERS block), the gateway's one source."""
-    src = CONFIG_TS.read_text(encoding="utf-8")
-    block = re.search(r"// BEGIN TIERS\n(.*?)// END TIERS", src, re.S)
-    if not block:
-        raise SystemExit("the TIERS block (between BEGIN and END markers) was not found in config.ts")
-    tiers = {}
-    for tier, body in re.findall(r"^  (\w+): \{\n(.*?)^  \},", block.group(1), re.S | re.M):
-        tiers[tier] = {k: json.loads(v) for k, v in re.findall(r"^    (\w+): ([^,\n]+),", body, re.M)}
+    try:
+        tiers = extract_fenced_tiers(CONFIG_TS)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     if set(tiers) != {"anonymous", "signed_in", "pro"}:
         raise SystemExit(f"config.ts TIERS names {sorted(tiers)}, not anonymous, signed_in and pro")
     return tiers
@@ -268,18 +270,20 @@ openapi: "{spec_path} {method.upper()} {path}"
     combined["paths"] = all_paths
     files["api-docs/v2/operations-openapi.json"] = json.dumps(combined, indent=2, ensure_ascii=False) + "\n"
     files["sdk/silo_client/operations.json"] = json.dumps(definitions, indent=2, ensure_ascii=False) + "\n"
-    files["api-docs/v2/endpoints.mdx"] = '''---
+    n_operations = len(definitions)
+    n_resources = len(registry["resources"])
+    files["api-docs/v2/endpoints.mdx"] = f'''---
 title: "Explore the API"
 description: "Find a task, open its preconfigured playground, and query Brazilian financial data."
 keywords: ["endpoints", "API", "playground", "data"]
 icon: "compass"
 ---
 
-Browse 82 operations across 14 REST resources. Each operation
+Browse {n_operations} operations across {n_resources} REST resources. Each operation
 has a dedicated route with task-specific inputs.
 These pages expose the existing API; they do not add data coverage.
 
-<Columns cols={2}>
+<Columns cols={{2}}>
   <Card title="Historical prices" icon="chart-line" href="/api-docs/v2/operations/prices/history">Query a ticker and a date window.</Card>
   <Card title="Income statements" icon="file-invoice" href="/api-docs/v2/operations/statements/income">Read filed periods for a company.</Card>
   <Card title="Fund holdings" icon="briefcase" href="/api-docs/v2/operations/funds/holdings">Find what a fund holds or who holds a ticker.</Card>
@@ -316,10 +320,10 @@ Read [authentication](/api-docs/v2/authentication) before adding a key.
     return files, groups
 
 
-def main():
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     files, groups = artifacts()
     docs_path = ROOT / "docs.json"
     docs = json.loads(docs_path.read_text())
@@ -335,7 +339,8 @@ def main():
         if existing_resources != resources:
             stale.append("docs.json resource navigation")
         if stale:
-            raise SystemExit("Stale generated operation docs: " + ", ".join(stale))
+            print("Stale generated operation docs: " + ", ".join(stale), file=sys.stderr)
+            return 1
     else:
         for path, text in files.items():
             target = ROOT / path
@@ -351,7 +356,8 @@ def main():
             nav.insert(nav.index(operation_group), resources)
         docs_path.write_text(json.dumps(docs, indent=2) + "\n")
     print(f"Checked {len(files)} generated files" if args.check else f"Wrote {len(files)} generated files")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

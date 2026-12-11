@@ -27,6 +27,12 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from serve.catalog import _number_word  # noqa: E402
+from serve.endpoint_manifest import extract_fenced_json  # noqa: E402
+
 FN_DIR = ROOT / "supabase" / "functions" / "silo-api"
 REGISTRY_TS = FN_DIR / "registry.ts"
 ERRORS_TS = FN_DIR / "errors.ts"
@@ -38,11 +44,10 @@ V1_NOTE = "The original v1 API stays available until it is retired."
 
 
 def load_registry() -> dict:
-    src = REGISTRY_TS.read_text(encoding="utf-8")
-    m = re.search(r"// BEGIN REGISTRY\nexport const REGISTRY: Registry = (\{.*?\});\n// END REGISTRY", src, re.S)
-    if not m:
-        raise SystemExit("the REGISTRY block (between BEGIN and END markers) was not found in registry.ts")
-    return json.loads(m.group(1))
+    try:
+        return extract_fenced_json(REGISTRY_TS, "REGISTRY")
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
 
 
 def load_error_codes(name: str = "ERROR_CODES") -> list[str]:
@@ -55,11 +60,10 @@ def load_error_codes(name: str = "ERROR_CODES") -> list[str]:
 
 def load_id_docs() -> dict[str, str]:
     """The per-(endpoint, argument) id phrases MCP v2 uses too (silo-mcp-v2/id_docs.ts)."""
-    src = ID_DOCS_TS.read_text(encoding="utf-8")
-    m = re.search(r"// BEGIN ID_DOCS\nexport const ID_DOCS: Record<string, string> = (\{.*?\});\n// END ID_DOCS", src, re.S)
-    if not m:
-        raise SystemExit("the ID_DOCS block (between BEGIN and END markers) was not found in id_docs.ts")
-    return json.loads(m.group(1))
+    try:
+        return extract_fenced_json(ID_DOCS_TS, "ID_DOCS")
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
 
 
 def id_key(plan: dict) -> str | None:
@@ -267,7 +271,8 @@ def build(registry: dict, error_codes: list[str]) -> dict:
             "title": "SILO API v2",
             "version": registry["version"],
             "description": (
-                "The v2 gateway over SILO's schema `api`: 14 resources, five shared parameters, one envelope and one "
+                f"The v2 gateway over SILO's schema `api`: {len(registry['resources'])} resources, "
+                f"{_number_word(len(registry['shared_parameters']))} shared parameters, one envelope and one "
                 "error object. Generated from supabase/functions/silo-api/registry.ts by scripts/gen_openapi_v2.py; "
                 "do not edit by hand. " + V1_NOTE
             ),

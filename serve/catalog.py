@@ -1075,9 +1075,11 @@ _TENS_WORDS = {
 
 
 def _number_word(n: int) -> str:
-    """0..99 in words, hyphenated as the prose writes them ("fifty-five")."""
+    """0..99 in words, hyphenated as the prose writes them ("fifty-five"); >=100 as digits."""
     if n < 20:
         return _NUMBER_WORDS[n]
+    if n >= 100:
+        return str(n)
     tens, ones = divmod(n, 10)
     return _TENS_WORDS[tens] + (f"-{_NUMBER_WORDS[ones]}" if ones else "")
 
