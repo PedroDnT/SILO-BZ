@@ -31,6 +31,11 @@
 --    (`issue_digit_clash`), one candidate is `ambiguous` too, unless the row
 --    prints that code.
 --    Null stays null: nothing is guessed.
+-- 4. The B3 issuer name is the one of the code's last trade date. When two
+--    captures of that date print different names, the latest complete
+--    capture wins, then the latest other one (observed_at, then capture_id),
+--    in either fact table (#1394). A run that failed after linking its rows
+--    never overrides a complete capture of the same date.
 --
 -- GRAIN. One row per (id_documento, row_hash, prompt_version, serie) present in
 -- cvm_fre_debt_terms_extracted. Join on those four (serie IS NOT DISTINCT FROM).
@@ -86,19 +91,50 @@ b3 AS (
                'AAAAAEEEEIIIIOOOOOUUUUCAAAAAEEEEIIIIOOOOOUUUUC')), '[^A-Z0-9]+', ' ', 'g')),
                ' (S A|SA)$', '')                      AS name_key
       FROM all_codes c
+      -- The issuer name of the last trade date; two captures of that date that
+      -- disagree on the name resolve to the latest complete capture, then the
+      -- latest other one (observed_at, then
+      -- capture_id), never to whichever row comes first (#1394). Each arm finds
+      -- the date by the index first, then reads only that date's rows. The
+      -- legacy arm picks the capture from the index (it holds capture_id) and
+      -- reads one heap row of it, not every capture's rows (2.8 s, not 7.8 s,
+      -- on production, 2026-12-11).
       CROSS JOIN LATERAL (
           SELECT x.trade_date, x.issuer_name FROM (
-              (SELECT f.trade_date, f.issuer_name FROM public.fact_credit_market f
-                WHERE f.instrument_code = c.instrument_code
-                ORDER BY f.trade_date DESC LIMIT 1)
+              (SELECT w.trade_date,
+                      (SELECT f.issuer_name FROM public.fact_credit_market f
+                        WHERE f.instrument_code = c.instrument_code AND f.trade_date = w.trade_date
+                          AND f.capture_id = w.capture_id LIMIT 1) AS issuer_name,
+                      w.complete, w.observed_at, w.capture_id
+                 FROM (SELECT f2.trade_date, k.status = 'complete' AS complete,
+                              k.observed_at, k.capture_id
+                         FROM public.fact_credit_market f2
+                         JOIN public.b3_credit_capture k ON k.capture_id = f2.capture_id
+                        WHERE f2.instrument_code = c.instrument_code
+                          AND f2.trade_date = (SELECT f3.trade_date FROM public.fact_credit_market f3
+                                                WHERE f3.instrument_code = c.instrument_code
+                                                ORDER BY f3.trade_date DESC LIMIT 1)
+                        ORDER BY k.status = 'complete' DESC, k.observed_at DESC,
+                                 k.capture_id DESC LIMIT 1) w)
               UNION ALL
-              (SELECT o.trade_date, o.issuer_name FROM public.fact_credit_observation o
+              (SELECT o.trade_date, o.issuer_name, k.status = 'complete' AS complete,
+                      k.observed_at, k.capture_id
+                 FROM public.fact_credit_observation o
+                 JOIN public.b3_credit_capture_row r
+                   ON r.row_sha256 = o.row_sha256 AND r.trade_date = o.trade_date
+                 JOIN public.b3_credit_capture k ON k.capture_id = r.capture_id
                 WHERE o.instrument_code = c.instrument_code
-                  AND EXISTS (SELECT 1 FROM public.b3_credit_capture_row r
-                               WHERE r.row_sha256 = o.row_sha256 AND r.trade_date = o.trade_date)
-                ORDER BY o.trade_date DESC LIMIT 1)
+                  AND o.trade_date = (SELECT o2.trade_date FROM public.fact_credit_observation o2
+                                       WHERE o2.instrument_code = c.instrument_code
+                                         AND EXISTS (SELECT 1 FROM public.b3_credit_capture_row r2
+                                                      WHERE r2.row_sha256 = o2.row_sha256
+                                                        AND r2.trade_date = o2.trade_date)
+                                       ORDER BY o2.trade_date DESC LIMIT 1)
+                ORDER BY k.status = 'complete' DESC, k.observed_at DESC,
+                         k.capture_id DESC LIMIT 1)
           ) x
-           ORDER BY x.trade_date DESC LIMIT 1) l
+           ORDER BY x.trade_date DESC, x.complete DESC, x.observed_at DESC,
+                    x.capture_id DESC LIMIT 1) l
      WHERE c.instrument_code ~ '^[A-Z]{4}[0-9]{2}$'
 ),
 src AS (
