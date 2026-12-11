@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import inspect
 import re
 from datetime import date, datetime, timedelta
 from unittest.mock import patch
@@ -19,6 +20,20 @@ CAL = Calendar(HOLS)
 T = date(2026, 1, 2)
 V = date(2027, 1, 4)
 CAPTURE = "11111111-1111-1111-1111-111111111111"
+AGENDA = "22222222-2222-2222-2222-222222222222"
+OLD_AGENDA = "33333333-3333-3333-3333-333333333333"
+EVENTS = {  # (codigo, agenda capture_id) -> the event rows that capture wrote
+    ("TEST11", AGENDA): [("TEST11", V, "Pagamento de juros", V, 12.0),
+                         ("TEST11", V, "Vencimento (resgate)", V, 100.0)],
+    ("TEST11", OLD_AGENDA): [("TEST11", V, "Pagamento de juros", V, 11.0),
+                             ("TEST11", V, "Vencimento (resgate)", V, 100.0)],
+}
+
+
+def events_of(params):
+    """The event rows of the (codigo, capture_id) pairs the reader asks for, and only those."""
+    codes, caps = params
+    return [r for pair in zip(codes, caps) for r in EVENTS.get(pair, [])]
 
 
 class FakeCursor:
@@ -45,12 +60,12 @@ def pre_rows(bd_shift=0):
     return [("PRE", CAL.du(T, T + timedelta(days=cd)) + bd_shift, cd, 10.0) for cd in (30, 90, 365, 800, 1500)]
 
 
-def answers(trades, pre=None, holidays=None):
+def answers(trades, pre=None, holidays=None, agenda=None):
     return [
         ("FROM anbima_holiday", [(d,) for d in HOLS] if holidays is None else holidays),
+        ("FROM anbima_debenture_capture c", [("TEST11", "parsed", AGENDA)] if agenda is None else agenda),
         ("FROM anbima_debenture d", [("TEST11", "PRE", "prefixado", 12.0, 1000, T, V)]),
-        ("FROM anbima_debenture_event e", [
-            ("TEST11", V, "Pagamento de juros", V, 12.0), ("TEST11", V, "Vencimento (resgate)", V, 100.0)]),
+        ("FROM anbima_debenture_event e", events_of),
         # Answers only the query that reads fact_credit_market_full: a query back
         # on the legacy table alone gets "unexpected SQL" (#1394).
         ("FROM fact_credit_market_full", trades),
@@ -105,6 +120,44 @@ def test_reasons_are_counted_and_unpriced_trades_write_no_row():
     out, ups = run(FakeDb(answers(rows)), codes=["TEST11", "OTHER1"])
     assert len(ups[0][1]) == 1
     assert "no_schedule=1" in out.error and "1 priced" in out.error
+
+
+def test_the_reader_takes_the_latest_agenda_capture_and_orders_its_events():
+    db = FakeDb(answers([]))
+    seen = []
+    events = db.answers[3]
+    db.answers[3] = (events[0], lambda params: seen.append(params) or events_of(params))
+    bond = P.CreditImpliedIngestor(conn=db)._bonds(None)["TEST11"]
+    assert seen == [(["TEST11"], [AGENDA])]
+    assert [e.percentual_taxa_pct for e in bond.events] == [12.0, 100.0]  # not the older capture's 11
+    sql = inspect.getsource(P.CreditImpliedIngestor._bonds)
+    assert "ORDER BY c.codigo, c.observed_at DESC, c.capture_id DESC" in sql
+    assert "ORDER BY e.codigo, e.data_evento, e.evento, e.percentual_taxa_pct" in sql
+
+
+@pytest.mark.parametrize("status", ["not_published", "no_data", "fetch_error", "parse_error"])
+def test_a_code_whose_latest_agenda_capture_failed_is_skipped_with_its_reason(status, caplog):
+    # The older capture's events are still stored; they must not price the trade (#1415).
+    with pytest.raises(ingest_log.PartialIngestError) as e, caplog.at_level("WARNING"):
+        run(FakeDb(answers(trade_rows(), agenda=[("TEST11", status, OLD_AGENDA)])))
+    assert f"agenda_{status}=1" in str(e.value) and "0 priced" in str(e.value)
+    assert f"TEST11 not priced, latest agenda capture {OLD_AGENDA} is {status}" in caplog.text
+
+
+def test_a_code_with_events_but_no_agenda_capture_is_skipped():
+    with pytest.raises(ingest_log.PartialIngestError) as e:
+        run(FakeDb(answers(trade_rows(), agenda=[])))
+    assert "agenda_capture_missing=1" in str(e.value)
+
+
+def test_a_skipped_code_does_not_stop_the_others():
+    db = FakeDb(answers(trade_rows() + trade_rows(code="OTHER1"), agenda=[
+        ("TEST11", "parsed", AGENDA), ("OTHER1", "not_published", OLD_AGENDA)]))
+    db.answers[2] = ("FROM anbima_debenture d", [("TEST11", "PRE", "prefixado", 12.0, 1000, T, V),
+                                                 ("OTHER1", "PRE", "prefixado", 12.0, 1000, T, V)])
+    out, ups = run(db)
+    assert [r["codigo"] for r in ups[0][1]] == ["TEST11"]
+    assert "agenda_not_published=1" in out.error and "1 priced" in out.error
 
 
 def test_nothing_priced_fails_the_run():

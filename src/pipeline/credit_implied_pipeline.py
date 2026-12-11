@@ -8,7 +8,8 @@ latest complete capture of each trade date and are never changed.
 
 A trade that cannot be priced writes no row. Each reason is counted and the counts go
 in the ``cvm_ingest_log`` note of the one ``credit/implied_rate`` row of the run. A
-holiday list that disagrees with B3's own business-day count for a curve fails that
+code whose latest agenda capture is not ``parsed`` is not priced at all
+(``agenda_<status>``), never from its older events (#1415). A holiday list that disagrees with B3's own business-day count for a curve fails that
 trade date instead of pricing it.
 
     python -m src.pipeline.credit_implied_pipeline --from 2026-09-01 --to 2026-10-08
@@ -100,8 +101,23 @@ class CreditImpliedIngestor:
             have = [(r["holiday_date"],) for r in rows]
         return Calendar(r[0] for r in have)
 
-    def _bonds(self, codes: Optional[list[str]]) -> dict[str, Bond]:
+    def _bonds(self, codes: Optional[list[str]]) -> dict[str, "Bond | Unsupported"]:
+        """Each code's bond, built from the events of its latest agenda capture.
+
+        A code whose latest agenda capture is not ``parsed`` (``not_published``,
+        ``no_data``, a fetch or parse error, or no capture at all) maps to the
+        ``Unsupported`` that says why: its older event rows are a schedule the source no
+        longer shows, so they are never used in its place (#1415).
+        """
         where, params = ("AND d.codigo = ANY(%s)", (codes,)) if codes else ("", None)
+        cwhere = "AND c.codigo = ANY(%s)" if codes else ""
+        latest = {c: (status, str(cap)) for c, status, cap in self._rows(f"""
+            SELECT DISTINCT ON (c.codigo) c.codigo, c.status, c.capture_id
+              FROM anbima_debenture_capture c
+             WHERE c.page = 'agenda' {cwhere}
+             ORDER BY c.codigo, c.observed_at DESC, c.capture_id DESC
+        """, params)}
+        parsed = {c: cap for c, (status, cap) in latest.items() if status == "parsed"}
         heads = self._rows(f"""
             SELECT d.codigo, d.indexador, d.forma_remuneracao, d.taxa_remuneracao_pct, d.vne_brl,
                    d.data_inicio_rentabilidade, d.data_vencimento
@@ -112,14 +128,21 @@ class CreditImpliedIngestor:
         for codigo, de, ev, dl, pct in self._rows("""
             SELECT e.codigo, e.data_evento, e.evento, e.data_liquidacao, e.percentual_taxa_pct
               FROM anbima_debenture_event e
-             WHERE e.observed_at = (SELECT max(x.observed_at) FROM anbima_debenture_event x
-                                     WHERE x.codigo = e.codigo)
-        """, None):
+             WHERE (e.codigo, e.capture_id) IN (SELECT * FROM unnest(%s::text[], %s::uuid[]))
+             ORDER BY e.codigo, e.data_evento, e.evento, e.percentual_taxa_pct
+        """, (list(parsed), list(parsed.values()))):
             events[codigo].append(Event(de, ev, dl or de, None if pct is None else float(pct)))
-        return {
-            c: Bond(c, idx, forma, None if tx is None else float(tx), float(vne), start, venc, tuple(events[c]))
-            for c, idx, forma, tx, vne, start, venc in heads if events.get(c) and vne is not None
-        }
+        out: dict[str, Bond | Unsupported] = {}
+        for c, idx, forma, tx, vne, start, venc in heads:
+            if c not in parsed:
+                status, cap = latest.get(c, ("capture_missing", None))
+                logger.warning("credit/implied_rate: %s not priced, latest agenda capture %s is %s",
+                               c, cap, status)
+                out[c] = Unsupported(f"agenda_{status}", f"{c}: latest agenda capture {cap}")
+            elif events.get(c) and vne is not None:
+                out[c] = Bond(c, idx, forma, None if tx is None else float(tx), float(vne), start, venc,
+                              tuple(events[c]))
+        return out
 
     def _trades(self, start: date, end: date, codes: list[str]) -> list[dict]:
         groups: dict[tuple, dict] = {}
@@ -190,6 +213,9 @@ class CreditImpliedIngestor:
             bond = bonds.get(t["codigo"])
             if bond is None:
                 skipped["no_schedule"] += 1
+                continue
+            if isinstance(bond, Unsupported):
+                skipped[bond.reason] += 1
                 continue
             try:
                 res = implied_rate(bond, t.get("avg_price") or 0.0, t["settlement_date"], market, cal)
