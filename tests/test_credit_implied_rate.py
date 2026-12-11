@@ -236,6 +236,17 @@ def test_a_non_interest_event_repeated_on_one_date_is_refused(repeated):
         assert e.value.reason == "event_repeated"
 
 
+def test_a_maturity_repeated_out_of_order_is_refused():
+    # A, B, A: the repeat is not next to the first row (the solver also takes Bond objects
+    # built outside the pipeline's ordered query).
+    a, b = V, date(2026, 7, 1)
+    events = [ev(b, "Pagamento de juros"), ev(a, "Pagamento de juros"), ev(a, "Vencimento (resgate)", 100),
+              ev(b, "Vencimento (resgate)", 100), ev(a, "Vencimento (resgate)", 50)]
+    with pytest.raises(Unsupported) as e:
+        implied_rate(bond("PRE", "prefixado", 12.0, events), 1000.0, T, Market(T, flat(10.0)), CAL)
+    assert e.value.reason == "event_repeated"
+
+
 def test_interest_rows_on_one_date_still_merge():
     events = [ev(V, "Pagamento de juros", 12.0), ev(V, "Pagamento de juros", 6.0),
               ev(V, "Vencimento (resgate)", 100)]

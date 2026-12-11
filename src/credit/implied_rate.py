@@ -243,7 +243,7 @@ def _schedule(bond: Bond):
     an amortisation or maturity that repeats on one date (``event_repeated``, #1415): which
     of the two holds is not for the solver to pick. Interest rows on one date merge.
     """
-    juros, amort, venc, venc_pct = [], {}, None, None
+    juros, amort, venc, venc_pct, venc_dates = [], {}, None, None, set()
     for e in bond.events:
         if e.evento == "Pagamento de juros":
             juros.append(e.data_evento)
@@ -254,8 +254,9 @@ def _schedule(bond: Bond):
                 raise Unsupported("event_repeated", f"{e.evento} {e.data_evento}")
             amort[e.data_evento] = e.percentual_taxa_pct / 100.0
         elif e.evento.startswith("Vencimento"):
-            if venc == e.data_evento:
+            if e.data_evento in venc_dates:
                 raise Unsupported("event_repeated", f"{e.evento} {e.data_evento}")
+            venc_dates.add(e.data_evento)
             venc, venc_pct = e.data_evento, e.percentual_taxa_pct
         else:
             raise Unsupported("event_type", e.evento)

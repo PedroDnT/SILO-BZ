@@ -163,6 +163,16 @@ def test_a_code_whose_latest_agenda_capture_failed_is_skipped_with_its_reason(st
     assert f"TEST11 not priced, latest agenda capture {OLD_AGENDA} is {status}" in caplog.text
 
 
+def test_a_code_whose_only_agenda_capture_failed_is_read_and_skipped_by_default():
+    # No event row was ever stored; the code is still read, so its trades are counted
+    # under the capture's status, not dropped from a run without --codes.
+    sql = inspect.getsource(P.CreditImpliedIngestor._bonds)
+    assert "OR EXISTS (SELECT 1 FROM anbima_debenture_capture a" in sql
+    with pytest.raises(ingest_log.PartialIngestError) as e:
+        run(FakeDb(answers(trade_rows(), agenda=[("TEST11", "fetch_error", "44444444-4444-4444-4444-444444444444")])))
+    assert "agenda_fetch_error=1" in str(e.value)
+
+
 def test_a_code_with_events_but_no_agenda_capture_is_skipped():
     with pytest.raises(ingest_log.PartialIngestError) as e:
         run(FakeDb(answers(trade_rows(), agenda=[])))

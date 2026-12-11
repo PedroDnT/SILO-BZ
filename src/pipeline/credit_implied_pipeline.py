@@ -137,7 +137,9 @@ class CreditImpliedIngestor:
             SELECT d.codigo, d.indexador, d.forma_remuneracao, d.taxa_remuneracao_pct, d.vne_brl,
                    d.data_inicio_rentabilidade, d.data_vencimento
               FROM anbima_debenture d
-             WHERE EXISTS (SELECT 1 FROM anbima_debenture_event e WHERE e.codigo = d.codigo) {where}
+             WHERE (EXISTS (SELECT 1 FROM anbima_debenture_event e WHERE e.codigo = d.codigo)
+                    OR EXISTS (SELECT 1 FROM anbima_debenture_capture a
+                                WHERE a.codigo = d.codigo AND a.page = 'agenda')) {where}
         """, params)
         out: dict[str, Bond | Unsupported] = {}
         for c, idx, forma, tx, vne, start, venc in heads:
@@ -210,23 +212,23 @@ class CreditImpliedIngestor:
         now = datetime.now(timezone.utc)
         for t in trades:
             td = t["trade_date"]
-            # The bond's own refusal first, so its reason is counted even on a date
-            # whose market cannot be built.
-            bond = bonds.get(t["codigo"])
-            if bond is None:
-                skipped["no_schedule"] += 1
-                continue
-            if isinstance(bond, Unsupported):
-                skipped[bond.reason] += 1
-                continue
             if td not in markets:
                 try:
                     markets[td] = self._market(td, cal, cdi, ipca)
                 except Unsupported as exc:
                     markets[td] = exc
             market = markets[td]
+            # The bond's own agenda refusal is counted before the market's, so an
+            # agenda_<status> is never hidden behind curve_missing.
+            bond = bonds.get(t["codigo"])
+            if isinstance(bond, Unsupported):
+                skipped[bond.reason] += 1
+                continue
             if isinstance(market, Unsupported):
                 skipped[market.reason] += 1
+                continue
+            if bond is None:
+                skipped["no_schedule"] += 1
                 continue
             try:
                 res = implied_rate(bond, t.get("avg_price") or 0.0, t["settlement_date"], market, cal)
