@@ -11,6 +11,13 @@ A page that does not load or does not parse never stops the other pages, but
 the run then ends as an error with the rows that did land, so a partial run is
 never read as complete. Raw text is kept only for a parse failure.
 
+An agenda page that the source does not publish ("Página não encontrada" under
+a rendered asset header) is recorded as ``not_published`` with its payload hash
+and no rows (#1411). It is neither "no events" nor a failure, but more than
+``NOT_PUBLISHED_LIMIT`` of them in one run ends the run red, so a broad change
+at the source is still seen. A "not found" characteristics or price page stays
+a failure.
+
 ``--all-priced`` reads ANBIMA's search list first and captures every code
 that shows an indicative PU that day. The list must hold exactly the total
 that ANBIMA states, or the run fails before any page is read.
@@ -44,6 +51,12 @@ from src.store.pg_client import get_pg_client, upsert_compact_debenture_prices, 
 
 logger = logging.getLogger(__name__)
 
+# More than this many not-published agenda pages in one run ends it red (#1411).
+NOT_PUBLISHED_LIMIT = 20
+# The event key: two events on one date and name with different rates are two
+# published rows (TPEN11, 2024-03-15), so the rate is part of the key (#1411).
+EVENT_KEY = "codigo,data_evento,evento,percentual_taxa_pct"
+
 
 @dataclass(frozen=True)
 class Asset:
@@ -57,13 +70,13 @@ class Asset:
 ASSETS = {
     "debentures": Asset("debentures", BASE_URL, "text=CNPJ", "anbima_debenture_capture", {
         "caracteristicas": ("anbima_debenture", "codigo", lambda c: [P.parse_caracteristicas(c)]),
-        "agenda": ("anbima_debenture_event", "codigo,data_evento,evento", P.parse_agenda),
+        "agenda": ("anbima_debenture_event", EVENT_KEY, P.parse_agenda),
         "precos": ("anbima_debenture_indicative", "codigo,data_referencia", P.parse_precos),
     }),
     "cri_cra": Asset("cri_cra", CRI_CRA_BASE_URL, "text=CONDIÇÕES GERAIS DA EMISSÃO",
                      "anbima_cri_cra_capture", {
         "caracteristicas": ("anbima_cri_cra", "codigo", lambda c: [C.parse_caracteristicas(c)]),
-        "agenda": ("anbima_cri_cra_event", "codigo,data_evento,evento", C.parse_agenda),
+        "agenda": ("anbima_cri_cra_event", EVENT_KEY, C.parse_agenda),
         "precos": ("anbima_cri_cra_indicative", "codigo,data_referencia", C.parse_precos),
     }),
 }
@@ -127,6 +140,12 @@ class AnbimaDebentureIngestor:
                     f"ANBIMA {self.asset.doc_type}: {failed} of {sum(status.values())} pages failed ({summary})",
                     rows=landed,
                 )
+            if status["not_published"] > NOT_PUBLISHED_LIMIT:
+                raise ingest_log.PartialIngestError(
+                    f"ANBIMA {self.asset.doc_type}: {status['not_published']} agenda pages not published, "
+                    f"above the limit of {NOT_PUBLISHED_LIMIT} ({summary})",
+                    rows=landed,
+                )
             return landed
 
         return await ingest_log.audited(
@@ -156,6 +175,14 @@ class AnbimaDebentureIngestor:
             await asyncio.to_thread(self._write_capture, row)
             return row["status"], 0
         row.update(observed_at=cap.observed_at, source_url=cap.url, payload_sha256=cap.sha256)
+        if cap.not_published:
+            if page != "agenda":  # only an agenda page may be absent; never fill one in
+                row.update(status="fetch_error", payload_sha256=None,
+                           error=f"{cap.url}: page not found")
+            else:
+                row.update(status="not_published")
+            await asyncio.to_thread(self._write_capture, row)
+            return row["status"], 0
         try:
             records = parse(cap)
             if expect_prices and page == "precos" and not records:
@@ -192,6 +219,10 @@ async def dry_run(codes: list[str], pages: list[str], asset: str = "debentures")
         for code in codes:
             for page in pages:
                 cap = await fetcher.fetch(code, page)
+                if cap.not_published:
+                    out.setdefault(code, {})[page] = {"rows": 0, "sha256": cap.sha256,
+                                                      "status": "not_published"}
+                    continue
                 rows = spec.targets[page][2](cap)
                 out.setdefault(code, {})[page] = {"rows": len(rows), "sha256": cap.sha256}
     return out

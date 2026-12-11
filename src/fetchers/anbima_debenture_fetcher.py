@@ -33,6 +33,10 @@ PAGES = ("caracteristicas", "agenda", "precos")
 AGENDA_PAGE_SIZE = 100
 LIST_PAGE_SIZE = 100
 _SHOWN = re.compile(r"Exibindo\s+(\d+)\s*-\s*(\d+)\s+de\s+(\d+)\s+resultados")
+# The site's "not found" page. Under a rendered asset header on the agenda tab it
+# says the source publishes no agenda page for that code (#1411), which is not
+# the same statement as "Nenhum" (no scheduled event).
+NOT_FOUND = "Página não encontrada"
 
 # Every table on the page as {"headers": [...], "rows": [[...], ...]}.
 _TABLES_JS = """() => [...document.querySelectorAll('table')].map(t => ({
@@ -45,6 +49,16 @@ _FILLED_JS = """() => !(document.querySelector('main') || document.body).innerTe
 # The 5-session table is the one whose header names the indicative rate.
 _RATE_TABLE_JS = """() => [...document.querySelectorAll('table')].some(t =>
   t.innerText.includes('Taxa de') && t.querySelectorAll('tbody tr td').length > 0)"""
+
+
+def agenda_not_published(text: str, codigo: str) -> bool:
+    """True when the asset header renders (the code on a line of its own) above
+    the site's "not found" text. A code the site does not know shows the "not
+    found" text alone, and that stays a failure."""
+    lines = [line.strip() for line in text.splitlines()]
+    if NOT_FOUND not in lines:
+        return False
+    return codigo.strip().upper() in (x.upper() for x in lines[:lines.index(NOT_FOUND)])
 
 
 class AnbimaPageError(RuntimeError):
@@ -60,6 +74,7 @@ class PageCapture:
     text: str
     tables: list = field(default_factory=list)
     total_rows: Optional[int] = None  # agenda: ANBIMA's own "de N resultados"
+    not_published: bool = False  # agenda only: the asset renders, its agenda page does not exist
 
     @property
     def sha256(self) -> str:
@@ -145,11 +160,17 @@ class AnbimaDebentureFetcher:
         while True:
             url = f"{self.base_url}/{codigo}/agenda?page={n}&size={AGENDA_PAGE_SIZE}"
             await self._goto(tab, url)
-            await self._wait(tab, "text=/Exibindo|Nenhum/", url)
+            await self._wait(tab, f"text=/Exibindo|Nenhum|{NOT_FOUND}/", url)
             text = await self._text(tab)
             texts.append(text)
             tables = await tab.evaluate(_TABLES_JS)
             shown = _SHOWN.search(text)
+            if shown is None and NOT_FOUND in text:
+                if n == 1 and agenda_not_published(text, codigo) and not any(t["rows"] for t in tables):
+                    # Stop at once: no retry, no wait for a counter that never comes.
+                    return PageCapture(codigo, "agenda", first_url, datetime.now(timezone.utc),
+                                       text, [], not_published=True)
+                raise AnbimaPageError(f"{url}: '{NOT_FOUND}' without the asset header")
             if shown is None:
                 if not tables or not any(t["rows"] for t in tables):
                     total = 0  # a bond with no scheduled event says so; no counter

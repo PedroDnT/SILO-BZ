@@ -249,7 +249,10 @@ def parse_agenda(capture) -> list[dict[str, Any]]:
                "status": None if _missing(r["status"]) else r["status"].strip()}
         if row["data_evento"] is None or not row["evento"]:
             raise AnbimaParseError(f"{capture.codigo}: agenda row without date or event: {cells}")
-        key = (row["data_evento"], row["evento"])
+        if row["percentual_taxa_pct"] is None:
+            # The rate is part of the event key (#1411); never guess one.
+            raise AnbimaParseError(f"{capture.codigo}: agenda row without a rate: {cells}")
+        key = (row["data_evento"], row["evento"], row["percentual_taxa_pct"])
         if key in seen:
             # Two rows on one key would silently overwrite each other on upsert.
             raise AnbimaParseError(f"{capture.codigo}: duplicate agenda event {key}")
