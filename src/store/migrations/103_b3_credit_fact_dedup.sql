@@ -60,8 +60,6 @@ COMMENT ON TABLE fact_credit_observation IS
     'Long DEB-only observations stored once per source row: source instrument/date/settlement/classification/metric plus row_sha256, the SHA-256 of the whole source row. A capture reaches its rows through b3_credit_capture_row; read both through fact_credit_market_full. A revised row is a new row_sha256 and a new fact. Same metric semantics as fact_credit_market. Private until a reviewed serving contract exists.';
 COMMENT ON TABLE b3_credit_capture_row IS
     'The source rows one B3 credit capture held, by trade date and row_sha256. A row absent here was not in that capture, so selecting the latest eligible capture per trade date keeps removed rows removed.';
-COMMENT ON TABLE fact_credit_market IS
-    'Long DEB-only observations of captures stored before migration 103, keyed by capture plus source instrument/date/settlement/classification/metric. Newer captures store facts once in fact_credit_observation. Read both through fact_credit_market_full. min/avg/max prices, quantity, count and volume are grouping-specific. last_price and reference_price are instrument-wide, repeated across groupings; reference_price may be modeled. No CNPJ, obligor, yield, outstanding or total return is inferred. NULL means unpublished. Private until a reviewed serving contract exists.';
 COMMENT ON VIEW fact_credit_market_full IS
     'Every credit fact by capture, in fact_credit_market''s columns: legacy rows of fact_credit_market and the fact_credit_observation rows each newer capture links to in b3_credit_capture_row. Choose the latest eligible capture per trade date before joining.';
 
