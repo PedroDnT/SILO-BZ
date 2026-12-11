@@ -58,6 +58,14 @@ def build(openapi: Dict[str, Any]) -> Dict[str, Dict[str, list]]:
 # kinds serve goes to the kind outside them (catalog: coverage, not screens).
 _GATED = {"screens", "portfolio"}
 
+# Functions whose v2 resource hook changes the call or the rows beyond what the
+# registry says (supabase/functions/silo-api/resources/*.ts), so v2 does not
+# answer them as the function would: prices.ts sends quote_history every field
+# (the function's default is close_adj alone) and adds `adjusted` to the rows of
+# quote_history, quote_latest, index_history and trade_consolidated_history;
+# macro.ts sends inflation_items p_level null where the function defaults to 1.
+_HOOKED = {"quote_history", "quote_latest", "index_history", "trade_consolidated_history", "inflation_items"}
+
 
 def _v2_route(resource: dict, kind_name: str, kind: dict, op: dict, shared: dict) -> Dict[str, Any]:
     """One function's API v2 operation, and when a call may take it (#1398).
@@ -129,6 +137,8 @@ def build_v2(rpc: Dict[str, Any], registry: Dict[str, Any], operations: list) ->
     ops = {(o["resource"], o["kind"]): o for o in operations}
     out: Dict[str, Any] = {}
     for fn in rpc:
+        if fn in _HOOKED:
+            continue
         found = []
         for r in registry["resources"]:
             for kind_name, kind in r["kinds"].items():

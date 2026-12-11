@@ -38,9 +38,10 @@ argument becomes (`scripts/gen_sdk_contract.py`). The gateway's tier limits then
 apply: anonymously 10 rows a page, 50 rows a call and 10 calls a minute; a call
 the gateway stops short of raises `SiloTruncated` with the rows it sent. Pass
 `token=` to sign in. A call stays on PostgREST (`/rest/v1`) when no v2 operation
-answers it as the function would: the function has none (`anbima_classes`,
+answers it as the function would: no v2 operation answers the function unchanged (`anbima_classes`,
 `class_return_distribution`, `coverage`, the three `credit_*` functions,
-`my_tier`, `portfolio_credit_returns`, `rate_hit`), it sends an argument v2 has
+`index_history`, `inflation_items`, `my_tier`, `portfolio_credit_returns`,
+`quote_history`, `quote_latest`, `rate_hit`, `trade_consolidated_history`), it sends an argument v2 has
 no parameter for (`p_after`, so the `iter_*` walkers, and `p_limit`), or it
 leaves out one the gateway would fill with its own default (most often `p_from`).
 View reads (`view()`, `view_all()` and the view wrappers) stay on PostgREST too.

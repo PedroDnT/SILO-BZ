@@ -253,7 +253,7 @@ def _v2_plan(fn: str, sent: Dict[str, Any]) -> Optional[Tuple[str, str, Optional
     if any(k not in args for k in sent) or any(k not in sent for k in route["needs"]):
         return None
     empty = route.get("empty")
-    if empty and (empty["arg"] not in sent or sent[empty["arg"]] == empty["value"]):
+    if empty and (empty["arg"] not in sent or sent[empty["arg"]] in (empty["value"], "", [])):
         return None  # v2 answers an empty id with a listing, not the function's answer
     query: Dict[str, Any] = dict(route.get("query") or {})
     body: Dict[str, Any] = {}

@@ -173,11 +173,13 @@ def test_a_list_is_comma_joined_and_an_empty_one_left_out():
     assert "identifiers" not in sent[1][1] and sent[1][1]["family"] == "fidc"
 
 
-def test_quote_columns_are_asked_for_in_full():
-    """`fields=core` would drop columns the function returns."""
+def test_a_function_whose_v2_hook_changes_the_answer_stays_on_v1():
+    """prices.ts asks quote_history for every field and adds `adjusted`; the
+    function's own default is close_adj alone."""
     silo, sent = _recording_client()
-    silo.rpc("quote_latest", p_ticker="PETR4")
-    assert sent[0][1]["fields"] == "all"
+    silo.rpc("quote_history", p_ticker="PETR4", p_from="2026-01-02")
+    silo.rpc("lookup", p_query="")
+    assert [s[0] for s in sent] == ["/rest/v1/rpc/quote_history", "/rest/v1/rpc/lookup"]
 
 
 def test_a_single_object_function_is_unwrapped_from_the_envelope():
@@ -231,8 +233,9 @@ def test_the_v2_routes_cover_every_function_but_the_named_ones():
     contract = json.loads(gen_sdk_contract.OUT.read_text(encoding="utf-8"))
     assert sorted(set(contract["rpc"]) - set(contract["v2"])) == [
         "anbima_classes", "class_return_distribution", "coverage", "credit_implied_rate",
-        "credit_market_history", "credit_market_session_status", "my_tier",
-        "portfolio_credit_returns", "rate_hit",
+        "credit_market_history", "credit_market_session_status", "index_history",
+        "inflation_items", "my_tier", "portfolio_credit_returns", "quote_history",
+        "quote_latest", "rate_hit", "trade_consolidated_history",
     ]
 
 

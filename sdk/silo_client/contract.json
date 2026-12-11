@@ -1890,31 +1890,6 @@
     "value": null
    }
   },
-  "index_history": {
-   "path": "/prices/index",
-   "method": "GET",
-   "args": {
-    "p_from": {
-     "in": "query",
-     "name": "from"
-    },
-    "p_index": {
-     "in": "query",
-     "name": "index"
-    },
-    "p_to": {
-     "in": "query",
-     "name": "to"
-    }
-   },
-   "needs": [
-    "p_from"
-   ],
-   "query": {
-    "limit": 1000,
-    "fields": "all"
-   }
-  },
   "inflation": {
    "path": "/macro/inflation",
    "method": "GET",
@@ -1948,30 +1923,6 @@
     "p_series": {
      "in": "query",
      "name": "series"
-    },
-    "p_to": {
-     "in": "query",
-     "name": "to"
-    }
-   },
-   "needs": [
-    "p_from"
-   ],
-   "query": {
-    "limit": 1000
-   }
-  },
-  "inflation_items": {
-   "path": "/macro/inflation-items",
-   "method": "GET",
-   "args": {
-    "p_from": {
-     "in": "query",
-     "name": "from"
-    },
-    "p_item": {
-     "in": "query",
-     "name": "item"
     },
     "p_to": {
      "in": "query",
@@ -2364,62 +2315,6 @@
    "empty": {
     "arg": "p_currency",
     "value": "all"
-   }
-  },
-  "quote_history": {
-   "path": "/prices/history",
-   "method": "GET",
-   "args": {
-    "p_board": {
-     "in": "query",
-     "name": "board"
-    },
-    "p_from": {
-     "in": "query",
-     "name": "from"
-    },
-    "p_ticker": {
-     "in": "query",
-     "name": "ticker"
-    },
-    "p_to": {
-     "in": "query",
-     "name": "to"
-    }
-   },
-   "needs": [
-    "p_from"
-   ],
-   "query": {
-    "limit": 1000,
-    "fields": "all"
-   },
-   "empty": {
-    "arg": "p_ticker",
-    "value": null
-   }
-  },
-  "quote_latest": {
-   "path": "/prices/latest",
-   "method": "GET",
-   "args": {
-    "p_board": {
-     "in": "query",
-     "name": "board"
-    },
-    "p_ticker": {
-     "in": "query",
-     "name": "ticker"
-    }
-   },
-   "needs": [],
-   "query": {
-    "limit": 1000,
-    "fields": "all"
-   },
-   "empty": {
-    "arg": "p_ticker",
-    "value": null
    }
   },
   "research_universe": {
@@ -2976,31 +2871,6 @@
    ],
    "query": {
     "limit": 1000
-   }
-  },
-  "trade_consolidated_history": {
-   "path": "/prices/forward",
-   "method": "GET",
-   "args": {
-    "p_from": {
-     "in": "query",
-     "name": "from"
-    },
-    "p_ticker": {
-     "in": "query",
-     "name": "ticker"
-    },
-    "p_to": {
-     "in": "query",
-     "name": "to"
-    }
-   },
-   "needs": [
-    "p_from"
-   ],
-   "query": {
-    "limit": 1000,
-    "fields": "all"
    }
   },
   "treasury_direct": {

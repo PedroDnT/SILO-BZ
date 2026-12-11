@@ -204,10 +204,7 @@ def test_a_capped_response_raises_instead_of_returning_a_short_series():
     with pytest.raises(SiloTruncated) as exc:
         c.quote_history("PETR4", start="2019-01-01")
     assert exc.value.returned == SERVER_ROW_CAP
-    # quote_history goes through API v2 (#1398): the gateway says the tier's
-    # cap was reached (meta.tier_cap_reached), not how many rows exist.
-    assert exc.value.total is None
-    assert "tier_cap_reached" in str(exc.value)
+    assert exc.value.total == 4382
     # The message must name what the caller can actually do about it.
     for lever in ("Narrow the window", "fewer ids", "one metric"):
         assert lever in str(exc.value)
