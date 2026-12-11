@@ -207,10 +207,13 @@ async def test_capture_finishes_only_after_facts_and_has_one_audit_identity(capt
     n = await ing.ingest(DAY, DAY)
     assert n == 36
     assert [c[0] for c in calls] == ["cvm_ingest_log", C.PIECE_TABLE, C.MANIFEST_TABLE,
-                                    C.CAPTURE_TABLE, C.FACT_TABLE, C.CAPTURE_TABLE,
-                                    "cvm_ingest_log"]
-    first, final = calls[3][1][0], calls[5][1][0]
+                                    C.CAPTURE_TABLE, C.FACT_TABLE, C.LINK_TABLE,
+                                    C.CAPTURE_TABLE, "cvm_ingest_log"]
+    first, final = calls[3][1][0], calls[6][1][0]
     assert first["status"] == "captured" and final["status"] == "complete"
+    assert all("capture_id" not in fact for fact in calls[4][1])
+    assert {(link["capture_id"], link["trade_date"]) for link in calls[5][1]} == {
+        (final["capture_id"], DAY)}
     assert first["raw_csv"] is None and first["raw_pieces"] == 2
     assert rebuilt(calls, first["capture_id"]) == text()
     assert final["observed_at"].date() >= DAY
@@ -313,6 +316,93 @@ async def test_moving_window_stores_an_unchanged_session_once(capture):
     assert [rebuilt(calls, cid) for cid in captures] == files
 
 
+def stored_facts(calls) -> dict[tuple, dict]:
+    """Every fact the pipeline upserted, keyed as uq_fact_credit_observation is."""
+    keys = C.FACT_KEY.split(",")
+    return {tuple(row[k] for k in keys): row for table, rows, _ in calls
+            if table == C.FACT_TABLE for row in rows}
+
+
+def full_facts(calls, capture_id) -> list[dict]:
+    """A capture's facts as fact_credit_market_full returns them: via its links."""
+    links = {(row["trade_date"], row["row_sha256"]) for table, rows, _ in calls
+             if table == C.LINK_TABLE for row in rows if row["capture_id"] == capture_id}
+    return [{**fact, "capture_id": capture_id} for fact in stored_facts(calls).values()
+            if (fact["trade_date"], fact["row_sha256"]) in links]
+
+
+def latest_view(calls, day: date) -> set[tuple]:
+    """The latest complete capture of ``day``, chosen BEFORE joining its facts."""
+    latest = [rows[0] for table, rows, _ in calls if table == C.CAPTURE_TABLE
+              and rows[0]["status"] == "complete"
+              and day.isoformat() in rows[0]["delivered_dates"]][-1]
+    return {(f["instrument_code"], f["settlement_date"], f["trade_classification"],
+             f["metric"], f["value"])
+            for f in full_facts(calls, latest["capture_id"]) if f["trade_date"] == day}
+
+
+def per_capture(raw: str, start: date, end: date) -> set[tuple]:
+    """What a capture of ``raw`` held under the old one-row-per-capture layout."""
+    return {(f["instrument_code"], f["trade_date"], f["settlement_date"],
+             f["trade_classification"], f["metric"], f["value"], f["row_sha256"])
+            for f in P.facts(P.parse(raw, start, end), "old")}
+
+
+def as_held(facts: list[dict]) -> set[tuple]:
+    return {(f["instrument_code"], f["trade_date"], f["settlement_date"],
+             f["trade_classification"], f["metric"], f["value"], f["row_sha256"])
+            for f in facts}
+
+
+async def test_two_captures_of_a_session_store_its_facts_once(capture):
+    """#1388: the moving window repeats a session; its facts are stored once."""
+    ing, calls = capture
+    day2, day3 = date(2026, 10, 6), date(2026, 10, 7)
+    spans = [(DAY, day2), (day2, day3)]
+    files = [header() + session_rows(DAY) + session_rows(day2),
+             header() + session_rows(day2) + session_rows(day3)]
+    with patch.object(C, "yesterday", return_value=day3):
+        for (start, end), raw in zip(spans, files):
+            ing.fetcher.fetch_table.return_value = raw
+            with patch.object(C, "known_sessions", return_value=[start, end]):
+                assert await ing.ingest(start, end) == 2 * 36
+    # 4 debenture rows x 9 metrics per session, three distinct sessions: the
+    # shared day2 is stored once, where the old layout stored it twice.
+    assert len(stored_facts(calls)) == 3 * 36
+    assert sum(len(rows) for table, rows, _ in calls if table == C.FACT_TABLE) == 4 * 36
+    links = [row for table, rows, _ in calls if table == C.LINK_TABLE for row in rows]
+    assert len(links) == 2 * 2 * 4
+    # The audit still counts nine facts per debenture row, as eligibility needs.
+    captures = [rows[0] for table, rows, _ in calls
+                if table == C.CAPTURE_TABLE and rows[0]["status"] == "complete"]
+    audits = [rows[0] for table, rows, _ in calls
+              if table == "cvm_ingest_log" and rows[0]["status"] == "ok"]
+    assert [a["rows_upserted"] for a in audits] == [c["debenture_rows"] * 9 for c in captures]
+    # Each capture still reads exactly what it held.
+    for c, (start, end), raw in zip(captures, spans, files):
+        assert as_held(full_facts(calls, c["capture_id"])) == per_capture(raw, start, end)
+
+
+async def test_latest_capture_drops_a_removed_row_and_keeps_old_values(capture):
+    """A later capture that revises one row and removes another reads as before."""
+    ing, calls = capture
+    first = text()
+    revised = (text().replace("100.000,00", "101.000,00")
+               .replace(next(line for line in text().splitlines() if "NULL11" in line) + "\n", ""))
+    for raw in (first, revised):
+        ing.fetcher.fetch_table.return_value = raw
+        await ing.ingest(DAY, DAY)
+    old, new = [rows[0]["capture_id"] for table, rows, _ in calls
+                if table == C.CAPTURE_TABLE and rows[0]["status"] == "complete"]
+    assert as_held(full_facts(calls, old)) == per_capture(first, DAY, DAY)
+    assert as_held(full_facts(calls, new)) == per_capture(revised, DAY, DAY)
+    held = latest_view(calls, DAY)
+    assert not any(code == "NULL11" for code, *_ in held)
+    assert ("TEST11", DAY, "Extragrupo", "volume_brl", Decimal("101000.00")) in held
+    # Two unchanged rows stored once; the revised row is a new fact, the old kept.
+    assert len(stored_facts(calls)) == (4 + 1) * 9
+
+
 async def test_changed_session_stores_a_new_piece_as_evidence(capture):
     ing, calls = capture
     for raw in (text(), text().replace("100.000,00", "101.000,00")):
@@ -410,6 +500,26 @@ async def test_db_failure_cannot_publish_complete_snapshot(capture):
             await ing.ingest(DAY, DAY)
     assert all(rows[0]["status"] != "complete" for table, rows, _ in calls
                if table == C.CAPTURE_TABLE)
+
+
+async def test_link_failure_cannot_publish_complete_snapshot(capture):
+    """Facts landed but links did not: the capture never reads as complete."""
+    ing, calls = capture
+    writer = C.upsert_rows.side_effect
+
+    def fail(conn, table, rows, **kwargs):
+        if table == C.LINK_TABLE:
+            raise RuntimeError("link write failed")
+        return writer(conn, table, rows, **kwargs)
+
+    with patch.object(C, "upsert_rows", side_effect=fail):
+        with pytest.raises(C.ingest_log.PartialIngestError) as exc:
+            await ing.ingest(DAY, DAY)
+    assert exc.value.rows == 36
+    assert any(table == C.FACT_TABLE for table, _, _ in calls)
+    assert all(rows[0]["status"] != "complete" for table, rows, _ in calls
+               if table == C.CAPTURE_TABLE)
+    assert calls[-1][1][0]["status"] == "error"
 
 
 async def test_empty_calendar_refuses_before_fetch(capture):
@@ -598,7 +708,7 @@ async def test_real_pg_client_writes_capture_dates_facts_and_single_audit(monkey
             inline_is_null, raw, digest = cur.fetchone()
             assert inline_is_null and raw == fetcher.fetch_table.return_value
             assert P.sha256_text(raw) == digest
-            cur.execute("SELECT count(*) FROM fact_credit_market WHERE capture_id = %s",
+            cur.execute("SELECT count(*) FROM fact_credit_market_full WHERE capture_id = %s",
                         (capture_id,))
             assert cur.fetchone()[0] == 36
     finally:

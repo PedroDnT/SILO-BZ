@@ -35,7 +35,7 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
   2025-06-10), `b3-credit`, `b3-corporate-events-full`.
 - A re-read CDA month replaces each fund's rows in the file, so a dropped or re-filed position goes (`cvm_ingest_log.rows_deleted`); absent funds keep theirs.
 - B3 BDI (lending, investor flow): a ratchet, no backfill ([SYSTEM](SYSTEM.md)).
-- OTC DEB (74, 102): raw CSV per session hash, knowledge time; gaps fail it.
+- OTC DEB (74, 102-3): raw, facts once by hash, knowledge time; gaps fail it.
 - ANBIMA debentures, CRI/CRA (80, 82): terms, agenda, 5-session rates. CVM
   offerings (81): backfill. B3 DEB implied rates (83): calculated, private. FRE
   and escritura (IPE) rate/indexer (88, 91): model-read, gated, private.

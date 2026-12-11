@@ -1,4 +1,4 @@
--- Synthetic captures only. Runs after schema and migrations (74, 102); rolls back all rows.
+-- Synthetic captures only. Runs after schema and migrations (74, 102, 103); rolls back all rows.
 BEGIN;
 
 INSERT INTO b3_credit_capture (
@@ -105,6 +105,96 @@ BEGIN
     ) THEN RAISE EXCEPTION 'credit landing tables exposed to client role'; END IF;
 END
 $test$;
+
+-- Migration 103 (#1388): two captures of one session store its facts once. The
+-- second capture repeats TEST11 unchanged and drops TEST22; each links its rows.
+INSERT INTO b3_credit_capture (
+    capture_id, source, requested_from, requested_to, observed_at, source_url,
+    payload_sha256, raw_csv, status, expected_dates, delivered_dates, missing_dates,
+    source_rows, debenture_rows, dropped_rows
+)
+SELECT v.id::uuid, 'b3_bdi_consolidated_records', DATE '2026-10-07', DATE '2026-10-07',
+       v.seen::timestamptz, 'test-only', repeat('c', 64), 'synthetic test capture',
+       'complete', '["2026-10-07"]'::jsonb, '["2026-10-07"]'::jsonb, '[]'::jsonb, 2, v.n, 0
+FROM (VALUES
+    ('44444444-4444-4444-8444-444444444444', '2026-10-08 09:00:00-03', 2),
+    ('55555555-5555-4555-8555-555555555555', '2026-10-08 10:00:00-03', 1)
+) AS v(id, seen, n);
+
+-- One upsert per capture, as the ingest writes them.
+INSERT INTO fact_credit_observation (
+    source, instrument_code, trade_date, settlement_date, trade_classification,
+    metric, unit, value, row_sha256
+)
+SELECT 'b3_bdi_consolidated_records', v.code, DATE '2026-10-07', DATE '2026-10-07',
+       'Extragrupo', 'volume_brl', 'BRL', v.amount, repeat(v.hash, 64)
+FROM (VALUES ('TEST11', 100, 'd'), ('TEST22', 200, 'e')) AS v(code, amount, hash)  -- capture 4
+ON CONFLICT (instrument_code, trade_date, settlement_date, trade_classification, metric, row_sha256)
+DO UPDATE SET value = EXCLUDED.value;
+
+INSERT INTO fact_credit_observation (
+    source, instrument_code, trade_date, settlement_date, trade_classification,
+    metric, unit, value, row_sha256
+)
+SELECT 'b3_bdi_consolidated_records', v.code, DATE '2026-10-07', DATE '2026-10-07',
+       'Extragrupo', 'volume_brl', 'BRL', v.amount, repeat(v.hash, 64)
+FROM (VALUES ('TEST11', 100, 'd')) AS v(code, amount, hash)  -- capture 5: the same row again
+ON CONFLICT (instrument_code, trade_date, settlement_date, trade_classification, metric, row_sha256)
+DO UPDATE SET value = EXCLUDED.value;
+
+INSERT INTO b3_credit_capture_row (capture_id, trade_date, row_sha256)
+SELECT v.id::uuid, DATE '2026-10-07', repeat(v.hash, 64)
+FROM (VALUES
+    ('44444444-4444-4444-8444-444444444444', 'd'),
+    ('44444444-4444-4444-8444-444444444444', 'e'),
+    ('55555555-5555-4555-8555-555555555555', 'd')
+) AS v(id, hash)
+ON CONFLICT (capture_id, trade_date, row_sha256) DO NOTHING;
+
+DO $once$
+DECLARE r RECORD; n INTEGER; amount NUMERIC;
+BEGIN
+    SELECT count(*) INTO n FROM fact_credit_observation WHERE trade_date = DATE '2026-10-07';
+    IF n <> 2 THEN RAISE EXCEPTION 'repeated session stored its facts again: %', n; END IF;
+    SELECT count(*) INTO n FROM fact_credit_market_full
+    WHERE capture_id IN ('44444444-4444-4444-8444-444444444444',
+                         '55555555-5555-4555-8555-555555555555');
+    IF n <> 3 THEN RAISE EXCEPTION 'captures do not read the rows they held: %', n; END IF;
+
+    FOR r IN SELECT * FROM (VALUES
+        ('2026-10-08 09:30:00-03'::timestamptz, 2, 300::numeric),
+        ('2026-10-08 10:30:00-03'::timestamptz, 1, 100::numeric)
+    ) AS cut(cutoff, expected_count, expected_amount) LOOP
+        WITH chosen AS (
+            SELECT DISTINCT ON (c.source, d.trade_date) c.capture_id, d.trade_date
+            FROM b3_credit_capture c
+            CROSS JOIN LATERAL (
+                SELECT value::date AS trade_date
+                FROM jsonb_array_elements_text(c.delivered_dates)
+            ) d
+            WHERE c.status = 'complete' AND c.observed_at <= r.cutoff
+              AND c.capture_id IN ('44444444-4444-4444-8444-444444444444',
+                                   '55555555-5555-4555-8555-555555555555')
+            ORDER BY c.source, d.trade_date, c.observed_at DESC, c.capture_id DESC
+        )
+        SELECT count(*), sum(f.value) INTO n, amount
+        FROM chosen c JOIN fact_credit_market_full f
+          ON f.capture_id = c.capture_id AND f.trade_date = c.trade_date;
+        -- TEST22 is stored, but the later capture does not link it: it stays removed.
+        IF n <> r.expected_count OR amount IS DISTINCT FROM r.expected_amount THEN
+            RAISE EXCEPTION 'as-of failure through links at %: count %, amount %',
+                r.cutoff, n, amount;
+        END IF;
+    END LOOP;
+    IF EXISTS (
+        SELECT 1 FROM pg_roles client_role
+        WHERE client_role.rolname IN ('anon', 'authenticated', 'silo_api')
+          AND (has_table_privilege(client_role.rolname, 'fact_credit_observation', 'SELECT')
+               OR has_table_privilege(client_role.rolname, 'b3_credit_capture_row', 'SELECT')
+               OR has_table_privilege(client_role.rolname, 'fact_credit_market_full', 'SELECT'))
+    ) THEN RAISE EXCEPTION 'credit fact tables exposed to client role'; END IF;
+END
+$once$;
 
 ROLLBACK;
 

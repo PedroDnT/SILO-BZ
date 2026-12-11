@@ -30,6 +30,28 @@ FROM (VALUES
     ('ZQEE11', DATE '2026-11-02', 'ZQ EPSILON S.A.')         -- issue 1 and 11 both filed
 ) v(code, d, issuer);
 
+-- Captures since migration 103 store facts once in fact_credit_observation
+-- (#1388): ZQFF11 traded only there; ZQGG11's last trade is there, its older one
+-- in fact_credit_market, so the view must read both tables.
+INSERT INTO public.fact_credit_market
+(capture_id,source,instrument_code,trade_date,settlement_date,trade_classification,
+ isin,issuer_name,metric,unit,value,row_sha256)
+VALUES ('dddddddd-0000-4000-8000-000000000001','b3_bdi_consolidated_records','ZQGG11',
+        '2021-06-01','2021-06-01','EXTRAGRUPO',NULL,'ZQ ETA SA','quantity','units',1,repeat('c',64));
+INSERT INTO public.fact_credit_observation
+(source,instrument_code,trade_date,settlement_date,trade_classification,
+ isin,issuer_name,metric,unit,value,row_sha256)
+VALUES ('b3_bdi_consolidated_records','ZQFF11','2026-11-02','2026-11-02','EXTRAGRUPO',
+        NULL,'ZQ ZETA S.A.','quantity','units',1,repeat('d',64)),
+       ('b3_bdi_consolidated_records','ZQGG11','2026-11-02','2026-11-02','EXTRAGRUPO',
+        NULL,'ZQ ETA SA','quantity','units',1,repeat('e',64)),
+       -- No capture links this one (a run failed before its links): never a candidate.
+       ('b3_bdi_consolidated_records','ZQHH11','2026-11-02','2026-11-02','EXTRAGRUPO',
+        NULL,'ZQ TETA SA','quantity','units',1,repeat('f',64));
+INSERT INTO public.b3_credit_capture_row (capture_id,trade_date,row_sha256)
+VALUES ('dddddddd-0000-4000-8000-000000000001','2026-11-02',repeat('d',64)),
+       ('dddddddd-0000-4000-8000-000000000001','2026-11-02',repeat('e',64));
+
 INSERT INTO public.cia_ticker (cnpj_cia, data_refer, versao, codneg)
 VALUES ('99900000000001', '2026-01-01', 1, 'ZQAA3');
 
@@ -37,7 +59,10 @@ INSERT INTO public.cia_company (cd_cvm, cnpj_cia, denom_cia, raw) VALUES
     ('99801', '99900000000002', 'ZQ Beta S.A.', '{}'),
     ('99802', '99900000000003', 'ZQ Gama S.A.', '{}'),
     ('99803', '99900000000004', 'ZQ Delta S.A.', '{}'),
-    ('99804', '99900000000005', 'ZQ Épsilon S.A.', '{}');
+    ('99804', '99900000000005', 'ZQ Épsilon S.A.', '{}'),
+    ('99805', '99900000000007', 'ZQ Zeta S.A.', '{}'),
+    ('99806', '99900000000008', 'ZQ Eta S.A.', '{}'),
+    ('99807', '99900000000009', 'ZQ Teta S.A.', '{}');
 
 INSERT INTO public.cvm_fre_outro_valor_mobiliario
     (cnpj_cia, data_refer, versao, id_documento, row_hash, identificacao, data_emissao, caracteristicas_divida)
@@ -50,7 +75,10 @@ VALUES
     ('99900000000006','2026-01-01',1,'zq6','h6','2ª Emissão', NULL, NULL),
     ('99900000000005','2026-01-01',1,'zq5','h7','1ª Emissão - Série Única', NULL, NULL),
     ('99900000000005','2026-01-01',1,'zq5','h8','11ª Emissão - Série Única', NULL, NULL),
-    ('99900000000005','2026-01-01',1,'zq5','h9','11ª Emissão - Série Única', NULL, 'Código ZQEE11');
+    ('99900000000005','2026-01-01',1,'zq5','h9','11ª Emissão - Série Única', NULL, 'Código ZQEE11'),
+    ('99900000000007','2026-01-01',1,'zq7','h10','1ª Emissão - Série Única', NULL, NULL),
+    ('99900000000008','2026-01-01',1,'zq8','h11','1ª Emissão - Série Única','2022-01-01', NULL),
+    ('99900000000009','2026-01-01',1,'zq9','h12','1ª Emissão - Série Única', NULL, NULL);
 
 INSERT INTO public.cvm_fre_debt_terms_extracted
     (cnpj_cia, data_refer, versao, id_documento, row_hash, prompt_version, extraction_class,
@@ -61,7 +89,8 @@ FROM (VALUES
     ('99900000000003','zq3','h3',NULL),    ('99900000000004','zq4','h4','unica'),
     ('99900000000003','zq3','h5','1'),     ('99900000000006','zq6','h6','1'),
     ('99900000000005','zq5','h7','unica'), ('99900000000005','zq5','h8','unica'),
-    ('99900000000005','zq5','h9','unica')
+    ('99900000000005','zq5','h9','unica'), ('99900000000007','zq7','h10','unica'),
+    ('99900000000008','zq8','h11','unica'), ('99900000000009','zq9','h12','unica')
 ) v(cnpj, doc, h, serie);
 
 DO $$
@@ -78,7 +107,10 @@ BEGIN
         ('h6', 'no_issuer',       NULL),
         ('h7', 'ambiguous',       NULL),      -- issue 1, but issue 11 also filed
         ('h8', 'ambiguous',       NULL),      -- issue 11, same clash, no printed code
-        ('h9', 'matched',         'ZQEE11')   -- issue 11 that prints its code
+        ('h9', 'matched',         'ZQEE11'),  -- issue 11 that prints its code
+        ('h10', 'matched',        'ZQFF11'),  -- traded only in fact_credit_observation
+        ('h11', 'matched',        'ZQGG11'),  -- last trade (after the issue) there too
+        ('h12', 'no_issuer',      NULL)       -- its only fact has no capture link
     ) w(h, status, code)
     LOOP
         SELECT match_status, instrument_code INTO got
@@ -96,7 +128,7 @@ BEGIN
     IF has_table_privilege('anon', 'vw_fre_debt_terms_ticker', 'SELECT') THEN
         RAISE EXCEPTION 'fre ticker: anon can read the internal view';
     END IF;
-    RAISE NOTICE 'vw_fre_debt_terms_ticker: 9 cases pass';
+    RAISE NOTICE 'vw_fre_debt_terms_ticker: 12 cases pass';
 END
 $$;
 

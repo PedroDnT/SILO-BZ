@@ -48,7 +48,7 @@ WITH cap AS MATERIALIZED (
    AND observed_at<='{cutoff}'::timestamptz
  ORDER BY observed_at DESC FETCH FIRST 1 ROWS WITH TIES
 ), facts AS MATERIALIZED (
- SELECT f.* FROM public.fact_credit_market f JOIN cap c USING(capture_id)
+ SELECT f.* FROM public.fact_credit_market_full f JOIN cap c USING(capture_id)
 ), selected AS (
  SELECT * FROM facts WHERE instrument_code IN ({codes})
 ), quotes AS (
