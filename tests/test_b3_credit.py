@@ -502,6 +502,26 @@ async def test_db_failure_cannot_publish_complete_snapshot(capture):
                if table == C.CAPTURE_TABLE)
 
 
+async def test_link_failure_cannot_publish_complete_snapshot(capture):
+    """Facts landed but links did not: the capture never reads as complete."""
+    ing, calls = capture
+    writer = C.upsert_rows.side_effect
+
+    def fail(conn, table, rows, **kwargs):
+        if table == C.LINK_TABLE:
+            raise RuntimeError("link write failed")
+        return writer(conn, table, rows, **kwargs)
+
+    with patch.object(C, "upsert_rows", side_effect=fail):
+        with pytest.raises(C.ingest_log.PartialIngestError) as exc:
+            await ing.ingest(DAY, DAY)
+    assert exc.value.rows == 36
+    assert any(table == C.FACT_TABLE for table, _, _ in calls)
+    assert all(rows[0]["status"] != "complete" for table, rows, _ in calls
+               if table == C.CAPTURE_TABLE)
+    assert calls[-1][1][0]["status"] == "error"
+
+
 async def test_empty_calendar_refuses_before_fetch(capture):
     ing, calls = capture
     with patch.object(C, "known_sessions", return_value=[]):

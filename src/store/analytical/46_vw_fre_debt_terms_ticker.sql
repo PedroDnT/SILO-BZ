@@ -55,11 +55,19 @@ WITH RECURSIVE codes AS (
 ),
 -- Captures since migration 103 store facts once in fact_credit_observation
 -- (#1388); the same skip scan over its unique index, then both code lists.
+-- A fact counts only once a capture links it, as a legacy fact has a capture:
+-- a run that failed between its facts and its links adds no code.
 observed_codes AS (
-    (SELECT o.instrument_code FROM public.fact_credit_observation o ORDER BY o.instrument_code LIMIT 1)
+    (SELECT o.instrument_code FROM public.fact_credit_observation o
+      WHERE EXISTS (SELECT 1 FROM public.b3_credit_capture_row r
+                     WHERE r.row_sha256 = o.row_sha256 AND r.trade_date = o.trade_date)
+      ORDER BY o.instrument_code LIMIT 1)
     UNION ALL
     SELECT (SELECT o.instrument_code FROM public.fact_credit_observation o
-             WHERE o.instrument_code > n.instrument_code ORDER BY o.instrument_code LIMIT 1)
+             WHERE o.instrument_code > n.instrument_code
+               AND EXISTS (SELECT 1 FROM public.b3_credit_capture_row r
+                            WHERE r.row_sha256 = o.row_sha256 AND r.trade_date = o.trade_date)
+             ORDER BY o.instrument_code LIMIT 1)
       FROM observed_codes n WHERE n.instrument_code IS NOT NULL
 ),
 all_codes AS (
@@ -86,6 +94,8 @@ b3 AS (
               UNION ALL
               (SELECT o.trade_date, o.issuer_name FROM public.fact_credit_observation o
                 WHERE o.instrument_code = c.instrument_code
+                  AND EXISTS (SELECT 1 FROM public.b3_credit_capture_row r
+                               WHERE r.row_sha256 = o.row_sha256 AND r.trade_date = o.trade_date)
                 ORDER BY o.trade_date DESC LIMIT 1)
           ) x
            ORDER BY x.trade_date DESC LIMIT 1) l
