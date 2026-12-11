@@ -54,7 +54,7 @@ WITH cap AS (
 )
 SELECT f.capture_id, f.instrument_code, f.trade_date, f.settlement_date,
        f.trade_classification, f.metric, f.value
-  FROM fact_credit_market f
+  FROM fact_credit_market_full f
   JOIN latest l ON l.capture_id = f.capture_id AND l.trade_date = f.trade_date
  WHERE f.instrument_code = ANY(%(codes)s) AND f.metric = ANY(%(metrics)s)
 """

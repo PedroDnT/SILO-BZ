@@ -29,8 +29,13 @@ CAPTURE_TABLE = "b3_credit_capture"
 # each capture lists the pieces that rebuild its exact file, in order.
 PIECE_TABLE = "b3_credit_raw_piece"
 MANIFEST_TABLE = "b3_credit_capture_piece"
-FACT_TABLE = "fact_credit_market"
-FACT_KEY = "capture_id,instrument_code,trade_date,settlement_date,trade_classification,metric"
+# Facts are stored once per source row, keyed by the natural key plus the
+# row's SHA-256 (#1388); each capture links to the rows it held, so a session
+# repeated in later captures is stored once and a revised row is a new fact.
+FACT_TABLE = "fact_credit_observation"
+FACT_KEY = "instrument_code,trade_date,settlement_date,trade_classification,metric,row_sha256"
+LINK_TABLE = "b3_credit_capture_row"
+LINK_KEY = "capture_id,trade_date,row_sha256"
 MAX_RANGE_DAYS = 31
 
 
@@ -126,7 +131,12 @@ class B3CreditIngestor:
                 source_rows=parsed.source_rows, debenture_rows=len(parsed.rows),
                 dropped_rows=parsed.dropped_rows,
             )
-            records = P.facts(parsed, capture_id)
+            records = P.facts(parsed)
+            links = [
+                {"capture_id": capture_id, "trade_date": row["trade_date"],
+                 "row_sha256": row["row_sha256"]}
+                for row in parsed.rows
+            ]
             n = 0
             try:
                 # One pg_client statement per batch: if a later batch fails,
@@ -136,6 +146,13 @@ class B3CreditIngestor:
                     n += await asyncio.to_thread(
                         upsert_rows, self.conn, FACT_TABLE, records[offset:offset + batch_size],
                         conflict_columns=FACT_KEY,
+                    )
+                # Links after facts: a linked row always resolves. n stays the
+                # fact count, nine per debenture row, which the audit checks.
+                for offset in range(0, len(links), batch_size):
+                    await asyncio.to_thread(
+                        upsert_rows, self.conn, LINK_TABLE, links[offset:offset + batch_size],
+                        conflict_columns=LINK_KEY,
                     )
                 if missing or parsed.dropped_rows:
                     capture["status"] = "incomplete"

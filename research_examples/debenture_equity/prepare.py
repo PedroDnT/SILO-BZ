@@ -110,10 +110,10 @@ WITH captures AS MATERIALIZED (
           FILTER (WHERE f.metric IS NOT NULL) AS group_count,
         count(f.metric) FILTER (WHERE f.trade_date BETWEEN '{start}'::date AND '{end}'::date
           AND f.instrument_code IN ({bond_list})) AS selected_fact_count
- FROM captures c LEFT JOIN public.fact_credit_market f USING(capture_id)
+ FROM captures c LEFT JOIN public.fact_credit_market_full f USING(capture_id)
  GROUP BY c.capture_id,c.debenture_rows
 ), credit AS (
- SELECT f.* FROM public.fact_credit_market f JOIN captures c USING(capture_id)
+ SELECT f.* FROM public.fact_credit_market_full f JOIN captures c USING(capture_id)
  WHERE f.trade_date BETWEEN '{start}'::date AND '{end}'::date
    AND f.instrument_code IN ({bond_list})
 ), equities AS (

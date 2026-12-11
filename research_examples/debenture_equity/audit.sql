@@ -8,7 +8,7 @@ WITH capture AS MATERIALIZED (
            encode(sha256(convert_to(raw_csv, 'UTF8')), 'hex') = payload_sha256 AS hash_valid
     FROM public.b3_credit_capture_full WHERE capture_id = '__CAPTURE_ID__'::uuid
 ), facts AS MATERIALIZED (
-    SELECT f.* FROM public.fact_credit_market f JOIN capture c USING (capture_id)
+    SELECT f.* FROM public.fact_credit_market_full f JOIN capture c USING (capture_id)
 ), tape AS MATERIALIZED (
     SELECT t.codneg, t.trade_date, t.nome_resumido, t.preco_fechamento, t.fetched_at
     FROM public.b3_cotahist t CROSS JOIN capture c

@@ -92,7 +92,7 @@ BEGIN
     END IF;
     -- A code observed only AFTER the cutoff must not be recognized retroactively.
     IF NOT EXISTS (
-        SELECT 1 FROM public.fact_credit_market f
+        SELECT 1 FROM public.fact_credit_market_full f
         JOIN public.b3_credit_capture c USING (capture_id)
         JOIN public.cvm_ingest_log l ON l.run_id = c.capture_id
         WHERE f.instrument_code = v_code AND c.source = 'b3_bdi_consolidated_records'
@@ -122,7 +122,7 @@ BEGIN
                c.capture_id, c.payload_sha256, max(f.row_sha256) AS row_sha256,
                c.observed_at, c.available_at, c.source
         FROM api.credit_market_captures(p_from, p_to, p_as_of) c
-        JOIN public.fact_credit_market f USING (capture_id, trade_date)
+        JOIN public.fact_credit_market_full f USING (capture_id, trade_date)
         WHERE f.instrument_code = v_code
         GROUP BY f.instrument_code, f.trade_date, f.settlement_date, f.trade_classification,
                  c.capture_id, c.payload_sha256, c.observed_at, c.available_at, c.source
@@ -178,7 +178,7 @@ BEGIN
         WHERE CASE WHEN c.debenture_source_gap IS NOT NULL THEN TRUE
                    ELSE EXISTS (
                        SELECT 1
-                       FROM public.fact_credit_market f
+                       FROM public.fact_credit_market_full f
                        WHERE f.capture_id = c.capture_id AND f.trade_date = c.trade_date
                    )
               END

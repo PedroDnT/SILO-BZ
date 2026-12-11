@@ -22,7 +22,8 @@
 -- 2. Issue number and series: from the FRE `identificacao` field (a filed
 --    field, not model output); the series falls back to the extractor's
 --    `serie` label.
--- 3. A candidate is a code that traded on B3 (fact_credit_market, since
+-- 3. A candidate is a code that traded on B3 (fact_credit_market and, from
+--    migration 103, fact_credit_observation; since
 --    2025-04-14) with those digits, and that last traded on or after the
 --    issue date. One candidate: `instrument_code` is set. Two or more (issue 1
 --    and issue 11 share a digit; a row with no series): `ambiguous`, no code.
@@ -36,7 +37,7 @@
 --
 -- SPEED. The distinct B3 codes come from a skip scan over
 -- idx_credit_market_instrument_date (about 0.4 s for 2,500 codes), not a
--- scan of the 4.4 M rows.
+-- scan of the 4.4 M rows, and one over uq_fact_credit_observation.
 -- =============================================================================
 
 BEGIN;
@@ -52,6 +53,20 @@ WITH RECURSIVE codes AS (
              WHERE f.instrument_code > c.instrument_code ORDER BY f.instrument_code LIMIT 1)
       FROM codes c WHERE c.instrument_code IS NOT NULL
 ),
+-- Captures since migration 103 store facts once in fact_credit_observation
+-- (#1388); the same skip scan over its unique index, then both code lists.
+observed_codes AS (
+    (SELECT o.instrument_code FROM public.fact_credit_observation o ORDER BY o.instrument_code LIMIT 1)
+    UNION ALL
+    SELECT (SELECT o.instrument_code FROM public.fact_credit_observation o
+             WHERE o.instrument_code > n.instrument_code ORDER BY o.instrument_code LIMIT 1)
+      FROM observed_codes n WHERE n.instrument_code IS NOT NULL
+),
+all_codes AS (
+    SELECT instrument_code FROM codes
+    UNION
+    SELECT instrument_code FROM observed_codes
+),
 b3 AS (
     SELECT c.instrument_code,
            left(c.instrument_code, 4)                 AS pfx,
@@ -62,11 +77,18 @@ b3 AS (
                'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇáàâãäéèêëíìîïóòôõöúùûüç',
                'AAAAAEEEEIIIIOOOOOUUUUCAAAAAEEEEIIIIOOOOOUUUUC')), '[^A-Z0-9]+', ' ', 'g')),
                ' (S A|SA)$', '')                      AS name_key
-      FROM codes c
+      FROM all_codes c
       CROSS JOIN LATERAL (
-          SELECT f.trade_date, f.issuer_name FROM public.fact_credit_market f
-           WHERE f.instrument_code = c.instrument_code
-           ORDER BY f.trade_date DESC LIMIT 1) l
+          SELECT x.trade_date, x.issuer_name FROM (
+              (SELECT f.trade_date, f.issuer_name FROM public.fact_credit_market f
+                WHERE f.instrument_code = c.instrument_code
+                ORDER BY f.trade_date DESC LIMIT 1)
+              UNION ALL
+              (SELECT o.trade_date, o.issuer_name FROM public.fact_credit_observation o
+                WHERE o.instrument_code = c.instrument_code
+                ORDER BY o.trade_date DESC LIMIT 1)
+          ) x
+           ORDER BY x.trade_date DESC LIMIT 1) l
      WHERE c.instrument_code ~ '^[A-Z]{4}[0-9]{2}$'
 ),
 src AS (

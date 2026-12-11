@@ -246,11 +246,18 @@ def split_by_trade_date(text: str) -> list[tuple[date | None, str]]:
     return pieces
 
 
-def facts(parsed: ParsedCredit, capture_id: str) -> list[dict]:
-    """Long facts with an explicit NULL for every unavailable source metric."""
+def facts(parsed: ParsedCredit, capture_id: str | None = None) -> list[dict]:
+    """Long facts with an explicit NULL for every unavailable source metric.
+
+    The ingest passes no capture_id: a fact is stored once per source row
+    (row_sha256), and a capture reaches it through b3_credit_capture_row
+    (#1388). With a capture_id, each fact carries it, in the shape of
+    fact_credit_market_full.
+    """
+    extra = {} if capture_id is None else {"capture_id": capture_id}
     return [
-        {**{k: v for k, v in row.items() if k != "metrics"},
-         "capture_id": capture_id, "source": SOURCE,
+        {**{k: v for k, v in row.items() if k != "metrics"}, **extra,
+         "source": SOURCE,
          "metric": metric, "unit": unit, "value": row["metrics"][metric]}
         for row in parsed.rows for metric, unit in UNITS.items()
     ]
