@@ -31,7 +31,8 @@ residual in BRL.
   business days. Every run checks it against B3's own `business_days` at each vertex of the PRE
   curve of the trade date; one disagreement fails that trade date (`calendar_mismatch`).
 - **Cash flows.** The agenda in `anbima_debenture_event`, from the latest agenda capture of each
-  bond, and only when that capture is `parsed`; older event rows never stand in for it.
+  bond, and only when that capture is `parsed` and holds as many events as it parsed; older
+  event rows never stand in for it.
   A flow is dated at its `data_liquidacao`; one on or before the settlement date is the seller's.
   Interest accrues from the previous interest event (or the start of rentability) to the event,
   over the business days in [start, end).
@@ -60,7 +61,8 @@ IGPM and other indexers (`indexer`), an agenda with an event type the method doe
 (`event_type`), a missing or incomplete agenda (`agenda_incomplete`, `no_schedule`), a maturity
 share the two readings above cannot explain (`maturity_pct`), an amortisation or maturity that
 repeats on one date (`event_repeated`), a bond whose latest agenda capture is not `parsed`
-(`agenda_<status>`, for example `agenda_not_published`, `agenda_fetch_error`), a missing CDI day (`cdi_missing`),
+(`agenda_<status>`, for example `agenda_not_published`, `agenda_fetch_error`, `agenda_partial`), a
+missing CDI day (`cdi_missing`),
 IPCA or Focus month (`ipca_missing`), curve (`curve_missing`), a holiday list that disagrees with
 B3 (`calendar_mismatch`) or a settled bond (`matured`). Counts go in the note of the
 `credit/implied_rate` row of `cvm_ingest_log`. A run that has trades and prices none ends red.
