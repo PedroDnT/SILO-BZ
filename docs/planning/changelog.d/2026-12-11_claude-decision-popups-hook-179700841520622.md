@@ -1,0 +1,1 @@
+| 2026-12-11 | claude/decision-popups-hook-179700841520622 | A SessionStart hook (`.claude/hooks/decision-popups.sh`) puts the owner's decision rule in every Claude Code session, also after a compaction: when 2 or more owner decisions are pending, Claude gives each one with pros, cons and a recommendation, and asks with pop-ups. |
