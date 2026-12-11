@@ -4,7 +4,7 @@
 schema: silo.tax_rule/0.1
 instrument: lci
 label: LCI
-version: 2
+version: 3
 valid_from: "2005-01-01"
 valid_to: null
 position_date_checked: "2026-09-30"
@@ -15,6 +15,18 @@ sources:
     url: https://www.planalto.gov.br/ccivil_03/_ato2004-2006/2004/lei/l11033.htm
     accessed: "2026-10-05"
     quote: "na fonte e na declaração de ajuste anual das pessoas físicas, a remuneração produzida por letras hipotecárias, certificados de recebíveis imobiliários e letras de crédito imobiliário"
+  - id: d6306c_art32_caput_p1_i
+    act: Decreto 6.306/2007 (texto compilado)
+    article: art. 32, caput e § 1º, I (redação do Decreto 7.487/2011) e Anexo
+    url: https://www.planalto.gov.br/ccivil_03/_ato2007-2010/2007/decreto/d6306compilado.htm
+    accessed: "2026-12-11"
+    quote: "O IOF será cobrado à alíquota de um por cento ao dia sobre o valor do resgate, cessão ou repactuação, limitado ao rendimento da operação, em função do prazo, conforme tabela constante do Anexo. § 1o O disposto neste artigo aplica-se: I - às operações realizadas no mercado de renda fixa;"
+  - id: d7487_art2
+    act: Decreto 7.487/2011
+    article: art. 2º
+    url: https://www.planalto.gov.br/ccivil_03/_Ato2011-2014/2011/Decreto/D7487.htm
+    accessed: "2026-12-11"
+    quote: 'Este Decreto entra em vigor na data de sua publicação, produzindo efeitos em relação às alterações introduzidas no art. 32 do Decreto no 6.306, de 2007, para as aplicações contratadas a partir do primeiro dia útil subsequente à data da publicação deste ato. ... Este texto não substitui o publicado no DOU de 24.5.2011'
 ir:
   events:
     - event: redemption
@@ -31,8 +43,10 @@ iof:
   applies: true
   rule: iof_30_day_table
 # Versioned regimes (#1374, format of cri.yaml / cra.yaml, #1368), resolved per lot on the event date by
-# src/portfolio/tax_events.py. IR only: the exemption of Lei 11.033/2004, art. 3º, II for an individual,
-# the same source as the ir.events row above. Research scenarios never live here: see tax_events.load_scenarios.
+# src/portfolio/tax_events.py. IR: the exemption of Lei 11.033/2004, art. 3º, II for an individual, the same source as
+# the ir.events row above. IOF (#1402): the 30-day table of Decreto 6.306/2007, art. 32, caput and Anexo, for the
+# "operações realizadas no mercado de renda fixa" of its § 1º, I, the rule the iof block above names; LCI is not in the
+# zero-rate list of its § 2º (read 2026-12-11). Research scenarios never live here: see tax_events.load_scenarios.
 regimes:
   - id: lci_ir_isencao_pf
     tax: ir
@@ -48,6 +62,27 @@ regimes:
     cap: null
     transition: null
     source: l11033_art3_ii
+  - id: lci_iof_tabela_anexo
+    tax: iof
+    version: 1
+    valid_from: "2011-05-25"
+    valid_to: null
+    # the caput names "resgate, cessão ou repactuação"; a coupon is not named, so no regime is claimed for it
+    events: [redemption, assignment, repricing]
+    conditions:
+      # § 1º, I in the wording of Decreto 7.487/2011, whose art. 2º gives it effect "para as aplicações contratadas a
+      # partir do primeiro dia útil subsequente à data da publicação" (DOU de 24.5.2011, uma terça-feira): 2011-05-25.
+      # The days held come from this date, so a lot without it is not decided.
+      acquisition_date_from: "2011-05-25"
+    base: valor_resgate_cessao_repactuacao
+    # 1% ao dia on the value, limited to the Anexo's share of the income for the days held: iof.yaml, iof_30_day_table
+    rate: { table: iof_30_day_table }
+    cap: limite_do_rendimento_anexo
+    transition:
+      text: "efeitos para as aplicações contratadas a partir de 2011-05-25; aplicação anterior: sem regime registrado"
+      source: d7487_art2
+    source: d6306c_art32_caput_p1_i
 engine_cannot_observe: []
 not_verified:
   - "IOF: a LCI não está na lista de alíquota zero do art. 32 §2º, então a tabela de 30 dias se aplica pelo texto; um prazo mínimo do CMN que torne isso irrelevante não foi verificado (nota #611, seção 6)"
+  - "IOF de aplicação anterior a 2011-05-25: o § 1º, I teve outras redações (a de 2007; a do Decreto 7.412/2010, só títulos públicos), não estudadas; sem regime registrado"

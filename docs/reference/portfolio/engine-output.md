@@ -755,9 +755,13 @@ of the line's rule files, plus `data_aplicacao` when the rate depends on a date 
   `to_pct`, "em N dias a alíquota cai de X% para Y%", only with the date), `equivalencia_bruta` (exempt lines:
   `brackets[]` of `cdb_rate_pct`, `factor` = 1 / (1 - alíquota), `equivalent_pct` for "N% do CDI" or "N% a.a." only;
   one bracket when application date and maturity give the term, else the four) and `come_cotas`. No imperative verb.
-- `iof`: null unless the application date shows fewer than 30 days held: `days_held`, `rate_pct` (0 for the art. 32
+- `iof`: null unless the application date shows fewer than 30 days held, and null when the instrument's versioned
+  IOF regime (`regime.results[]`, tax `iof`) resolves the lot, whose result is then the line's one IOF line (#1396):
+  `days_held`, `rate_pct` (0 for the art. 32
   §2º zero-rate operations, else null), `text` ("IOF regressivo nos primeiros 30 dias; a conferir": the note does not
-  quote the Anexo's table), `article`, `rule_source`.
+  quote the Anexo's table), `article`, `rule_source`. LCI's IOF regime reads the Anexo (#1402): its result has
+  `rate_pct` null inside 30 days, `days_held`, `daily_rate_pct` (1), `income_limit_pct` (the Anexo's row; 0 and
+  `rate_pct` 0 from day 30), `anexo_article`, `anexo_rule_source`; on day 0 it is `condicional`. LIG has no IOF regime.
 
 `person`: `flags[]` (`dividends`, `jcp`: `line_nos` of share lines, `rate_pct`, `text`, `article`, `computed` false),
 `minimum_tax` (`text` "depende da renda total anual; fora do escopo", `excluded_income[]`, `computed` false),

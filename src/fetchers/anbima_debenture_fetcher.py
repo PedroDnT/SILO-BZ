@@ -203,9 +203,7 @@ class AnbimaDebentureFetcher:
                 # date) has ties, so its pages repeat and skip codes.
                 url = (f"{self.base_url.rsplit('/', 1)[0]}/busca/{kind}?page={n}&size={LIST_PAGE_SIZE}"
                        "&field=codigo_b3&order=asc")
-                await self._goto(tab, url)
-                await self._wait(tab, "text=/Exibindo/", url)
-                listing = parse_listing(await self._text(tab))
+                listing = await self._list_page(tab, url, parse_listing)
                 if listing.first != expect:
                     raise AnbimaPageError(f"{url}: shows {listing.first}-{listing.last}, expected {expect} first")
                 expect = listing.last + 1
@@ -222,3 +220,30 @@ class AnbimaDebentureFetcher:
         if len(seen) != total:
             raise AnbimaPageError(f"{kind} list: {len(seen)} distinct codes, ANBIMA states {total}")
         return list(seen.values())
+
+    async def _list_page(self, tab, url: str, parse_listing):
+        """One search-list page, read again on the same budget as ``fetch``.
+
+        The wait sees the word "Exibindo" before the parser needs the whole
+        "Exibindo a - b de N resultados" counter and every card, so one
+        half-rendered read ended the whole run on 2026-10-30 (#1387). A page
+        that never reads whole still raises, with what it showed.
+        """
+        from src.parsers.anbima_debenture import AnbimaParseError
+
+        last: Exception | None = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                await self._goto(tab, url)
+                await self._wait(tab, "text=/Exibindo/", url)
+                text = await self._text(tab)
+                try:
+                    return parse_listing(text)
+                except AnbimaParseError as exc:
+                    shown = " | ".join(x.strip() for x in text.splitlines() if "Exibindo" in x)[:200]
+                    raise AnbimaPageError(f"{url}: {exc}; page showed {shown!r}") from exc
+            except AnbimaPageError as exc:
+                last = exc
+                logger.warning("ANBIMA list page attempt %d failed: %s", attempt + 1, exc)
+                await asyncio.sleep(2 * (attempt + 1))
+        raise AnbimaPageError(f"list page: {last}") from last

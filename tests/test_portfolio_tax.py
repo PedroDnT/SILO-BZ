@@ -163,7 +163,7 @@ def test_lig_is_exempt_for_an_individual_by_lei_13097_art_90_with_its_official_s
     assert src["url"] == "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2015/lei/l13097.htm"
     assert "pessoa física residente no país" in src["quote"] and "produzidos pela LIG" in src["quote"]
     assert str(rf.data["valid_from"]) == "2015-01-20" and in_force(rf, D)
-    # IOF on LIG was not read: no IOF regime, and the gap is written down
+    # IOF on LIG: the decree does not name it (#1402), so no IOF regime, and the gap is written down
     assert rf.data["iof"]["rule"] == "not_verified" and not [r for r in rf.data["regimes"] if r["tax"] == "iof"]
     assert any("IOF" in n for n in rf.data["not_verified"])
     assert norm(src["quote"]) in norm(NOTE.read_text(encoding="utf-8"))
@@ -387,7 +387,9 @@ def test_iof_only_when_under_30_days():
     assert cdb["iof"]["text"] == "IOF regressivo nos primeiros 30 dias; a conferir"
     assert cdb["iof"]["article"].startswith("Decreto 6.306/2007, art. 32")
     lca = one(pos(tipo="LCA", aplicacao=young))
-    assert lca["iof"]["rate_pct"] == 0.0
+    # #1396: LCA's versioned IOF regime decides the lot, so its zero rate is the only IOF line
+    lca_iof = next(r for r in lca["regime"]["results"] if r["tax"] == "iof")
+    assert lca["iof"] is None and lca_iof["rate_pct"] == 0.0 and lca_iof["regime"] == "lca_iof_aliquota_zero"
     assert one(pos(tipo="CDB", aplicacao=dt.date(2026, 8, 1)))["iof"] is None
     assert one(pos(tipo="CDB"))["iof"] is None  # no date, no IOF line
 
