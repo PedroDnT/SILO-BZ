@@ -387,7 +387,9 @@ def test_iof_only_when_under_30_days():
     assert cdb["iof"]["text"] == "IOF regressivo nos primeiros 30 dias; a conferir"
     assert cdb["iof"]["article"].startswith("Decreto 6.306/2007, art. 32")
     lca = one(pos(tipo="LCA", aplicacao=young))
-    assert lca["iof"]["rate_pct"] == 0.0
+    # #1396: LCA's versioned IOF regime decides the lot, so its zero rate is the only IOF line
+    lca_iof = next(r for r in lca["regime"]["results"] if r["tax"] == "iof")
+    assert lca["iof"] is None and lca_iof["rate_pct"] == 0.0 and lca_iof["regime"] == "lca_iof_aliquota_zero"
     assert one(pos(tipo="CDB", aplicacao=dt.date(2026, 8, 1)))["iof"] is None
     assert one(pos(tipo="CDB"))["iof"] is None  # no date, no IOF line
 
