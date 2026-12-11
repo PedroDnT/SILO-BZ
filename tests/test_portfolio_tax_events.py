@@ -622,7 +622,7 @@ LCI_IOF_ARTICLE = "Decreto 6.306/2007 (texto compilado), art. 32, caput e § 1º
 
 
 @pytest.mark.parametrize("days", [1, 10, 29, 30, 31, 400])
-@pytest.mark.parametrize("event", te.EVENTS)
+@pytest.mark.parametrize("event", ["redemption", "assignment", "repricing"])
 def test_lci_iof_is_the_anexo_for_the_days_held_with_its_source(rules, days, event):
     iof = by_tax(te.resolve_lot(rules, "lci", lot(REF - dt.timedelta(days=days)), REF, event))["iof"]
     assert iof["status"] == te.S_RESOLVED and iof["regime"] == "lci_iof_tabela_anexo" and iof["version"] == 1
@@ -640,6 +640,11 @@ def test_lci_iof_is_the_anexo_for_the_days_held_with_its_source(rules, days, eve
     else:
         assert iof["rate_pct"] == 0.0 and iof["income_limit_pct"] == 0
         assert iof["reason"].startswith(f"alíquota 0%: {days} dias, a partir do dia 30 o limite do Anexo é 0%")
+
+
+def test_lci_iof_claims_nothing_on_a_coupon_the_caput_does_not_name(rules):
+    iof = by_tax(te.resolve_lot(rules, "lci", lot(REF - dt.timedelta(days=10)), REF, "coupon"))["iof"]
+    assert iof["status"] == te.S_NO_REGIME and iof["rate_pct"] is None
 
 
 def test_lci_iof_without_a_usable_date_is_not_decided(rules):

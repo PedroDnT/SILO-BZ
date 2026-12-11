@@ -20646,7 +20646,7 @@
         "valid_from": "2005-01-01",
         "valid_to": null,
         "in_force": true,
-        "sha256": "f2d28e71e21947d901a6221ad520d49c3f71e159db40ceeeac8a74e5621ffc70",
+        "sha256": "c2ea668ccd8c2bbbe33b0020e75bae86c0e8b0796cc407f808860bd07122cd8a",
         "not_verified": [
           "IOF: a LCI não está na lista de alíquota zero do art. 32 §2º, então a tabela de 30 dias se aplica pelo texto; um prazo mínimo do CMN que torne isso irrelevante não foi verificado (nota #611, seção 6)",
           "IOF de aplicação anterior a 2011-05-25: o § 1º, I teve outras redações (a de 2007; a do Decreto 7.412/2010, só títulos públicos), não estudadas; sem regime registrado"

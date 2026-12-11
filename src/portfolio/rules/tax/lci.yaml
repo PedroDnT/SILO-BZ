@@ -67,7 +67,8 @@ regimes:
     version: 1
     valid_from: "2011-05-25"
     valid_to: null
-    events: [redemption, assignment, repricing, coupon]
+    # the caput names "resgate, cessão ou repactuação"; a coupon is not named, so no regime is claimed for it
+    events: [redemption, assignment, repricing]
     conditions:
       # § 1º, I in the wording of Decreto 7.487/2011, whose art. 2º gives it effect "para as aplicações contratadas a
       # partir do primeiro dia útil subsequente à data da publicação" (DOU de 24.5.2011, uma terça-feira): 2011-05-25.
