@@ -32,19 +32,33 @@ silo.panel("PETR4", "close")      # one id, one metric — brackets optional
 ## Which API a call goes through
 
 A function call (`rpc()` and the named methods built on it) goes through API v2,
-the `silo-api` gateway, whenever a v2 operation answers it unchanged:
+the `silo-api` gateway, when a v2 operation answers it unchanged:
 `contract.json`'s `v2` block names the operation and the parameter each `p_`
 argument becomes (`scripts/gen_sdk_contract.py`). The gateway's tier limits then
 apply: anonymously 10 rows a page, 50 rows a call and 10 calls a minute; a call
 the gateway stops short of raises `SiloTruncated` with the rows it sent. Pass
 `token=` to sign in. Portfolio, screen and signal functions go through v2 only
-for a signed-in client: v2 refuses them to the anonymous tier. A call stays on PostgREST (`/rest/v1`) when no v2 operation
-answers it as the function would: no v2 operation answers the function unchanged (`anbima_classes`,
-`class_return_distribution`, `coverage`, the three `credit_*` functions,
-`index_history`, `inflation_items`, `my_tier`, `portfolio_credit_returns`,
-`quote_history`, `quote_latest`, `rate_hit`, `trade_consolidated_history`), it sends an argument v2 has
-no parameter for (`p_after`, so the `iter_*` walkers, and `p_limit`), sends an empty list, or it
-leaves out one the gateway would fill with its own default (most often `p_from`).
+for a signed-in client: v2 refuses them to the anonymous tier.
+
+A call stays on PostgREST (`/rest/v1`) when any of these holds:
+
+- the client's `url=` (or `SILO_URL`) is not the project host the SDK ships with
+  (`DEFAULT_URL`): behind a custom host or reverse proxy, every call stays on v1;
+- it sends an argument the gateway types as an enum (`p_scope`, `p_doc_type`,
+  `p_entity_type`, `p_asset_type`, `p_family`, ...): the gateway maps, aliases or
+  drops enum labels, so the function would not get the value sent;
+- no v2 operation answers the function unchanged, or the function needs an enum
+  argument: `anbima_classes`, `balance_sheets`, `cash_flow_statements`,
+  `class_return_distribution`, `company_financials`, `coverage`, the three
+  `credit_*` functions, `curve`, `curve_history`, `financial_statement_history`,
+  `financials`, `income_statements`, `index_history`, `inflation_items`, `my_tier`,
+  `panel`, `portfolio_credit_returns`, `quote_history`, `quote_latest`, `rate_hit`,
+  `trade_consolidated_history`;
+- it sends an argument v2 has no parameter for (`p_after`, so the `iter_*`
+  walkers, and `p_limit`), an empty list, a blank id, or a value the gateway drops
+  (`all`), or it leaves out one the gateway would fill with its own default (most
+  often `p_from`).
+
 View reads (`view()`, `view_all()` and the view wrappers) stay on PostgREST too.
 Those calls stop working when v1 is retired (#1065).
 

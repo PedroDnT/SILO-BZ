@@ -835,124 +835,6 @@
   }
  },
  "v2": {
-  "balance_sheets": {
-   "path": "/statements/balance",
-   "method": "GET",
-   "args": {
-    "p_as_of": {
-     "in": "query",
-     "name": "as_of"
-    },
-    "p_doc_type": {
-     "in": "query",
-     "name": "period",
-     "from_sql": {
-      "dfp": "annual",
-      "itr": "quarterly"
-     },
-     "values": [
-      "both",
-      "quarterly",
-      "annual"
-     ],
-     "dropped": "both"
-    },
-    "p_from": {
-     "in": "query",
-     "name": "from"
-    },
-    "p_id": {
-     "in": "query",
-     "name": "identifier"
-    },
-    "p_scope": {
-     "in": "query",
-     "name": "scope",
-     "from_sql": {
-      "con": "consolidated",
-      "ind": "individual"
-     },
-     "values": [
-      "consolidated",
-      "individual"
-     ]
-    },
-    "p_to": {
-     "in": "query",
-     "name": "to"
-    }
-   },
-   "needs": [
-    "p_from",
-    "p_scope"
-   ],
-   "query": {
-    "limit": 1000
-   },
-   "empty": {
-    "arg": "p_id",
-    "value": null
-   }
-  },
-  "cash_flow_statements": {
-   "path": "/statements/cashflow",
-   "method": "GET",
-   "args": {
-    "p_as_of": {
-     "in": "query",
-     "name": "as_of"
-    },
-    "p_doc_type": {
-     "in": "query",
-     "name": "period",
-     "from_sql": {
-      "dfp": "annual",
-      "itr": "quarterly"
-     },
-     "values": [
-      "both",
-      "quarterly",
-      "annual"
-     ],
-     "dropped": "both"
-    },
-    "p_from": {
-     "in": "query",
-     "name": "from"
-    },
-    "p_id": {
-     "in": "query",
-     "name": "identifier"
-    },
-    "p_scope": {
-     "in": "query",
-     "name": "scope",
-     "from_sql": {
-      "con": "consolidated",
-      "ind": "individual"
-     },
-     "values": [
-      "consolidated",
-      "individual"
-     ]
-    },
-    "p_to": {
-     "in": "query",
-     "name": "to"
-    }
-   },
-   "needs": [
-    "p_from",
-    "p_scope"
-   ],
-   "query": {
-    "limit": 1000
-   },
-   "empty": {
-    "arg": "p_id",
-    "value": null
-   }
-  },
   "catalog": {
    "path": "/coverage/catalog",
    "method": "GET",
@@ -987,111 +869,6 @@
    },
    "needs": [
     "p_from"
-   ],
-   "query": {
-    "limit": 1000
-   }
-  },
-  "company_financials": {
-   "path": "/statements/headline",
-   "method": "GET",
-   "args": {
-    "p_as_of": {
-     "in": "query",
-     "name": "as_of"
-    },
-    "p_from": {
-     "in": "query",
-     "name": "from"
-    },
-    "p_id": {
-     "in": "query",
-     "name": "identifier"
-    },
-    "p_scope": {
-     "in": "query",
-     "name": "scope",
-     "from_sql": {
-      "con": "consolidated",
-      "ind": "individual"
-     },
-     "values": [
-      "consolidated",
-      "individual"
-     ]
-    },
-    "p_to": {
-     "in": "query",
-     "name": "to"
-    }
-   },
-   "needs": [
-    "p_from",
-    "p_scope"
-   ],
-   "query": {
-    "limit": 1000
-   },
-   "empty": {
-    "arg": "p_id",
-    "value": null
-   }
-  },
-  "curve": {
-   "path": "/curves/snapshot",
-   "method": "GET",
-   "args": {
-    "p_curve": {
-     "in": "query",
-     "name": "curve",
-     "values": [
-      "PRE",
-      "DOC",
-      "DPL"
-     ]
-    },
-    "p_trade_date": {
-     "in": "query",
-     "name": "date"
-    }
-   },
-   "needs": [
-    "p_curve"
-   ],
-   "query": {
-    "limit": 1000
-   }
-  },
-  "curve_history": {
-   "path": "/curves/history",
-   "method": "GET",
-   "args": {
-    "p_curve": {
-     "in": "query",
-     "name": "curve",
-     "values": [
-      "PRE",
-      "DOC",
-      "DPL"
-     ]
-    },
-    "p_from": {
-     "in": "query",
-     "name": "from"
-    },
-    "p_tenor_days": {
-     "in": "query",
-     "name": "tenor"
-    },
-    "p_to": {
-     "in": "query",
-     "name": "to"
-    }
-   },
-   "needs": [
-    "p_curve",
-    "p_from",
-    "p_tenor_days"
    ],
    "query": {
     "limit": 1000
@@ -1213,13 +990,7 @@
     "p_kind": {
      "in": "query",
      "name": "item",
-     "values": [
-      "all",
-      "sector",
-      "scr_debtor",
-      "scr_operation",
-      "tax_debt"
-     ],
+     "enum": true,
      "dropped": "all"
     },
     "p_to": {
@@ -1315,135 +1086,6 @@
     "limit": 1000
    }
   },
-  "financial_statement_history": {
-   "path": "/statements/versions",
-   "method": "GET",
-   "args": {
-    "p_doc_type": {
-     "in": "query",
-     "name": "period",
-     "from_sql": {
-      "dfp": "annual",
-      "itr": "quarterly"
-     },
-     "values": [
-      "both",
-      "quarterly",
-      "annual"
-     ],
-     "dropped": "both"
-    },
-    "p_from": {
-     "in": "query",
-     "name": "from"
-    },
-    "p_id": {
-     "in": "query",
-     "name": "identifier"
-    },
-    "p_scope": {
-     "in": "query",
-     "name": "scope",
-     "from_sql": {
-      "con": "consolidated",
-      "ind": "individual"
-     },
-     "values": [
-      "consolidated",
-      "individual"
-     ]
-    },
-    "p_statement": {
-     "in": "query",
-     "name": "statement",
-     "values": [
-      "DRE",
-      "BPA",
-      "BPP",
-      "DFC_MD",
-      "DFC_MI",
-      "DMPL",
-      "DRA",
-      "DVA"
-     ]
-    },
-    "p_to": {
-     "in": "query",
-     "name": "to"
-    }
-   },
-   "needs": [
-    "p_from",
-    "p_scope",
-    "p_statement"
-   ],
-   "query": {
-    "limit": 1000
-   },
-   "empty": {
-    "arg": "p_id",
-    "value": null
-   }
-  },
-  "financials": {
-   "path": "/statements/all",
-   "method": "GET",
-   "args": {
-    "p_as_of": {
-     "in": "query",
-     "name": "as_of"
-    },
-    "p_doc_type": {
-     "in": "query",
-     "name": "period",
-     "from_sql": {
-      "dfp": "annual",
-      "itr": "quarterly"
-     },
-     "values": [
-      "both",
-      "quarterly",
-      "annual"
-     ],
-     "dropped": "both"
-    },
-    "p_from": {
-     "in": "query",
-     "name": "from"
-    },
-    "p_id": {
-     "in": "query",
-     "name": "identifier"
-    },
-    "p_scope": {
-     "in": "query",
-     "name": "scope",
-     "from_sql": {
-      "con": "consolidated",
-      "ind": "individual"
-     },
-     "values": [
-      "consolidated",
-      "individual"
-     ]
-    },
-    "p_to": {
-     "in": "query",
-     "name": "to"
-    }
-   },
-   "needs": [
-    "p_from",
-    "p_scope"
-   ],
-   "query": {
-    "limit": 1000
-   },
-   "empty": {
-    "arg": "p_id",
-    "value": null
-   }
-  },
   "focus_expectations": {
    "path": "/macro/expectations",
    "method": "GET",
@@ -1451,24 +1093,7 @@
     "p_endpoint": {
      "in": "query",
      "name": "family",
-     "from_sql": {
-      "ExpectativasMercadoAnuais": "annual",
-      "ExpectativasMercadoInflacao12Meses": "inflation_12m",
-      "ExpectativaMercadoMensais": "monthly",
-      "ExpectativasMercadoSelic": "selic"
-     },
-     "values": [
-      "all",
-      "headline",
-      "core",
-      "classification",
-      "diffusion",
-      "group",
-      "annual",
-      "monthly",
-      "selic",
-      "inflation_12m"
-     ],
+     "enum": true,
      "dropped": "all"
     },
     "p_from": {
@@ -1639,14 +1264,7 @@
     "p_entity_type": {
      "in": "query",
      "name": "family",
-     "values": [
-      "all",
-      "fi",
-      "fidc",
-      "fii",
-      "fip",
-      "fiagro"
-     ],
+     "enum": true,
      "dropped": "all"
     },
     "p_from": {
@@ -1741,12 +1359,7 @@
     "p_tipo_fundo": {
      "in": "query",
      "name": "family",
-     "values": [
-      "all",
-      "fii",
-      "fidc",
-      "etf"
-     ],
+     "enum": true,
      "dropped": "all"
     },
     "p_to": {
@@ -1845,65 +1458,6 @@
     "limit": 1000
    }
   },
-  "income_statements": {
-   "path": "/statements/income",
-   "method": "GET",
-   "args": {
-    "p_as_of": {
-     "in": "query",
-     "name": "as_of"
-    },
-    "p_doc_type": {
-     "in": "query",
-     "name": "period",
-     "from_sql": {
-      "dfp": "annual",
-      "itr": "quarterly"
-     },
-     "values": [
-      "both",
-      "quarterly",
-      "annual"
-     ],
-     "dropped": "both"
-    },
-    "p_from": {
-     "in": "query",
-     "name": "from"
-    },
-    "p_id": {
-     "in": "query",
-     "name": "identifier"
-    },
-    "p_scope": {
-     "in": "query",
-     "name": "scope",
-     "from_sql": {
-      "con": "consolidated",
-      "ind": "individual"
-     },
-     "values": [
-      "consolidated",
-      "individual"
-     ]
-    },
-    "p_to": {
-     "in": "query",
-     "name": "to"
-    }
-   },
-   "needs": [
-    "p_from",
-    "p_scope"
-   ],
-   "query": {
-    "limit": 1000
-   },
-   "empty": {
-    "arg": "p_id",
-    "value": null
-   }
-  },
   "inflation": {
    "path": "/macro/inflation",
    "method": "GET",
@@ -1911,24 +1465,7 @@
     "p_family": {
      "in": "query",
      "name": "family",
-     "from_sql": {
-      "ExpectativasMercadoAnuais": "annual",
-      "ExpectativasMercadoInflacao12Meses": "inflation_12m",
-      "ExpectativaMercadoMensais": "monthly",
-      "ExpectativasMercadoSelic": "selic"
-     },
-     "values": [
-      "all",
-      "headline",
-      "core",
-      "classification",
-      "diffusion",
-      "group",
-      "annual",
-      "monthly",
-      "selic",
-      "inflation_12m"
-     ],
+     "enum": true,
      "dropped": "all"
     },
     "p_from": {
@@ -2068,65 +1605,6 @@
     }
    },
    "needs": [
-    "p_from"
-   ],
-   "query": {
-    "limit": 1000
-   }
-  },
-  "panel": {
-   "path": "/panel/panel",
-   "method": "GET",
-   "args": {
-    "p_entity_type": {
-     "in": "query",
-     "name": "family",
-     "values": [
-      "auto",
-      "fi",
-      "fidc",
-      "fii",
-      "fip",
-      "fiagro"
-     ],
-     "dropped": "auto"
-    },
-    "p_freq": {
-     "in": "query",
-     "name": "freq",
-     "values": [
-      "month",
-      "day"
-     ]
-    },
-    "p_from": {
-     "in": "query",
-     "name": "from"
-    },
-    "p_ids": {
-     "in": "query",
-     "name": "identifiers"
-    },
-    "p_metrics": {
-     "in": "query",
-     "name": "metric",
-     "dropped": "auto"
-    },
-    "p_min_months": {
-     "in": "query",
-     "name": "min_months"
-    },
-    "p_min_nav": {
-     "in": "query",
-     "name": "min_nav"
-    },
-    "p_to": {
-     "in": "query",
-     "name": "to"
-    }
-   },
-   "needs": [
-    "p_freq",
     "p_from"
    ],
    "query": {
@@ -2463,14 +1941,7 @@
     "p_driver": {
      "in": "query",
      "name": "driver",
-     "values": [
-      "all",
-      "consistent_worsening",
-      "value_up_rate_masked",
-      "denominator_only",
-      "improvement",
-      "stable"
-     ],
+     "enum": true,
      "dropped": "all"
     },
     "p_end": {
@@ -2507,11 +1978,7 @@
     "p_dormancy": {
      "in": "query",
      "name": "dormancy",
-     "values": [
-      "all",
-      "empty_shell",
-      "parked_capital"
-     ],
+     "enum": true,
      "dropped": "all"
     },
     "p_lookback_months": {
@@ -2582,13 +2049,7 @@
     "p_family": {
      "in": "query",
      "name": "family",
-     "values": [
-      "all",
-      "fi",
-      "fidc",
-      "fii",
-      "fiagro"
-     ],
+     "enum": true,
      "dropped": "all"
     },
     "p_min_days_late": {
@@ -2644,11 +2105,7 @@
     "p_modalidade": {
      "in": "query",
      "name": "modality",
-     "values": [
-      "all",
-      "RE",
-      "RC"
-     ],
+     "enum": true,
      "dropped": "all"
     },
     "p_months": {
@@ -2669,13 +2126,7 @@
     "p_family": {
      "in": "query",
      "name": "family",
-     "values": [
-      "all",
-      "fi",
-      "fidc",
-      "fii",
-      "fiagro"
-     ],
+     "enum": true,
      "dropped": "all"
     },
     "p_max_silent_months": {
@@ -2723,14 +2174,7 @@
     "p_entity_type": {
      "in": "query",
      "name": "family",
-     "values": [
-      "all",
-      "fi",
-      "fidc",
-      "fii",
-      "fip",
-      "fiagro"
-     ],
+     "enum": true,
      "dropped": "all"
     },
     "p_query": {
@@ -2780,17 +2224,7 @@
     "p_focus": {
      "in": "query",
      "name": "focus",
-     "values": [
-      "all",
-      "fii",
-      "fidc",
-      "cri",
-      "cra",
-      "ots",
-      "fnet",
-      "fidc_delinquency",
-      "securit"
-     ],
+     "enum": true,
      "dropped": "all"
     },
     "p_limit": {
@@ -2809,13 +2243,7 @@
     "p_asset_type": {
      "in": "query",
      "name": "asset_type",
-     "values": [
-      "all",
-      "debenture",
-      "cri",
-      "cra",
-      "fidc_quota"
-     ],
+     "enum": true,
      "dropped": "all"
     },
     "p_limit": {
@@ -2858,22 +2286,13 @@
     "p_asset_type": {
      "in": "query",
      "name": "asset_type",
-     "values": [
-      "all",
-      "debenture",
-      "cri",
-      "cra",
-      "fidc_quota"
-     ],
+     "enum": true,
      "dropped": "all"
     },
     "p_basis": {
      "in": "query",
      "name": "basis",
-     "values": [
-      "none",
-      "peer_median"
-     ],
+     "enum": true,
      "dropped": "none"
     },
     "p_limit": {

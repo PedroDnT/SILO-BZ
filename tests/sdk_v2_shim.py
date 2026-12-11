@@ -6,7 +6,7 @@ and only the rest to ``POST /rest/v1/rpc/<fn>``. Most SDK tests pin what a
 method asks the function for (its ``p_`` arguments) and how the client treats
 the answer, not the wire format. ``legacy(handler)`` keeps those tests
 readable: a v2 request is turned back into the ``POST /rest/v1/rpc/<fn>`` it
-stands for (argument names, SQL enum values and JSON types restored from
+stands for (argument names and JSON types restored from
 ``contract.json`` and ``openapi.json``), and the handler's PostgREST-shaped
 answer is wrapped into the v2 envelope or error object.
 
@@ -65,9 +65,7 @@ def to_legacy(request: httpx.Request) -> httpx.Request:
     if request.content:
         sent += [("body", k, v) for k, v in json.loads(request.content).items()]
     for where, name, value in sent:
-        p_name, arg = by_name[(where, name)]
-        if arg.get("from_sql"):
-            value = {v2: sql for sql, v2 in arg["from_sql"].items()}.get(value, value)
+        p_name, _ = by_name[(where, name)]
         body[p_name] = _restore(value, schema.get(p_name, {}))
     url = request.url.copy_with(path=f"/rest/v1/rpc/{fn}", query=None)
     return httpx.Request("POST", url, json=body)

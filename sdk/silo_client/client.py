@@ -245,8 +245,10 @@ def _v2_plan(fn: str, sent: Dict[str, Any],
 
     A call moves only when every argument it sends has a v2 parameter, every
     argument the gateway would otherwise fill with its own default is sent,
-    and every enum value is one the gateway accepts. The path is relative to
-    the gateway's /v2 base."""
+    and it sends no enum argument: the gateway maps, aliases or drops enum
+    labels, so the function would not see the value the caller sent (owner
+    decision 2026-12-11, #1398). The path is relative to the gateway's /v2
+    base."""
     route = _v2_routes().get(fn)
     if route is None:
         return None
@@ -255,6 +257,8 @@ def _v2_plan(fn: str, sent: Dict[str, Any],
     args = route["args"]
     if any(k not in args for k in sent) or any(k not in sent for k in route["needs"]):
         return None
+    if any(args[k].get("enum") for k in sent):
+        return None  # an enum argument: v2 reads the label its own way, so v1 answers it
     empty = route.get("empty")
     blank = sent.get(empty["arg"]) if empty else None
     if isinstance(blank, str):
@@ -266,11 +270,7 @@ def _v2_plan(fn: str, sent: Dict[str, Any],
     for k, v in sent.items():
         spec = args[k]
         v = _v2_value(v)
-        if spec.get("from_sql") and isinstance(v, str):
-            v = spec["from_sql"].get(v, v)
-        if "values" in spec and v not in spec["values"]:
-            return None
-        if "dropped" in spec and v == spec["dropped"]:
+        if "dropped" in spec and (v == spec["dropped"] or (isinstance(v, list) and spec["dropped"] in v)):
             return None  # the gateway drops this value, the function would get (or refuse) it
         if spec["in"] == "body":
             body[spec["name"]] = v
@@ -282,6 +282,20 @@ def _v2_plan(fn: str, sent: Dict[str, Any],
             query[spec["name"]] = ",".join(map(str, v)) if isinstance(v, list) else v
     path = route["path"] + ("?" + str(httpx.QueryParams(query)) if query else "")
     return route["method"], path, (body if route["method"] == "POST" else None), bool(route.get("single"))
+
+
+def _origin(url: str) -> Tuple[str, str, int, str]:
+    u = httpx.URL(url)
+    port = u.port or (443 if u.scheme == "https" else 80)
+    return u.scheme, u.host, port, u.path.rstrip("/")
+
+
+def _is_canonical(base: str) -> bool:
+    """True when `base` is DEFAULT_URL: same scheme, host and port, no path."""
+    try:
+        return _origin(base) == _origin(DEFAULT_URL)
+    except (httpx.InvalidURL, ValueError, TypeError):
+        return False
 
 
 def _iso(d: Datish) -> Optional[str]:
@@ -367,6 +381,11 @@ class SiloClient:
         #: The API v2 gateway. rpc() and the named methods go through it for
         #: every call an operation answers unchanged (contract.json `v2`, #1398).
         self._v2_base = f"{base}/functions/v1/silo-api/v2"
+        #: rpc() routes to v2 only on the canonical project host (owner decision
+        #: 2026-12-11, #1398). Behind a custom host or reverse proxy the gateway's
+        #: next_page_url names its own backend host, which the origin check in
+        #: _rpc_v2 refuses, so every call there stays on /rest/v1.
+        self._v2_routing = _is_canonical(base)
         self.v2 = V2Client(self._http, self._v2_base)
 
     @property
@@ -438,14 +457,15 @@ class SiloClient:
 
     def _rpc(self, fn: str, body: Dict[str, Any], page: bool = False) -> Any:
         sent = {k: v for k, v in body.items() if v is not None}
-        plan = _v2_plan(fn, sent, signed_in=bool(self._token))
+        plan = _v2_plan(fn, sent, signed_in=bool(self._token)) if self._v2_routing else None
         if plan is not None:
             method, path, v2_body, single = plan
             return self._rpc_v2(method, self._v2_base + path, v2_body, single)
         # No v2 operation answers this call as the function would (#1398):
-        # the function has none, or a p_ argument has no v2 parameter (p_after,
-        # p_limit), or one the gateway would fill with its own default was left
-        # out. PostgREST under /rest/v1 is the only path left for it.
+        # the client is on a custom host, the function has no operation, a p_
+        # argument has no v2 parameter (p_after, p_limit) or is an enum, or one
+        # the gateway would fill with its own default was left out. PostgREST
+        # under /rest/v1 is the only path left for it.
         url = f"{self._rest}/rpc/{fn}"
         r = self._http.post(url, json=sent)
         rows, _ = self._check(r, url, page=page)
@@ -459,12 +479,10 @@ class SiloClient:
         meta.partial) raises SiloTruncated with the rows it did send."""
         rows: List[Dict[str, Any]] = []
         next_url: Optional[str] = url
-        first = httpx.URL(url)
+        first = _origin(url)
         seen = set()
         while next_url:
-            target = httpx.URL(next_url)
-            if ((target.scheme, target.host, target.port, target.path)
-                    != (first.scheme, first.host, first.port, first.path)):
+            if _origin(next_url) != first:
                 raise SiloError(502, f"next_page_url left the operation: {next_url}", url)
             if next_url in seen:
                 raise SiloError(502, f"next_page_url repeated: {next_url}", url)

@@ -71,8 +71,10 @@ def _v2_route(resource: dict, kind_name: str, kind: dict, op: dict, shared: dict
     """One function's API v2 operation, and when a call may take it (#1398).
 
     ``args`` maps each ``p_`` argument to its operation parameter: ``in`` is
-    ``query`` or ``body``, ``from_sql`` turns a SQL value back into the v2
-    enum value, ``values`` lists the enum values the gateway accepts.
+    ``query`` or ``body``; ``enum`` marks a parameter the registry types as an
+    enum. The gateway maps, aliases or drops some enum labels (``ind`` is
+    ``individual``, ``all`` sends no SQL argument), so a call that sends an
+    enum argument stays on v1 (owner decision 2026-12-11, #1398).
     ``needs`` lists the ``p_`` arguments the gateway would fill with its own
     default when left out (the default window's ``from``, a non-null default):
     a call without one of them would get a different answer from v2, so it
@@ -95,10 +97,8 @@ def _v2_route(resource: dict, kind_name: str, kind: dict, op: dict, shared: dict
         where, op_name = targets[v2_name]
         spec = specs.get(v2_name, {})
         entry: Dict[str, Any] = {"in": where, "name": op_name}
-        if spec.get("sql_values"):
-            entry["from_sql"] = {sql: v2 for v2, sql in sorted(spec["sql_values"].items())}
         if spec.get("type") == "enum":
-            entry["values"] = list(spec["values"])
+            entry["enum"] = True
         if spec.get("null_value") is not None:
             # The gateway sends no SQL argument for this value (params.ts
             # buildArgs): the function would see a different call.
@@ -141,7 +141,9 @@ def build_v2(rpc: Dict[str, Any], registry: Dict[str, Any], operations: list) ->
     A kind that renames columns (``rename``) or keeps only some rows (``where``)
     answers a different question than the function, so it is no route; a
     function with no such kind, or two that are not told apart by ``_GATED``,
-    has none either and stays on v1.
+    has none either and stays on v1. So does a function that needs an enum
+    argument: left out, the gateway fills its own default; sent, the call
+    stays on v1 (``_v2_route``). No call of it could take the route.
     """
     ops = {(o["resource"], o["kind"]): o for o in operations}
     out: Dict[str, Any] = {}
@@ -160,7 +162,10 @@ def build_v2(rpc: Dict[str, Any], registry: Dict[str, Any], operations: list) ->
         if len(found) != 1:
             continue
         r, kind_name, kind = found[0]
-        out[fn] = _v2_route(r, kind_name, kind, ops[(r["name"], kind_name)], registry["shared_parameters"])
+        route = _v2_route(r, kind_name, kind, ops[(r["name"], kind_name)], registry["shared_parameters"])
+        if any(route["args"][p].get("enum") for p in route["needs"]):
+            continue
+        out[fn] = route
     return out
 
 
