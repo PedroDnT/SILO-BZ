@@ -42,7 +42,7 @@ answers it as the function would: no v2 operation answers the function unchanged
 `class_return_distribution`, `coverage`, the three `credit_*` functions,
 `index_history`, `inflation_items`, `my_tier`, `portfolio_credit_returns`,
 `quote_history`, `quote_latest`, `rate_hit`, `trade_consolidated_history`), it sends an argument v2 has
-no parameter for (`p_after`, so the `iter_*` walkers, and `p_limit`), or it
+no parameter for (`p_after`, so the `iter_*` walkers, and `p_limit`), sends an empty list, or it
 leaves out one the gateway would fill with its own default (most often `p_from`).
 View reads (`view()`, `view_all()` and the view wrappers) stay on PostgREST too.
 Those calls stop working when v1 is retired (#1065).

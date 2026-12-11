@@ -165,12 +165,14 @@ def test_a_sql_enum_value_is_sent_as_its_v2_name():
                       "limit": "1000"}, {})]
 
 
-def test_a_list_is_comma_joined_and_an_empty_one_left_out():
+def test_a_list_is_comma_joined_and_an_empty_one_stays_on_v1():
+    """An explicit empty list is not an absent one: v2 would fill its default."""
     silo, sent = _recording_client()
     silo.rpc("panel", p_ids=["PETR4", "VALE3"], p_metrics=["close"], p_from="2026-01-02", p_freq="day")
+    silo.rpc("panel", p_ids=["PETR4"], p_metrics=[], p_from="2026-01-02", p_freq="day")
     silo.rpc("panel", p_ids=[], p_metrics=["nav"], p_from="2026-01-02", p_freq="month", p_entity_type="fidc")
     assert sent[0][1]["identifiers"] == "PETR4,VALE3" and sent[0][1]["metric"] == "close"
-    assert "identifiers" not in sent[1][1] and sent[1][1]["family"] == "fidc"
+    assert [s[0] for s in sent[1:]] == ["/rest/v1/rpc/panel", "/rest/v1/rpc/panel"]
 
 
 def test_a_function_whose_v2_hook_changes_the_answer_stays_on_v1():

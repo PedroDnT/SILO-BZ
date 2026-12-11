@@ -267,7 +267,9 @@ def _v2_plan(fn: str, sent: Dict[str, Any]) -> Optional[Tuple[str, str, Optional
         if spec["in"] == "body":
             body[spec["name"]] = v
         elif isinstance(v, list) and not v:
-            continue  # an empty list is no id: v2 refuses `id=` and reads an absent id the same way
+            # v2 refuses an empty list and reads a missing one as its default,
+            # which is not what an explicit empty list asks the function for.
+            return None
         else:
             query[spec["name"]] = ",".join(map(str, v)) if isinstance(v, list) else v
     path = route["path"] + ("?" + str(httpx.QueryParams(query)) if query else "")
