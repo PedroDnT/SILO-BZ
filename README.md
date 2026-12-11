@@ -179,4 +179,4 @@ Open work, known defects and pending operator actions are in [docs/planning/OPEN
 Build-out history is in [docs/planning/CHANGELOG.md](docs/planning/CHANGELOG.md).
 The serving roadmap is [docs/planning/SERVING.md](docs/planning/SERVING.md).
 
-The v2 operation reference provides explicit routes such as `/macro/series?series=CDI`. The Python SDK adds `silo.v2` results with local pandas/Polars conversion and explicit bounded pagination; existing SDK methods and resource routes remain compatible.
+The v2 operation reference provides explicit routes such as `/macro/series?series=CDI`. The Python SDK adds `silo.v2` results with local pandas/Polars conversion and explicit bounded pagination. The existing SDK methods keep their signatures; a function call goes through the v2 gateway, and its tier limits, whenever a v2 operation answers it unchanged, and the rest stay on v1 (`sdk/README.md`, #1398).

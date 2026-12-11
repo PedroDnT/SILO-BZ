@@ -82,7 +82,8 @@ class SiloTruncated(SiloError):
     """
 
     def __init__(self, returned: int, total: Optional[int], url: str,
-                 rows: Optional[List[Dict[str, Any]]] = None):
+                 rows: Optional[List[Dict[str, Any]]] = None,
+                 why: Optional[str] = None):
         self.returned = returned
         self.total = total
         #: The partial page the server did send. Inspectable — to see where the
@@ -92,8 +93,8 @@ class SiloTruncated(SiloError):
         of = f"of {total:,}" if total is not None else "of an unknown total"
         super().__init__(
             206,
-            f"the server returned {returned:,} rows {of} and stopped at its "
-            f"{SERVER_ROW_CAP}-row cap. Narrow the window (start/end), ask for "
+            f"the server returned {returned:,} rows {of} and "
+            f"{why or f'stopped at its {SERVER_ROW_CAP}-row cap'}. Narrow the window (start/end), ask for "
             f"fewer ids, or request one metric at a time. On a view, page it "
             f"with view_all()/iter_view() instead (they need an `order`); "
             f"panel, quote_history and fund_nav page with "
@@ -132,6 +133,9 @@ class SiloOverCap(SiloError):
             parsed = json.loads(body)
         except ValueError:
             parsed = None
+        if isinstance(parsed, dict) and isinstance(parsed.get("error"), dict):
+            # An API v2 error object: PostgREST's hint is kept in innererror.
+            parsed = parsed["error"].get("innererror") or {}
         if isinstance(parsed, dict) and isinstance(parsed.get("hint"), str):
             self.server_hint = parsed["hint"]
         sdk_hint = (
@@ -211,6 +215,87 @@ def _contract() -> Dict[str, Dict[str, List[str]]]:
         text = source.read_text(encoding="utf-8")
         _CONTRACT = json.loads(text)["rpc"]
     return _CONTRACT
+
+
+_V2_ROUTES: Optional[Dict[str, Dict[str, Any]]] = None
+
+
+def _v2_routes() -> Dict[str, Dict[str, Any]]:
+    """{function: v2 route} from the bundled contract.json's `v2` block
+    (scripts/gen_sdk_contract.py, from the gateway's registry)."""
+    global _V2_ROUTES
+    if _V2_ROUTES is None:
+        source = resources.files(__package__).joinpath("contract.json")
+        _V2_ROUTES = json.loads(source.read_text(encoding="utf-8")).get("v2", {})
+    return _V2_ROUTES
+
+
+def _v2_value(v: Any) -> Any:
+    if isinstance(v, date):
+        return v.isoformat()
+    if isinstance(v, (list, tuple)):
+        return [_v2_value(x) for x in v]
+    return v
+
+
+def _v2_plan(fn: str, sent: Dict[str, Any],
+             signed_in: bool = False) -> Optional[Tuple[str, str, Optional[Dict[str, Any]], bool]]:
+    """(method, path with query, body, single) for a call v2 answers as the
+    function would; None when it must stay on /rest/v1.
+
+    A call moves only when every argument it sends has a v2 parameter, every
+    argument the gateway would otherwise fill with its own default is sent,
+    and it sends no enum argument: the gateway maps, aliases or drops enum
+    labels, so the function would not see the value the caller sent (owner
+    decision 2026-12-11, #1398). The path is relative to the gateway's /v2
+    base."""
+    route = _v2_routes().get(fn)
+    if route is None:
+        return None
+    if route.get("signed_in") and not signed_in:
+        return None  # portfolio and screens refuse the anonymous tier on v2; v1 still serves it
+    args = route["args"]
+    if any(k not in args for k in sent) or any(k not in sent for k in route["needs"]):
+        return None
+    if any(args[k].get("enum") for k in sent):
+        return None  # an enum argument: v2 reads the label its own way, so v1 answers it
+    empty = route.get("empty")
+    blank = sent.get(empty["arg"]) if empty else None
+    if isinstance(blank, str):
+        blank = blank.strip()
+    if empty and (empty["arg"] not in sent or blank in (empty["value"], "", [])):
+        return None  # v2 answers an empty id with a listing, not the function's answer
+    query: Dict[str, Any] = dict(route.get("query") or {})
+    body: Dict[str, Any] = {}
+    for k, v in sent.items():
+        spec = args[k]
+        v = _v2_value(v)
+        if "dropped" in spec and (v == spec["dropped"] or (isinstance(v, list) and spec["dropped"] in v)):
+            return None  # the gateway drops this value, the function would get (or refuse) it
+        if spec["in"] == "body":
+            body[spec["name"]] = v
+        elif isinstance(v, list) and not v:
+            # v2 refuses an empty list and reads a missing one as its default,
+            # which is not what an explicit empty list asks the function for.
+            return None
+        else:
+            query[spec["name"]] = ",".join(map(str, v)) if isinstance(v, list) else v
+    path = route["path"] + ("?" + str(httpx.QueryParams(query)) if query else "")
+    return route["method"], path, (body if route["method"] == "POST" else None), bool(route.get("single"))
+
+
+def _origin(url: str) -> Tuple[str, str, int, str]:
+    u = httpx.URL(url)
+    port = u.port or (443 if u.scheme == "https" else 80)
+    return u.scheme, u.host, port, u.path.rstrip("/")
+
+
+def _is_canonical(base: str) -> bool:
+    """True when `base` is DEFAULT_URL: same scheme, host and port, no path."""
+    try:
+        return _origin(base) == _origin(DEFAULT_URL)
+    except (httpx.InvalidURL, ValueError, TypeError):
+        return False
 
 
 def _iso(d: Datish) -> Optional[str]:
@@ -293,7 +378,15 @@ class SiloClient:
         self._http = httpx.Client(timeout=timeout, transport=transport, headers=headers)
         self._catalog: Optional[Dict[str, Any]] = None
         from .v2 import V2Client
-        self.v2 = V2Client(self._http, f"{base}/functions/v1/silo-api/v2")
+        #: The API v2 gateway. rpc() and the named methods go through it for
+        #: every call an operation answers unchanged (contract.json `v2`, #1398).
+        self._v2_base = f"{base}/functions/v1/silo-api/v2"
+        #: rpc() routes to v2 only on the canonical project host (owner decision
+        #: 2026-12-11, #1398). Behind a custom host or reverse proxy the gateway's
+        #: next_page_url names its own backend host, which the origin check in
+        #: _rpc_v2 refuses, so every call there stays on /rest/v1.
+        self._v2_routing = _is_canonical(base)
+        self.v2 = V2Client(self._http, self._v2_base)
 
     @property
     def tier(self) -> str:
@@ -363,10 +456,72 @@ class SiloClient:
         return self._check(r, url, page=page)
 
     def _rpc(self, fn: str, body: Dict[str, Any], page: bool = False) -> Any:
+        sent = {k: v for k, v in body.items() if v is not None}
+        plan = _v2_plan(fn, sent, signed_in=bool(self._token)) if self._v2_routing else None
+        if plan is not None:
+            method, path, v2_body, single = plan
+            return self._rpc_v2(method, self._v2_base + path, v2_body, single)
+        # No v2 operation answers this call as the function would (#1398):
+        # the client is on a custom host, the function has no operation, a p_
+        # argument has no v2 parameter (p_after, p_limit) or is an enum, or one
+        # the gateway would fill with its own default was left out. PostgREST
+        # under /rest/v1 is the only path left for it.
         url = f"{self._rest}/rpc/{fn}"
-        r = self._http.post(url, json={k: v for k, v in body.items() if v is not None})
+        r = self._http.post(url, json=sent)
         rows, _ = self._check(r, url, page=page)
         return rows
+
+    def _rpc_v2(self, method: str, url: str, body: Optional[Dict[str, Any]], single: bool) -> Any:
+        """One function call through the API v2 gateway, every page of it.
+
+        The answer is the function's rows as the gateway passes them through.
+        A result the gateway stopped short of (meta.tier_cap_reached,
+        meta.partial) raises SiloTruncated with the rows it did send."""
+        rows: List[Dict[str, Any]] = []
+        next_url: Optional[str] = url
+        first = _origin(url)
+        seen = set()
+        while next_url:
+            if _origin(next_url) != first:
+                raise SiloError(502, f"next_page_url left the operation: {next_url}", url)
+            if next_url in seen:
+                raise SiloError(502, f"next_page_url repeated: {next_url}", url)
+            seen.add(next_url)
+            r = self._http.request(method, next_url, json=body, follow_redirects=False)
+            payload = self._check_v2(r, next_url)
+            rows.extend(payload["data"])
+            meta = payload["meta"]
+            if meta.get("tier_cap_reached") or meta.get("partial"):
+                why = ("stopped at this tier's rows-per-call cap (meta.tier_cap_reached; "
+                       "signing in raises it)" if meta.get("tier_cap_reached")
+                       else "marked the answer partial (meta.partial)")
+                raise SiloTruncated(len(rows), None, url, rows=rows, why=why)
+            next_url = payload.get("next_page_url")
+        if single:
+            return rows[0] if rows else None
+        return rows
+
+    @staticmethod
+    def _check_v2(r: httpx.Response, url: str) -> Dict[str, Any]:
+        """The v2 envelope, or the exception its error object names."""
+        if r.status_code != 200:
+            body = r.text
+            try:
+                parsed = r.json()
+            except ValueError:
+                parsed = None
+            err = parsed.get("error") if isinstance(parsed, dict) else None
+            code = err.get("code") if isinstance(err, dict) else None
+            if code == "timeout":
+                raise SiloTimeout(body, url)
+            if code == "over_limit":
+                raise SiloOverCap(body, url)
+            raise SiloError(r.status_code, body, url)
+        payload = r.json()
+        if (not isinstance(payload, dict) or not isinstance(payload.get("data"), list)
+                or not isinstance(payload.get("meta"), dict)):
+            raise SiloError(r.status_code, f"not an API v2 envelope: {r.text[:200]}", url)
+        return payload
 
     def rpc(self, name: str, /, **params: Any) -> Any:
         """Call any published function by name, checked against the contract.

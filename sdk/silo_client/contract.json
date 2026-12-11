@@ -833,5 +833,1532 @@
    ],
    "required": []
   }
+ },
+ "v2": {
+  "catalog": {
+   "path": "/coverage/catalog",
+   "method": "GET",
+   "args": {},
+   "needs": [],
+   "query": {
+    "limit": 1000
+   },
+   "single": true
+  },
+  "company_events": {
+   "path": "/events/company",
+   "method": "GET",
+   "args": {
+    "p_category": {
+     "in": "query",
+     "name": "category",
+     "dropped": "all"
+    },
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_id": {
+     "in": "query",
+     "name": "identifier"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "debt_issues": {
+   "path": "/statements/debt-issues",
+   "method": "GET",
+   "args": {
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_id": {
+     "in": "query",
+     "name": "identifier"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "dividends": {
+   "path": "/events/dividends",
+   "method": "GET",
+   "args": {
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_ticker": {
+     "in": "query",
+     "name": "identifier"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "fidc_aging": {
+   "path": "/fidc/aging",
+   "method": "GET",
+   "args": {
+    "p_cnpj": {
+     "in": "query",
+     "name": "cnpj"
+    },
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "fidc_cedentes": {
+   "path": "/fidc/cedentes",
+   "method": "GET",
+   "args": {
+    "p_cedente": {
+     "in": "query",
+     "name": "cedente",
+     "dropped": "all"
+    },
+    "p_cnpj": {
+     "in": "query",
+     "name": "cnpj"
+    },
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "fidc_portfolio": {
+   "path": "/fidc/portfolio",
+   "method": "GET",
+   "args": {
+    "p_cnpj": {
+     "in": "query",
+     "name": "cnpj"
+    },
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_kind": {
+     "in": "query",
+     "name": "item",
+     "enum": true,
+     "dropped": "all"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   },
+   "empty": {
+    "arg": "p_cnpj",
+    "value": null
+   }
+  },
+  "fidc_sacados": {
+   "path": "/fidc/sacados",
+   "method": "GET",
+   "args": {
+    "p_cnpj": {
+     "in": "query",
+     "name": "cnpj"
+    },
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "fidc_tranches": {
+   "path": "/fidc/tranches",
+   "method": "GET",
+   "args": {
+    "p_cnpj": {
+     "in": "query",
+     "name": "cnpj"
+    },
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_series": {
+     "in": "query",
+     "name": "series",
+     "dropped": "all"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "fii_property_history": {
+   "path": "/funds/properties",
+   "method": "GET",
+   "args": {
+    "p_cnpj": {
+     "in": "query",
+     "name": "cnpj"
+    },
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "focus_expectations": {
+   "path": "/macro/expectations",
+   "method": "GET",
+   "args": {
+    "p_endpoint": {
+     "in": "query",
+     "name": "family",
+     "enum": true,
+     "dropped": "all"
+    },
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_horizon": {
+     "in": "query",
+     "name": "horizon"
+    },
+    "p_indicator": {
+     "in": "query",
+     "name": "indicator"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "free_float": {
+   "path": "/statements/free-float",
+   "method": "GET",
+   "args": {
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_id": {
+     "in": "query",
+     "name": "identifier"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "fund_debentures": {
+   "path": "/funds/debentures",
+   "method": "GET",
+   "args": {
+    "p_cnpj": {
+     "in": "query",
+     "name": "cnpj"
+    },
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_issuer": {
+     "in": "query",
+     "name": "holding"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "fund_documents": {
+   "path": "/events/fund",
+   "method": "GET",
+   "args": {
+    "p_cnpj": {
+     "in": "query",
+     "name": "cnpj"
+    },
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_tipo": {
+     "in": "query",
+     "name": "category",
+     "dropped": "all"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "fund_holdings": {
+   "path": "/funds/holdings",
+   "method": "GET",
+   "args": {
+    "p_cnpj": {
+     "in": "query",
+     "name": "cnpj"
+    },
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_ticker": {
+     "in": "query",
+     "name": "holding"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "fund_investors": {
+   "path": "/funds/investors",
+   "method": "GET",
+   "args": {
+    "p_cnpj": {
+     "in": "query",
+     "name": "cnpj"
+    },
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "fund_nav": {
+   "path": "/funds/nav",
+   "method": "GET",
+   "args": {
+    "p_cnpj": {
+     "in": "query",
+     "name": "cnpj"
+    },
+    "p_entity_type": {
+     "in": "query",
+     "name": "family",
+     "enum": true,
+     "dropped": "all"
+    },
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "fund_performance": {
+   "path": "/funds/performance",
+   "method": "GET",
+   "args": {
+    "p_cnpj": {
+     "in": "query",
+     "name": "cnpj"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "fund_profile": {
+   "path": "/funds/profile",
+   "method": "GET",
+   "args": {
+    "p_cnpj": {
+     "in": "query",
+     "name": "cnpj"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   },
+   "empty": {
+    "arg": "p_cnpj",
+    "value": null
+   }
+  },
+  "fund_restatement_diff": {
+   "path": "/events/restatement-diff",
+   "method": "GET",
+   "args": {
+    "p_cnpj": {
+     "in": "query",
+     "name": "cnpj"
+    },
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_tipo": {
+     "in": "query",
+     "name": "category",
+     "dropped": "all"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "fund_restatements": {
+   "path": "/events/restatements",
+   "method": "GET",
+   "args": {
+    "p_cnpj": {
+     "in": "query",
+     "name": "cnpj"
+    },
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_tipo_fundo": {
+     "in": "query",
+     "name": "family",
+     "enum": true,
+     "dropped": "all"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "fund_scorecard": {
+   "path": "/funds/scorecard",
+   "method": "GET",
+   "args": {
+    "p_category": {
+     "in": "query",
+     "name": "category"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "future_curve": {
+   "path": "/derivatives/futures-curve",
+   "method": "GET",
+   "args": {
+    "p_root": {
+     "in": "query",
+     "name": "root"
+    },
+    "p_trade_date": {
+     "in": "query",
+     "name": "date"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "future_nth_series": {
+   "path": "/derivatives/futures-nth",
+   "method": "GET",
+   "args": {
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_rank": {
+     "in": "query",
+     "name": "rank"
+    },
+    "p_root": {
+     "in": "query",
+     "name": "root"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "future_series": {
+   "path": "/derivatives/futures",
+   "method": "GET",
+   "args": {
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_ticker": {
+     "in": "query",
+     "name": "ticker"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "inflation": {
+   "path": "/macro/inflation",
+   "method": "GET",
+   "args": {
+    "p_family": {
+     "in": "query",
+     "name": "family",
+     "enum": true,
+     "dropped": "all"
+    },
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_series": {
+     "in": "query",
+     "name": "series"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "lookup": {
+   "path": "/search/any",
+   "method": "GET",
+   "args": {
+    "p_query": {
+     "in": "query",
+     "name": "q"
+    }
+   },
+   "needs": [
+    "p_query"
+   ],
+   "query": {
+    "limit": 1000
+   },
+   "empty": {
+    "arg": "p_query",
+    "value": null
+   }
+  },
+  "macro_series": {
+   "path": "/macro/series",
+   "method": "GET",
+   "args": {
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_series": {
+     "in": "query",
+     "name": "series"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "metric_coverage": {
+   "path": "/coverage/metrics",
+   "method": "GET",
+   "args": {},
+   "needs": [],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "option_chain": {
+   "path": "/derivatives/chain",
+   "method": "GET",
+   "args": {
+    "p_expiry_from": {
+     "in": "query",
+     "name": "expiry_from"
+    },
+    "p_prefix": {
+     "in": "query",
+     "name": "prefix"
+    },
+    "p_trade_date": {
+     "in": "query",
+     "name": "date"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "option_exercises": {
+   "path": "/derivatives/exercises",
+   "method": "GET",
+   "args": {
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_prefix": {
+     "in": "query",
+     "name": "prefix"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "option_history": {
+   "path": "/derivatives/history",
+   "method": "GET",
+   "args": {
+    "p_codneg": {
+     "in": "query",
+     "name": "ticker"
+    },
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "portfolio_debenture_returns": {
+   "path": "/portfolio/debenture-returns",
+   "method": "POST",
+   "args": {
+    "p_end_month": {
+     "in": "query",
+     "name": "month"
+    },
+    "p_max_monthly_drop_pct": {
+     "in": "query",
+     "name": "max_monthly_drop_pct"
+    },
+    "p_tickers": {
+     "in": "body",
+     "name": "tickers"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   },
+   "signed_in": true
+  },
+  "portfolio_equivalents": {
+   "path": "/portfolio/equivalents",
+   "method": "POST",
+   "args": {
+    "p_as_of": {
+     "in": "query",
+     "name": "as_of"
+    },
+    "p_classes": {
+     "in": "body",
+     "name": "classes"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   },
+   "signed_in": true
+  },
+  "portfolio_fee_peers": {
+   "path": "/portfolio/fee-peers",
+   "method": "POST",
+   "args": {
+    "p_as_of": {
+     "in": "query",
+     "name": "as_of"
+    },
+    "p_cnpjs": {
+     "in": "body",
+     "name": "cnpjs"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   },
+   "signed_in": true
+  },
+  "portfolio_fees": {
+   "path": "/portfolio/fees",
+   "method": "POST",
+   "args": {
+    "p_cnpjs": {
+     "in": "body",
+     "name": "cnpjs"
+    },
+    "p_month": {
+     "in": "query",
+     "name": "month"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   },
+   "signed_in": true
+  },
+  "portfolio_fund_terms": {
+   "path": "/portfolio/fund-terms",
+   "method": "POST",
+   "args": {
+    "p_cnpjs": {
+     "in": "body",
+     "name": "cnpjs"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   },
+   "signed_in": true
+  },
+  "portfolio_instruments": {
+   "path": "/portfolio/instruments",
+   "method": "POST",
+   "args": {
+    "p_codes": {
+     "in": "body",
+     "name": "codes"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   },
+   "signed_in": true
+  },
+  "portfolio_lookthrough": {
+   "path": "/portfolio/lookthrough",
+   "method": "POST",
+   "args": {
+    "p_cnpjs": {
+     "in": "body",
+     "name": "cnpjs"
+    },
+    "p_max_depth": {
+     "in": "query",
+     "name": "max_depth"
+    },
+    "p_month": {
+     "in": "query",
+     "name": "month"
+    }
+   },
+   "needs": [
+    "p_max_depth"
+   ],
+   "query": {
+    "limit": 1000
+   },
+   "signed_in": true
+  },
+  "portfolio_movement": {
+   "path": "/portfolio/movement",
+   "method": "POST",
+   "args": {
+    "p_cnpjs": {
+     "in": "body",
+     "name": "cnpjs"
+    },
+    "p_month": {
+     "in": "query",
+     "name": "month"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   },
+   "signed_in": true
+  },
+  "portfolio_resolve": {
+   "path": "/portfolio/resolve",
+   "method": "POST",
+   "args": {
+    "p_cnpjs": {
+     "in": "body",
+     "name": "cnpjs"
+    },
+    "p_names": {
+     "in": "body",
+     "name": "names"
+    },
+    "p_quota_dates": {
+     "in": "body",
+     "name": "quota_dates"
+    },
+    "p_quotas": {
+     "in": "body",
+     "name": "quotas"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   },
+   "signed_in": true
+  },
+  "ptax": {
+   "path": "/macro/fx",
+   "method": "GET",
+   "args": {
+    "p_currency": {
+     "in": "query",
+     "name": "currency"
+    },
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_currency",
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   },
+   "empty": {
+    "arg": "p_currency",
+    "value": "all"
+   }
+  },
+  "research_universe": {
+   "path": "/search/universe",
+   "method": "GET",
+   "args": {},
+   "needs": [],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "risk_decompose": {
+   "path": "/prices/risk",
+   "method": "GET",
+   "args": {
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_sector": {
+     "in": "query",
+     "name": "sector"
+    },
+    "p_ticker": {
+     "in": "query",
+     "name": "ticker"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "rj_cases": {
+   "path": "/events/rj-cases",
+   "method": "GET",
+   "args": {
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_limit": {
+     "in": "query",
+     "name": "limit"
+    },
+    "p_process": {
+     "in": "query",
+     "name": "process_number"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [],
+   "query": {}
+  },
+  "rj_listed_documents": {
+   "path": "/events/judicial-recovery",
+   "method": "GET",
+   "args": {
+    "p_doc_type": {
+     "in": "query",
+     "name": "category",
+     "dropped": "all"
+    },
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_id": {
+     "in": "query",
+     "name": "identifier"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "screen_captive_vehicles": {
+   "path": "/screens/captive-vehicles",
+   "method": "GET",
+   "args": {
+    "p_lookback_months": {
+     "in": "query",
+     "name": "lookback_months"
+    },
+    "p_max_investors": {
+     "in": "query",
+     "name": "max_investors"
+    },
+    "p_min_aum": {
+     "in": "query",
+     "name": "min_aum"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   },
+   "signed_in": true
+  },
+  "screen_delinquency_drivers": {
+   "path": "/screens/delinquency-drivers",
+   "method": "GET",
+   "args": {
+    "p_driver": {
+     "in": "query",
+     "name": "driver",
+     "enum": true,
+     "dropped": "all"
+    },
+    "p_end": {
+     "in": "query",
+     "name": "date"
+    },
+    "p_min_delta_brl": {
+     "in": "query",
+     "name": "min_delta_brl"
+    },
+    "p_min_delta_pp": {
+     "in": "query",
+     "name": "min_delta_pp"
+    },
+    "p_min_months": {
+     "in": "query",
+     "name": "min_months"
+    },
+    "p_months": {
+     "in": "query",
+     "name": "months"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   },
+   "signed_in": true
+  },
+  "screen_dormant_funds": {
+   "path": "/screens/dormant-funds",
+   "method": "GET",
+   "args": {
+    "p_dormancy": {
+     "in": "query",
+     "name": "dormancy",
+     "enum": true,
+     "dropped": "all"
+    },
+    "p_lookback_months": {
+     "in": "query",
+     "name": "lookback_months"
+    },
+    "p_min_nav": {
+     "in": "query",
+     "name": "min_nav"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   },
+   "signed_in": true
+  },
+  "screen_dormant_trend": {
+   "path": "/screens/dormant-trend",
+   "method": "GET",
+   "args": {
+    "p_history_months": {
+     "in": "query",
+     "name": "history_months"
+    },
+    "p_lookback_months": {
+     "in": "query",
+     "name": "lookback_months"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   },
+   "signed_in": true
+  },
+  "screen_evergreen_aging": {
+   "path": "/screens/evergreen-aging",
+   "method": "GET",
+   "args": {
+    "p_lookback_months": {
+     "in": "query",
+     "name": "lookback_months"
+    },
+    "p_max_variation_pp": {
+     "in": "query",
+     "name": "max_variation_pp"
+    },
+    "p_min_longtail_pct": {
+     "in": "query",
+     "name": "min_longtail_pct"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   },
+   "signed_in": true
+  },
+  "screen_late_filers": {
+   "path": "/screens/late-filers",
+   "method": "GET",
+   "args": {
+    "p_end": {
+     "in": "query",
+     "name": "date"
+    },
+    "p_family": {
+     "in": "query",
+     "name": "family",
+     "enum": true,
+     "dropped": "all"
+    },
+    "p_min_days_late": {
+     "in": "query",
+     "name": "min_days_late"
+    },
+    "p_min_late": {
+     "in": "query",
+     "name": "min_late"
+    },
+    "p_months": {
+     "in": "query",
+     "name": "months"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   },
+   "signed_in": true
+  },
+  "screen_overdue_securit": {
+   "path": "/screens/overdue-securit",
+   "method": "GET",
+   "args": {
+    "p_min_volume": {
+     "in": "query",
+     "name": "min_volume"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   },
+   "signed_in": true
+  },
+  "screen_restatements": {
+   "path": "/screens/restatements",
+   "method": "GET",
+   "args": {
+    "p_end": {
+     "in": "query",
+     "name": "date"
+    },
+    "p_min_rate_pct": {
+     "in": "query",
+     "name": "min_rate_pct"
+    },
+    "p_min_restatements": {
+     "in": "query",
+     "name": "min_restatements"
+    },
+    "p_modalidade": {
+     "in": "query",
+     "name": "modality",
+     "enum": true,
+     "dropped": "all"
+    },
+    "p_months": {
+     "in": "query",
+     "name": "months"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   },
+   "signed_in": true
+  },
+  "screen_silent_filers": {
+   "path": "/screens/silent-filers",
+   "method": "GET",
+   "args": {
+    "p_family": {
+     "in": "query",
+     "name": "family",
+     "enum": true,
+     "dropped": "all"
+    },
+    "p_max_silent_months": {
+     "in": "query",
+     "name": "max_silent_months"
+    },
+    "p_min_silent_months": {
+     "in": "query",
+     "name": "min_silent_months"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   },
+   "signed_in": true
+  },
+  "screen_zombie_growth": {
+   "path": "/screens/zombie-growth",
+   "method": "GET",
+   "args": {
+    "p_min_aum": {
+     "in": "query",
+     "name": "min_aum"
+    },
+    "p_min_delinq_pct": {
+     "in": "query",
+     "name": "min_delinq_pct"
+    },
+    "p_period": {
+     "in": "query",
+     "name": "date"
+    }
+   },
+   "needs": [],
+   "query": {
+    "limit": 1000
+   },
+   "signed_in": true
+  },
+  "search_funds": {
+   "path": "/search/fund",
+   "method": "GET",
+   "args": {
+    "p_entity_type": {
+     "in": "query",
+     "name": "family",
+     "enum": true,
+     "dropped": "all"
+    },
+    "p_query": {
+     "in": "query",
+     "name": "q"
+    }
+   },
+   "needs": [
+    "p_query"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "share_counts": {
+   "path": "/statements/shares",
+   "method": "GET",
+   "args": {
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_id": {
+     "in": "query",
+     "name": "identifier"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "signal_carveout_events": {
+   "path": "/screens/carveout-radar",
+   "method": "GET",
+   "args": {
+    "p_days_back": {
+     "in": "query",
+     "name": "days_back"
+    },
+    "p_focus": {
+     "in": "query",
+     "name": "focus",
+     "enum": true,
+     "dropped": "all"
+    },
+    "p_limit": {
+     "in": "query",
+     "name": "limit"
+    }
+   },
+   "needs": [],
+   "query": {},
+   "signed_in": true
+  },
+  "signal_forced_sellers": {
+   "path": "/screens/forced-sellers",
+   "method": "GET",
+   "args": {
+    "p_asset_type": {
+     "in": "query",
+     "name": "asset_type",
+     "enum": true,
+     "dropped": "all"
+    },
+    "p_limit": {
+     "in": "query",
+     "name": "limit"
+    },
+    "p_min_outflow_pct": {
+     "in": "query",
+     "name": "min_outflow_pct"
+    }
+   },
+   "needs": [],
+   "query": {},
+   "signed_in": true
+  },
+  "signal_legal_fiscal_pulse": {
+   "path": "/events/legal-fiscal-pulse",
+   "method": "GET",
+   "args": {
+    "p_days_back": {
+     "in": "query",
+     "name": "days_back"
+    },
+    "p_identifier": {
+     "in": "query",
+     "name": "cnpj_or_root_or_process"
+    },
+    "p_limit": {
+     "in": "query",
+     "name": "limit"
+    }
+   },
+   "needs": [],
+   "query": {}
+  },
+  "signal_mark_dispersion": {
+   "path": "/screens/mark-dispersion",
+   "method": "GET",
+   "args": {
+    "p_asset_type": {
+     "in": "query",
+     "name": "asset_type",
+     "enum": true,
+     "dropped": "all"
+    },
+    "p_basis": {
+     "in": "query",
+     "name": "basis",
+     "enum": true,
+     "dropped": "none"
+    },
+    "p_limit": {
+     "in": "query",
+     "name": "limit"
+    },
+    "p_min_dispersion_bps": {
+     "in": "query",
+     "name": "min_dispersion_bps"
+    }
+   },
+   "needs": [],
+   "query": {},
+   "signed_in": true
+  },
+  "termo_history": {
+   "path": "/derivatives/termo",
+   "method": "GET",
+   "args": {
+    "p_codneg": {
+     "in": "query",
+     "name": "ticker"
+    },
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "treasury_direct": {
+   "path": "/curves/treasury",
+   "method": "GET",
+   "args": {
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_maturity": {
+     "in": "query",
+     "name": "maturity"
+    },
+    "p_title": {
+     "in": "query",
+     "name": "title"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  }
  }
 }

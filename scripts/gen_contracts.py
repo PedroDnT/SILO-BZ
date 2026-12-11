@@ -11,7 +11,7 @@ repository and never a database:
 
     catalog_sql        serve/catalog.py      -> api.catalog() in 19_api_contract.sql
     mcp_contract       openapi.json          -> silo-mcp/contract.generated.ts
-    sdk_contract       openapi.json          -> sdk/silo_client/contract.json
+    sdk_contract       openapi.json, the v2 registry -> sdk/silo_client/contract.json
     openapi_v2         silo-api/registry.ts  -> api-docs/v2/openapi.json
     v2_operation_docs  the v2 registry       -> operation and resource pages, llms.txt, docs.json
 

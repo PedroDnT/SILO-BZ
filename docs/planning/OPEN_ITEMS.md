@@ -948,6 +948,9 @@ Rollout and acceptance (Brasília):
 - **V1 retirement #1065 remains open:** accept migrated consumers, verify the
   gateway's dedicated access and caller tiers, then obtain owner approval for
   the production privilege changes. Close epic #1052 after v1 retirement.
+  #1398 moved DB Health's probes and the SDK's function calls that v2 answers
+  unchanged; the portfolio diagnosis, the SDK's view reads and its calls v2
+  cannot answer stay on v1 (`sdk/README.md`).
 
 ## 28. Debenture indexer from the escritura (#1228)
 

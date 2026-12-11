@@ -23,18 +23,30 @@ from scripts import gen_sdk_contract
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdk"))
 
-from silo_client import SiloClient  # noqa: E402
+from silo_client import DEFAULT_URL, SiloClient  # noqa: E402
 
 
-def _recording_client(rows=None):
-    sent: list[tuple[str, dict]] = []
+V2 = "/functions/v1/silo-api/v2"
+
+
+def _recording_client(rows=None, meta=None, token=None, url=DEFAULT_URL):
+    """Records (path, body) of a v1 call and (path, query, body) of a v2 call.
+
+    On the canonical host by default: a custom one keeps every call on v1."""
+    sent: list[tuple] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        sent.append((request.url.path, json.loads(request.content or b"{}")))
-        return httpx.Response(200, json=rows if rows is not None else [])
+        body = json.loads(request.content or b"{}")
+        data = rows if rows is not None else []
+        if V2 in request.url.path:
+            sent.append((request.url.path, dict(request.url.params), body))
+            return httpx.Response(200, json={"data": data if isinstance(data, list) else [data],
+                                             "meta": {"tier": "anonymous", **(meta or {})}})
+        sent.append((request.url.path, body))
+        return httpx.Response(200, json=data)
 
     client = SiloClient(
-        url="https://example.supabase.co", key="test-key",
+        url=url, key="test-key", token=token,
         transport=httpx.MockTransport(handler),
     )
     return client, sent
@@ -60,16 +72,18 @@ def test_rpc_posts_the_named_function_with_its_arguments():
     got = silo.rpc("termo_history", p_codneg="PETRT100",
                    p_from=date(2026, 1, 2), p_to=None)
     assert got == rows
-    # A date goes as ISO; a None is left out so the server default applies.
-    assert sent == [("/rest/v1/rpc/termo_history",
-                     {"p_codneg": "PETRT100", "p_from": "2026-01-02"})]
+    # API v2 (#1398): the operation's parameter names; a date goes as ISO and a
+    # None is left out, as before.
+    assert sent == [(f"{V2}/derivatives/termo",
+                     {"ticker": "PETRT100", "from": "2026-01-02", "limit": "1000"}, {})]
 
 
 def test_rpc_reaches_a_function_with_no_named_method():
-    silo, sent = _recording_client()
+    silo, sent = _recording_client(token="user-jwt")
     assert not hasattr(SiloClient, "portfolio_fees")
     silo.rpc("portfolio_fees", p_cnpjs=["05754060000113"])
-    assert sent == [("/rest/v1/rpc/portfolio_fees", {"p_cnpjs": ["05754060000113"]})]
+    # Signed in, a portfolio list goes in the POST body, as v2 takes it.
+    assert sent == [(f"{V2}/portfolio/fees", {"limit": "1000"}, {"cnpjs": ["05754060000113"]})]
 
 
 def test_an_unknown_function_is_refused_before_any_request():
@@ -101,9 +115,11 @@ def test_the_named_methods_send_what_they_sent_before():
     silo.option_exercises(" petr ", end="2026-03-01", limit=10)
     silo.curve()
     assert sent == [
-        ("/rest/v1/rpc/termo_history", {"p_codneg": "PETRT100", "p_from": "2026-01-02"}),
+        (f"{V2}/derivatives/termo", {"ticker": "PETRT100", "from": "2026-01-02", "limit": "1000"}, {}),
+        # p_limit has no v2 parameter (v2's limit is the page size): stays on v1.
         ("/rest/v1/rpc/option_exercises",
          {"p_prefix": "PETR", "p_to": "2026-03-01", "p_limit": 10}),
+        # p_curve is an enum argument (and curve needs it): stays on v1.
         ("/rest/v1/rpc/curve", {"p_curve": "PRE"}),
     ]
 
@@ -119,3 +135,238 @@ def test_credit_rpc_preserves_explicit_capture_cutoff():
     with pytest.raises(ValueError, match="requires p_code"):
         silo.rpc("credit_market_history", p_from="2026-10-02")
     assert len(sent) == 1
+
+
+# ---------------------------------------------------------------- API v2 (#1398)
+
+
+def test_a_call_without_a_bound_the_gateway_would_fill_stays_on_v1():
+    """v2 fills an omitted `from` with its own window; the SQL has another
+    default. The answer would differ, so the call keeps the function's."""
+    silo, sent = _recording_client()
+    silo.rpc("termo_history", p_codneg="PETRT100")
+    assert sent == [("/rest/v1/rpc/termo_history", {"p_codneg": "PETRT100"})]
+
+
+def test_a_function_v2_does_not_serve_stays_on_v1():
+    silo, sent = _recording_client()
+    silo.rpc("class_return_distribution", **{p: "x" for p in silo_contract("class_return_distribution")})
+    assert sent[0][0] == "/rest/v1/rpc/class_return_distribution"
+
+
+def test_an_empty_id_that_v2_reads_as_a_listing_stays_on_v1():
+    silo, sent = _recording_client()
+    silo.rpc("ptax", p_currency="all", p_from="2026-01-02")
+    assert sent == [("/rest/v1/rpc/ptax", {"p_currency": "all", "p_from": "2026-01-02"})]
+
+
+def test_a_call_that_sends_an_enum_argument_stays_on_v1():
+    """The gateway maps, aliases or drops enum labels (owner decision
+    2026-12-11): `individual` is SQL's `ind`, `all` sends no argument. A call
+    that sends one keeps the function's own reading of the value."""
+    silo, sent = _recording_client(token="user-jwt")
+    silo.rpc("company_financials", p_id="PETR4", p_from="2024-01-01", p_scope="ind")
+    silo.rpc("company_financials", p_id="PETR4", p_from="2024-01-01", p_scope="individual")
+    silo.rpc("signal_forced_sellers", p_asset_type="cri")
+    silo.rpc("fund_nav", p_cnpj="05754060000113", p_from="2026-01-02", p_entity_type="fidc")
+    assert [s[0] for s in sent] == ["/rest/v1/rpc/company_financials", "/rest/v1/rpc/company_financials",
+                                     "/rest/v1/rpc/signal_forced_sellers", "/rest/v1/rpc/fund_nav"]
+    # The same functions without the enum argument go through v2.
+    sent.clear()
+    silo.rpc("signal_forced_sellers")
+    silo.rpc("fund_nav", p_cnpj="05754060000113", p_from="2026-01-02")
+    assert [s[0] for s in sent] == [f"{V2}/screens/forced-sellers", f"{V2}/funds/nav"]
+
+
+def test_the_enum_arguments_come_from_the_gateway_registry():
+    """Every route argument the registry types as an enum is marked, and no
+    function routes when it needs one (it could never take the route)."""
+    from scripts.contract_util import read_json_block
+
+    registry = read_json_block(gen_sdk_contract.REGISTRY, "REGISTRY")
+    enums = {p["name"] for p in registry["shared_parameters"].values() if p.get("type") == "enum"} | {
+        p["name"] for r in registry["resources"] for p in r.get("parameters", []) + r.get("body", [])
+        if p.get("type") == "enum"}
+    routes = json.loads(gen_sdk_contract.OUT.read_text(encoding="utf-8"))["v2"]
+    marked = [a for r in routes.values() for a in r["args"].values() if a.get("enum")]
+    assert marked and all(a["name"] in enums for a in marked)
+    for fn, r in routes.items():
+        assert not any(r["args"][p].get("enum") for p in r["needs"]), fn
+        assert not any("values" in a or "from_sql" in a for a in r["args"].values()), fn
+
+
+def test_a_list_is_comma_joined_and_an_empty_one_stays_on_v1(monkeypatch):
+    """An explicit empty list is not an absent one: v2 would fill its default."""
+    from silo_client import client as sdk
+
+    route = {"path": "/x/y", "method": "GET", "needs": [], "query": {},
+             "args": {"p_ids": {"in": "query", "name": "identifiers"}}}
+    monkeypatch.setitem(sdk._v2_routes(), "fake_fn", route)
+    plan = sdk._v2_plan("fake_fn", {"p_ids": ["PETR4", "VALE3"]})
+    assert plan is not None and plan[1] == "/x/y?identifiers=PETR4%2CVALE3"
+    assert sdk._v2_plan("fake_fn", {"p_ids": []}) is None
+
+
+def test_a_function_whose_v2_hook_changes_the_answer_stays_on_v1():
+    """prices.ts asks quote_history for every field and adds `adjusted`; the
+    function's own default is close_adj alone."""
+    silo, sent = _recording_client()
+    silo.rpc("quote_history", p_ticker="PETR4", p_from="2026-01-02")
+    silo.rpc("lookup", p_query="")
+    assert [s[0] for s in sent] == ["/rest/v1/rpc/quote_history", "/rest/v1/rpc/lookup"]
+
+
+def test_a_single_object_function_is_unwrapped_from_the_envelope():
+    catalog = {"kind": "catalog", "version": 1}
+    silo, sent = _recording_client(catalog)
+    assert silo.rpc("catalog") == catalog
+    assert sent[0][0] == f"{V2}/coverage/catalog"
+
+
+def test_every_page_is_followed_and_a_tier_cap_raises():
+    from silo_client import SiloTruncated
+
+    pages = {"1": ([{"n": 1}], f"{DEFAULT_URL}{V2}/derivatives/termo?cursor=2"),
+             "2": ([{"n": 2}], None)}
+
+    def handler(request):
+        data, nxt = pages[request.url.params.get("cursor", "1")]
+        body = {"data": data, "meta": {"tier": "anonymous"}}
+        if nxt:
+            body["next_page_url"] = nxt
+        return httpx.Response(200, json=body)
+
+    silo = SiloClient(url=DEFAULT_URL, key="k", transport=httpx.MockTransport(handler))
+    assert silo.rpc("termo_history", p_codneg="PETRT100", p_from="2026-01-02") == [{"n": 1}, {"n": 2}]
+
+    capped, _ = _recording_client([{"n": 1}], meta={"tier_cap_reached": True})
+    with pytest.raises(SiloTruncated) as exc:
+        capped.rpc("termo_history", p_codneg="PETRT100", p_from="2026-01-02")
+    assert exc.value.rows == [{"n": 1}] and "tier_cap_reached" in str(exc.value)
+
+
+def test_a_v2_refusal_keeps_its_error_class_and_hint():
+    from silo_client import SiloOverCap, SiloTimeout
+
+    def answer(status, code, hint=None):
+        body = {"error": {"code": code, "reason": None, "message": "m", "target": None,
+                          "innererror": {"sqlstate": None, "hint": hint}}}
+        return SiloClient(url=DEFAULT_URL, key="k",
+                          transport=httpx.MockTransport(lambda r: httpx.Response(status, json=body)))
+
+    with pytest.raises(SiloOverCap) as exc:
+        answer(400, "over_limit", "narrow it").rpc("termo_history", p_codneg="X", p_from="2026-01-02")
+    assert exc.value.server_hint == "narrow it"
+    with pytest.raises(SiloTimeout):
+        answer(504, "timeout").rpc("termo_history", p_codneg="X", p_from="2026-01-02")
+
+
+def test_the_v2_routes_cover_every_function_but_the_named_ones():
+    """The functions no v2 operation answers unchanged. Each one here is a
+    v1 call that breaks when v1 is revoked (#1065); a new one must be named."""
+    contract = json.loads(gen_sdk_contract.OUT.read_text(encoding="utf-8"))
+    assert sorted(set(contract["rpc"]) - set(contract["v2"])) == [
+        "anbima_classes", "balance_sheets", "cash_flow_statements", "class_return_distribution",
+        "company_financials", "coverage", "credit_implied_rate", "credit_market_history",
+        "credit_market_session_status", "curve", "curve_history", "financial_statement_history",
+        "financials", "income_statements", "index_history", "inflation_items", "my_tier", "panel",
+        "portfolio_credit_returns", "quote_history", "quote_latest", "rate_hit",
+        "trade_consolidated_history",
+    ]
+    # The nine that need an enum argument (p_scope, p_curve, p_freq) route nowhere.
+    assert (len(contract["rpc"]), len(contract["v2"])) == (87, 64)
+
+
+def silo_contract(fn):
+    return json.loads(gen_sdk_contract.OUT.read_text(encoding="utf-8"))["rpc"][fn]["required"]
+
+
+def test_portfolio_screen_and_signal_routes_stay_on_v1_for_an_anonymous_client():
+    """v2 refuses the anonymous tier on portfolio and screens (config.ts);
+    v1 still serves it, so an anonymous call keeps the v1 path."""
+    silo, sent = _recording_client(token=None)
+    silo.rpc("portfolio_fees", p_cnpjs=["05754060000113"])
+    silo.rpc("screen_late_filers")
+    silo.rpc("signal_forced_sellers")
+    assert [s[0] for s in sent] == ["/rest/v1/rpc/portfolio_fees", "/rest/v1/rpc/screen_late_filers",
+                                     "/rest/v1/rpc/signal_forced_sellers"]
+    signed, sent = _recording_client(token="user-jwt")
+    signed.rpc("screen_late_filers")
+    signed.rpc("signal_forced_sellers")
+    assert [s[0] for s in sent] == [f"{V2}/screens/late-filers", f"{V2}/screens/forced-sellers"]
+
+
+def test_limit_is_not_sent_where_a_function_argument_owns_it():
+    """On signal_forced_sellers v2's `limit` is the SQL p_limit: sending the page
+    size would replace the function's default of 15."""
+    silo, sent = _recording_client(token="user-jwt")
+    silo.rpc("signal_forced_sellers")
+    silo.rpc("signal_forced_sellers", p_limit=5)
+    silo.rpc("rj_cases", p_process="00010288220268160159")
+    assert sent[0][1] == {}
+    assert sent[1][1] == {"limit": "5"}
+    assert "limit" not in sent[2][1]
+
+
+def test_a_next_page_url_on_another_port_is_refused():
+    from silo_client import SiloError
+
+    calls = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(200, json={
+            "data": [{"n": 1}], "meta": {"tier": "anonymous"},
+            "next_page_url": f"{DEFAULT_URL}:8443{V2}/derivatives/termo?cursor=2"})
+
+    silo = SiloClient(url=DEFAULT_URL, key="k", token="user-jwt",
+                      transport=httpx.MockTransport(handler))
+    with pytest.raises(SiloError, match="left the operation"):
+        silo.rpc("termo_history", p_codneg="PETRT100", p_from="2026-01-02")
+    assert len(calls) == 1, "the Authorization header must never reach another port"
+
+
+def test_a_value_the_gateway_drops_stays_on_v1():
+    """v2 sends no SQL argument for its 'all' alias; the function rejects 'all'."""
+    silo, sent = _recording_client(token="user-jwt")
+    silo.rpc("signal_forced_sellers", p_asset_type="all")
+    # A string parameter the gateway drops at the same value (not an enum).
+    silo.rpc("company_events", p_id="PETR4", p_from="2026-01-02", p_category="all")
+    silo.rpc("company_events", p_id="PETR4", p_from="2026-01-02", p_category="Fato Relevante")
+    assert [s[0] for s in sent] == ["/rest/v1/rpc/signal_forced_sellers", "/rest/v1/rpc/company_events",
+                                     f"{V2}/events/company"]
+    assert sent[2][1]["category"] == "Fato Relevante"
+
+
+def test_a_whitespace_only_id_is_empty_and_stays_on_v1():
+    silo, sent = _recording_client()
+    silo.rpc("lookup", p_query="   ")
+    assert sent == [("/rest/v1/rpc/lookup", {"p_query": "   "})]
+
+
+def test_a_custom_host_keeps_every_call_on_v1(monkeypatch):
+    """Owner decision 2026-12-11: behind a custom host or reverse proxy the
+    gateway's next_page_url names its own backend host, so the second page
+    would be refused. Every call there stays on /rest/v1."""
+    silo, sent = _recording_client(url="https://proxy.example.com")
+    silo.rpc("termo_history", p_codneg="PETRT100", p_from="2026-01-02")
+    assert sent == [("/rest/v1/rpc/termo_history", {"p_codneg": "PETRT100", "p_from": "2026-01-02"})]
+
+    monkeypatch.setenv("SILO_URL", "https://proxy.example.com")
+    silo, sent = _recording_client(url=None)
+    silo.rpc("termo_history", p_codneg="PETRT100", p_from="2026-01-02")
+    assert sent[0][0] == "/rest/v1/rpc/termo_history"
+
+
+def test_the_canonical_host_routes_however_it_is_spelled():
+    from silo_client.client import _is_canonical
+
+    for base in (DEFAULT_URL, DEFAULT_URL + "/", DEFAULT_URL.upper().replace("HTTPS", "https"),
+                 DEFAULT_URL + ":443"):
+        assert _is_canonical(base.rstrip("/")), base
+    for base in (DEFAULT_URL.replace("https", "http"), DEFAULT_URL + "/proxy", DEFAULT_URL + ":8443",
+                 "https://example.supabase.co"):
+        assert not _is_canonical(base), base
+    silo, sent = _recording_client(url=DEFAULT_URL + "/")
+    silo.rpc("termo_history", p_codneg="PETRT100", p_from="2026-01-02")
+    assert sent[0][0] == f"{V2}/derivatives/termo"
