@@ -163,7 +163,7 @@ def test_lig_is_exempt_for_an_individual_by_lei_13097_art_90_with_its_official_s
     assert src["url"] == "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2015/lei/l13097.htm"
     assert "pessoa física residente no país" in src["quote"] and "produzidos pela LIG" in src["quote"]
     assert str(rf.data["valid_from"]) == "2015-01-20" and in_force(rf, D)
-    # IOF on LIG was not read: no IOF regime, and the gap is written down
+    # IOF on LIG: the decree does not name it (#1402), so no IOF regime, and the gap is written down
     assert rf.data["iof"]["rule"] == "not_verified" and not [r for r in rf.data["regimes"] if r["tax"] == "iof"]
     assert any("IOF" in n for n in rf.data["not_verified"])
     assert norm(src["quote"]) in norm(NOTE.read_text(encoding="utf-8"))

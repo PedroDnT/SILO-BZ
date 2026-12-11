@@ -431,7 +431,7 @@ def test_lig_pf_is_ir_exempt_in_the_default_mode_with_article_quote_and_url(rule
         assert ir["article"] == "Lei 13.097/2015, art. 90, I"
         assert ir["rule_source"]["url"] == LIG_URL
         assert "pessoa física residente no país" in ir["rule_source"]["quote"]
-        # IOF on LIG was not read: no regime is claimed
+        # IOF on LIG: the decree does not name it (#1402), so no regime is claimed
         assert iof["status"] == te.S_NO_REGIME and iof["rate_pct"] is None
 
 
@@ -491,7 +491,7 @@ def test_pl6155_scenario_is_marked_as_a_bill_and_the_note_records_the_cutoff_dis
 # ---------------------------------------------------------------------------
 
 LCI_LCA_LAW = {"lci": "Lei 11.033/2004, art. 3º, II", "lca": "Lei 11.033/2004, art. 3º, IV (redação da Lei 11.311/2006)"}
-LCI_LCA_RULES_VERSION = {"lci": 2, "lca": 3}  # lca.yaml 3: the IOF zero-rate regime (#1384)
+LCI_LCA_RULES_VERSION = {"lci": 3, "lca": 3}  # lca.yaml 3: IOF zero rate (#1384); lci.yaml 3: IOF Anexo (#1402)
 
 
 def _assert_registry_exempt(ir, inst):
@@ -609,3 +609,89 @@ def test_a_lot_held_30_days_or_more_has_no_iof_block_line(inst, days):
     assert ln["iof"] is None
     assert "<h3>IOF</h3>" not in sec
     assert len(iof) == 1 and iof[0].startswith(f"L1 IOF: alíquota 0%: regime {inst}_iof_aliquota_zero v1")
+
+
+# ---------------------------------------------------------------------------
+# 10. LCI and LIG IOF (#1402). LCI: the 30-day table of Decreto 6.306/2007, art. 32, caput, § 1º, I and Anexo, versioned
+#     from 2011-05-25 (Decreto 7.487/2011, art. 2º), so a lot under 30 days shows one IOF line. LIG: the decree does not
+#     name it, so no IOF regime is claimed and the lot stays unresolved.
+# ---------------------------------------------------------------------------
+
+D6306C = "https://www.planalto.gov.br/ccivil_03/_ato2007-2010/2007/decreto/d6306compilado.htm"
+LCI_IOF_ARTICLE = "Decreto 6.306/2007 (texto compilado), art. 32, caput e § 1º, I (redação do Decreto 7.487/2011) e Anexo"
+
+
+@pytest.mark.parametrize("days", [1, 10, 29, 30, 31, 400])
+@pytest.mark.parametrize("event", ["redemption", "assignment", "repricing"])
+def test_lci_iof_is_the_anexo_for_the_days_held_with_its_source(rules, days, event):
+    iof = by_tax(te.resolve_lot(rules, "lci", lot(REF - dt.timedelta(days=days)), REF, event))["iof"]
+    assert iof["status"] == te.S_RESOLVED and iof["regime"] == "lci_iof_tabela_anexo" and iof["version"] == 1
+    assert iof["rules_file"] == "src/portfolio/rules/tax/lci.yaml" and iof["rules_version"] == 3
+    assert iof["article"] == LCI_IOF_ARTICLE and iof["hypothesis"] is False and iof["days_held"] == days
+    src = iof["rule_source"]
+    assert src["url"] == D6306C and "um por cento ao dia" in src["quote"] and "mercado de renda fixa" in src["quote"]
+    assert iof["anexo_rule_source"]["rules_file"] == "src/portfolio/rules/tax/iof.yaml"
+    assert iof["anexo_article"] == "Decreto 6.306/2007 (texto compilado), Anexo"
+    assert iof["transition_rule_source"]["act"] == "Decreto 7.487/2011" and iof["daily_rate_pct"] == 1.0
+    if days < 30:
+        assert iof["rate_pct"] is None and iof["income_limit_pct"] == ANEXO[days - 1]
+        assert iof["reason"].startswith(f"1% ao dia sobre o valor, limitado a {ANEXO[days - 1]}% do rendimento "
+                                        f"(Anexo, dia {days}): regime lci_iof_tabela_anexo v1 em vigor em")
+    else:
+        assert iof["rate_pct"] == 0.0 and iof["income_limit_pct"] == 0
+        assert iof["reason"].startswith(f"alíquota 0%: {days} dias, a partir do dia 30 o limite do Anexo é 0%")
+
+
+def test_lci_iof_claims_nothing_on_a_coupon_the_caput_does_not_name(rules):
+    iof = by_tax(te.resolve_lot(rules, "lci", lot(REF - dt.timedelta(days=10)), REF, "coupon"))["iof"]
+    assert iof["status"] == te.S_NO_REGIME and iof["rate_pct"] is None
+
+
+def test_lci_iof_without_a_usable_date_is_not_decided(rules):
+    before = by_tax(te.resolve_lot(rules, "lci", lot(dt.date(2011, 5, 24)), REF))["iof"]
+    assert before["status"] == te.S_NO_REGIME and before["rate_pct"] is None
+    assert "lci_iof_tabela_anexo v1" in before["reason"] and "não atendida" in before["reason"]
+    no_date = by_tax(te.resolve_lot(rules, "lci", lot(None), REF))["iof"]
+    assert no_date["status"] == te.S_CONDITIONAL and no_date["missing"] == ["acquisition_date"]
+    same_day = by_tax(te.resolve_lot(rules, "lci", lot(REF), REF))["iof"]
+    assert same_day["status"] == te.S_CONDITIONAL and same_day["rate_pct"] is None
+    assert same_day["income_limit_pct"] is None and "fora do Anexo" in same_day["reason"]
+
+
+def test_lci_lot_held_10_days_shows_exactly_one_iof_line_with_its_article():
+    ln, sec, iof = _iof_items("lci", REF - dt.timedelta(days=10))
+    assert ln["holding"]["days_held"] == 10 and ln["iof"] is None
+    assert "nenhum regime registrado" not in html.unescape(sec) and "<h3>IOF</h3>" not in sec
+    assert len(iof) == 1, iof
+    assert iof[0].startswith("L1 IOF: 1% ao dia sobre o valor, limitado a 66% do rendimento (Anexo, dia 10): "
+                             "regime lci_iof_tabela_anexo v1")
+    assert LCI_IOF_ARTICLE in iof[0]
+
+
+@pytest.mark.parametrize("days", [30, 31])
+def test_lci_lot_held_30_days_or_more_shows_one_zero_iof_line(days):
+    ln, sec, iof = _iof_items("lci", REF - dt.timedelta(days=days))
+    assert ln["iof"] is None and "<h3>IOF</h3>" not in sec
+    assert len(iof) == 1 and iof[0].startswith(f"L1 IOF: alíquota 0%: {days} dias")
+
+
+@pytest.mark.parametrize("days", [10, 30, 31])
+def test_lig_iof_stays_unresolved_because_the_decree_does_not_name_it(rules, days):
+    iof = by_tax(te.resolve_lot(rules, "lig", lot(REF - dt.timedelta(days=days)), REF))["iof"]
+    assert iof["status"] == te.S_NO_REGIME and iof["rate_pct"] is None and iof["regime"] is None
+    assert iof["reason"] == "nenhum regime registrado se aplica ao lote"
+    lig = rules["lig"].data
+    assert lig["iof"]["rule"] == "not_verified" and not [r for r in lig["regimes"] if r["tax"] == "iof"]
+    assert any("IOF da LIG" in n and "2026-12-11" in n and "§ 1º, I" in n for n in lig["not_verified"])
+
+
+@pytest.mark.parametrize("bad,msg", [
+    ({"tax": "ir"}, "only {table: iof_30_day_table} for IOF"),
+    ({"rate": {"table": "other"}}, "only {table: iof_30_day_table} for IOF"),
+    ({"conditions": {"profile": ["pf"]}}, "has no acquisition_date_from"),
+    ({"rate": "1%"}, "rate '1%'"),
+])
+def test_a_table_rate_regime_is_checked(rules, bad, msg):
+    reg = {**copy.deepcopy(next(r for r in rules["lci"].data["regimes"] if r["tax"] == "iof")), **bad}
+    with pytest.raises(ValueError, match=re.escape(msg)):
+        te.check_regimes("x.yaml", [reg], {"d6306c_art32_caput_p1_i", "d7487_art2"})

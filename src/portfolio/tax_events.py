@@ -10,7 +10,8 @@ Three parts, all offline and read only from the rule files of ``src/portfolio/ru
   alíquota, teto and transição. On the event date and for one lot (acquisition and issue dates, market, fiscal
   profile), the first regime in force whose event and conditions the lot meets applies. A condition the lot cannot
   answer gives ``condicional`` with the missing field, the regime and its version. Every result carries regime,
-  version, rules file, article, source and the reason.
+  version, rules file, article, source and the reason. An IOF regime whose rate is ``{table: iof_30_day_table}``
+  (LCI, #1402) gives the Anexo's income limit for the days held instead of one rate, and 0% from day 30.
 * **Gross-up by flow** (``equivalent_gross_yield``, ``breakeven_spread``). The exempt title's net yield is the IRR of
   its flows. The taxable comparator is bought at par for the same cash on the same date (the whole cost at entry),
   pays coupons at the gross yield on the outstanding principal and returns principal on the title's amortization
@@ -48,6 +49,9 @@ REGIME_KEYS = ("id", "tax", "version", "valid_from", "valid_to", "events", "cond
                "transition", "source")
 # Gross-up: the solver stops when the comparator's after-tax yield is within this of the title's net yield (a.a.).
 TOLERANCE = 1e-9
+
+# #1402: a regime whose ``rate`` is ``{table: iof_30_day_table}`` takes iof.yaml's Anexo for the days held on the event.
+IOF_TABLE = "iof_30_day_table"
 
 S_RESOLVED = "resolvido"
 S_CONDITIONAL = "condicional"
@@ -163,6 +167,14 @@ def check_regimes(name: str, regimes: list[dict], source_ids: set[str]) -> None:
         srcs = {r["source"]} | ({(r["transition"] or {}).get("source")} - {None})
         if srcs - source_ids:
             raise ValueError(f"{name}: regime {r['id']!r} cites undefined source(s) {sorted(srcs - source_ids)}")
+        if isinstance(r["rate"], dict):
+            # #1402: the only table a regime may name is iof.yaml's Anexo, and the days held need an acquisition date
+            if r["tax"] != "iof" or r["rate"] != {"table": IOF_TABLE}:
+                raise ValueError(f"{name}: regime {r['id']!r} rate {r['rate']!r}: only {{table: {IOF_TABLE}}} for IOF")
+            if "acquisition_date_from" not in (r["conditions"] or {}):
+                raise ValueError(f"{name}: regime {r['id']!r} reads the Anexo but has no acquisition_date_from")
+        elif not isinstance(r["rate"], (int, float)) or isinstance(r["rate"], bool):
+            raise ValueError(f"{name}: regime {r['id']!r} rate {r['rate']!r}")
 
 
 @dataclass(frozen=True)
@@ -240,12 +252,14 @@ def _result(regime: dict, owner: RuleFile | Scenario, status: str, event: str, o
             missing: list[str], hypothesis: bool) -> dict[str, Any]:
     src = owner.source(regime["source"])
     tr = regime.get("transition")
+    table = isinstance(regime["rate"], dict)
     out = {
         "tax": regime["tax"], "status": status, "event": event, "event_date": on.isoformat(),
         "regime": regime["id"], "version": regime["version"],
         "valid_from": str(regime["valid_from"]), "valid_to": regime["valid_to"],
         "rules_file": src["rules_file"], "rules_version": owner.data.get("version"),
-        "base": regime["base"], "rate_pct": float(regime["rate"]) * 100 if status == S_RESOLVED else None,
+        "base": regime["base"],
+        "rate_pct": float(regime["rate"]) * 100 if status == S_RESOLVED and not table else None,
         "exempt": bool(regime.get("exempt")) if status == S_RESOLVED else None,
         "cap": regime["cap"], "transition": (tr or {}).get("text"),
         "transition_rule_source": owner.source(tr["source"]) if tr and tr.get("source") else None,
@@ -254,13 +268,42 @@ def _result(regime: dict, owner: RuleFile | Scenario, status: str, event: str, o
         "scenario": owner.scenario_id if isinstance(owner, Scenario) else None,
     }
     if status == S_RESOLVED:
-        what = "isento" if out["exempt"] else f"alíquota {out['rate_pct']:g}%"
+        what = "isento" if out["exempt"] else ("tabela do Anexo" if table else f"alíquota {out['rate_pct']:g}%")
         out["reason"] = f"{what}: regime {regime['id']} v{regime['version']} em vigor em {on.isoformat()}" + (
             f"; {'; '.join(checked)}" if checked else "")
     else:
         out["reason"] = (f"falta {', '.join(FIELD_TEXT[m] for m in missing)} para decidir o regime {regime['id']} "
                          f"v{regime['version']}"
                          + (f"; {'; '.join(checked)}" if checked else ""))
+    if hypothesis:
+        out["reason"] = f"hipótese de pesquisa ({out['scenario']}): {out['reason']}"
+    return out
+
+
+def _table_result(rules: dict[str, RuleFile], regime: dict, owner: RuleFile | Scenario, event: str, on: dt.date,
+                  lot: Lot, checked: list[str], hypothesis: bool) -> dict[str, Any]:
+    """#1402: a regime that reads iof.yaml's Anexo. Inside 30 days the result is the daily rate and the Anexo's limit
+    of the income for the days held (no single rate); from day 30 the Anexo's limit is 0%, so the rate is zero. A day
+    count the Anexo does not list (below 1) is not decided."""
+    iof, t = _iof_table(rules)
+    days = (on - lot.acquisition_date).days
+    anexo = {int(r["day"]): int(r["income_limit_pct"]) for r in t["anexo"]}
+    out = _result(regime, owner, S_RESOLVED, event, on, checked, [], hypothesis)
+    out.update(days_held=days, daily_rate_pct=float(t["daily_rate"]) * 100, income_limit_pct=None,
+               anexo_article=iof.article(t["anexo_source"]), anexo_rule_source=iof.source(t["anexo_source"]))
+    tail = f"regime {regime['id']} v{regime['version']} em vigor em {on.isoformat()}" + (
+        f"; {'; '.join(checked)}" if checked else "")
+    if days < 1:
+        out.update(status=S_CONDITIONAL, exempt=None,
+                   reason=f"prazo de {days} dia(s): fora do Anexo, que começa no dia 1; {tail}")
+    elif days >= int(t["window_days"]):
+        out.update(rate_pct=0.0, income_limit_pct=0,
+                   reason=f"alíquota 0%: {days} dias, a partir do dia 30 o limite do Anexo é 0%; {tail}")
+    else:
+        pct = anexo[days]
+        out.update(income_limit_pct=pct,
+                   reason=f"{out['daily_rate_pct']:g}% ao dia sobre o valor, limitado a {pct}% do rendimento "
+                          f"(Anexo, dia {days}): {tail}")
     if hypothesis:
         out["reason"] = f"hipótese de pesquisa ({out['scenario']}): {out['reason']}"
     return out
@@ -290,6 +333,8 @@ def resolve(rules: dict[str, RuleFile], instrument: str, tax: str, lot: Lot, on:
         if not covers(regime["valid_from"], regime["valid_to"], on) or event not in regime["events"]:
             continue
         met, missing, checked = _conditions(regime.get("conditions"), lot)
+        if met is True and isinstance(regime["rate"], dict):
+            return _table_result(rules, regime, owner, event, on, lot, checked, hyp)
         if met is True:
             return _result(regime, owner, S_RESOLVED, event, on, checked, missing, hyp)
         if met is None:
