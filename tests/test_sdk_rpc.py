@@ -207,6 +207,37 @@ def test_a_list_is_comma_joined_and_an_empty_one_stays_on_v1(monkeypatch):
     assert sdk._v2_plan("fake_fn", {"p_ids": []}) is None
 
 
+def test_a_float_goes_into_the_query_as_a_fixed_point_decimal(monkeypatch):
+    """v2 reads only fixed-point decimals: 1e-07 would be a 400 (#1416).
+    A normal float keeps its text, and nan or inf stays on v1."""
+    from silo_client import client as sdk
+
+    route = {"path": "/x/y", "method": "GET", "needs": [], "query": {},
+             "args": {"p_pct": {"in": "query", "name": "min_outflow_pct"},
+                      "p_ids": {"in": "query", "name": "ids"}}}
+    monkeypatch.setitem(sdk._v2_routes(), "fake_fn", route)
+    assert sdk._v2_plan("fake_fn", {"p_pct": 1e-7})[1] == "/x/y?min_outflow_pct=0.0000001"
+    assert sdk._v2_plan("fake_fn", {"p_pct": 0.1})[1] == "/x/y?min_outflow_pct=0.1"
+    assert sdk._v2_plan("fake_fn", {"p_pct": 2.5})[1] == "/x/y?min_outflow_pct=2.5"
+    assert sdk._v2_plan("fake_fn", {"p_pct": 1e16})[1] == "/x/y?min_outflow_pct=10000000000000000"
+    tiny = 1.2345678901234567e-05  # no digit lost: the text reads back as the same float
+    text = sdk._v2_plan("fake_fn", {"p_pct": tiny})[1].split("=", 1)[1]
+    assert "e" not in text.lower() and float(text) == tiny
+    assert sdk._v2_plan("fake_fn", {"p_pct": 5})[1] == "/x/y?min_outflow_pct=5"
+    assert sdk._v2_plan("fake_fn", {"p_ids": [1e-7, 2.0]})[1] == "/x/y?ids=0.0000001%2C2.0"
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        assert sdk._v2_plan("fake_fn", {"p_pct": bad}) is None
+        assert sdk._v2_plan("fake_fn", {"p_ids": [1.0, bad]}) is None
+
+
+def test_signal_forced_sellers_sends_a_small_float_as_a_decimal():
+    """The call #1416 names, through the real route."""
+    from silo_client import client as sdk
+
+    plan = sdk._v2_plan("signal_forced_sellers", {"p_min_outflow_pct": 1e-7}, signed_in=True)
+    assert plan is not None and "min_outflow_pct=0.0000001" in plan[1]
+
+
 def test_a_function_whose_v2_hook_changes_the_answer_stays_on_v1():
     """prices.ts asks quote_history for every field and adds `adjusted`; the
     function's own default is close_adj alone."""
