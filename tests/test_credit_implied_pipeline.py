@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import re
 from datetime import date, datetime, timedelta
 from unittest.mock import patch
 
@@ -50,7 +51,9 @@ def answers(trades, pre=None, holidays=None):
         ("FROM anbima_debenture d", [("TEST11", "PRE", "prefixado", 12.0, 1000, T, V)]),
         ("FROM anbima_debenture_event e", [
             ("TEST11", V, "Pagamento de juros", V, 12.0), ("TEST11", V, "Vencimento (resgate)", V, 100.0)]),
-        ("FROM b3_credit_capture", trades),
+        # Answers only the query that reads fact_credit_market_full: a query back
+        # on the legacy table alone gets "unexpected SQL" (#1394).
+        ("FROM fact_credit_market_full", trades),
         ("series_code = 12", []),
         ("series_code = 433", []),
         ("FROM bacen_expectativas", []),
@@ -84,6 +87,17 @@ def test_a_priced_trade_becomes_one_calculated_row_with_its_inputs():
     assert r["trade_count"] == 2 and r["flows_used"] == 1
     assert r["inputs"]["curve_date"] == "2026-01-02" and "residual_brl" in r["solver"]
     assert out.status == "ok" and out.rows == 1 and "1 priced" in out.error
+
+
+def test_trades_are_read_from_both_fact_tables_by_the_latest_capture():
+    # Captures since migration 103 store their facts in fact_credit_observation,
+    # reached through fact_credit_market_full; the legacy table alone has none
+    # of them (#1388, #1394). The legacy name is a prefix of the view's name.
+    sql = P.LATEST_TRADES_SQL
+    assert re.search(r"\bFROM fact_credit_market_full f\b", sql)
+    assert not re.search(r"\bfact_credit_market\b(?!_full)", sql)
+    assert "fact_credit_observation" not in sql  # through the view, never half of it
+    assert "l.capture_id = f.capture_id AND l.trade_date = f.trade_date" in sql
 
 
 def test_reasons_are_counted_and_unpriced_trades_write_no_row():
