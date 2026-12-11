@@ -264,9 +264,12 @@ def trailing(panel: pd.DataFrame, bench: pd.DataFrame, end: pd.Period) -> pd.Dat
         window = bench.loc[(bench.index > end - months_) & (bench.index <= end)]
         df = at_end.loc[r.index].assign(cum=r)
         df["ret_ann"] = df["cum"].map(lambda c: fl._annualize(c, months_))
-        df["bench_ann"] = df["benchmark"].map(
-            lambda b: fl._annualize(fl._compound(window[b]), months_)
-            if isinstance(b, str) and b in window and window[b].notna().sum() == months_ else np.nan)
+        annual_benchmarks = {
+            name: fl._annualize(fl._compound(window[name]), months_)
+            for name in df["benchmark"].dropna().unique()
+            if isinstance(name, str) and name in window and window[name].count() == months_
+        }
+        df["bench_ann"] = df["benchmark"].map(annual_benchmarks)
         df["excess_ann"] = df["ret_ann"] - df["bench_ann"]
         g = df.groupby("category")["ret_ann"]
         df["rank"] = g.rank(ascending=False, method="min")

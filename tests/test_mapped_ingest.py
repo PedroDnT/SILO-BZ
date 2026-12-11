@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from src.parsers.mapping import FieldMapMismatch
+from src.parsers.mapping import FieldMapMismatch, map_rows
 from src.pipeline.mapped_ingest import ingest_mapped_rows
 
 _SAMPLE_MAP = {
@@ -213,3 +213,21 @@ def test_ingest_modules_do_not_call_private_validator_methods():
     for name in ("ingest_fi.py", "ingest_fidc.py"):
         body = Path("src/pipeline").joinpath(name).read_text(encoding="utf-8")
         assert "_validate_" not in body, f"{name} calls private _validate_* directly"
+
+
+def test_alias_choice_is_per_row_and_header_order_is_significant():
+    field_map = {"name": (["new", "old"], "text")}
+    rows = [
+        {"NEW": "first", "old": "legacy"},
+        {"NEW": "NA", "old": "fallback"},
+        {"old": "alone"},
+        {"NEW": "shadowed", "New": "last"},
+        {"New": "shadowed", "NEW": "last"},
+    ]
+    assert [(typed["name"], raw) for _, typed, raw in map_rows(rows, field_map)] == [
+        ("first", {"old": "legacy"}),
+        ("fallback", {"NEW": "NA"}),
+        ("alone", {}),
+        ("last", {"NEW": "shadowed"}),
+        ("last", {"New": "shadowed"}),
+    ]

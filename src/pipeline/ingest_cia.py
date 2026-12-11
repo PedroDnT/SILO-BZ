@@ -11,15 +11,16 @@ W7 scope (ITR/DFP financial statements):
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, Iterator, List, Optional, Sequence
 
-from src.parsers.mapping import apply_map, assert_map_matches, row_hash
+from src.parsers.mapping import assert_map_matches, map_rows, row_hash
 from src.parsers.field_maps import cia_company as _company
 from src.parsers.field_maps import cia_event as _event
 from src.parsers.field_maps import cia_account as _account
 from src.parsers.field_maps import cia_filing as _filing
 from src.parsers.field_maps import cia_fca_valor_mobiliario as _ticker
 from src.parsers.field_maps import cia_fre_outro_valor_mobiliario as _fre_ovm
+from src.parsers.streaming import batched
 from src.pipeline.mapped_ingest import ingest_mapped_rows
 from src.store.pg_client import upsert_rows
 
@@ -86,8 +87,7 @@ def ingest_cia_company(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     markets: Dict[str, set] = {}
 
     assert_map_matches(raw_rows, _company.FIELD_MAP, dataset="cia/cad", required=("cd_cvm",))
-    for row in raw_rows:
-        typed, residual = apply_map(row, _company.FIELD_MAP)
+    for row, typed, residual in map_rows(raw_rows, _company.FIELD_MAP):
 
         if not typed.get("cd_cvm"):
             continue
@@ -241,8 +241,7 @@ def ingest_cia_fre_outro_valor_mobiliario(conn: Any, raw_rows: List[Dict[str, An
     )
     by_key: Dict[tuple, Dict[str, Any]] = {}
     dropped = 0
-    for row in raw_rows:
-        typed, residual = apply_map(row, _fre_ovm.FIELD_MAP)
+    for row, typed, residual in map_rows(raw_rows, _fre_ovm.FIELD_MAP):
         if (not typed.get("cnpj_cia") or typed.get("data_refer") is None
                 or typed.get("versao") is None or not typed.get("id_documento")):
             dropped += 1
@@ -307,6 +306,29 @@ def ingest_cia_filing(conn: Any, summary_rows: List[Dict[str, Any]], doc_type: s
 _ACCOUNT_FLUSH_ROWS = 5000
 
 
+def _account_records(member: Any, doc_type: str) -> Iterator[dict[str, Any]]:
+    for _, typed, residual in map_rows(member.rows, _account.FIELD_MAP):
+        typed["grupo"] = member.grupo
+        typed["escopo"] = member.escopo
+        typed["doc_type"] = doc_type
+        typed["raw"] = residual
+
+        if (
+            not typed.get("cd_cvm")
+            or not typed.get("cd_conta")
+            or typed.get("dt_refer") is None
+        ):
+            continue
+
+        # Money lines go to absolute reais. A per-share line already is in
+        # reais per share, so it keeps the published value; escala_moeda is
+        # stored as published either way.
+        if typed.get("vl_conta") is not None and not _is_per_share_account(typed["cd_conta"]):
+            typed["vl_conta"] = typed["vl_conta"] * _scale_factor(typed.get("escala_moeda"))
+
+        yield typed
+
+
 def ingest_cia_account(conn: Any, members: Sequence[Any], doc_type: str) -> int:
     """Parse and upsert ITR/DFP line-item rows into cia_account.
 
@@ -351,45 +373,8 @@ def ingest_cia_account(conn: Any, members: Sequence[Any], doc_type: str) -> int:
         )
 
     for member in account_members:
-        records: List[Dict[str, Any]] = []
-        for row in member.rows:
-            if len(records) >= _ACCOUNT_FLUSH_ROWS:
-                total += upsert_rows(
-                    conn,
-                    _account.TABLE,
-                    records,
-                    conflict_columns=",".join(_account.CONFLICT),
-                )
-                records = []
-
-            typed, residual = apply_map(row, _account.FIELD_MAP)
-            typed["grupo"] = member.grupo
-            typed["escopo"] = member.escopo
-            typed["doc_type"] = doc_type
-            typed["raw"] = residual
-
-            if (
-                not typed.get("cd_cvm")
-                or not typed.get("cd_conta")
-                or typed.get("dt_refer") is None
-            ):
-                continue
-
-            # Money lines go to absolute reais. A per-share line already is in
-            # reais per share, so it keeps the published value; escala_moeda is
-            # stored as published either way.
-            if typed.get("vl_conta") is not None and not _is_per_share_account(typed["cd_conta"]):
-                typed["vl_conta"] = typed["vl_conta"] * _scale_factor(typed.get("escala_moeda"))
-
-            records.append(typed)
-
-        if records:
-            total += upsert_rows(
-                conn,
-                _account.TABLE,
-                records,
-                conflict_columns=",".join(_account.CONFLICT),
-            )
+        for records in batched(_account_records(member, doc_type), _ACCOUNT_FLUSH_ROWS):
+            total += upsert_rows(conn, _account.TABLE, records, conflict_columns=",".join(_account.CONFLICT))
 
     return total
 

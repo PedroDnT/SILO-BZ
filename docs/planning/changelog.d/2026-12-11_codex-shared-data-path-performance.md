@@ -1,0 +1,1 @@
+| 2026-12-11 | codex/shared-data-path-performance | Reuse field mappings across batch rows, reduce copying in bulk writes and quote collection, batch dashboard schema checks, and compute fund returns and portfolio groups in fewer passes (#1419). |

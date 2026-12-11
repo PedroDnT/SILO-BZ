@@ -10,12 +10,11 @@ calls.
 """
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Union
 
-from src.parsers.mapping import CoerceType, apply_map, assert_map_matches
+from src.parsers.mapping import FieldMap, assert_map_matches, map_rows
 from src.store.pg_client import upsert_rows
 
-FieldMap = Mapping[str, Tuple[Sequence[str], CoerceType]]
 RowTransform = Callable[[Dict[str, Any], Dict[str, Any], Dict[str, Any]], Optional[Dict[str, Any]]]
 BatchTransform = Callable[[List[Dict[str, Any]]], List[Dict[str, Any]]]
 UpsertFn = Callable[..., int]
@@ -58,7 +57,7 @@ def ingest_mapped_rows(
            ``False`` drops the row before any coercion, so a row that fails
            validation is dropped and counted even when one of its cells would
            make ``coerce`` raise (e.g. an ``int`` that overflows)
-         - ``typed, residual = apply_map(row, field_map)``
+         - Map the validated row into typed columns and residual source cells.
          - Attach ``extra_fields`` (if any) and ``typed["raw"] = residual`` (when ``keep_raw``)
          - Drop if any column in ``require_truthy`` is falsy or any in ``require_not_none`` is None
          - Run ``transform(typed, residual, row)`` if given; returning ``None`` drops the row
@@ -76,10 +75,8 @@ def ingest_mapped_rows(
         )
 
     records: List[Dict[str, Any]] = []
-    for row in raw_rows:
-        if validate is not None and not validate(row):
-            continue
-        typed, residual = apply_map(row, field_map)
+    valid_rows = filter(validate, raw_rows) if validate is not None else raw_rows
+    for row, typed, residual in map_rows(valid_rows, field_map):
         if extra_fields:
             typed.update(extra_fields)
         if keep_raw:

@@ -216,16 +216,13 @@ def test_a_parse_failure_deletes_nothing(db, monkeypatch):
     """The replace runs only after the whole file parsed: a failure mid-file writes nothing."""
     ingest_fi.ingest_fi_cda_acoes(db, [_acao(A, "ITUB3"), _acao(A, "PETR4")], 2026, 6)
     db.log.clear()
-    real = ingest_fi.apply_map
-    calls = {"n": 0}
+    real = ingest_fi.map_rows
 
-    def flaky(row, field_map):
-        calls["n"] += 1
-        if calls["n"] == 2:
-            raise ValueError("malformed row")
-        return real(row, field_map)
+    def flaky(rows, field_map):
+        yield next(real(rows, field_map))
+        raise ValueError("malformed row")
 
-    monkeypatch.setattr(ingest_fi, "apply_map", flaky)
+    monkeypatch.setattr(ingest_fi, "map_rows", flaky)
     with pytest.raises(ValueError):
         ingest_fi.ingest_fi_cda_acoes(db, [_acao(A, "ITUB3"), _acao(A, "BBAS3")], 2026, 6)
     assert db.log == [], "no statement may reach the database before the file has parsed"

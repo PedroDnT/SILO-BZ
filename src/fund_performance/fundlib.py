@@ -483,6 +483,16 @@ def _compound(x: pd.Series) -> float:
     return float(np.prod(1 + x.values) - 1) if len(x) else np.nan
 
 
+def _fund_window_returns(window: pd.DataFrame) -> pd.Series:
+    """Compound each fund's observed returns. An entirely missing series stays missing."""
+    returns = window["ret"]
+    fund_ids = window["fund_id"]
+    # Narrow and nullable dtypes follow NumPy's scalar promotion in _compound.
+    if returns.dtype != np.dtype("float64"):
+        return returns.groupby(fund_ids).apply(_compound)
+    return (1 + returns).groupby(fund_ids).prod(min_count=1) - 1
+
+
 def _annualize(cum: float, n_months: int) -> float:
     return (1 + cum) ** (12 / n_months) - 1 if pd.notna(cum) and n_months else np.nan
 
@@ -513,6 +523,7 @@ def spiva_scorecard(panel: pd.DataFrame, bench: pd.DataFrame, end: pd.Period,
     """
     p = panel.sort_values(["fund_id", "month"])
     last = p.groupby("fund_id")["month"].max()
+    cat_end = p[p["month"] == end].set_index("fund_id")["category"]
     rows = []
     for h in horizons:
         t0 = end - 12 * h
@@ -520,9 +531,8 @@ def spiva_scorecard(panel: pd.DataFrame, bench: pd.DataFrame, end: pd.Period,
         if start.empty:
             continue
         window = p[(p["month"] > t0) & (p["month"] <= end) & p["fund_id"].isin(start["fund_id"])]
-        cum = window.groupby("fund_id")["ret"].apply(_compound)
-        missing = window.groupby("fund_id")["ret"].apply(lambda s: int(s.isna().sum()))
-        cat_end = p[p["month"] == end].set_index("fund_id")["category"]
+        cum = _fund_window_returns(window)
+        missing = window["ret"].isna().groupby(window["fund_id"]).any()
         bwin = bench.loc[(bench.index > t0) & (bench.index <= end)]
         # A benchmark counts only with every month of the window: a missing
         # month (a divisor step, a gap) would shorten the compounding.
@@ -552,7 +562,7 @@ def spiva_scorecard(panel: pd.DataFrame, bench: pd.DataFrame, end: pd.Period,
                 "pct_underperform": 1 - beat.mean(),
                 "survivorship": survived.mean(),
                 "style_consistency": (cat_end.reindex(sv) == cat).mean() if len(sv) else np.nan,
-                "funds_with_missing_months": int((missing.reindex(sv) > 0).sum()),
+                "funds_with_missing_months": int(missing.reindex(sv).sum()),
                 "benchmark": main_b,
                 "benchmark_ann": _annualize(bfull[main_b], 12 * h),
                 "ew_ann": _annualize(_compound(ew), 12 * h),
@@ -566,9 +576,8 @@ def trailing_return(panel: pd.DataFrame, end: pd.Period, months_: int) -> pd.Ser
     """Compounded return over (end - months_, end] for funds alive the whole window
     with no missing month. Others get NaN (they cannot be ranked fairly)."""
     w = panel[(panel["month"] > end - months_) & (panel["month"] <= end)]
-    g = w.groupby("fund_id")["ret"]
-    full = g.count() == months_
-    return g.apply(_compound)[full]
+    full = w.groupby("fund_id")["ret"].count() == months_
+    return _fund_window_returns(w)[full]
 
 
 def persistence_consecutive(panel: pd.DataFrame, base_end: pd.Period, category: str,

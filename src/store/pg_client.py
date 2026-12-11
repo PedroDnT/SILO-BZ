@@ -655,7 +655,7 @@ def _copy_upsert_rows_impl(
     total = 0
     for i in range(0, len(rows), chunk_size):
         chunk = rows[i : i + chunk_size]
-        payload = _serialize_copy_chunk(chunk, cols).getvalue()
+        payload = _serialize_copy_chunk(chunk, cols)
 
         def _write(cur, chunk=chunk, payload=payload):
             if not callable(getattr(cur, "copy_expert", None)):
@@ -668,7 +668,8 @@ def _copy_upsert_rows_impl(
             cur.execute("BEGIN")
             try:
                 cur.execute(create_sql)
-                cur.copy_expert(copy_sql, io.StringIO(payload))
+                payload.seek(0)  # A retry must replay the whole chunk.
+                cur.copy_expert(copy_sql, payload)
                 cur.execute(merge_sql)
                 cur.execute("COMMIT")
             except BaseException:
@@ -706,15 +707,9 @@ def _dedup_and_prepare(
 
     keys = _conflict_keys(conflict_columns)
     if conflict_columns:
-        seen: Dict[tuple, int] = {}
-        deduped: List[Dict[str, Any]] = []
-        for row in rows:
-            key = tuple(row.get(k) for k in keys)
-            if key in seen:
-                deduped[seen[key]] = row  # last write wins
-            else:
-                seen[key] = len(deduped)
-                deduped.append(row)
+        # Replacing a value keeps the first occurrence's position in the batch.
+        by_key = {tuple(row.get(k) for k in keys): row for row in rows}
+        deduped = list(by_key.values())
         if len(deduped) < len(rows):
             logger.info(
                 "upsert dedup: table=%s conflict=%s collapsed %d -> %d rows",

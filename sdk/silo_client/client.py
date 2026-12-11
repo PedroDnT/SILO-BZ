@@ -839,7 +839,6 @@ class SiloClient:
             refused: Dict[str, SiloError] = {}
             try:
                 for t in tickers:
-                    got: List[Dict[str, Any]] = []
                     try:
                         for page, rev in self._quote_pages(t, start, end, board, fields):
                             if page:
@@ -847,14 +846,13 @@ class SiloClient:
                             if len(revs) > 1:
                                 raise SiloRevisionChanged(sorted(map(str, revs)),
                                                           f"{self._rest}/rpc/quote_history")
-                            got.extend(page)
+                            rows.extend(page)
                     except SiloRevisionChanged:
                         raise
                     except SiloError as exc:
                         # Keep walking: report every refused ticker at once.
                         refused[t] = exc
-                        continue
-                    rows.extend(got)
+
             except SiloRevisionChanged as exc:
                 last = exc
                 continue

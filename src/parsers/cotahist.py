@@ -18,7 +18,9 @@ import io
 import logging
 import zipfile
 from datetime import date, datetime
-from typing import Any, Dict, Iterable, Iterator, List, Optional, Union
+from typing import Any, Dict, Iterator, List, Optional, Union
+
+from src.parsers.streaming import batched as batched
 
 logger = logging.getLogger(__name__)
 
@@ -186,14 +188,3 @@ def _decode_payload(payload: bytes, *, origin: str = "") -> str:
     else:
         raw = payload
     return raw.decode("latin-1")
-
-
-def batched(rows: Iterable[Dict[str, Any]], size: int) -> Iterator[List[Dict[str, Any]]]:
-    batch: List[Dict[str, Any]] = []
-    for row in rows:
-        batch.append(row)
-        if len(batch) >= size:
-            yield batch
-            batch = []
-    if batch:
-        yield batch
