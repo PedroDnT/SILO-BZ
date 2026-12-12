@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import inspect
 import re
 from datetime import date, datetime, timedelta
 from unittest.mock import patch
@@ -19,6 +20,27 @@ CAL = Calendar(HOLS)
 T = date(2026, 1, 2)
 V = date(2027, 1, 4)
 CAPTURE = "11111111-1111-1111-1111-111111111111"
+AGENDA = "22222222-2222-2222-2222-222222222222"
+OLD_AGENDA = "33333333-3333-3333-3333-333333333333"
+EVENTS = {  # (codigo, agenda capture_id) -> the event rows that capture wrote
+    ("TEST11", AGENDA): [("TEST11", V, "Pagamento de juros", V, 12.0),
+                         ("TEST11", V, "Vencimento (resgate)", V, 100.0)],
+    ("TEST11", OLD_AGENDA): [("TEST11", V, "Pagamento de juros", V, 11.0),
+                             ("TEST11", V, "Vencimento (resgate)", V, 100.0)],
+}
+
+
+def agenda_rows(latest):
+    """The reader's one statement: each code's latest agenda capture LEFT JOIN the
+    event rows of that capture, only when it is parsed. ``latest`` holds
+    (codigo, status, capture_id[, rows_parsed]); rows_parsed defaults to the rows held."""
+    out = []
+    for c, status, cap, *n in latest:
+        held = EVENTS.get((c, cap), []) if status == "parsed" else []
+        parsed_n = n[0] if n else len(held)
+        out += [(c, status, cap, parsed_n, *r[1:]) for r in held] or [
+            (c, status, cap, parsed_n, None, None, None, None)]
+    return out
 
 
 class FakeCursor:
@@ -45,12 +67,12 @@ def pre_rows(bd_shift=0):
     return [("PRE", CAL.du(T, T + timedelta(days=cd)) + bd_shift, cd, 10.0) for cd in (30, 90, 365, 800, 1500)]
 
 
-def answers(trades, pre=None, holidays=None):
+def answers(trades, pre=None, holidays=None, agenda=None):
     return [
         ("FROM anbima_holiday", [(d,) for d in HOLS] if holidays is None else holidays),
+        ("FROM anbima_debenture_capture c",
+         agenda_rows([("TEST11", "parsed", AGENDA)] if agenda is None else agenda)),
         ("FROM anbima_debenture d", [("TEST11", "PRE", "prefixado", 12.0, 1000, T, V)]),
-        ("FROM anbima_debenture_event e", [
-            ("TEST11", V, "Pagamento de juros", V, 12.0), ("TEST11", V, "Vencimento (resgate)", V, 100.0)]),
         # Answers only the query that reads fact_credit_market_full: a query back
         # on the legacy table alone gets "unexpected SQL" (#1394).
         ("FROM fact_credit_market_full", trades),
@@ -105,6 +127,66 @@ def test_reasons_are_counted_and_unpriced_trades_write_no_row():
     out, ups = run(FakeDb(answers(rows)), codes=["TEST11", "OTHER1"])
     assert len(ups[0][1]) == 1
     assert "no_schedule=1" in out.error and "1 priced" in out.error
+
+
+def test_the_reader_takes_the_latest_agenda_capture_and_orders_its_events():
+    bond = P.CreditImpliedIngestor(conn=FakeDb(answers([])))._bonds(None)["TEST11"]
+    assert [e.percentual_taxa_pct for e in bond.events] == [12.0, 100.0]  # not the older capture's 11
+    sql = inspect.getsource(P.CreditImpliedIngestor._bonds)
+    # One statement: the capture and its events come from one snapshot.
+    assert "LEFT JOIN anbima_debenture_event e" in sql
+    assert "e.capture_id = l.capture_id" in sql and "l.status = 'parsed'" in sql
+    assert "ORDER BY c.codigo, c.observed_at DESC, c.capture_id DESC" in sql
+    assert "ORDER BY l.codigo, e.data_evento, e.evento, e.percentual_taxa_pct" in sql
+
+
+def test_a_partial_read_of_the_latest_capture_is_refused():
+    # The capture says 3 rows, 2 are held under its id (a new capture still writing,
+    # or a row lost): the remaining schedule must not be priced.
+    with pytest.raises(ingest_log.PartialIngestError) as e:
+        run(FakeDb(answers(trade_rows(), agenda=[("TEST11", "parsed", AGENDA, 3)])))
+    assert "agenda_partial=1" in str(e.value)
+
+
+def test_the_agenda_reason_is_counted_even_when_the_curve_is_missing():
+    with pytest.raises(ingest_log.PartialIngestError) as e:
+        run(FakeDb(answers(trade_rows(), pre=[], agenda=[("TEST11", "not_published", OLD_AGENDA)])))
+    assert "agenda_not_published=1" in str(e.value) and "curve_missing" not in str(e.value)
+
+
+@pytest.mark.parametrize("status", ["not_published", "no_data", "fetch_error", "parse_error"])
+def test_a_code_whose_latest_agenda_capture_failed_is_skipped_with_its_reason(status, caplog):
+    # The older capture's events are still stored; they must not price the trade (#1415).
+    with pytest.raises(ingest_log.PartialIngestError) as e, caplog.at_level("WARNING"):
+        run(FakeDb(answers(trade_rows(), agenda=[("TEST11", status, OLD_AGENDA)])))
+    assert f"agenda_{status}=1" in str(e.value) and "0 priced" in str(e.value)
+    assert f"TEST11 not priced, latest agenda capture {OLD_AGENDA} is {status}" in caplog.text
+
+
+def test_a_code_whose_only_agenda_capture_failed_is_read_and_skipped_by_default():
+    # No event row was ever stored; the code is still read, so its trades are counted
+    # under the capture's status, not dropped from a run without --codes.
+    sql = inspect.getsource(P.CreditImpliedIngestor._bonds)
+    assert "OR EXISTS (SELECT 1 FROM anbima_debenture_capture a" in sql
+    with pytest.raises(ingest_log.PartialIngestError) as e:
+        run(FakeDb(answers(trade_rows(), agenda=[("TEST11", "fetch_error", "44444444-4444-4444-4444-444444444444")])))
+    assert "agenda_fetch_error=1" in str(e.value)
+
+
+def test_a_code_with_events_but_no_agenda_capture_is_skipped():
+    with pytest.raises(ingest_log.PartialIngestError) as e:
+        run(FakeDb(answers(trade_rows(), agenda=[])))
+    assert "agenda_capture_missing=1" in str(e.value)
+
+
+def test_a_skipped_code_does_not_stop_the_others():
+    db = FakeDb(answers(trade_rows() + trade_rows(code="OTHER1"), agenda=[
+        ("TEST11", "parsed", AGENDA), ("OTHER1", "not_published", OLD_AGENDA)]))
+    db.answers[2] = ("FROM anbima_debenture d", [("TEST11", "PRE", "prefixado", 12.0, 1000, T, V),
+                                                 ("OTHER1", "PRE", "prefixado", 12.0, 1000, T, V)])
+    out, ups = run(db)
+    assert [r["codigo"] for r in ups[0][1]] == ["TEST11"]
+    assert "agenda_not_published=1" in out.error and "1 priced" in out.error
 
 
 def test_nothing_priced_fails_the_run():

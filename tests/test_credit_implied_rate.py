@@ -221,6 +221,39 @@ def test_a_maturity_that_is_not_the_whole_remainder_is_refused():
     assert e.value.reason == "maturity_pct"
 
 
+@pytest.mark.parametrize("repeated", [
+    [ev(V, "Vencimento (resgate)", 100), ev(V, "Vencimento (resgate)", 50)],
+    [ev(date(2026, 7, 1), "Amortizacao", 50), ev(date(2026, 7, 1), "Amortizacao", 25),
+     ev(V, "Vencimento (resgate)", 100)],
+])
+def test_a_non_interest_event_repeated_on_one_date_is_refused(repeated):
+    # Since the event key holds the rate (#1414), two such rows can store; neither
+    # row order nor a sum of the two decides the schedule (#1415).
+    juros = [ev(date(2026, 7, 1), "Pagamento de juros"), ev(V, "Pagamento de juros")]
+    for events in (juros + repeated, juros + repeated[::-1]):
+        with pytest.raises(Unsupported) as e:
+            implied_rate(bond("PRE", "prefixado", 12.0, events), 1000.0, T, Market(T, flat(10.0)), CAL)
+        assert e.value.reason == "event_repeated"
+
+
+def test_a_maturity_repeated_out_of_order_is_refused():
+    # A, B, A: the repeat is not next to the first row (the solver also takes Bond objects
+    # built outside the pipeline's ordered query).
+    a, b = V, date(2026, 7, 1)
+    events = [ev(b, "Pagamento de juros"), ev(a, "Pagamento de juros"), ev(a, "Vencimento (resgate)", 100),
+              ev(b, "Vencimento (resgate)", 100), ev(a, "Vencimento (resgate)", 50)]
+    with pytest.raises(Unsupported) as e:
+        implied_rate(bond("PRE", "prefixado", 12.0, events), 1000.0, T, Market(T, flat(10.0)), CAL)
+    assert e.value.reason == "event_repeated"
+
+
+def test_interest_rows_on_one_date_still_merge():
+    events = [ev(V, "Pagamento de juros", 12.0), ev(V, "Pagamento de juros", 6.0),
+              ev(V, "Vencimento (resgate)", 100)]
+    r = implied_rate(bond("PRE", "prefixado", 12.0, events), 1000.0, T, Market(T, flat(10.0)), CAL)
+    assert r.flows_used == 1 and r.implied_rate_pct == pytest.approx(12.0, abs=1e-8)
+
+
 def test_unknown_event_type_and_missing_agenda_are_refused():
     b = bond("PRE", "prefixado", 12.0, [ev(V, "Pagamento de juros"), ev(V, "Vencimento (resgate)", 100),
                                        ev(V, "Repactuacao")])
