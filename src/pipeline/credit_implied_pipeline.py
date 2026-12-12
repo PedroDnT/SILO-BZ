@@ -50,8 +50,12 @@ WITH cap AS (
      CROSS JOIN LATERAL jsonb_array_elements_text(c.delivered_dates) AS x(d)
      WHERE c.status = 'complete' AND x.d::date BETWEEN %(a)s AND %(b)s
 ), latest AS (
+    -- cap holds complete captures only, so this is vw_fre_debt_terms_ticker's
+    -- order: complete first, then the latest observed_at, then the highest
+    -- capture_id, so two captures observed at the same instant never pick a
+    -- different one on each run (#1403).
     SELECT DISTINCT ON (trade_date) trade_date, capture_id FROM cap
-     ORDER BY trade_date, observed_at DESC
+     ORDER BY trade_date, observed_at DESC, capture_id DESC
 )
 SELECT f.capture_id, f.instrument_code, f.trade_date, f.settlement_date,
        f.trade_classification, f.metric, f.value
