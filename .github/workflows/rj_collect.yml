@@ -65,6 +65,7 @@ jobs:
       # The same composite action as daily / watchdog / backfill, so this run
       # never writes to a database that is missing migration 75.
       - name: Apply schema + migrations
+        id: schema
         uses: ./.github/actions/apply-schema
         with:
           postgres-url: ${{ secrets.POSTGRES_URL }}
@@ -83,7 +84,7 @@ jobs:
       # BR_PROXY_URL proxy as a fallback. With neither, record an audited
       # credentials skip. A configured route that fails still turns the step red.
       - name: Discover RJ cases on DJEN
-        if: ${{ !cancelled() && (!inputs.only || inputs.only == 'djen') }}
+        if: ${{ !cancelled() && steps.schema.outcome == 'success' && (!inputs.only || inputs.only == 'djen') }}
         env:
           DJEN_RELAY_URL: https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/djen-relay
           DJEN_RELAY_TOKEN: ${{ secrets.DJEN_RELAY_TOKEN }}
@@ -97,7 +98,7 @@ jobs:
           python -m src.pipeline.ingest_rj_djen --skip-if-unconfigured "${args[@]}"
 
       - name: Discover watched cases and corporate mentions on DJEN
-        if: ${{ !cancelled() && (!inputs.only || inputs.only == 'djen') }}
+        if: ${{ !cancelled() && steps.schema.outcome == 'success' && (!inputs.only || inputs.only == 'djen') }}
         env:
           DJEN_RELAY_URL: https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/djen-relay
           DJEN_RELAY_TOKEN: ${{ secrets.DJEN_RELAY_TOKEN }}
@@ -123,5 +124,5 @@ jobs:
       # Resolver (#846): a DJEN case whose acts name an inventoried AJ is searched
       # for on that AJ's own site; a page counts only if it prints the case number.
       - name: Resolve DJEN cases on their AJ sites
-        if: ${{ !cancelled() && (!inputs.only || inputs.only == 'resolve') }}
+        if: ${{ !cancelled() && steps.schema.outcome == 'success' && (!inputs.only || inputs.only == 'resolve') }}
         run: python -m src.pipeline.resolve_rj

@@ -1,0 +1,1 @@
+| 2026-12-12 | orchestrator/1424-rj-collect-schema-gate | `rj_collect.yml`: the two DJEN steps and the resolver run only when `Apply schema + migrations` succeeded, as the watchdog `rj` job's copies already do, so a failed migration no longer lets them write. The watchdog parity test now holds the two files step for step with no schema-gate exception (#1424). |

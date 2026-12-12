@@ -336,25 +336,20 @@ def test_rj_recovery_job_twins_rj_collect_on_its_own_flag():
     assert "permissions" not in job, "the workflow's contents: read is enough"
     for key in ("runs-on", "timeout-minutes", "env"):
         assert collect[key] == job[key], f"rj {key!r} differs"
-    # Every key of every step: a dropped DJEN secret would turn the DJEN step
-    # into a green audited skip, and a skipped row can clear the flag. The one
-    # listed difference: past the schema step, a write needs it to have
-    # succeeded (Codex on #1422), as the watchdog job's recovery steps do.
-    gate = "!cancelled() && steps.schema.outcome == 'success' && "
-    expected = []
-    for step in collect["steps"]:
-        step = {k: _normalise(v) for k, v in step.items()}
-        if step.get("name") == "Apply schema + migrations":
-            step["id"] = "schema"
-        if "!cancelled() && " in step.get("if", ""):
-            step["if"] = step["if"].replace("!cancelled() && ", gate, 1)
-        expected.append(step)
-    assert expected == [{k: _normalise(v) for k, v in s.items()} for s in job["steps"]]
-    for step in job["steps"][job["steps"].index(next(
-        s for s in job["steps"] if s.get("id") == "schema")) + 1:]:
-        assert "steps.schema.outcome == 'success'" in step.get("if", "") or (
-            "!cancelled()" not in step.get("if", "")
-        ), f"{step['name']} could write past a failed schema step"
+    # Every key of every step, with no listed difference: a dropped DJEN secret
+    # would turn the DJEN step into a green audited skip, and a skipped row can
+    # clear the flag.
+    assert [{k: _normalise(v) for k, v in s.items()} for s in collect["steps"]] == [
+        {k: _normalise(v) for k, v in s.items()} for s in job["steps"]
+    ]
+    # Past the schema step, a write needs it to have succeeded (Codex on #1422,
+    # #1424), in both files.
+    for steps in (collect["steps"], job["steps"]):
+        for step in steps[steps.index(next(
+            s for s in steps if s.get("id") == "schema")) + 1:]:
+            assert "steps.schema.outcome == 'success'" in step.get("if", "") or (
+                "!cancelled()" not in step.get("if", "")
+            ), f"{step['name']} could write past a failed schema step"
 
 
 def test_the_watchdog_dispatches_no_workflow():
