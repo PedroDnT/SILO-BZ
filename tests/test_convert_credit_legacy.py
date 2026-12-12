@@ -236,3 +236,21 @@ def test_a_clash_with_a_stored_observation_rolls_the_batch_back(client):
     # The reclaim step refuses while legacy rows remain.
     with pytest.raises(conv.ConversionCheckFailed, match="still holds legacy rows"):
         conv.vacuum(client)
+
+
+@needs_db
+def test_a_metric_new_to_a_row_another_capture_links_rolls_the_batch_back(client):
+    with conv.pg_client.transaction(client) as cur:
+        _capture(cur, CAP_D, "2001-01-05 09:00:00-03")
+        _capture(cur, CAP_E, "2001-01-04 09:00:00-03")
+        # D links ROW_1 holding only its price; E's legacy ROW_1 has the quantity too,
+        # which would join into D's rows if it were inserted.
+        _new_layout(cur, CAP_D, [ROW_1])
+        cur.execute("DELETE FROM fact_credit_observation WHERE row_sha256 = %s "
+                    "AND metric = 'quantity'", (H1,))
+        _legacy(cur, CAP_E, [ROW_1])
+    before, before_view = _tables(client), _view(client)
+
+    with pytest.raises(conv.ConversionCheckFailed, match="metric-set clash"):
+        conv.full_run(client, batch_size=20, max_minutes=10)
+    assert _tables(client) == before and _view(client) == before_view

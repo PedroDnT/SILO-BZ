@@ -163,6 +163,26 @@ def convert_batch(cur, ids: Sequence[str]) -> Dict[str, Any]:
         raise ConversionCheckFailed(
             f"hash clash: {stored_clashes} legacy rows differ from the stored observation "
             "with the same key and row_sha256")
+    # Against captures outside the batch: a fact new to a (trade_date, row_sha256)
+    # that another capture already links would join into that capture's rows too.
+    leaks = _count(cur, f"""
+        SELECT count(*) FROM (
+            SELECT DISTINCT {KEY} FROM fact_credit_market
+            WHERE capture_id = ANY(%(ids)s::uuid[])
+        ) b
+        WHERE EXISTS (SELECT 1 FROM b3_credit_capture_row r
+                      WHERE r.trade_date = b.trade_date AND r.row_sha256 = b.row_sha256
+                        AND NOT r.capture_id = ANY(%(ids)s::uuid[]))
+          AND NOT EXISTS (SELECT 1 FROM fact_credit_observation o
+                          WHERE (o.instrument_code, o.trade_date, o.settlement_date,
+                                 o.trade_classification, o.metric, o.row_sha256)
+                              = (b.instrument_code, b.trade_date, b.settlement_date,
+                                 b.trade_classification, b.metric, b.row_sha256))""",
+                   {"ids": ids})
+    if leaks:
+        raise ConversionCheckFailed(
+            f"metric-set clash: {leaks} legacy facts are new to a source row that captures "
+            "outside the batch already link; inserting them would change what those read")
 
     sizes_before = _new_table_bytes(cur)
 
@@ -230,8 +250,6 @@ def convert_batch(cur, ids: Sequence[str]) -> Dict[str, Any]:
         "observations_inserted": obs_inserted,
         "links_inserted": links_inserted,
         "deleted": deleted,
-        "observations_total": _count(cur, "SELECT count(*) FROM fact_credit_observation"),
-        "links_total": _count(cur, "SELECT count(*) FROM b3_credit_capture_row"),
         "view_rows_for_batch": sum(after.values()),
         "new_bytes_growth": sizes_after - sizes_before,
     }
@@ -246,13 +264,22 @@ def _legacy_bytes(cur) -> Dict[str, float]:
     return {"bytes": float(_count(cur, "SELECT pg_total_relation_size('fact_credit_market')"))}
 
 
-def _print_batch(n: int, stats: Dict[str, Any], legacy_left: int, seconds: float) -> None:
+def _new_totals(cur) -> Dict[str, int]:
+    """Exact counts of the new tables, once per run; batches add their inserts."""
+    return {"observations": _count(cur, "SELECT count(*) FROM fact_credit_observation"),
+            "links": _count(cur, "SELECT count(*) FROM b3_credit_capture_row")}
+
+
+def _print_batch(n: int, stats: Dict[str, Any], legacy_left: int, seconds: float,
+                 totals: Dict[str, int]) -> None:
+    totals["observations"] += stats["observations_inserted"]
+    totals["links"] += stats["links_inserted"]
     _log(f"batch {n}: {stats['captures']} captures, {stats['legacy_rows']:,} legacy rows "
          f"-> {stats['observations_inserted']:,} observations + "
          f"{stats['links_inserted']:,} links inserted, {stats['deleted']:,} legacy deleted; "
          f"view rows for the batch {stats['view_rows_for_batch']:,} "
          f"(= legacy before); totals: legacy left {legacy_left:,}, "
-         f"observations {stats['observations_total']:,}, links {stats['links_total']:,}; "
+         f"observations {totals['observations']:,}, links {totals['links']:,}; "
          f"{seconds:.1f} s")
 
 
@@ -264,6 +291,7 @@ def dry_run(client, batch_size: int) -> Dict[str, Any] | None:
             cur.execute("SET LOCAL statement_timeout = 0")
             require_tables(cur)
             legacy_total = _count(cur, "SELECT count(*) FROM fact_credit_market")
+            totals = _new_totals(cur)
             ids = next_batch(cur, batch_size)
             if not ids:
                 _log("dry-run: no legacy rows left; nothing to convert")
@@ -272,7 +300,7 @@ def dry_run(client, batch_size: int) -> Dict[str, Any] | None:
             started = time.monotonic()
             result = convert_batch(cur, ids)
             seconds = time.monotonic() - started
-            _print_batch(1, result, legacy_total - result["deleted"], seconds)
+            _print_batch(1, result, legacy_total - result["deleted"], seconds, totals)
             result.update(legacy_total=legacy_total, seconds=seconds, **stats)
             raise _DryRunRollback()
     except _DryRunRollback:
@@ -312,6 +340,7 @@ def full_run(client, batch_size: int, max_minutes: float) -> int:
         cur.execute("SET statement_timeout = 0")
         require_tables(cur)
         legacy_left = _count(cur, "SELECT count(*) FROM fact_credit_market")
+        totals = _new_totals(cur)
     _log(f"full: {legacy_left:,} legacy rows to convert, batches of {batch_size} captures, "
          f"budget {max_minutes:g} min")
     slowest = 0.0
@@ -338,7 +367,7 @@ def full_run(client, batch_size: int, max_minutes: float) -> int:
         slowest = max(slowest, seconds)
         n += 1
         legacy_left -= stats["deleted"]
-        _print_batch(n, stats, legacy_left, seconds)
+        _print_batch(n, stats, legacy_left, seconds, totals)
 
     with client.cursor() as cur:
         cur.execute("SET statement_timeout = 0")
