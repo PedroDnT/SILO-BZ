@@ -122,6 +122,15 @@ def test_trades_are_read_from_both_fact_tables_by_the_latest_capture():
     assert "l.capture_id = f.capture_id AND l.trade_date = f.trade_date" in sql
 
 
+def test_the_latest_capture_of_a_trade_date_has_a_deterministic_tie_break():
+    # Two complete captures observed at the same instant resolve to the highest
+    # capture_id, the order of vw_fre_debt_terms_ticker, never to either at random (#1403).
+    sql = " ".join(P.LATEST_TRADES_SQL.split())
+    assert "WHERE c.status = 'complete'" in sql
+    assert "SELECT DISTINCT ON (trade_date) trade_date, capture_id FROM cap " \
+           "ORDER BY trade_date, observed_at DESC, capture_id DESC )" in sql
+
+
 def test_reasons_are_counted_and_unpriced_trades_write_no_row():
     rows = trade_rows() + trade_rows(code="OTHER1", pu=500.0)
     out, ups = run(FakeDb(answers(rows)), codes=["TEST11", "OTHER1"])
