@@ -86,20 +86,15 @@ def merge_same_identity(stmt: Statement) -> tuple[Statement, int]:
     never merged (two codeless CDBs of one bank may differ in maturity and rate). Returns the statement and the
     number of positions that merged two or more lines; the statement is returned unchanged when there are none."""
     groups: dict[tuple, list[Position]] = {}
-    order: list[tuple] = []
     for i, p in enumerate(stmt.positions):
         k = _identity_key(p) or ("solo", i)
-        if k not in groups:
-            groups[k] = []
-            order.append(k)
-        groups[k].append(p)
-    merged = sum(1 for k in order if len(groups[k]) > 1)
+        groups.setdefault(k, []).append(p)
+    merged = sum(len(group) > 1 for group in groups.values())
     if not merged:
         return stmt, 0
     notes: list[str] = list(stmt.notes)
     positions: list[Position] = []
-    for k in order:
-        ps = groups[k]
+    for ps in groups.values():
         if len(ps) == 1:
             positions.append(replace(ps[0], line_no=len(positions) + 1))
             continue
@@ -203,7 +198,6 @@ def consolidate(statements: Sequence[Statement]) -> ConsolidatedPortfolio:
 
     # aggregation
     groups: dict[tuple, list[tuple[int, Position]]] = {}
-    order: list[tuple | int] = []
     solo = 0
     for i, pos in enumerate(per_account_positions):
         for p in pos:
@@ -211,15 +205,11 @@ def consolidate(statements: Sequence[Statement]) -> ConsolidatedPortfolio:
             if k is None:
                 k = ("solo", solo)
                 solo += 1
-            if k not in groups:
-                groups[k] = []
-                order.append(k)
-            groups[k].append((i, p))
+            groups.setdefault(k, []).append((i, p))
 
     aggregated: list[Position] = []
     several = 0
-    for k in order:
-        members = groups[k]
+    for members in groups.values():
         accounts_in = {i for i, _ in members}
         if len(accounts_in) > 1:
             several += 1

@@ -21,7 +21,7 @@ from collections import Counter
 from typing import Any, Dict, List
 
 from src import cnpj as cnpj_text
-from src.parsers.mapping import _norm, apply_map, assert_map_matches, coerce
+from src.parsers.mapping import _norm, apply_map, assert_map_matches, coerce, map_rows
 from src.parsers.field_maps import fidc_garantia as _garantia
 from src.parsers.field_maps import fidc_mensal as _mensal
 from src.parsers.field_maps import fidc_tranche as _tranche
@@ -79,8 +79,7 @@ def inadimpl_by_key(rows_vi: List[Dict[str, Any]] | None) -> Dict[tuple, Any]:
     both eras carry the same column. A blank cell is absent, not zero.
     """
     out: Dict[tuple, Any] = {}
-    for row in rows_vi or []:
-        typed_vi, _ = apply_map(row, _aging.FIELD_MAP)
+    for row, typed_vi, _ in map_rows(rows_vi or [], _aging.FIELD_MAP):
         cnpj, period = typed_vi.get("cnpj"), typed_vi.get("period")
         if not cnpj or not period:
             continue
@@ -191,8 +190,7 @@ def ingest_fidc_mensal(
     inadimpl = inadimpl_by_key(rows_vi)
 
     carteira_by_key: Dict[tuple, Any] = {}
-    for row in rows_ii or []:
-        typed_ii, _ = apply_map(row, _setor.FIELD_MAP)
+    for row, typed_ii, _ in map_rows(rows_ii or [], _setor.FIELD_MAP):
         cnpj, period = typed_ii.get("cnpj"), typed_ii.get("period")
         if not cnpj or not period:
             continue
@@ -515,8 +513,7 @@ def ingest_fidc_cedente(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     )
     records: List[Dict[str, Any]] = []
     dropped = 0
-    for row in raw_rows:
-        typed, _ = apply_map(row, _cedente.FIELD_MAP)
+    for row, typed, _ in map_rows(raw_rows, _cedente.FIELD_MAP):
         cnpj, period = typed.get("cnpj"), typed.get("period")
         if not cnpj or not period:
             continue
@@ -560,8 +557,7 @@ def seed_fund_registry_from_hist(conn: Any, rows_ii: List[Dict[str, Any]]) -> in
     seen: set = set()
     records: List[Dict[str, Any]] = []
 
-    for row in rows_ii:
-        typed, _ = apply_map(row, _reg.FIELD_MAP)
+    for row, typed, _ in map_rows(rows_ii, _reg.FIELD_MAP):
         cnpj = typed.get("cnpj")
         if not cnpj or cnpj in seen:
             continue

@@ -51,7 +51,9 @@ import re
 import unicodedata
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+from src.parsers.streaming import batched as batched
 
 from src.parsers.validation import DataValidator
 
@@ -707,13 +709,3 @@ def parse_lending_trade(text: str, *, origin: str = "") -> List[Dict[str, Any]]:
     if not out:
         raise B3BdiParseError(f"lending trade export{f' ({origin})' if origin else ''} had no usable rows")
     return out
-
-def batched(rows: Iterable[Dict[str, Any]], size: int) -> Iterator[List[Dict[str, Any]]]:
-    batch: List[Dict[str, Any]] = []
-    for row in rows:
-        batch.append(row)
-        if len(batch) >= size:
-            yield batch
-            batch = []
-    if batch:
-        yield batch

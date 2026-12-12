@@ -23,7 +23,7 @@ from typing import Any, Dict, List
 
 from src.parsers.field_maps import oferta_distrib_160 as _f160
 from src.parsers.field_maps import oferta_distrib_400 as _f400
-from src.parsers.mapping import apply_map, assert_map_matches
+from src.parsers.mapping import assert_map_matches, map_rows
 from src.parsers.validation import DataValidator
 from src.pipeline.ingest_fi import _unparsed_cells
 from src.store.pg_client import upsert_rows
@@ -35,10 +35,7 @@ _validator = DataValidator()
 def _typed_rows(raw_rows, fmap, source_file: str, keep=lambda row: True):
     records: List[Dict[str, Any]] = []
     dropped: Counter = Counter()
-    for row in raw_rows:
-        if not keep(row):
-            continue
-        typed, residual = apply_map(row, fmap.FIELD_MAP)
+    for row, typed, residual in map_rows(filter(keep, raw_rows), fmap.FIELD_MAP):
         if any(not typed.get(k) for k in fmap.CONFLICT):
             dropped["no_key"] += 1
             continue

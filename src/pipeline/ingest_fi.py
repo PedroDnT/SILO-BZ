@@ -14,7 +14,7 @@ import math
 from datetime import date as _date
 from typing import Any, Dict, List, Optional, Tuple
 
-from src.parsers.mapping import apply_map, assert_map_matches, coerce, derive_is_active, row_hash
+from src.parsers.mapping import assert_map_matches, coerce, derive_is_active, map_rows, row_hash
 from src.parsers.field_maps import fi_diario as _diario
 from src.parsers.field_maps import fi_cda as _cda
 from src.parsers.field_maps import fi_cda_acoes as _cda_acoes
@@ -134,8 +134,7 @@ def ingest_fi_cda(
         raw_rows, _cda.FIELD_MAP, dataset="fi/cda_blc_1",
         required=("cnpj", "period"),
     )
-    for row in raw_rows:
-        typed, residual = apply_map(row, _cda.FIELD_MAP)
+    for row, typed, residual in map_rows(raw_rows, _cda.FIELD_MAP):
         typed["raw"] = residual
         period = _period_for(row, typed, first_of_month)
         if period is None:
@@ -306,8 +305,7 @@ def _ingest_cda_holdings(
         raw_rows, field_map_module.FIELD_MAP, dataset=f"fi/{field_map_module.TABLE}",
         required=("cnpj", "period", required),
     )
-    for row in raw_rows:
-        typed, residual = apply_map(row, field_map_module.FIELD_MAP)
+    for row, typed, residual in map_rows(raw_rows, field_map_module.FIELD_MAP):
         typed["raw"] = residual
 
         period = _period_for(row, typed, first_of_month)
@@ -393,8 +391,7 @@ def ingest_fi_cda_debentures(
         raw_rows, _cda_deb.FIELD_MAP, dataset="fi/cda_blc_6",
         required=("cnpj", "period", "cpf_cnpj_emissor"),
     )
-    for row in raw_rows:
-        typed, residual = apply_map(row, _cda_deb.FIELD_MAP)
+    for row, typed, residual in map_rows(raw_rows, _cda_deb.FIELD_MAP):
         typed["raw"] = residual
 
         period = _period_for(row, typed, first_of_month)
@@ -797,8 +794,7 @@ def reduce_fi_month_end(
     first = _date(year, month, 1)
     by_cnpj: Dict[str, Dict[str, Any]] = {}
     dropped = 0
-    for row in raw_rows:
-        typed, _ = apply_map(row, _diario.FIELD_MAP)
+    for row, typed, _ in map_rows(raw_rows, _diario.FIELD_MAP):
         cnpj, day = typed.get("cnpj"), typed.get("dt_comptc")
         raw_cnpj = row.get("CNPJ_FUNDO_CLASSE") or row.get("CNPJ_FUNDO")
         if not cnpj or not validate_cnpj(raw_cnpj) or day is None or (day.year, day.month) != (year, month):

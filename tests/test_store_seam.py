@@ -293,6 +293,7 @@ class TestCopyStagingUpsert:
         assert n == 1
         assert "ROLLBACK" in bad_cur.statements
         assert "COMMIT" not in bad_cur.statements
+        assert good_cur.copies == bad_cur.copies
         assert good_cur.statements[-1] == "COMMIT"
         assert client.reconnects == 1
 

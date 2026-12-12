@@ -4,7 +4,7 @@
 source file or API
    │  fetcher            HTTP only, retries; 404 → "not published"
    ▼
-parser / field map       typed rows with invalid rows dropped
+parser / field map       map by header, drop invalid rows
    ▼
 pipeline slice           audit start → upsert ON CONFLICT (natural key) → audit finish
    ▼

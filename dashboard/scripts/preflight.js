@@ -182,17 +182,22 @@ const { rows } = await client.query(
 
 // Migration-dependent objects, checked before the base-table verdict so the
 // more specific diagnosis wins when both are wrong.
-const pending = [];
-for (const item of REQUIRED_AFTER_MIGRATION) {
-  const { rows: hit } = item.column
-    ? await client.query(
-        `SELECT 1 FROM information_schema.columns
-          WHERE table_schema = 'public' AND table_name = $1 AND column_name = $2`,
-        [item.relation, item.column]
-      )
-    : await client.query(`SELECT 1 WHERE to_regclass($1) IS NOT NULL`, [item.relation]);
-  if (hit.length === 0) pending.push(item);
-}
+const { rows: missingObjects } = await client.query(
+  `SELECT item
+     FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS required(item, position)
+    WHERE CASE WHEN item->>'column' IS NULL
+               THEN to_regclass(item->>'relation') IS NULL
+               ELSE NOT EXISTS (
+                 SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public'
+                    AND table_name = item->>'relation'
+                    AND column_name = item->>'column'
+               )
+          END
+    ORDER BY position`,
+  [JSON.stringify(REQUIRED_AFTER_MIGRATION)]
+);
+const pending = missingObjects.map(({ item }) => item);
 
 await client.end();
 

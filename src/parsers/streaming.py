@@ -1,4 +1,4 @@
-"""Streaming ZIP member and CSV parser with strict cp1252 C1 decoding."""
+"""Streaming ZIP and CSV parsing and bounded row batches."""
 
 from __future__ import annotations
 
@@ -207,3 +207,15 @@ def iter_zip_csv_rows(
                 quote_none=quote_none,
                 composite_file_key=composite_key,
             )
+
+
+def batched(rows: Iterable[dict[str, Any]], size: int) -> Iterator[list[dict[str, Any]]]:
+    """Yield lists of rows in source order, including the final partial batch."""
+    batch = []
+    for row in rows:
+        batch.append(row)
+        if len(batch) >= size:
+            yield batch
+            batch = []
+    if batch:
+        yield batch
