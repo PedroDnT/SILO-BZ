@@ -383,6 +383,17 @@
     "p_ticker"
    ]
   },
+  "get_fidc_subordination_tracker": {
+   "params": [
+    "p_as_of_date",
+    "p_cnpjs",
+    "p_date_from",
+    "p_date_to",
+    "p_include_restatement_meta",
+    "p_limit"
+   ],
+   "required": []
+  },
   "income_statements": {
    "params": [
     "p_as_of",

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "SILO Data API",
-    "version": "98",
+    "version": "99",
     "summary": "Read-only Brazilian public financial data: CVM filings, BACEN series, B3 quotes and the B3 BDI group.",
     "description": "Schema `api` over PostgREST. Views are `GET /<view>`; functions are\n`POST /rpc/<function>` with a JSON body.\n\n**This document is generated** from the live Postgres catalog by\n`scripts/gen_openapi.py` — `pg_get_function_arguments` for the RPC signatures,\n`information_schema.columns` for the view columns, and the granted-to-`anon`\nprivilege set for which objects exist at all. It is not hand-maintained, and\n`tests/test_openapi_spec.py` fails the build when it drifts from the SQL.\n\n### Two different ceilings\n\nReading one for the other is the most expensive mistake on this API.\n\n* **The row cap refuses.** Seventy-three set-returning functions raise SQLSTATE\n  `22023` when the query would produce more than 1000 rows.\n  Nothing is trimmed, and the error says why and how to fix it (the message,\n  plus PostgREST's `details` and `hint`). Five of them (`panel`,\n  `quote_history`, `fund_nav`, `index_history`, `trade_consolidated_history`)\n  take a `p_after` cursor so you can walk the series; the other sixty-eight ask\n  you to narrow the query. `fund_nav` paging\n  additionally REQUIRES `p_entity_type` — its cursor is a bare period, which\n  is unique only within one family, and CNPJs that file under both `fi` and\n  `fidc` in the same month would otherwise be ambiguous.\n* **The tier ceiling.** `search_funds` (since v81), `option_chain` and\n  `option_exercises` (since v91) refuse (`22023`) when more rows match than\n  their per-tier maximum. Zero other functions silently lower `p_limit` to a\n  per-tier maximum: nothing is cut to fit. Signing in raises the ceiling.\n\nSeparately from both, PostgREST's server-wide `db-max-rows = 1000` cuts every\nresponse, on every endpoint, for every tier. On the GET views `Content-Range`\nis the signal (`0-999/*`); `Prefer: count=exact` turns the `*` into a total.\n\n### Retention\n\nMost of this warehouse is append-only history. The **B3 BDI group** —\n`short_interest`, `short_interest_by_sector`, `investor_flow`,\n`lending_trades`, `lending_participants` — is not: B3 keeps roughly 21 business\ndays and publishes no archive. A missed session cannot be bought back. See\nMarket Coverage.\n",
     "license": {
@@ -12616,6 +12616,276 @@
                           "string",
                           "null"
                         ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request. Contract violations raise SQLSTATE `22023` with a message naming the limit or the argument at fault.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No usable `apikey`, or a request for a schema outside `api`. `Accept-Profile: public` and any `cvm_*` / `b3_cotahist` / `cia_*` path answer 401 for every caller, by grant — schema `api` is the entire public surface.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such endpoint in schema `api`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rpc/get_fidc_subordination_tracker": {
+      "post": {
+        "operationId": "rpc_get_fidc_subordination_tracker",
+        "summary": "get_fidc_subordination_tracker",
+        "description": "FIDC subordination tracker over public.cvm_fidc_tranche LEFT JOIN public.cvm_fidc_mensal with optional FNET restatement metadata (versao > 1) and diff presence. Classifies CVM-175-safe tranche tiers (senior, mezanino, subordinada, other), computes implied_tranche_pl and subordination ratios without silent zero-imputation (cushion_vs_min_bps stays NULL; missing_source_fields enumerates absent/NULL fields), supports point-in-time cutoff via p_as_of_date, and enforces a pre-return LIMIT 1001 row-cap probe raising SQLSTATE 22023 above 1000 or p_limit.",
+        "tags": [
+          "Other"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "p_cnpjs": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "description": "Defaults to `NULL::text[]`.",
+                    "default": null
+                  },
+                  "p_date_from": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date",
+                    "description": "Defaults to `NULL::date`.",
+                    "default": null
+                  },
+                  "p_date_to": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date",
+                    "description": "Defaults to `NULL::date`.",
+                    "default": null
+                  },
+                  "p_as_of_date": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time",
+                    "description": "Defaults to `NULL::timestamp with time zone`.",
+                    "default": null
+                  },
+                  "p_include_restatement_meta": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ],
+                    "description": "Defaults to `true`.",
+                    "default": true
+                  },
+                  "p_limit": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "format": "int32",
+                    "description": "Defaults to `200`.",
+                    "default": 200
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The result set, oldest first. An unknown id is an empty array, not a 404 and never a guessed value.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "cnpj": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "period": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date"
+                      },
+                      "classe_serie": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "tranche_tier": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "qt_cota": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "vl_cota": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "implied_tranche_pl": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "fund_vl_patrim_liq": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "fund_vl_total": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "fund_vl_inadimpl": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "subordination_ratio_pct": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "subordinated_plus_mezz_ratio_pct": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "cushion_vs_min_bps": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "vl_rentab_mes": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "pr_desemp_esperado": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "pr_desemp_real": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "fetched_at": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time"
+                      },
+                      "restatement_count": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "format": "int32"
+                      },
+                      "latest_restatement_delivered_at": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time"
+                      },
+                      "latest_restatement_version": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "format": "int32"
+                      },
+                      "has_fnet_diff": {
+                        "type": [
+                          "boolean",
+                          "null"
+                        ]
+                      },
+                      "missing_source_fields": {
+                        "type": [
+                          "array",
+                          "null"
+                        ],
+                        "items": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
                       }
                     }
                   }

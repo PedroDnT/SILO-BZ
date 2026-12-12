@@ -1510,6 +1510,7 @@ POST /rest/v1/rpc/fund_scorecard
 POST /rest/v1/rpc/future_curve
 POST /rest/v1/rpc/future_nth_series
 POST /rest/v1/rpc/future_series
+POST /rest/v1/rpc/get_fidc_subordination_tracker
 POST /rest/v1/rpc/income_statements
 POST /rest/v1/rpc/index_history
 POST /rest/v1/rpc/inflation

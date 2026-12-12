@@ -300,12 +300,12 @@ def test_the_v2_routes_cover_every_function_but_the_named_ones():
         "anbima_classes", "balance_sheets", "cash_flow_statements", "class_return_distribution",
         "company_financials", "coverage", "credit_implied_rate", "credit_market_history",
         "credit_market_session_status", "curve", "curve_history", "financial_statement_history",
-        "financials", "income_statements", "index_history", "inflation_items", "my_tier", "panel",
+        "financials", "get_fidc_subordination_tracker", "income_statements", "index_history", "inflation_items", "my_tier", "panel",
         "portfolio_credit_returns", "quote_history", "quote_latest", "rate_hit",
         "trade_consolidated_history",
     ]
     # The nine that need an enum argument (p_scope, p_curve, p_freq) route nowhere.
-    assert (len(contract["rpc"]), len(contract["v2"])) == (87, 64)
+    assert (len(contract["rpc"]), len(contract["v2"])) == (88, 64)
 
 
 def silo_contract(fn):

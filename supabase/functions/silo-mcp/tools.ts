@@ -16,6 +16,8 @@
 
 import { type BridgeConfig, configFromEnv } from "../_shared/http.ts";
 import { CONTRACT, CONTRACT_VERSION, type ContractEntry, ENDPOINT_NAMES } from "./contract.generated.ts";
+import { type FidcSubordinationRow, runFidcScreens, SCREEN_DISCLAIMER } from "./fidc_screens.ts";
+import { safeToolError } from "./safe_tool_error.ts";
 
 // ---------------------------------------------------------------------------
 // The tool list. WHICH tools exist is not decided here: ENDPOINT_NAMES in
@@ -71,6 +73,7 @@ export const TOOL_TITLES: ToolSpec[] = [
   t("fidc_portfolio", "FIDC portfolio ladders"),
   t("fidc_tranches", "FIDC tranches"),
   t("fidc_aging", "FIDC aging ladder"),
+  t("get_fidc_subordination_tracker", "FIDC subordination tracker", "Tranche-level FIDC subordination ratios with point-in-time cutoff (p_as_of_date), optional FNET restatement metadata, strict NULL preservation, and optional deterministic analyst review screens (run_screens=true). Hard cap: 1000 rows (SILO_ROW_CAP_EXCEEDED)."),
   // FNET document register — metadata and versions, no document bodies.
   t("fund_documents", "Fund documents (FNET)"),
   t("fund_restatements", "Restated filings (FNET)"),
@@ -243,6 +246,21 @@ function resolve(spec: ToolSpec): ResolvedTool {
   }
   const parts = [spec.lead, entry.description, entry.kind === "view" ? VIEW_SEMANTICS : undefined, SEMANTICS]
     .filter((s): s is string => Boolean(s && s.trim()));
+  let inputSchema: Record<string, unknown> = entry.inputSchema;
+  if (spec.name === "get_fidc_subordination_tracker") {
+    const baseProps = (entry.inputSchema.properties ?? {}) as Record<string, unknown>;
+    inputSchema = {
+      ...entry.inputSchema,
+      properties: {
+        ...baseProps,
+        run_screens: {
+          type: "boolean",
+          default: false,
+          description: "When true, run deterministic FIDC subordination screens on returned rows and include analyst_review_lead items.",
+        },
+      },
+    };
+  }
   return {
     name: spec.name,
     title: spec.title,
@@ -250,7 +268,7 @@ function resolve(spec: ToolSpec): ResolvedTool {
     kind: entry.kind,
     path: entry.path,
     columns: entry.columns ?? [],
-    inputSchema: entry.inputSchema,
+    inputSchema,
     annotations: ANNOTATIONS,
   };
 }
@@ -284,6 +302,42 @@ export class ArgumentError extends Error {}
 const IDENT = /^[a-z_][a-z0-9_]*$/;
 const ORDER_TERM = /^([a-z_][a-z0-9_]*)(\.(asc|desc))?(\.(nullsfirst|nullslast))?$/;
 const FILTER_VALUE = /^(eq|neq|gt|gte|lt|lte|in|is)\./;
+const CNPJ_ALLOWED = /^[0-9.\-/\s]+$/;
+
+const FIDC_TRACKER_TOOL = "get_fidc_subordination_tracker";
+const FIDC_ROW_CAP = 1000;
+const FIDC_TRACKER_DISCLAIMER =
+  `${SCREEN_DISCLAIMER} NULL indicates a field was not declared at source and is never imputed as zero.`;
+
+function normalizeFidcCnpj(raw: unknown): string {
+  if (typeof raw !== "string") {
+    throw new ArgumentError(`Invalid CNPJ ${JSON.stringify(raw)}: expected a 14-digit CNPJ string`);
+  }
+  const trimmed = raw.trim();
+  if (!trimmed || !CNPJ_ALLOWED.test(trimmed)) {
+    throw new ArgumentError(`Invalid CNPJ ${JSON.stringify(raw)}: must contain only digits and standard CNPJ punctuation`);
+  }
+  const digits = trimmed.replace(/\D/g, "");
+  if (digits.length !== 14) {
+    throw new ArgumentError(`Invalid CNPJ ${JSON.stringify(raw)}: expected 14 digits, got ${digits.length}`);
+  }
+  return digits;
+}
+
+function validateFidcTrackerArgs(body: Record<string, unknown>): void {
+  if (body.p_cnpjs !== undefined && body.p_cnpjs !== null) {
+    if (!Array.isArray(body.p_cnpjs) || body.p_cnpjs.length === 0) {
+      throw new ArgumentError("p_cnpjs must be a non-empty array of 14-digit CNPJs (or null/omitted)");
+    }
+    body.p_cnpjs = body.p_cnpjs.map((item) => normalizeFidcCnpj(item));
+  }
+  if (body.p_limit !== undefined && body.p_limit !== null) {
+    const lim = body.p_limit;
+    if (typeof lim !== "number" || !Number.isInteger(lim) || lim < 1 || lim > FIDC_ROW_CAP) {
+      throw new ArgumentError(`p_limit must be an integer in 1..${FIDC_ROW_CAP}`);
+    }
+  }
+}
 
 function asObject(args: unknown): Record<string, unknown> {
   if (args === undefined || args === null) return {};
@@ -306,7 +360,16 @@ export function planRequest(tool: ResolvedTool, rawArgs: unknown, cfg: BridgeCon
       if (!props.includes(k)) {
         throw new ArgumentError(`${tool.name} takes no argument \`${k}\`; its arguments are: ${props.join(", ") || "(none)"}`);
       }
+      if (tool.name === FIDC_TRACKER_TOOL && k === "run_screens") {
+        if (v !== undefined && typeof v !== "boolean") {
+          throw new ArgumentError("run_screens must be a boolean");
+        }
+        continue;
+      }
       if (v !== undefined) body[k] = v;
+    }
+    if (tool.name === FIDC_TRACKER_TOOL) {
+      validateFidcTrackerArgs(body);
     }
     return {
       method: "POST",
@@ -431,11 +494,23 @@ export async function callTool(
   if (!tool) return errorResult(`Unknown tool \`${name}\`. Tools: ${TOOLS.map((x) => x.name).join(", ")}`);
   if ("error" in cfg) return errorResult(`silo-mcp is misconfigured: ${cfg.error}`);
 
+  const isFidcTracker = name === FIDC_TRACKER_TOOL;
+  const runScreens =
+    isFidcTracker &&
+    rawArgs !== null &&
+    typeof rawArgs === "object" &&
+    !Array.isArray(rawArgs) &&
+    (rawArgs as Record<string, unknown>).run_screens === true;
+
   let plan: PlannedRequest;
   try {
     plan = planRequest(tool, rawArgs, cfg);
   } catch (e) {
-    if (e instanceof ArgumentError) return errorResult(`Invalid arguments for ${name}: ${e.message}. No request was sent.`);
+    if (e instanceof ArgumentError) {
+      const msg = `Invalid arguments for ${name}: ${e.message}. No request was sent.`;
+      return isFidcTracker ? safeToolError(msg) : errorResult(msg);
+    }
+    if (isFidcTracker) return safeToolError(e);
     throw e;
   }
 
@@ -443,24 +518,57 @@ export async function callTool(
   try {
     res = await fetchImpl(plan.url, { method: plan.method, headers: plan.headers, body: plan.body });
   } catch (e) {
-    return errorResult(
-      `Network error calling ${plan.endpoint}: ${e instanceof Error ? e.message : String(e)}. No data was returned; do not substitute any.\n${provenance(plan)}`,
-    );
+    const msg = `Network error calling ${plan.endpoint}: ${e instanceof Error ? e.message : String(e)}. No data was returned; do not substitute any.\n${provenance(plan)}`;
+    return isFidcTracker ? safeToolError(msg) : errorResult(msg);
   }
   const text = await res.text();
   const contentRange = res.headers.get("content-range");
 
   if (!res.ok) {
-    return errorResult(
-      `PostgREST error HTTP ${res.status} from ${plan.endpoint}\n${provenance(plan)}\n${guidance(text)}\n--- verbatim response body ---\n${text}`,
-    );
+    const msg = `PostgREST error HTTP ${res.status} from ${plan.endpoint}\n${provenance(plan)}\n${guidance(text)}\n--- verbatim response body ---\n${text}`;
+    return isFidcTracker ? safeToolError(msg) : errorResult(msg);
   }
 
   let data: unknown;
   try {
     data = text === "" ? null : JSON.parse(text);
   } catch {
-    return errorResult(`HTTP ${res.status} from ${plan.endpoint} was not JSON; returned verbatim:\n${provenance(plan)}\n${text}`);
+    const msg = `HTTP ${res.status} from ${plan.endpoint} was not JSON; returned verbatim:\n${provenance(plan)}\n${text}`;
+    return isFidcTracker ? safeToolError(msg) : errorResult(msg);
+  }
+
+  if (isFidcTracker) {
+    if (!Array.isArray(data)) {
+      return safeToolError(`Expected JSON array from ${plan.endpoint}`);
+    }
+    if (data.length > FIDC_ROW_CAP) {
+      return safeToolError(
+        `SILO_ROW_CAP_EXCEEDED: ${plan.endpoint} returned ${data.length} rows, exceeding the ${FIDC_ROW_CAP}-row cap. Narrow p_cnpjs, p_date_from/p_date_to, or p_limit.`,
+      );
+    }
+    let reviewLeads: unknown[] = [];
+    if (runScreens) {
+      try {
+        reviewLeads = runFidcScreens(data as FidcSubordinationRow[]);
+      } catch (e) {
+        return safeToolError(e, "FIDC screening error");
+      }
+    }
+    const envelope = {
+      meta: {
+        row_count: data.length,
+        row_cap: FIDC_ROW_CAP,
+        as_of_date: (plan.params.p_as_of_date as string | undefined) ?? null,
+        disclaimer: FIDC_TRACKER_DISCLAIMER,
+      },
+      rows: data,
+      review_leads: reviewLeads,
+    };
+    const lines = [
+      `rows: ${data.length}`,
+      provenance(plan),
+    ];
+    return { content: [{ type: "text", text: `${lines.join("\n")}\n${JSON.stringify(envelope)}` }] };
   }
 
   const rows = Array.isArray(data) ? data.length : data === null ? 0 : 1;

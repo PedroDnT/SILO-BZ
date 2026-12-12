@@ -17,6 +17,15 @@ CREATE INDEX IF NOT EXISTS idx_fidc_tranche_cnpj_period
   ON cvm_fidc_tranche (cnpj, period DESC);
 
 -- ---------------------------------------------------------------------------
+-- 1b. cvm_fidc_tranche: bitemporal lookup (cnpj, period DESC, fetched_at DESC)
+--     Pattern: WHERE cnpj = ANY($1) AND period BETWEEN $2 AND $3
+--              AND fetched_at <= $4
+--     (api.get_fidc_subordination_tracker in 46_api_fidc_subordination_tracker.sql)
+-- ---------------------------------------------------------------------------
+CREATE INDEX IF NOT EXISTS idx_fidc_tranche_cnpj_period_fetched
+  ON public.cvm_fidc_tranche (cnpj, period DESC, fetched_at DESC);
+
+-- ---------------------------------------------------------------------------
 -- 2. fact_fund_monthly: partial index for yield-bearing rows
 --    Pattern: WHERE entity_type = $1 AND period = $2 AND pct_yield_mes IS NOT NULL
 --    (yield_distribution, fund_ranking with 'yield' metric)
