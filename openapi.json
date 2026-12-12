@@ -12662,7 +12662,7 @@
         "summary": "get_fidc_subordination_tracker",
         "description": "FIDC subordination tracker over public.cvm_fidc_tranche LEFT JOIN public.cvm_fidc_mensal with optional FNET restatement metadata (versao > 1) and diff presence. Classifies CVM-175-safe tranche tiers (senior, mezanino, subordinada, other), computes implied_tranche_pl and subordination ratios without silent zero-imputation (cushion_vs_min_bps stays NULL; missing_source_fields enumerates absent/NULL fields), supports point-in-time cutoff via p_as_of_date, and enforces a pre-return LIMIT 1001 row-cap probe raising SQLSTATE 22023 above 1000 or p_limit.",
         "tags": [
-          "FIDC"
+          "Other"
         ],
         "requestBody": {
           "required": true,
