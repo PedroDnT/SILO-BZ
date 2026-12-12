@@ -452,10 +452,11 @@ def test_ts_mcp_defense_in_depth_row_cap_and_null_preserving_screens():
     assert env["meta"]["row_cap"] == 1000
     assert env["rows"][1]["qt_cota"] is None
     assert env["rows"][1]["cushion_vs_min_bps"] is None
-    screens_hit = {lead["screen"] for lead in env["review_leads"]}
-    assert "structural_step_change_drop" in screens_hit
-    assert "restatement_or_newly_null_jump" in screens_hit
-    assert all(lead["category"] == "analyst_review_lead" for lead in env["review_leads"])
+    screens_hit = {lead["detector"] for lead in env["review_leads"]}
+    assert "structural_subordination_drop" in screens_hit
+    assert "restatement_or_missing_field_jump" in screens_hit
+    assert all(lead["framing"] == "analyst_review_lead" for lead in env["review_leads"])
+    assert all(lead["severity"] in {"LOW", "MEDIUM", "HIGH"} for lead in env["review_leads"])
 
 
 @pytest.mark.skipif(DENO_BIN is None, reason="deno is required for TS MCP runtime checks")
