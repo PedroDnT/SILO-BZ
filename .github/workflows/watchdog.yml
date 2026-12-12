@@ -229,10 +229,14 @@ jobs:
 
   # RJ (#1397): rj_collect.yml is its own workflow, so a flagged RJ is re-run by
   # dispatching it, once per watchdog run, and only on heal_rj (force does not
-  # dispatch it). It runs last: the dispatched run joins supabase-ingest and
-  # waits there until this run ends, and a pending run in that group can be
-  # replaced by a newer one. !cancelled(): a red watchdog job must not hold it
-  # back. Its own job, so only this step holds a token that may dispatch.
+  # dispatch it). !cancelled(): a red watchdog job must not hold it back. Its
+  # own job, so only it holds a token that may dispatch.
+  #
+  # The dispatched run joins supabase-ingest and waits as pending until this run
+  # ends, and GitHub cancels an older pending run in the group when a newer one
+  # arrives, even with cancel-in-progress false. So it dispatches only while no
+  # run of a supabase-ingest workflow is already waiting: a queued backfill or
+  # daily ingest is never replaced; RJ then runs on its own 11:07 UTC schedule.
   rj:
     name: Re-run RJ collect (recovery)
     needs: [watchdog, fnet-diff]
@@ -241,8 +245,30 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: write
+      contents: read
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/workflows
+
       - name: Dispatch rj_collect.yml
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/rj_collect.yml/dispatches" -f ref=main
+          REPO: ${{ github.repository }}
+        run: |
+          group=$(grep -lE '^[[:space:]]*group:[[:space:]]*supabase-ingest[[:space:]]*$' .github/workflows/*.yml)
+          waiting=""
+          for st in requested queued pending waiting; do
+            runs=$(gh api "repos/$REPO/actions/runs?status=$st&per_page=100" \
+              --jq '.workflow_runs[] | "\(.path) \(.id)"')
+            while read -r path id; do
+              [ -n "$path" ] && [ "$id" != "$GITHUB_RUN_ID" ] || continue
+              if grep -qxF "$path" <<<"$group"; then waiting+="$path#$id "; fi
+            done <<<"$runs"
+          done
+          if [ -n "$waiting" ]; then
+            echo "::warning title=RJ not dispatched::a supabase-ingest run is already waiting ($waiting); a dispatch would replace it. RJ runs on its own 11:07 UTC schedule."
+            exit 0
+          fi
+          gh api -X POST "repos/$REPO/actions/workflows/rj_collect.yml/dispatches" -f ref=main

@@ -332,14 +332,26 @@ def test_rj_recovery_dispatches_rj_collect_once_on_its_own_flag():
     assert "!cancelled()" in cond, "a red watchdog job must not hold it back"
     assert "needs.watchdog.outputs.heal_rj == 'true'" in cond
     assert "force" not in cond, "with heal_rj false the watchdog does nothing for RJ"
-    assert job["permissions"] == {"actions": "write"}
+    assert job["permissions"] == {"actions": "write", "contents": "read"}
     assert "env" not in job, "the dispatch job needs no database secret"
-    (step,) = job["steps"]
-    run = step["run"]
-    assert run.count("dispatches") == 1
+    steps = _steps(job)
+    assert list(steps) == ["Checkout repository", "Dispatch rj_collect.yml"]
+    run = steps["Dispatch rj_collect.yml"]["run"]
+    assert run.count("/dispatches") == 1
     assert "actions/workflows/rj_collect.yml/dispatches" in run
     assert "-X POST" in run and "-f ref=main" in run
-    assert step["env"] == {"GH_TOKEN": "${{ github.token }}"}
+    assert steps["Dispatch rj_collect.yml"]["env"]["GH_TOKEN"] == "${{ github.token }}"
+
+
+def test_rj_dispatch_never_replaces_a_waiting_supabase_ingest_run():
+    """Codex on #1422: a dispatch would cancel an older pending run in the group."""
+    run = _job("watchdog.yml", "rj")["steps"][-1]["run"]
+    assert "supabase-ingest" in run, "the group is read from the workflows, not listed"
+    for status in ("requested", "queued", "pending", "waiting"):
+        assert status in run
+    assert run.index("exit 0") < run.index("/dispatches"), "skip before dispatching"
+    for name in ("rj_collect.yml", "daily_ingest.yml", "backfill.yml", "watchdog.yml"):
+        assert _load(name)["concurrency"]["group"] == "supabase-ingest"
 
 
 def test_heal_flags_gate_their_own_recovery():
