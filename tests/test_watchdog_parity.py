@@ -109,13 +109,14 @@ OTHER_DAILY_JOBS = {
 WATCHDOG_JOBS = {
     WATCHDOG_JOB: "re-runs the daily ingest job's steps.",
     "fnet-diff": "daily_ingest.yml's fnet-diff job, gated on heal_fnet_diff.",
+    "rj": "dispatches rj_collect.yml once, gated on heal_rj (#1397).",
 }
 
 # Job keys that may differ between the two jobs.
 ALLOWED_JOB_KEY_DIFFS = {
     "name": "each job names itself.",
     "timeout-minutes": "may differ; both are 180 since recovery also runs FNET (#870).",
-    "outputs": "the watchdog hands heal_fnet_diff to its fnet-diff job.",
+    "outputs": "the watchdog hands heal_fnet_diff and heal_rj to its fnet-diff and rj jobs.",
     "steps": "compared step by step below.",
     "if": "the watchdog skips a cancelled daily run (#1032); pinned in the trigger test.",
 }
@@ -320,11 +321,25 @@ def test_fnet_diff_recovery_job_twins_the_daily_job():
     ]
 
 
-def test_rj_runs_on_its_own_schedule_without_a_watchdog_recovery_job():
-    assert "rj" not in _load("watchdog.yml")["jobs"]
-    assert "heal_rj" not in (WORKFLOWS / "watchdog.yml").read_text().replace("heal_rj` is gone", "")
+def test_rj_recovery_dispatches_rj_collect_once_on_its_own_flag():
+    """#1397: heal_rj dispatches rj_collect.yml once per watchdog run, nothing else."""
     assert _on("rj_collect.yml")["schedule"] == [{"cron": "7 11 * * *"}]
     assert "workflow_dispatch" in _on("rj_collect.yml")
+    job = _job("watchdog.yml", "rj")
+    # Last, so the dispatched run waits in supabase-ingest for seconds, not an hour.
+    assert job["needs"] == [WATCHDOG_JOB, "fnet-diff"]
+    cond = job["if"]
+    assert "!cancelled()" in cond, "a red watchdog job must not hold it back"
+    assert "needs.watchdog.outputs.heal_rj == 'true'" in cond
+    assert "force" not in cond, "with heal_rj false the watchdog does nothing for RJ"
+    assert job["permissions"] == {"actions": "write"}
+    assert "env" not in job, "the dispatch job needs no database secret"
+    (step,) = job["steps"]
+    run = step["run"]
+    assert run.count("dispatches") == 1
+    assert "actions/workflows/rj_collect.yml/dispatches" in run
+    assert "-X POST" in run and "-f ref=main" in run
+    assert step["env"] == {"GH_TOKEN": "${{ github.token }}"}
 
 
 def test_heal_flags_gate_their_own_recovery():
@@ -335,7 +350,8 @@ def test_heal_flags_gate_their_own_recovery():
     assert "heal_fnet ==" in steps["Refresh FNET document register (recovery)"]["if"]
     assert "heal_fnet" not in steps["Probe dados.cvm.gov.br"]["if"], "the probe gates CVM only"
     noop = steps["Report no-op"]["if"]
-    for flag in ("heal_fnet ", "heal_fnet_diff"):
+    for flag in ("heal_fnet ", "heal_fnet_diff", "heal_rj"):
         assert flag in noop
     outputs = _job("watchdog.yml", WATCHDOG_JOB)["outputs"]
-    assert set(outputs) == {"heal_fnet_diff"}
+    assert set(outputs) == {"heal_fnet_diff", "heal_rj"}
+    assert outputs["heal_rj"] == "${{ steps.staleness.outputs.heal_rj }}"

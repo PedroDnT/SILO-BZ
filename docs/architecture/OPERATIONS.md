@@ -13,7 +13,7 @@ Times UTC-3; UTC in ( ).
                after ingest: B3 events · rates · ETF · FNET → fnet-diff · private indicative prices
 after daily    health         read-only: errors, stuck, freshness, B3 sessions, disk, anon
 after daily    watchdog       stale/unhealed? re-run run_daily, B3 events, market, ETF;
-                              FNET, fnet-diff on own flags; fallback crons 07:30/07:40 (10:30/10:40)
+                              FNET, fnet-diff, RJ (dispatch) on own flags; fallback crons 07:30/07:40 (10:30/10:40)
 05:00 (08:00)  publish_check  public URL stale? promote; ERRORed → red
 after a run    publish_check  green daily run, or red with hook done: wait ≤45 min, promote (no-op, item 8)
 Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in

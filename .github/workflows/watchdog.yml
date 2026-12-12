@@ -15,7 +15,8 @@ name: Ingest Watchdog
 # FNET and FNET diffs are not written by run_daily, so the staleness check
 # judges each on its own (heal_fnet / heal_fnet_diff) and only a flagged one is
 # re-run: the FNET register step in this job, the fnet-diff job below (#870).
-# RJ is no longer collected, so it has no recovery job (#877).
+# RJ (rj_collect.yml) is judged the same way (heal_rj, #1382); the rj job below
+# dispatches rj_collect.yml once per watchdog run when it is flagged (#1397).
 #
 # This lives entirely in GitHub Actions and reuses the existing POSTGRES_URL
 # secret — no GitHub PAT in the database, no pg_net. See scripts/check_staleness.py.
@@ -68,6 +69,7 @@ jobs:
     timeout-minutes: 180
     outputs:
       heal_fnet_diff: ${{ steps.staleness.outputs.heal_fnet_diff }}
+      heal_rj: ${{ steps.staleness.outputs.heal_rj }}
     env:
       POSTGRES_URL: "${{ secrets.POSTGRES_URL }}"
       CVM_DNS_NAMESERVERS: "1.1.1.1,8.8.8.8,9.9.9.9"
@@ -196,7 +198,7 @@ jobs:
           exit 1
 
       - name: Report no-op
-        if: ${{ steps.staleness.outputs.stale == 'false' && steps.staleness.outputs.heal_fnet != 'true' && steps.staleness.outputs.heal_fnet_diff != 'true' && github.event.inputs.force != 'true' }}
+        if: ${{ steps.staleness.outputs.stale == 'false' && steps.staleness.outputs.heal_fnet != 'true' && steps.staleness.outputs.heal_fnet_diff != 'true' && steps.staleness.outputs.heal_rj != 'true' && github.event.inputs.force != 'true' }}
         run: echo "All ingest slices are fresh — watchdog took no action."
 
   # FNET restatement diffs: the same job as daily_ingest.yml's fnet-diff, run
@@ -224,3 +226,23 @@ jobs:
 
       - name: Diff restated FIDC informes
         run: python -m src.pipeline.fnet_diff
+
+  # RJ (#1397): rj_collect.yml is its own workflow, so a flagged RJ is re-run by
+  # dispatching it, once per watchdog run, and only on heal_rj (force does not
+  # dispatch it). It runs last: the dispatched run joins supabase-ingest and
+  # waits there until this run ends, and a pending run in that group can be
+  # replaced by a newer one. !cancelled(): a red watchdog job must not hold it
+  # back. Its own job, so only this step holds a token that may dispatch.
+  rj:
+    name: Re-run RJ collect (recovery)
+    needs: [watchdog, fnet-diff]
+    if: ${{ !cancelled() && needs.watchdog.outputs.heal_rj == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch rj_collect.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/rj_collect.yml/dispatches" -f ref=main
