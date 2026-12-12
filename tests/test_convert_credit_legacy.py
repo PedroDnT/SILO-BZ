@@ -195,7 +195,11 @@ def test_two_captures_of_a_session_convert_without_changing_what_they_read(clien
     assert _tables(client) == before_tables
     assert _view(client) == before_view
 
-    # --full, in batches of 2: A and C, then B.
+    # --full past its budget stops after one batch (A and C) and leaves B for later;
+    # the mixed state reads the same.
+    assert conv.full_run(client, batch_size=2, max_minutes=1e-9) == 4
+    assert _view(client) == before_view
+    # The rerun continues with B.
     assert conv.full_run(client, batch_size=2, max_minutes=10) == 0
     legacy, obs, links = _tables(client)
     assert legacy == []

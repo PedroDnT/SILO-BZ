@@ -261,6 +261,7 @@ def dry_run(client, batch_size: int) -> Dict[str, Any] | None:
     result: Dict[str, Any] = {}
     try:
         with pg_client.transaction(client) as cur:
+            cur.execute("SET LOCAL statement_timeout = 0")
             require_tables(cur)
             legacy_total = _count(cur, "SELECT count(*) FROM fact_credit_market")
             ids = next_batch(cur, batch_size)
@@ -307,6 +308,8 @@ def full_run(client, batch_size: int, max_minutes: float) -> int:
     budget = max_minutes * 60
     started = time.monotonic()
     with client.cursor() as cur:
+        # The whole-table scans here run outside a batch: no role default may cut them.
+        cur.execute("SET statement_timeout = 0")
         require_tables(cur)
         legacy_left = _count(cur, "SELECT count(*) FROM fact_credit_market")
     _log(f"full: {legacy_left:,} legacy rows to convert, batches of {batch_size} captures, "
@@ -317,9 +320,10 @@ def full_run(client, batch_size: int, max_minutes: float) -> int:
         elapsed = time.monotonic() - started
         if n and elapsed + 1.5 * slowest > budget:
             with client.cursor() as cur:
+                cur.execute("SET statement_timeout = 0")
                 cur.execute("SELECT count(DISTINCT capture_id) FROM fact_credit_market")
                 captures_left = int(cur.fetchone()[0])
-            _log(f"full: stopped at the time budget after {n} batches "
+            _log(f"::warning::full: stopped at the time budget after {n} batches "
                  f"({elapsed / 60:.1f} min); {legacy_left:,} legacy rows in "
                  f"{captures_left} captures left. Rerun --full to continue.")
             return legacy_left
@@ -337,6 +341,7 @@ def full_run(client, batch_size: int, max_minutes: float) -> int:
         _print_batch(n, stats, legacy_left, seconds)
 
     with client.cursor() as cur:
+        cur.execute("SET statement_timeout = 0")
         cur.execute("SELECT EXISTS (SELECT 1 FROM fact_credit_market)")
         if cur.fetchone()[0]:
             raise ConversionCheckFailed("legacy rows remain after the last batch")
@@ -357,6 +362,9 @@ def vacuum(client) -> None:
                 "fact_credit_market still holds legacy rows: run --full to the end first")
         before = _count(cur, "SELECT pg_total_relation_size('fact_credit_market')")
         cur.execute("SET statement_timeout = 0")
+        # Give up rather than queue every reader of the view behind the lock;
+        # re-dispatch once the long reader is gone.
+        cur.execute("SET lock_timeout = '15s'")
         cur.execute("VACUUM FULL fact_credit_market")
         cur.execute("ANALYZE fact_credit_observation")
         cur.execute("ANALYZE b3_credit_capture_row")

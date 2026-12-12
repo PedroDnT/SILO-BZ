@@ -27,7 +27,7 @@ on:
           - vacuum
 
 # Same writer group as daily_ingest.yml and backfill.yml: one writer at a time.
-# A full run holds it for hours, so the daily run waits behind it.
+# The daily run waits behind a full run that holds it.
 concurrency:
   group: supabase-ingest
   cancel-in-progress: false
