@@ -1,0 +1,1 @@
+| 2026-12-12 | feat/fidc-subordination-tracker | **Add point-in-time FIDC subordination tracker across SQL RPC, Python/TS screens, SDK, and MCP.** Adds `api.get_fidc_subordination_tracker` with hard 1,000-row cap, strict NULL preservation, FNET restatement metadata, deterministic analyst-review-lead screens, `safe_tool_error` redaction, and OpenAPI/contract parity. |

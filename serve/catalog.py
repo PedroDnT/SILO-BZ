@@ -689,7 +689,12 @@ __all__ = [
 # complete run of the monthly fund performance job (fund_perf_* tables,
 # migration 95). Trailing returns, category ranks and factor alpha per fund
 # class; the active-versus-benchmark scorecard per category. Capped count +2.
-CATALOG_VERSION = 98
+# v99: FIDC subordination tracker (46_api_fidc_subordination_tracker.sql) —
+# api.get_fidc_subordination_tracker joins public.cvm_fidc_tranche with
+# public.cvm_fidc_mensal and optional FNET restatement metadata, computes
+# implied tranche PL and subordination ratios without silent zero-imputation,
+# supports point-in-time cutoff via p_as_of_date, and enforces a 1000-row cap.
+CATALOG_VERSION = 99
 
 B3_CASH_ASSET_CLASSES = [
     "equity",
@@ -2264,6 +2269,9 @@ def catalog_payload() -> Dict[str, Any]:
             # FIDC structure (v32): tranches and the aging ladder, 2013-01 on (v58).
             "fidc_tranches": "POST /rest/v1/rpc/fidc_tranches",
             "fidc_aging": "POST /rest/v1/rpc/fidc_aging",
+            # FIDC subordination tracker (v92): tranche PL, subordination ratios,
+            # point-in-time cutoff and optional FNET restatement metadata.
+            "get_fidc_subordination_tracker": "POST /rest/v1/rpc/get_fidc_subordination_tracker",
             # The FNET document register (v33): one fund's documents, and
             # restatement events paired by a stated group key.
             "fund_documents": "POST /rest/v1/rpc/fund_documents",

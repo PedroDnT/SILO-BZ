@@ -11,7 +11,7 @@ export interface ContractEntry {
   inputSchema: Record<string, unknown>;
 }
 
-export const CONTRACT_VERSION = "98";
+export const CONTRACT_VERSION = "99";
 
 // The MCP tool names: every api.* function and view granted to anon /
 // authenticated in src/store/analytical/NN_*.sql (serve/endpoint_manifest.py).
@@ -62,6 +62,7 @@ export const ENDPOINT_NAMES: string[] = [
   "future_curve",
   "future_nth_series",
   "future_series",
+  "get_fidc_subordination_tracker",
   "income_statements",
   "index_history",
   "inflation",
@@ -3554,6 +3555,75 @@ export const CONTRACT: Record<string, ContractEntry> = {
       "required": [
         "p_ticker"
       ],
+      "additionalProperties": false
+    }
+  },
+  "get_fidc_subordination_tracker": {
+    "kind": "rpc",
+    "path": "/rpc/get_fidc_subordination_tracker",
+    "description": "FIDC subordination tracker over public.cvm_fidc_tranche LEFT JOIN public.cvm_fidc_mensal with optional FNET restatement metadata (versao > 1) and diff presence. Classifies CVM-175-safe tranche tiers (senior, mezanino, subordinada, other), computes implied_tranche_pl and subordination ratios without silent zero-imputation (cushion_vs_min_bps stays NULL; missing_source_fields enumerates absent/NULL fields), supports point-in-time cutoff via p_as_of_date, and enforces a pre-return LIMIT 1001 row-cap probe raising SQLSTATE 22023 above 1000 or p_limit.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "p_cnpjs": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": "Defaults to `NULL::text[]`.",
+          "default": null
+        },
+        "p_date_from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Defaults to `NULL::date`.",
+          "default": null
+        },
+        "p_date_to": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Defaults to `NULL::date`.",
+          "default": null
+        },
+        "p_as_of_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "Defaults to `NULL::timestamp with time zone`.",
+          "default": null
+        },
+        "p_include_restatement_meta": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Defaults to `true`.",
+          "default": true
+        },
+        "p_limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "Defaults to `200`.",
+          "default": 200
+        }
+      },
       "additionalProperties": false
     }
   },

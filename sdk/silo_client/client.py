@@ -13,12 +13,19 @@ import json
 import math
 import os
 import warnings
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from importlib import resources
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
 import httpx
+
+from .fidc_subordination import (
+    FidcRowCapExceededError,
+    FidcSubordinationRequest,
+    FidcSubordinationResponse,
+    build_fidc_subordination_response,
+)
 
 Datish = Union[str, date, None]
 
@@ -42,7 +49,7 @@ DEFAULT_ANON_KEY = "sb_publishable__yfFQsykAglrvc9GS6_PYw_B24ex437"
 #: differ the client warns once — a newer server has endpoints, metrics or
 #: limits this client does not know, an older one lacks some this client
 #: wraps. Neither is an error, both are worth knowing before a long run.
-KNOWN_CATALOG_VERSION = 98  # Special Situations read contract (#1316).
+KNOWN_CATALOG_VERSION = 99  # v99: api.get_fidc_subordination_tracker; history in serve.catalog.py.
 
 #: How many times prices() / quote_history_all() restart a retrieval whose
 #: pages came back with different data revisions before giving up.
@@ -1329,6 +1336,51 @@ class SiloClient:
         None, never 0. History begins in 2013-01. No cursor: narrow the window.
         """
         return self.rpc("fidc_aging", p_cnpj=cnpj, p_from=_iso(start), p_to=_iso(end))
+
+    def get_fidc_subordination_tracker(
+        self,
+        p_cnpjs: Union[str, Sequence[str], None] = None,
+        p_date_from: Datish = None,
+        p_date_to: Datish = None,
+        p_as_of_date: Union[str, datetime, date, None] = None,
+        p_include_restatement_meta: bool = True,
+        p_limit: int = 200,
+        *,
+        run_screens: bool = False,
+    ) -> FidcSubordinationResponse:
+        """FIDC subordination tracker with strict validation, NULL preservation,
+        and optional deterministic analyst review screens.
+
+        Validates 14-digit CNPJs and `p_limit` (1..1000) offline before sending
+        a request, enforces a defense-in-depth >1000 row refusal
+        (`SILO_ROW_CAP_EXCEEDED`), and never imputes 0 for missing source fields.
+        When `run_screens=True`, lazily invokes
+        `src.fidc_subordination_screens.run_fidc_screens(rows)` and attaches
+        deterministic `review_leads` to the returned `FidcSubordinationResponse`.
+        """
+        req = FidcSubordinationRequest(
+            p_cnpjs=p_cnpjs,  # type: ignore[arg-type]
+            p_date_from=p_date_from,
+            p_date_to=p_date_to,
+            p_as_of_date=p_as_of_date,
+            p_include_restatement_meta=p_include_restatement_meta,
+            p_limit=p_limit,
+        )
+        try:
+            rows = self.rpc("get_fidc_subordination_tracker", **req.to_rpc_params())
+        except SiloTruncated as exc:
+            if exc.returned > SERVER_ROW_CAP:
+                raise FidcRowCapExceededError(exc.returned, SERVER_ROW_CAP) from exc
+            raise
+        if not isinstance(rows, list):
+            raise ValueError(
+                f"get_fidc_subordination_tracker expected a JSON array, got {type(rows).__name__}"
+            )
+        return build_fidc_subordination_response(
+            rows,
+            as_of_date=req.p_as_of_date,
+            run_screens=run_screens,
+        )
 
     # -- the FNET document register (B3 Fundos.NET) --------------------------
 
