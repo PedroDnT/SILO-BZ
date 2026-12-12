@@ -397,3 +397,30 @@ def test_no_github_output_writes_nothing(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     cs.write_github_output({"fnet": True})
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_site_that_stays_down_flags_rj_from_its_error_row(monkeypatch):
+    """#1397: an RJ site down leaves an unhealed error row; RJ is flagged, nothing else.
+
+    The row stays until a later ok/skipped heals it, so every watchdog run on
+    that day flags RJ again; watchdog.yml runs its rj job once per run.
+    """
+    rj_scope = cs._scope(entity="rj", doc_types=None)
+    monkeypatch.setattr(
+        cs, "unhealed_error_slices",
+        lambda conn, hours=0, scope=cs.MAIN_SCOPE: 1 if scope == rj_scope else 0,
+    )
+    monkeypatch.setattr(cs, "stuck_running_slices", lambda *a, **k: 0)
+    monkeypatch.setattr(cs, "side_success_age_hours", lambda *a: 1.0)
+    verdicts = cs.side_source_verdicts(object())
+    assert verdicts == {"fnet": "", "fnet_diff": "", "rj": "1 unhealed error slice(s)"}
+
+
+def test_every_heal_flag_is_read_by_the_watchdog():
+    """#1397: heal_rj was written and never read; each flag must gate a recovery."""
+    from pathlib import Path
+    text = (
+        Path(__file__).resolve().parents[1] / ".github/workflows/watchdog.yml"
+    ).read_text(encoding="utf-8")
+    for name in cs.SIDE_SOURCES:
+        assert f"outputs.heal_{name} == 'true'" in text, f"heal_{name} gates nothing"

@@ -740,7 +740,7 @@ through the Edge Function `djen-relay` in `sa-east-1`; September 2026 was backfi
 courts, all `ok`). Coverage is in `public.rj_coverage` and the epic status comment (#841).
 `BR_PROXY_URL` stays as an optional fallback.
 
-Assessment 2026-10-13 (item 24): `rj_case` and `rj_document` are not served. The watchdog healed RJ on its own flag from #870 until #877; since 2026-10-18 the RJ collector is dispatch-only and the watchdog no longer heals it. Update 2026-12-10 (#1382): `rj_collect.yml` runs daily again at 08:07 UTC-3 (11:07 UTC), so `scripts/check_staleness.py` reports RJ as a side source (`heal_rj`), outside the daily exit code; the watchdog has no RJ recovery step.
+Assessment 2026-10-13 (item 24): `rj_case` and `rj_document` are not served. The watchdog healed RJ on its own flag from #870 until #877; since 2026-10-18 the RJ collector is dispatch-only and the watchdog no longer heals it. Update 2026-12-10 (#1382): `rj_collect.yml` runs daily again at 08:07 UTC-3 (11:07 UTC), so `scripts/check_staleness.py` reports RJ as a side source (`heal_rj`), outside the daily exit code; the watchdog has no RJ recovery step. Update 2026-12-12 (#1397): when `heal_rj` is true the watchdog runs `rj_collect.yml`'s steps in its own last job, `rj`, inside the same run.
 
 ## 24. Assessment 2026-10-13: proposed tickets (#862)
 

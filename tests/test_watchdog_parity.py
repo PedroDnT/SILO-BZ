@@ -109,13 +109,14 @@ OTHER_DAILY_JOBS = {
 WATCHDOG_JOBS = {
     WATCHDOG_JOB: "re-runs the daily ingest job's steps.",
     "fnet-diff": "daily_ingest.yml's fnet-diff job, gated on heal_fnet_diff.",
+    "rj": "rj_collect.yml's collect job, gated on heal_rj (#1397); compared below.",
 }
 
 # Job keys that may differ between the two jobs.
 ALLOWED_JOB_KEY_DIFFS = {
     "name": "each job names itself.",
     "timeout-minutes": "may differ; both are 180 since recovery also runs FNET (#870).",
-    "outputs": "the watchdog hands heal_fnet_diff to its fnet-diff job.",
+    "outputs": "the watchdog hands heal_fnet_diff and heal_rj to its fnet-diff and rj jobs.",
     "steps": "compared step by step below.",
     "if": "the watchdog skips a cancelled daily run (#1032); pinned in the trigger test.",
 }
@@ -320,11 +321,50 @@ def test_fnet_diff_recovery_job_twins_the_daily_job():
     ]
 
 
-def test_rj_runs_on_its_own_schedule_without_a_watchdog_recovery_job():
-    assert "rj" not in _load("watchdog.yml")["jobs"]
-    assert "heal_rj" not in (WORKFLOWS / "watchdog.yml").read_text().replace("heal_rj` is gone", "")
+def test_rj_recovery_job_twins_rj_collect_on_its_own_flag():
+    """#1397: heal_rj runs rj_collect.yml's collect job inside this run, nothing else."""
     assert _on("rj_collect.yml")["schedule"] == [{"cron": "7 11 * * *"}]
     assert "workflow_dispatch" in _on("rj_collect.yml")
+    collect = _job("rj_collect.yml", "collect")
+    job = _job("watchdog.yml", "rj")
+    # After fnet-diff: one writer at a time; the group does not order jobs of one run.
+    assert job["needs"] == [WATCHDOG_JOB, "fnet-diff"]
+    cond = job["if"]
+    assert "!cancelled()" in cond, "a red watchdog job must not hold it back"
+    assert "needs.watchdog.outputs.heal_rj == 'true'" in cond
+    assert "force" not in cond, "with heal_rj false the watchdog does nothing for RJ"
+    assert "permissions" not in job, "the workflow's contents: read is enough"
+    for key in ("runs-on", "timeout-minutes", "env"):
+        assert collect[key] == job[key], f"rj {key!r} differs"
+    # Every key of every step: a dropped DJEN secret would turn the DJEN step
+    # into a green audited skip, and a skipped row can clear the flag. The one
+    # listed difference: past the schema step, a write needs it to have
+    # succeeded (Codex on #1422), as the watchdog job's recovery steps do.
+    gate = "!cancelled() && steps.schema.outcome == 'success' && "
+    expected = []
+    for step in collect["steps"]:
+        step = {k: _normalise(v) for k, v in step.items()}
+        if step.get("name") == "Apply schema + migrations":
+            step["id"] = "schema"
+        if "!cancelled() && " in step.get("if", ""):
+            step["if"] = step["if"].replace("!cancelled() && ", gate, 1)
+        expected.append(step)
+    assert expected == [{k: _normalise(v) for k, v in s.items()} for s in job["steps"]]
+    for step in job["steps"][job["steps"].index(next(
+        s for s in job["steps"] if s.get("id") == "schema")) + 1:]:
+        assert "steps.schema.outcome == 'success'" in step.get("if", "") or (
+            "!cancelled()" not in step.get("if", "")
+        ), f"{step['name']} could write past a failed schema step"
+
+
+def test_the_watchdog_dispatches_no_workflow():
+    """Codex on #1422: a dispatch races the group check; RJ runs in this run instead."""
+    text = (WORKFLOWS / "watchdog.yml").read_text()
+    for token in ("/dispatches", "GH_TOKEN", "actions: write"):
+        assert token not in text
+    assert _load("watchdog.yml")["permissions"] == {"contents": "read"}
+    for name in ("rj_collect.yml", "daily_ingest.yml", "backfill.yml", "watchdog.yml"):
+        assert _load(name)["concurrency"]["group"] == "supabase-ingest"
 
 
 def test_heal_flags_gate_their_own_recovery():
@@ -335,7 +375,8 @@ def test_heal_flags_gate_their_own_recovery():
     assert "heal_fnet ==" in steps["Refresh FNET document register (recovery)"]["if"]
     assert "heal_fnet" not in steps["Probe dados.cvm.gov.br"]["if"], "the probe gates CVM only"
     noop = steps["Report no-op"]["if"]
-    for flag in ("heal_fnet ", "heal_fnet_diff"):
+    for flag in ("heal_fnet ", "heal_fnet_diff", "heal_rj"):
         assert flag in noop
     outputs = _job("watchdog.yml", WATCHDOG_JOB)["outputs"]
-    assert set(outputs) == {"heal_fnet_diff"}
+    assert set(outputs) == {"heal_fnet_diff", "heal_rj"}
+    assert outputs["heal_rj"] == "${{ steps.staleness.outputs.heal_rj }}"
