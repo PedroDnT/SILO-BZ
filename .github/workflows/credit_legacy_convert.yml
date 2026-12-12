@@ -1,0 +1,55 @@
+name: Credit Legacy Convert
+
+# One-off conversion of the legacy fact_credit_market rows to the once-per-row
+# layout of PR #1393 (#1395): scripts/convert_credit_legacy.py, the plan of
+# PR #1393. Dispatch only, never scheduled.
+#
+#   dry-run  one batch inside a transaction that is rolled back: the counts
+#            and the estimated size gain. Changes nothing.
+#   full     every batch, one transaction each. Stops before a batch that
+#            would pass --max-minutes and exits 0 with what is left; dispatch
+#            it again to continue. A failed check rolls its batch back and
+#            fails the run.
+#   vacuum   VACUUM FULL fact_credit_market (locks the table). Refuses while
+#            any legacy row remains. Run it outside the daily window, 03:00
+#            UTC-3 (06:00 UTC).
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "dry-run (1 batch, rolled back), full (every batch), vacuum (needs 0 legacy rows)"
+        required: true
+        type: choice
+        default: dry-run
+        options:
+          - dry-run
+          - full
+          - vacuum
+
+# Same writer group as daily_ingest.yml and backfill.yml: one writer at a time.
+# A full run holds it for hours, so the daily run waits behind it.
+concurrency:
+  group: supabase-ingest
+  cancel-in-progress: false
+
+jobs:
+  convert:
+    name: "Convert legacy credit rows (${{ inputs.mode }})"
+    runs-on: ubuntu-latest
+    # Above the script's 330-minute budget, under the 360-minute job cap.
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Convert
+        env:
+          POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
+          MODE: ${{ inputs.mode }}
+          CVM_DB_POOL_SIZE: "1"
+        run: |
+          set -euo pipefail
+          python scripts/convert_credit_legacy.py "--$MODE" --max-minutes 330
