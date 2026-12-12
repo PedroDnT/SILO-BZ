@@ -22,6 +22,9 @@ on:
           - balancete-summary
           - cda-fund-name
           - cda-vacuum-full
+          - credit-raw-pieces
+          - credit-raw-pieces-apply
+          - credit-raw-vacuum-full
       start_year:
         description: "First year of B3 COTAHIST yearly zips (mode=b3-backfill). Try 2025 first — yearly zips are large. With mode=b3-cash-dividends: the issuer universe is every code that printed since this year (use 2019); each issuer's full history is fetched. With mode=b3-trade-consolidated: every weekday from January 1 of this year (B3 kept sessions from 2025-06-10 when checked on 2026-09-30; earlier ones are logged skipped)."
         required: false
@@ -239,6 +242,27 @@ jobs:
       - name: Rewrite the CDA tables (VACUUM FULL)
         if: ${{ github.event.inputs && github.event.inputs.mode == 'cda-vacuum-full' }}
         run: python scripts/strip_cda_fund_name.py --vacuum-full-only
+
+      # Moves the B3 credit raw files stored before migration 102 from inline
+      # raw_csv to pieces (#1427), one capture per transaction, in batches of 10.
+      # A capture is cleared only when the file rebuilt from its pieces has its
+      # payload_sha256; any other capture stays inline and fails the step.
+      # credit-raw-pieces is a dry run that writes nothing; -apply writes. A run
+      # cut by the job timeout resumes on the next dispatch.
+      - name: Dry run of the credit raw-file conversion
+        if: ${{ github.event.inputs && github.event.inputs.mode == 'credit-raw-pieces' }}
+        run: python scripts/convert_credit_raw_pieces.py
+      - name: Convert the credit raw files to pieces
+        if: ${{ github.event.inputs && github.event.inputs.mode == 'credit-raw-pieces-apply' }}
+        run: python scripts/convert_credit_raw_pieces.py --apply
+
+      # Returns b3_credit_capture's freed space to the operating system with
+      # VACUUM FULL (ACCESS EXCLUSIVE lock; the credit ingest blocks meanwhile).
+      # Dispatch it after credit-raw-pieces-apply, not within an hour of the
+      # 06:00 UTC run.
+      - name: Rewrite b3_credit_capture (VACUUM FULL)
+        if: ${{ github.event.inputs && github.event.inputs.mode == 'credit-raw-vacuum-full' }}
+        run: python scripts/convert_credit_raw_pieces.py --vacuum-full-only
 
       # Statistics only — it makes later queries plan better, it never changes a
       # row. continue-on-error because on 2026-08-28 it was the ONE step that
