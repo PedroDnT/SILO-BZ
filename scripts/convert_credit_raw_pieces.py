@@ -190,6 +190,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--vacuum-full-only", action="store_true",
                     help=f"skip the conversion; VACUUM FULL {TABLE}")
     args = ap.parse_args(argv)
+    if args.batch < 1:
+        ap.error("--batch must be 1 or more")
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
     from src.store.pg_client import get_pg_client

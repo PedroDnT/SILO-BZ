@@ -157,6 +157,13 @@ def test_main_fails_when_a_capture_is_left_inline(monkeypatch):
         c.main(["--apply"])
 
 
+@pytest.mark.parametrize("batch", ["0", "-5"])
+def test_a_batch_below_one_is_refused_before_any_connection(monkeypatch, batch):
+    monkeypatch.setattr("src.store.pg_client.get_pg_client", lambda: pytest.fail("must not connect"))
+    with pytest.raises(SystemExit):
+        c.main(["--apply", "--batch", batch])
+
+
 def test_the_workflow_offers_the_three_modes_each_on_its_own_step():
     yaml = pytest.importorskip("yaml")
     spec = yaml.safe_load(WORKFLOW.read_text())
