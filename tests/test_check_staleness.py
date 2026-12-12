@@ -403,7 +403,7 @@ def test_a_site_that_stays_down_flags_rj_from_its_error_row(monkeypatch):
     """#1397: an RJ site down leaves an unhealed error row; RJ is flagged, nothing else.
 
     The row stays until a later ok/skipped heals it, so every watchdog run on
-    that day flags RJ again; watchdog.yml dispatches rj_collect.yml once per run.
+    that day flags RJ again; watchdog.yml runs its rj job once per run.
     """
     rj_scope = cs._scope(entity="rj", doc_types=None)
     monkeypatch.setattr(

@@ -109,7 +109,7 @@ OTHER_DAILY_JOBS = {
 WATCHDOG_JOBS = {
     WATCHDOG_JOB: "re-runs the daily ingest job's steps.",
     "fnet-diff": "daily_ingest.yml's fnet-diff job, gated on heal_fnet_diff.",
-    "rj": "dispatches rj_collect.yml once, gated on heal_rj (#1397).",
+    "rj": "rj_collect.yml's collect job, gated on heal_rj (#1397); compared below.",
 }
 
 # Job keys that may differ between the two jobs.
@@ -321,35 +321,34 @@ def test_fnet_diff_recovery_job_twins_the_daily_job():
     ]
 
 
-def test_rj_recovery_dispatches_rj_collect_once_on_its_own_flag():
-    """#1397: heal_rj dispatches rj_collect.yml once per watchdog run, nothing else."""
+def test_rj_recovery_job_twins_rj_collect_on_its_own_flag():
+    """#1397: heal_rj runs rj_collect.yml's collect job inside this run, nothing else."""
     assert _on("rj_collect.yml")["schedule"] == [{"cron": "7 11 * * *"}]
     assert "workflow_dispatch" in _on("rj_collect.yml")
+    collect = _job("rj_collect.yml", "collect")
     job = _job("watchdog.yml", "rj")
-    # Last, so the dispatched run waits in supabase-ingest for seconds, not an hour.
+    # After fnet-diff: one writer at a time; the group does not order jobs of one run.
     assert job["needs"] == [WATCHDOG_JOB, "fnet-diff"]
     cond = job["if"]
     assert "!cancelled()" in cond, "a red watchdog job must not hold it back"
     assert "needs.watchdog.outputs.heal_rj == 'true'" in cond
     assert "force" not in cond, "with heal_rj false the watchdog does nothing for RJ"
-    assert job["permissions"] == {"actions": "write", "contents": "read"}
-    assert "env" not in job, "the dispatch job needs no database secret"
-    steps = _steps(job)
-    assert list(steps) == ["Checkout repository", "Dispatch rj_collect.yml"]
-    run = steps["Dispatch rj_collect.yml"]["run"]
-    assert run.count("/dispatches") == 1
-    assert "actions/workflows/rj_collect.yml/dispatches" in run
-    assert "-X POST" in run and "-f ref=main" in run
-    assert steps["Dispatch rj_collect.yml"]["env"]["GH_TOKEN"] == "${{ github.token }}"
+    assert "permissions" not in job, "the workflow's contents: read is enough"
+    for key in ("runs-on", "timeout-minutes", "env"):
+        assert collect[key] == job[key], f"rj {key!r} differs"
+    # Every key of every step: a dropped DJEN secret would turn the DJEN step
+    # into a green audited skip, and a skipped row can clear the flag.
+    assert [
+        {k: _normalise(v) for k, v in s.items()} for s in collect["steps"]
+    ] == [{k: _normalise(v) for k, v in s.items()} for s in job["steps"]]
 
 
-def test_rj_dispatch_never_replaces_a_waiting_supabase_ingest_run():
-    """Codex on #1422: a dispatch would cancel an older pending run in the group."""
-    run = _job("watchdog.yml", "rj")["steps"][-1]["run"]
-    assert "supabase-ingest" in run, "the group is read from the workflows, not listed"
-    for status in ("requested", "queued", "pending", "waiting"):
-        assert status in run
-    assert run.index("exit 0") < run.index("/dispatches"), "skip before dispatching"
+def test_the_watchdog_dispatches_no_workflow():
+    """Codex on #1422: a dispatch races the group check; RJ runs in this run instead."""
+    text = (WORKFLOWS / "watchdog.yml").read_text()
+    for token in ("/dispatches", "GH_TOKEN", "actions: write"):
+        assert token not in text
+    assert _load("watchdog.yml")["permissions"] == {"contents": "read"}
     for name in ("rj_collect.yml", "daily_ingest.yml", "backfill.yml", "watchdog.yml"):
         assert _load(name)["concurrency"]["group"] == "supabase-ingest"
 
