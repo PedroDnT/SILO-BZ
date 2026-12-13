@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from scripts import gen_contracts
-from scripts.contract_util import BlockNotFound, read_json_block
+from scripts.contract_util import BlockNotFound, extract_fenced_tiers, read_json_block
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -74,3 +74,24 @@ def test_with_db_compares_openapi_json(monkeypatch):
     assert gen_contracts.main(["--check", "--with-db", "--dsn", "postgresql://unused", "--only", "openapi"]) == 0
     monkeypatch.setattr(gen_openapi, "main", lambda argv: print("{}") or 0)
     assert gen_contracts.main(["--check", "--with-db", "--dsn", "postgresql://unused", "--only", "openapi"]) == 1
+
+
+def test_list_shows_all_targets_in_order_without_a_dsn(capsys):
+    assert gen_contracts.main(["--list", "--dsn", ""]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert [line.split()[0] for line in lines] == [*gen_contracts.DB_TARGETS, *gen_contracts.OFFLINE]
+    assert "--with-db" in lines[0]
+
+
+def test_missing_tiers_block(tmp_path):
+    path = tmp_path / "config.ts"
+    path.write_text("", encoding="utf-8")
+    with pytest.raises(BlockNotFound, match="TIERS"):
+        extract_fenced_tiers(path)
+
+
+def test_catalog_counts_beyond_two_digits():
+    from serve.catalog import _number_word
+
+    assert _number_word(99) == "ninety-nine"
+    assert _number_word(100) == "100"

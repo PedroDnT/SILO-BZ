@@ -15,6 +15,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlencode
 
+from scripts.contract_util import BlockNotFound, extract_fenced_tiers
 from scripts.gen_openapi_v2 import ROOT, SERVER, _default_text, build, id_doc, load_error_codes, load_id_docs, load_registry
 
 DOCS_HOST = "https://octo-98895abd.mintlify.site"
@@ -25,13 +26,10 @@ RESOURCES_START, RESOURCES_END = "<!-- BEGIN V2 RESOURCES -->", "<!-- END V2 RES
 
 def load_tiers() -> dict:
     """The tier numbers of config.ts (its BEGIN TIERS block), the gateway's one source."""
-    src = CONFIG_TS.read_text(encoding="utf-8")
-    block = re.search(r"// BEGIN TIERS\n(.*?)// END TIERS", src, re.S)
-    if not block:
-        raise SystemExit("the TIERS block (between BEGIN and END markers) was not found in config.ts")
-    tiers = {}
-    for tier, body in re.findall(r"^  (\w+): \{\n(.*?)^  \},", block.group(1), re.S | re.M):
-        tiers[tier] = {k: json.loads(v) for k, v in re.findall(r"^    (\w+): ([^,\n]+),", body, re.M)}
+    try:
+        tiers = extract_fenced_tiers(CONFIG_TS)
+    except BlockNotFound as exc:
+        raise SystemExit(str(exc)) from exc
     if set(tiers) != {"anonymous", "signed_in", "pro"}:
         raise SystemExit(f"config.ts TIERS names {sorted(tiers)}, not anonymous, signed_in and pro")
     return tiers
