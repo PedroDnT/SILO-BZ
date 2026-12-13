@@ -95,6 +95,10 @@ def parse_chart(capture, start: date, end: date) -> list[dict[str, Any]]:
         if not isinstance(point, dict):
             raise AnbimaParseError(f"{codigo}: chart point is not an object: {point!r}")
         session = _date(point.get("data"), codigo, "data")
+        if "valor_pu_indicativo" not in point:
+            # A published null is a session without PU; a missing field is a
+            # changed layout, never read as "no price".
+            raise AnbimaParseError(f"{codigo}: chart point {session} has no 'valor_pu_indicativo' field")
         if session in seen:
             raise AnbimaParseError(f"{codigo}: chart repeats session {session}")
         seen.add(session)

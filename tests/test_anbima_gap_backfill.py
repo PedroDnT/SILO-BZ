@@ -125,6 +125,8 @@ def test_a_chart_that_no_longer_covers_the_gap_fails():
     (lambda d: gap_point(d).update(valor_pu_indicativo="0.0"), "not positive"),
     (lambda d: gap_point(d).update(data="30/11/2026"), "yyyy-mm-dd"),
     (lambda d: d["pus"].append(dict(d["pus"][-1])), "repeats"),
+    (lambda d: gap_point(d).pop("valor_pu_indicativo"), "no 'valor_pu_indicativo' field"),
+    (lambda d: [p.pop("valor_pu_indicativo") for p in d["pus"]], "no 'valor_pu_indicativo' field"),
 ])
 def test_an_unknown_chart_shape_fails(edit, match):
     with pytest.raises(AnbimaParseError, match=match):
