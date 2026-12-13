@@ -70,9 +70,9 @@ One combined call with the heavier queries timed out in the MCP.
 ## Known blockers
 
 - **COTAHIST bad row** (`FR0T5L`, 2026-10-22). Cause: B3's daily file has one 246-character
-  line, and the parser accepted it. The parser fix is on `claude/cotahist-record-length`.
+  line, and the parser accepted it. The parser fix merged in #1350.
   Offline replay of the source file: 14,542 rows with 1 bad before, 14,541 with 0 after.
-  An upsert never deletes, so the stored row needs an owner-approved delete after the merge.
+  An upsert never deletes, so the stored row needs an owner-approved delete.
 - **OTC gap**: issue #1116 (`P3-parked`, owner decision). No `b3 / credit_consolidated`
   run was logged after 2026-10-27, as that issue records. The capture runs only when the
   repo variable `B3_CREDIT_ENABLED` is `1`; its current value was not read.
