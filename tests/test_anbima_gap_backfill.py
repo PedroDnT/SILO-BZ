@@ -1,7 +1,9 @@
 """Offline contract of the indicative-price gap back-fill (#1386).
 
-The fixtures are the chart responses two bond price pages loaded on
-2026-12-13 (a debenture and a CRI), unchanged. No browser and no database.
+The fixtures are the chart responses four bond price pages loaded on
+2026-12-13, unchanged: two old bonds (a debenture and a CRI), a debenture
+first priced inside the gap (CSMGD3, whole-history chart) and one with
+sessions that have no PU (BHIAA0). No browser and no database.
 """
 
 from __future__ import annotations
@@ -84,6 +86,28 @@ def test_a_session_without_pu_stays_absent_never_zero():
     dates = {r["data_referencia"] for r in rows}
     assert len(rows) == 22 and date(2026, 11, 10) not in dates
     assert all(r["pu_indicativo_rounded_brl"] > 0 for r in rows)
+
+
+def test_sessions_the_chart_leaves_without_pu_have_no_row():
+    rows = parse_chart(cap("BHIAA0"), DEB.start, DEB.end)
+    dates = {r["data_referencia"] for r in rows}
+    for absent in ("2026-10-30", "2026-11-05", "2026-11-12", "2026-11-30"):
+        assert date.fromisoformat(absent) not in dates
+    assert len(rows) == 16 and all(r["pu_indicativo_rounded_brl"] == Decimal("0.4") for r in rows)
+
+
+def test_a_bond_first_priced_inside_the_gap_keeps_its_own_history():
+    # Its chart starts on its first available date (2026-10-30), period 0.
+    rows = parse_chart(cap("CSMGD3"), DEB.start, DEB.end)
+    assert [(r["data_referencia"], r["pu_indicativo_rounded_brl"]) for r in rows] == [
+        (date(2026, 11, 27), Decimal("1015.9")), (date(2026, 11, 30), Decimal("1016.5"))]
+
+
+def test_a_short_chart_on_a_bond_with_older_history_fails():
+    def older(data):
+        data["datas_disponiveis"]["data_inicio"] = "2025-01-02"
+    with pytest.raises(AnbimaParseError, match="not the whole window"):
+        parse_chart(cap("CSMGD3", older), DEB.start, DEB.end)
 
 
 def test_a_chart_that_no_longer_covers_the_gap_fails():

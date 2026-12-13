@@ -7,8 +7,8 @@ headless Chromium, as ``AnbimaDebentureFetcher`` does, and keeps the chart
 response the page received. It never logs in and never asks for a token.
 
 One call returns one ``ChartCapture``: the response body as received. A page
-that never loads the chart, or loads it with a status other than 200, raises
-``AnbimaPageError``. Nothing is filled in.
+that never receives the chart with HTTP 200 raises ``AnbimaPageError``.
+Nothing is filled in.
 """
 
 from __future__ import annotations
@@ -70,16 +70,17 @@ class AnbimaChartFetcher(AnbimaDebentureFetcher):
         tab = await self._browser.new_page()
         try:
             try:
-                async with tab.expect_response(lambda r: is_chart_response(r.url, codigo),
-                                               timeout=self.timeout_ms) as info:
+                # The page may repeat the request after a refusal (HTTP 418 was
+                # seen once in a burst), so wait for the answer that succeeded.
+                async with tab.expect_response(
+                        lambda r: is_chart_response(r.url, codigo) and r.status == 200,
+                        timeout=self.timeout_ms) as info:
                     await self._goto(tab, url)
                 response = await info.value
             except AnbimaPageError:
                 raise
             except Exception as exc:  # noqa: BLE001 — re-raised as a page failure
-                raise AnbimaPageError(f"{url}: the page never loaded its chart data") from exc
-            if response.status != 200:
-                raise AnbimaPageError(f"{url}: chart data returned HTTP {response.status}")
+                raise AnbimaPageError(f"{url}: the page never loaded its chart data with HTTP 200") from exc
             try:
                 body = await response.text()
             except Exception as exc:  # noqa: BLE001 — re-raised as a page failure
