@@ -1,0 +1,824 @@
+{
+"periodo": 6,
+"pus": [
+{
+"data": "2026-06-11",
+"eventos": [],
+"valor_pu_historico": "898.643520",
+"valor_pu_indicativo": "854.0"
+},
+{
+"data": "2026-06-12",
+"eventos": [],
+"valor_pu_historico": "899.716563",
+"valor_pu_indicativo": "854.6"
+},
+{
+"data": "2026-06-15",
+"eventos": [
+{
+"data": "2026-06-15",
+"tipo": "PAGAMENTO DE JUROS",
+"valor": 3.373294
+}
+],
+"valor_pu_historico": "896.772455",
+"valor_pu_indicativo": "852.7"
+},
+{
+"data": "2026-06-16",
+"eventos": [],
+"valor_pu_historico": "897.079211",
+"valor_pu_indicativo": "850.9"
+},
+{
+"data": "2026-06-17",
+"eventos": [],
+"valor_pu_historico": "897.386072",
+"valor_pu_indicativo": "850.6"
+},
+{
+"data": "2026-06-18",
+"eventos": [],
+"valor_pu_historico": "897.693036",
+"valor_pu_indicativo": "850.4"
+},
+{
+"data": "2026-06-19",
+"eventos": [],
+"valor_pu_historico": "898.000117",
+"valor_pu_indicativo": "850.2"
+},
+{
+"data": "2026-06-22",
+"eventos": [],
+"valor_pu_historico": "898.307289",
+"valor_pu_indicativo": "851.0"
+},
+{
+"data": "2026-06-23",
+"eventos": [],
+"valor_pu_historico": "898.614570",
+"valor_pu_indicativo": "852.5"
+},
+{
+"data": "2026-06-24",
+"eventos": [],
+"valor_pu_historico": "898.921962",
+"valor_pu_indicativo": "852.4"
+},
+{
+"data": "2026-06-25",
+"eventos": [],
+"valor_pu_historico": "899.229451",
+"valor_pu_indicativo": "852.5"
+},
+{
+"data": "2026-06-26",
+"eventos": [],
+"valor_pu_historico": "899.500376",
+"valor_pu_indicativo": "853.7"
+},
+{
+"data": "2026-06-29",
+"eventos": [],
+"valor_pu_historico": "899.803991",
+"valor_pu_indicativo": "854.2"
+},
+{
+"data": "2026-06-30",
+"eventos": [],
+"valor_pu_historico": "900.107710",
+"valor_pu_indicativo": "854.6"
+},
+{
+"data": "2026-07-01",
+"eventos": [],
+"valor_pu_historico": "900.411529",
+"valor_pu_indicativo": "853.9"
+},
+{
+"data": "2026-07-02",
+"eventos": [],
+"valor_pu_historico": "900.715452",
+"valor_pu_indicativo": "854.4"
+},
+{
+"data": "2026-07-03",
+"eventos": [],
+"valor_pu_historico": "901.019477",
+"valor_pu_indicativo": "855.5"
+},
+{
+"data": "2026-07-06",
+"eventos": [],
+"valor_pu_historico": "901.323605",
+"valor_pu_indicativo": "856.3"
+},
+{
+"data": "2026-07-07",
+"eventos": [],
+"valor_pu_historico": "901.627836",
+"valor_pu_indicativo": "856.6"
+},
+{
+"data": "2026-07-08",
+"eventos": [],
+"valor_pu_historico": "901.932162",
+"valor_pu_indicativo": "857.2"
+},
+{
+"data": "2026-07-09",
+"eventos": [],
+"valor_pu_historico": "902.236603",
+"valor_pu_indicativo": "858.0"
+},
+{
+"data": "2026-07-10",
+"eventos": [],
+"valor_pu_historico": "901.219816",
+"valor_pu_indicativo": "858.0"
+},
+{
+"data": "2026-07-13",
+"eventos": [],
+"valor_pu_historico": "901.454501",
+"valor_pu_indicativo": "858.7"
+},
+{
+"data": "2026-07-14",
+"eventos": [],
+"valor_pu_historico": "901.689241",
+"valor_pu_indicativo": "859.6"
+},
+{
+"data": "2026-07-15",
+"eventos": [
+{
+"data": "2026-07-15",
+"tipo": "PAGAMENTO DE JUROS",
+"valor": 3.717256
+}
+],
+"valor_pu_historico": "898.206789",
+"valor_pu_indicativo": "858.8"
+},
+{
+"data": "2026-07-16",
+"eventos": [],
+"valor_pu_historico": "898.465166",
+"valor_pu_indicativo": "859.1"
+},
+{
+"data": "2026-07-17",
+"eventos": [],
+"valor_pu_historico": "898.723608",
+"valor_pu_indicativo": "859.7"
+},
+{
+"data": "2026-07-20",
+"eventos": [],
+"valor_pu_historico": "898.982129",
+"valor_pu_indicativo": "859.9"
+},
+{
+"data": "2026-07-21",
+"eventos": [],
+"valor_pu_historico": "899.240722",
+"valor_pu_indicativo": "860.3"
+},
+{
+"data": "2026-07-22",
+"eventos": [],
+"valor_pu_historico": "899.499394",
+"valor_pu_indicativo": "860.2"
+},
+{
+"data": "2026-07-23",
+"eventos": [],
+"valor_pu_historico": "899.758138",
+"valor_pu_indicativo": "861.1"
+},
+{
+"data": "2026-07-24",
+"eventos": [],
+"valor_pu_historico": "900.016954",
+"valor_pu_indicativo": "861.8"
+},
+{
+"data": "2026-07-27",
+"eventos": [],
+"valor_pu_historico": "900.275849",
+"valor_pu_indicativo": "862.6"
+},
+{
+"data": "2026-07-28",
+"eventos": [],
+"valor_pu_historico": "900.534816",
+"valor_pu_indicativo": "861.8"
+},
+{
+"data": "2026-07-29",
+"eventos": [],
+"valor_pu_historico": "900.090148",
+"valor_pu_indicativo": "861.2"
+},
+{
+"data": "2026-07-30",
+"eventos": [],
+"valor_pu_historico": "900.278696",
+"valor_pu_indicativo": "862.1"
+},
+{
+"data": "2026-07-31",
+"eventos": [],
+"valor_pu_historico": "900.467288",
+"valor_pu_indicativo": "862.9"
+},
+{
+"data": "2026-08-03",
+"eventos": [],
+"valor_pu_historico": "900.655921",
+"valor_pu_indicativo": "863.1"
+},
+{
+"data": "2026-08-04",
+"eventos": [],
+"valor_pu_historico": "900.844592",
+"valor_pu_indicativo": "862.8"
+},
+{
+"data": "2026-08-05",
+"eventos": [],
+"valor_pu_historico": "901.033302",
+"valor_pu_indicativo": "863.7"
+},
+{
+"data": "2026-08-06",
+"eventos": [],
+"valor_pu_historico": "901.222052",
+"valor_pu_indicativo": "864.6"
+},
+{
+"data": "2026-08-07",
+"eventos": [],
+"valor_pu_historico": "901.410854",
+"valor_pu_indicativo": "866.2"
+},
+{
+"data": "2026-08-10",
+"eventos": [],
+"valor_pu_historico": "901.599681",
+"valor_pu_indicativo": "866.9"
+},
+{
+"data": "2026-08-11",
+"eventos": [],
+"valor_pu_historico": "901.937786",
+"valor_pu_indicativo": "867.9"
+},
+{
+"data": "2026-08-12",
+"eventos": [],
+"valor_pu_historico": "902.134583",
+"valor_pu_indicativo": "868.7"
+},
+{
+"data": "2026-08-13",
+"eventos": [],
+"valor_pu_historico": "902.331421",
+"valor_pu_indicativo": "869.9"
+},
+{
+"data": "2026-08-14",
+"eventos": [],
+"valor_pu_historico": "902.528309",
+"valor_pu_indicativo": "871.4"
+},
+{
+"data": "2026-08-17",
+"eventos": [
+{
+"data": "2026-08-17",
+"tipo": "PAGAMENTO DE JUROS",
+"valor": 3.88931
+}
+],
+"valor_pu_historico": "898.835923",
+"valor_pu_indicativo": "868.5"
+},
+{
+"data": "2026-08-18",
+"eventos": [],
+"valor_pu_historico": "898.914684",
+"valor_pu_indicativo": "868.7"
+},
+{
+"data": "2026-08-19",
+"eventos": [],
+"valor_pu_historico": "898.993450",
+"valor_pu_indicativo": "869.4"
+},
+{
+"data": "2026-08-20",
+"eventos": [],
+"valor_pu_historico": "899.072233",
+"valor_pu_indicativo": "870.3"
+},
+{
+"data": "2026-08-21",
+"eventos": [],
+"valor_pu_historico": "899.151015",
+"valor_pu_indicativo": "871.0"
+},
+{
+"data": "2026-08-24",
+"eventos": [],
+"valor_pu_historico": "899.229815",
+"valor_pu_indicativo": "871.3"
+},
+{
+"data": "2026-08-25",
+"eventos": [],
+"valor_pu_historico": "899.308612",
+"valor_pu_indicativo": "871.4"
+},
+{
+"data": "2026-08-26",
+"eventos": [],
+"valor_pu_historico": "899.387421",
+"valor_pu_indicativo": "871.1"
+},
+{
+"data": "2026-08-27",
+"eventos": [],
+"valor_pu_historico": "899.177754",
+"valor_pu_indicativo": "872.2"
+},
+{
+"data": "2026-08-28",
+"eventos": [],
+"valor_pu_historico": "899.220497",
+"valor_pu_indicativo": "873.5"
+},
+{
+"data": "2026-08-31",
+"eventos": [],
+"valor_pu_historico": "899.263236",
+"valor_pu_indicativo": "873.7"
+},
+{
+"data": "2026-09-01",
+"eventos": [],
+"valor_pu_historico": "899.305982",
+"valor_pu_indicativo": "874.3"
+},
+{
+"data": "2026-09-02",
+"eventos": [],
+"valor_pu_historico": "899.348724",
+"valor_pu_indicativo": "874.1"
+},
+{
+"data": "2026-09-03",
+"eventos": [],
+"valor_pu_historico": "899.391471",
+"valor_pu_indicativo": "873.7"
+},
+{
+"data": "2026-09-04",
+"eventos": [],
+"valor_pu_historico": "899.434222",
+"valor_pu_indicativo": "874.5"
+},
+{
+"data": "2026-09-08",
+"eventos": [],
+"valor_pu_historico": "899.476979",
+"valor_pu_indicativo": "875.5"
+},
+{
+"data": "2026-09-09",
+"eventos": [],
+"valor_pu_historico": "899.519732",
+"valor_pu_indicativo": "875.0"
+},
+{
+"data": "2026-09-10",
+"eventos": [],
+"valor_pu_historico": "899.562483",
+"valor_pu_indicativo": "875.1"
+},
+{
+"data": "2026-09-11",
+"eventos": [],
+"valor_pu_historico": "899.280971",
+"valor_pu_indicativo": "875.4"
+},
+{
+"data": "2026-09-14",
+"eventos": [],
+"valor_pu_historico": "899.305706",
+"valor_pu_indicativo": "876.0"
+},
+{
+"data": "2026-09-15",
+"eventos": [
+{
+"data": "2026-09-15",
+"tipo": "PAGAMENTO DE JUROS",
+"valor": 3.370238
+}
+],
+"valor_pu_historico": "895.960195",
+"valor_pu_indicativo": "873.0"
+},
+{
+"data": "2026-09-16",
+"eventos": [],
+"valor_pu_historico": "896.366731",
+"valor_pu_indicativo": "873.6"
+},
+{
+"data": "2026-09-17",
+"eventos": [],
+"valor_pu_historico": "896.773462",
+"valor_pu_indicativo": "875.4"
+},
+{
+"data": "2026-09-18",
+"eventos": [],
+"valor_pu_historico": "897.180374",
+"valor_pu_indicativo": "875.7"
+},
+{
+"data": "2026-09-21",
+"eventos": [],
+"valor_pu_historico": "897.587474",
+"valor_pu_indicativo": "874.8"
+},
+{
+"data": "2026-09-22",
+"eventos": [],
+"valor_pu_historico": "897.994755",
+"valor_pu_indicativo": "874.8"
+},
+{
+"data": "2026-09-23",
+"eventos": [],
+"valor_pu_historico": "898.402231",
+"valor_pu_indicativo": "876.9"
+},
+{
+"data": "2026-09-24",
+"eventos": [],
+"valor_pu_historico": "898.809882",
+"valor_pu_indicativo": "878.1"
+},
+{
+"data": "2026-09-25",
+"eventos": [],
+"valor_pu_historico": "899.217714",
+"valor_pu_indicativo": "879.5"
+},
+{
+"data": "2026-09-28",
+"eventos": [],
+"valor_pu_historico": "900.238910",
+"valor_pu_indicativo": "880.1"
+},
+{
+"data": "2026-09-29",
+"eventos": [],
+"valor_pu_historico": "900.715574",
+"valor_pu_indicativo": "880.1"
+},
+{
+"data": "2026-09-30",
+"eventos": [],
+"valor_pu_historico": "901.192508",
+"valor_pu_indicativo": "880.0"
+},
+{
+"data": "2026-10-01",
+"eventos": [],
+"valor_pu_historico": "901.669681",
+"valor_pu_indicativo": "879.9"
+},
+{
+"data": "2026-10-02",
+"eventos": [],
+"valor_pu_historico": "902.147116",
+"valor_pu_indicativo": "880.2"
+},
+{
+"data": "2026-10-05",
+"eventos": [],
+"valor_pu_historico": "902.624792",
+"valor_pu_indicativo": "881.3"
+},
+{
+"data": "2026-10-06",
+"eventos": [],
+"valor_pu_historico": "903.102736",
+"valor_pu_indicativo": "881.3"
+},
+{
+"data": "2026-10-07",
+"eventos": [],
+"valor_pu_historico": "903.580921",
+"valor_pu_indicativo": "882.1"
+},
+{
+"data": "2026-10-08",
+"eventos": [],
+"valor_pu_historico": "904.059360",
+"valor_pu_indicativo": "882.4"
+},
+{
+"data": "2026-10-09",
+"eventos": [],
+"valor_pu_historico": "905.307524",
+"valor_pu_indicativo": "882.2"
+},
+{
+"data": "2026-10-13",
+"eventos": [],
+"valor_pu_historico": "905.829678",
+"valor_pu_indicativo": "882.9"
+},
+{
+"data": "2026-10-14",
+"eventos": [],
+"valor_pu_historico": "906.352124",
+"valor_pu_indicativo": "883.3"
+},
+{
+"data": "2026-10-15",
+"eventos": [
+{
+"data": "2026-10-15",
+"tipo": "PAGAMENTO DE JUROS",
+"valor": 3.568101
+}
+],
+"valor_pu_historico": "903.306772",
+"valor_pu_indicativo": "880.3"
+},
+{
+"data": "2026-10-16",
+"eventos": [],
+"valor_pu_historico": "903.592371",
+"valor_pu_indicativo": "878.8"
+},
+{
+"data": "2026-10-19",
+"eventos": [],
+"valor_pu_historico": "903.878059",
+"valor_pu_indicativo": "878.7"
+},
+{
+"data": "2026-10-20",
+"eventos": [],
+"valor_pu_historico": "904.163842",
+"valor_pu_indicativo": "879.1"
+},
+{
+"data": "2026-10-21",
+"eventos": [],
+"valor_pu_historico": "904.449721",
+"valor_pu_indicativo": "880.2"
+},
+{
+"data": "2026-10-22",
+"eventos": [],
+"valor_pu_historico": "904.735683",
+"valor_pu_indicativo": "880.6"
+},
+{
+"data": "2026-10-23",
+"eventos": [],
+"valor_pu_historico": "905.021740",
+"valor_pu_indicativo": "880.3"
+},
+{
+"data": "2026-10-26",
+"eventos": [],
+"valor_pu_historico": "905.127281",
+"valor_pu_indicativo": "879.0"
+},
+{
+"data": "2026-10-27",
+"eventos": [],
+"valor_pu_historico": "905.387656",
+"valor_pu_indicativo": "879.8"
+},
+{
+"data": "2026-10-28",
+"eventos": [],
+"valor_pu_historico": "905.648097",
+"valor_pu_indicativo": "881.6"
+},
+{
+"data": "2026-10-29",
+"eventos": [],
+"valor_pu_historico": "905.908623",
+"valor_pu_indicativo": "885.2"
+},
+{
+"data": "2026-10-30",
+"eventos": [],
+"valor_pu_historico": "906.169217",
+"valor_pu_indicativo": "887.5"
+},
+{
+"data": "2026-11-03",
+"eventos": [],
+"valor_pu_historico": "906.429888",
+"valor_pu_indicativo": "888.2"
+},
+{
+"data": "2026-11-04",
+"eventos": [],
+"valor_pu_historico": "906.690633",
+"valor_pu_indicativo": "888.2"
+},
+{
+"data": "2026-11-05",
+"eventos": [],
+"valor_pu_historico": "906.951457",
+"valor_pu_indicativo": "889.3"
+},
+{
+"data": "2026-11-06",
+"eventos": [],
+"valor_pu_historico": "907.212354",
+"valor_pu_indicativo": "889.8"
+},
+{
+"data": "2026-11-09",
+"eventos": [],
+"valor_pu_historico": "907.473330",
+"valor_pu_indicativo": "891.2"
+},
+{
+"data": "2026-11-10",
+"eventos": [],
+"valor_pu_historico": "907.734372",
+"valor_pu_indicativo": "892.6"
+},
+{
+"data": "2026-11-11",
+"eventos": [],
+"valor_pu_historico": "907.995493",
+"valor_pu_indicativo": "893.7"
+},
+{
+"data": "2026-11-12",
+"eventos": [],
+"valor_pu_historico": "907.682201",
+"valor_pu_indicativo": "893.9"
+},
+{
+"data": "2026-11-13",
+"eventos": [],
+"valor_pu_historico": "907.913074",
+"valor_pu_indicativo": "894.4"
+},
+{
+"data": "2026-11-16",
+"eventos": [
+{
+"data": "2026-11-16",
+"tipo": "PAGAMENTO DE JUROS",
+"valor": 3.573095
+}
+],
+"valor_pu_historico": "904.570912",
+"valor_pu_indicativo": "890.8"
+},
+{
+"data": "2026-11-17",
+"eventos": [],
+"valor_pu_historico": "904.912326",
+"valor_pu_indicativo": "891.9"
+},
+{
+"data": "2026-11-18",
+"eventos": [],
+"valor_pu_historico": "905.253883",
+"valor_pu_indicativo": "893.4"
+},
+{
+"data": "2026-11-19",
+"eventos": [],
+"valor_pu_historico": "905.595556",
+"valor_pu_indicativo": "893.6"
+},
+{
+"data": "2026-11-23",
+"eventos": [],
+"valor_pu_historico": "905.937359",
+"valor_pu_indicativo": "895.2"
+},
+{
+"data": "2026-11-24",
+"eventos": [],
+"valor_pu_historico": "906.279292",
+"valor_pu_indicativo": "896.1"
+},
+{
+"data": "2026-11-25",
+"eventos": [],
+"valor_pu_historico": "906.621361",
+"valor_pu_indicativo": "896.4"
+},
+{
+"data": "2026-11-26",
+"eventos": [],
+"valor_pu_historico": "906.963560",
+"valor_pu_indicativo": "896.4"
+},
+{
+"data": "2026-11-27",
+"eventos": [],
+"valor_pu_historico": "907.161238",
+"valor_pu_indicativo": "895.6"
+},
+{
+"data": "2026-11-30",
+"eventos": [],
+"valor_pu_historico": "907.485553",
+"valor_pu_indicativo": "894.9"
+},
+{
+"data": "2026-12-01",
+"eventos": [],
+"valor_pu_historico": "907.809977",
+"valor_pu_indicativo": "895.1"
+},
+{
+"data": "2026-12-02",
+"eventos": [],
+"valor_pu_historico": "908.134525",
+"valor_pu_indicativo": "895.0"
+},
+{
+"data": "2026-12-03",
+"eventos": [],
+"valor_pu_historico": "908.459182",
+"valor_pu_indicativo": "896.1"
+},
+{
+"data": "2026-12-04",
+"eventos": [],
+"valor_pu_historico": "908.783956",
+"valor_pu_indicativo": "896.9"
+},
+{
+"data": "2026-12-07",
+"eventos": [],
+"valor_pu_historico": "909.108847",
+"valor_pu_indicativo": "896.654851"
+},
+{
+"data": "2026-12-08",
+"eventos": [],
+"valor_pu_historico": "909.433862",
+"valor_pu_indicativo": "898.281589"
+},
+{
+"data": "2026-12-09",
+"eventos": [],
+"valor_pu_historico": "909.758986",
+"valor_pu_indicativo": "898.549422"
+},
+{
+"data": "2026-12-10",
+"eventos": [],
+"valor_pu_historico": "910.084227",
+"valor_pu_indicativo": "899.720698"
+},
+{
+"data": "2026-12-11",
+"eventos": [],
+"valor_pu_historico": "910.572507",
+"valor_pu_indicativo": "900.397462"
+}
+],
+"datas_filtradas": {
+"data_inicio": "2026-06-11",
+"data_fim": "2026-12-11"
+},
+"periodos_disponiveis": [
+0,
+6,
+12,
+24,
+36
+],
+"datas_disponiveis": {
+"data_inicio": "2021-10-29",
+"data_fim": "2026-12-11"
+}
+}
