@@ -42,15 +42,15 @@ INSERT INTO public.fact_credit_observation
 (source,instrument_code,trade_date,settlement_date,trade_classification,
  isin,issuer_name,metric,unit,value,row_sha256)
 VALUES ('b3_bdi_consolidated_records','ZQFF11','2026-11-02','2026-11-02','EXTRAGRUPO',
-        NULL,'ZQ ZETA S.A.','quantity','units',1,repeat('d',64)),
+        NULL,'ZQ ZETA S.A.','quantity','units',1,decode(repeat('d',64),'hex')),
        ('b3_bdi_consolidated_records','ZQGG11','2026-11-02','2026-11-02','EXTRAGRUPO',
-        NULL,'ZQ ETA SA','quantity','units',1,repeat('e',64)),
+        NULL,'ZQ ETA SA','quantity','units',1,decode(repeat('e',64),'hex')),
        -- No capture links this one (a run failed before its links): never a candidate.
        ('b3_bdi_consolidated_records','ZQHH11','2026-11-02','2026-11-02','EXTRAGRUPO',
-        NULL,'ZQ TETA SA','quantity','units',1,repeat('f',64));
+        NULL,'ZQ TETA SA','quantity','units',1,decode(repeat('f',64),'hex'));
 INSERT INTO public.b3_credit_capture_row (capture_id,trade_date,row_sha256)
-VALUES ('dddddddd-0000-4000-8000-000000000001','2026-11-02',repeat('d',64)),
-       ('dddddddd-0000-4000-8000-000000000001','2026-11-02',repeat('e',64));
+VALUES ('dddddddd-0000-4000-8000-000000000001','2026-11-02',decode(repeat('d',64),'hex')),
+       ('dddddddd-0000-4000-8000-000000000001','2026-11-02',decode(repeat('e',64),'hex'));
 
 INSERT INTO public.cia_ticker (cnpj_cia, data_refer, versao, codneg)
 VALUES ('99900000000001', '2026-01-01', 1, 'ZQAA3');
@@ -146,18 +146,18 @@ INSERT INTO public.fact_credit_observation
 (source,instrument_code,trade_date,settlement_date,trade_classification,
  isin,issuer_name,metric,unit,value,row_sha256)
 VALUES ('b3_bdi_consolidated_records','ZQKK11','2026-11-03','2026-11-03','EXTRAGRUPO',
-        NULL,'ZQ KAPA NOVA S.A.','quantity','units',1,repeat('1',64)),
+        NULL,'ZQ KAPA NOVA S.A.','quantity','units',1,decode(repeat('1',64),'hex')),
        ('b3_bdi_consolidated_records','ZQKK11','2026-11-03','2026-11-03','EXTRAGRUPO',
-        NULL,'ZQ KAPA ANTIGA S.A.','quantity','units',1,repeat('9',64)),
+        NULL,'ZQ KAPA ANTIGA S.A.','quantity','units',1,decode(repeat('9',64),'hex')),
        ('b3_bdi_consolidated_records','ZQMM11','2026-11-03','2026-11-03','EXTRAGRUPO',
-        NULL,'ZQ MI NOVA S.A.','quantity','units',1,repeat('2',64)),
+        NULL,'ZQ MI NOVA S.A.','quantity','units',1,decode(repeat('2',64),'hex')),
        ('b3_bdi_consolidated_records','ZQNN11','2026-11-03','2026-11-03','EXTRAGRUPO',
-        NULL,'ZQ NI FALHA S.A.','quantity','units',1,repeat('3',64));
+        NULL,'ZQ NI FALHA S.A.','quantity','units',1,decode(repeat('3',64),'hex'));
 INSERT INTO public.b3_credit_capture_row (capture_id,trade_date,row_sha256)
-VALUES ('dddddddd-0000-4000-8000-000000000004','2026-11-03',repeat('1',64)),
-       ('dddddddd-0000-4000-8000-000000000005','2026-11-03',repeat('9',64)),
-       ('dddddddd-0000-4000-8000-000000000004','2026-11-03',repeat('2',64)),
-       ('dddddddd-0000-4000-8000-000000000008','2026-11-03',repeat('3',64));
+VALUES ('dddddddd-0000-4000-8000-000000000004','2026-11-03',decode(repeat('1',64),'hex')),
+       ('dddddddd-0000-4000-8000-000000000005','2026-11-03',decode(repeat('9',64),'hex')),
+       ('dddddddd-0000-4000-8000-000000000004','2026-11-03',decode(repeat('2',64),'hex')),
+       ('dddddddd-0000-4000-8000-000000000008','2026-11-03',decode(repeat('3',64),'hex'));
 
 INSERT INTO public.cia_company (cd_cvm, cnpj_cia, denom_cia, raw) VALUES
     ('99810', '99900000000010', 'ZQ Iota Nova S.A.', '{}'),

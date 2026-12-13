@@ -62,6 +62,12 @@ KEY = "instrument_code, trade_date, settlement_date, trade_classification, metri
 COLS = ("source, instrument_code, trade_date, settlement_date, trade_classification, "
         "isin, issuer_name, metric, unit, value, row_sha256")
 PAYLOAD = "source, isin, issuer_name, unit, value"
+# The legacy table holds row_sha256 as 64 hex characters, the new tables as its
+# 32 raw bytes (migration 106, #1431). Every read of the legacy rows that meets
+# the new tables decodes the hex, so joins compare bytes and use their indexes.
+LEGACY_SHA = "decode(row_sha256, 'hex') AS row_sha256"
+LEGACY_KEY = KEY.replace("row_sha256", LEGACY_SHA)
+LEGACY_COLS = COLS.replace("row_sha256", LEGACY_SHA)
 
 
 class ConversionCheckFailed(RuntimeError):
@@ -87,6 +93,13 @@ def require_tables(cur) -> None:
         if not cur.fetchone()[0]:
             raise ConversionCheckFailed(
                 f"public.{rel} is missing: apply migration 103 first")
+    for rel in ("fact_credit_observation", "b3_credit_capture_row"):
+        cur.execute("SELECT format_type(atttypid, atttypmod) FROM pg_attribute "
+                    "WHERE attrelid = %s::regclass AND attname = 'row_sha256'",
+                    (f"public.{rel}",))
+        if cur.fetchone()[0] != "bytea":
+            raise ConversionCheckFailed(
+                f"public.{rel}.row_sha256 is not bytea: apply migration 106 first")
 
 
 def next_batch(cur, size: int) -> List[str]:
@@ -153,7 +166,7 @@ def convert_batch(cur, ids: Sequence[str]) -> Dict[str, Any]:
     # Against what is stored: DO NOTHING would keep the stored payload.
     stored_clashes = _count(cur, f"""
         SELECT count(*) FROM (
-            SELECT DISTINCT {COLS} FROM fact_credit_market
+            SELECT DISTINCT {LEGACY_COLS} FROM fact_credit_market
             WHERE capture_id = ANY(%s::uuid[])
         ) b
         JOIN fact_credit_observation o USING ({KEY})
@@ -167,7 +180,7 @@ def convert_batch(cur, ids: Sequence[str]) -> Dict[str, Any]:
     # that another capture already links would join into that capture's rows too.
     leaks = _count(cur, f"""
         SELECT count(*) FROM (
-            SELECT DISTINCT {KEY} FROM fact_credit_market
+            SELECT DISTINCT {LEGACY_KEY} FROM fact_credit_market
             WHERE capture_id = ANY(%(ids)s::uuid[])
         ) b
         WHERE EXISTS (SELECT 1 FROM b3_credit_capture_row r
@@ -189,14 +202,14 @@ def convert_batch(cur, ids: Sequence[str]) -> Dict[str, Any]:
     # (2) Observations, once per source row and metric.
     cur.execute(f"""
         INSERT INTO fact_credit_observation ({COLS})
-        SELECT DISTINCT {COLS} FROM fact_credit_market
+        SELECT DISTINCT {LEGACY_COLS} FROM fact_credit_market
         WHERE capture_id = ANY(%s::uuid[])
         ON CONFLICT ON CONSTRAINT uq_fact_credit_observation DO NOTHING""", (ids,))
     obs_inserted = cur.rowcount
     # (3) One link per source row each capture held.
-    cur.execute("""
+    cur.execute(f"""
         INSERT INTO b3_credit_capture_row (capture_id, trade_date, row_sha256)
-        SELECT DISTINCT capture_id, trade_date, row_sha256 FROM fact_credit_market
+        SELECT DISTINCT capture_id, trade_date, {LEGACY_SHA} FROM fact_credit_market
         WHERE capture_id = ANY(%s::uuid[])
         ON CONFLICT ON CONSTRAINT uq_b3_credit_capture_row DO NOTHING""", (ids,))
     links_inserted = cur.rowcount
@@ -210,11 +223,12 @@ def convert_batch(cur, ids: Sequence[str]) -> Dict[str, Any]:
     if bad:
         raise ConversionCheckFailed(
             f"count check before delete failed (capture: legacy, view): {bad}")
-    # ... and the linked rows are the legacy rows, value for value.
-    linked_arm = f"""
+    # ... and the linked rows are the legacy rows, value for value, the hash
+    # compared as hex text, the form the legacy table and the view hold.
+    linked_arm = """
         SELECT r.capture_id, o.source, o.instrument_code, o.trade_date, o.settlement_date,
                o.trade_classification, o.isin, o.issuer_name, o.metric, o.unit, o.value,
-               o.row_sha256
+               encode(o.row_sha256, 'hex') AS row_sha256
         FROM b3_credit_capture_row r
         JOIN fact_credit_observation o
           ON o.trade_date = r.trade_date AND o.row_sha256 = r.row_sha256

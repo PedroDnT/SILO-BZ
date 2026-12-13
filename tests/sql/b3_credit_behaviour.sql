@@ -127,7 +127,7 @@ INSERT INTO fact_credit_observation (
     metric, unit, value, row_sha256
 )
 SELECT 'b3_bdi_consolidated_records', v.code, DATE '2026-10-07', DATE '2026-10-07',
-       'Extragrupo', 'volume_brl', 'BRL', v.amount, repeat(v.hash, 64)
+       'Extragrupo', 'volume_brl', 'BRL', v.amount, decode(repeat(v.hash, 64), 'hex')
 FROM (VALUES ('TEST11', 100, 'd'), ('TEST22', 200, 'e')) AS v(code, amount, hash)  -- capture 4
 ON CONFLICT (instrument_code, trade_date, settlement_date, trade_classification, metric, row_sha256)
 DO UPDATE SET value = EXCLUDED.value;
@@ -137,13 +137,13 @@ INSERT INTO fact_credit_observation (
     metric, unit, value, row_sha256
 )
 SELECT 'b3_bdi_consolidated_records', v.code, DATE '2026-10-07', DATE '2026-10-07',
-       'Extragrupo', 'volume_brl', 'BRL', v.amount, repeat(v.hash, 64)
+       'Extragrupo', 'volume_brl', 'BRL', v.amount, decode(repeat(v.hash, 64), 'hex')
 FROM (VALUES ('TEST11', 100, 'd')) AS v(code, amount, hash)  -- capture 5: the same row again
 ON CONFLICT (instrument_code, trade_date, settlement_date, trade_classification, metric, row_sha256)
 DO UPDATE SET value = EXCLUDED.value;
 
 INSERT INTO b3_credit_capture_row (capture_id, trade_date, row_sha256)
-SELECT v.id::uuid, DATE '2026-10-07', repeat(v.hash, 64)
+SELECT v.id::uuid, DATE '2026-10-07', decode(repeat(v.hash, 64), 'hex')
 FROM (VALUES
     ('44444444-4444-4444-8444-444444444444', 'd'),
     ('44444444-4444-4444-8444-444444444444', 'e'),
@@ -160,6 +160,18 @@ BEGIN
     WHERE capture_id IN ('44444444-4444-4444-8444-444444444444',
                          '55555555-5555-4555-8555-555555555555');
     IF n <> 3 THEN RAISE EXCEPTION 'captures do not read the rows they held: %', n; END IF;
+    -- #1431: the tables hold 32 bytes; the view still returns the 64-char hex.
+    SELECT count(*) INTO n FROM fact_credit_market_full
+    WHERE capture_id = '44444444-4444-4444-8444-444444444444'
+      AND row_sha256 IN (repeat('d', 64), repeat('e', 64));
+    IF n <> 2 THEN RAISE EXCEPTION 'view does not return row_sha256 as hex: %', n; END IF;
+    BEGIN
+        INSERT INTO b3_credit_capture_row (capture_id, trade_date, row_sha256)
+        VALUES ('44444444-4444-4444-8444-444444444444', DATE '2026-10-07',
+                convert_to(repeat('f', 64), 'UTF8'));
+        RAISE EXCEPTION 'a 64-byte row_sha256 was accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
 
     FOR r IN SELECT * FROM (VALUES
         ('2026-10-08 09:30:00-03'::timestamptz, 2, 300::numeric),

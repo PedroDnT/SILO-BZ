@@ -43,6 +43,9 @@ CREATE INDEX IF NOT EXISTS idx_b3_credit_capture_row_sha
 
 -- Every reader of a capture's facts reads them here, never a table: legacy rows
 -- keyed by capture, and the rows each newer capture links to.
+-- Edited by #1431: row_sha256 is BYTEA in both tables since migration 106, and
+-- schema.sql converts it before this file replays, so the view encodes it to
+-- hex; a TEXT/BYTEA UNION would fail every replay.
 CREATE OR REPLACE VIEW fact_credit_market_full WITH (security_invoker = true) AS
 SELECT f.capture_id, f.source, f.instrument_code, f.trade_date, f.settlement_date,
        f.trade_classification, f.isin, f.issuer_name, f.metric, f.unit, f.value,
@@ -51,7 +54,7 @@ FROM public.fact_credit_market f
 UNION ALL
 SELECT r.capture_id, o.source, o.instrument_code, o.trade_date, o.settlement_date,
        o.trade_classification, o.isin, o.issuer_name, o.metric, o.unit, o.value,
-       o.row_sha256
+       encode(o.row_sha256, 'hex') AS row_sha256
 FROM public.b3_credit_capture_row r
 JOIN public.fact_credit_observation o
   ON o.trade_date = r.trade_date AND o.row_sha256 = r.row_sha256;
