@@ -1,5 +1,6 @@
 """Regenerate or check every contract artifact from one command (#1309).
 
+    python scripts/gen_contracts.py --list
     python scripts/gen_contracts.py --check              # exit 1 when any artifact is stale
     python scripts/gen_contracts.py --write              # rewrite the stale ones
     python scripts/gen_contracts.py --check --only mcp_contract
@@ -110,6 +111,7 @@ DB_TARGETS = ("openapi",)
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     mode = ap.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--list", action="store_true", help="list targets in dependency order and exit")
     mode.add_argument("--check", action="store_true", help="exit 1 when any artifact is stale")
     mode.add_argument("--write", action="store_true", help="rewrite the artifacts")
     ap.add_argument("--with-db", action="store_true", help="also regenerate openapi.json from the live catalog")
@@ -125,6 +127,12 @@ def main(argv: list[str] | None = None) -> int:
         help="run only this target (repeatable); openapi also needs --with-db",
     )
     args = ap.parse_args(argv)
+
+    if args.list:
+        for name in (*DB_TARGETS, *OFFLINE):
+            if not args.only or name in args.only:
+                print(name, "(requires --with-db)" if name in DB_TARGETS else "(offline)")
+        return 0
 
     wanted = set(args.only or [*OFFLINE, *(DB_TARGETS if args.with_db else ())])
     if "openapi" in wanted and not args.with_db:

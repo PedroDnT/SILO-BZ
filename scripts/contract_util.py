@@ -1,4 +1,4 @@
-"""The strict-JSON block reader the contract generators and their tests share (#1309).
+"""TypeScript block readers the contract generators and their tests share (#1309).
 
 ``read_json_block`` is the one reader of the strict-JSON blocks the v2 Edge
 Functions keep between ``// BEGIN <NAME>`` and ``// END <NAME>`` markers
@@ -31,3 +31,15 @@ def read_json_block(path: Path, name: str) -> dict:
     if not m:
         raise BlockNotFound(f"the {name} block (between BEGIN and END markers) was not found in {Path(path).name}")
     return json.loads(m.group(1))
+
+
+def extract_fenced_tiers(path: Path) -> dict:
+    """Read the TIERS object literal, whose unquoted keys are not strict JSON."""
+    src = path.read_text(encoding="utf-8")
+    block = re.search(r"// BEGIN TIERS\n(.*?)// END TIERS", src, re.S)
+    if not block:
+        raise BlockNotFound(f"the TIERS block (between BEGIN and END markers) was not found in {path.name}")
+    tiers = {}
+    for tier, body in re.findall(r"^  (\w+): \{\n(.*?)^  \},", block.group(1), re.S | re.M):
+        tiers[tier] = {k: json.loads(v) for k, v in re.findall(r"^    (\w+): ([^,\n]+),", body, re.M)}
+    return tiers
