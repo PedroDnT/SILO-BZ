@@ -19,6 +19,7 @@ HTTP and the database are mocked.
 from __future__ import annotations
 
 import hashlib
+from contextlib import ExitStack
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -312,18 +313,23 @@ class _FakeFetcher:
         return _raw(fnet_id), "text/xml;charset=UTF-8", f"{fnet_id}.xml"
 
 
-def _ingestor(queue, *, stored=None, fail=(), **kw):
+def _ingestor(queue, *, stored=None, fail=(), fail_table=None, **kw):
     pg = _Pg(queue, stored)
     captured: Dict[str, List[dict]] = {}
 
     def fake_upsert(client, table, rows, conflict_columns=None):
+        if table == fail_table:
+            raise RuntimeError(f"write to {table} failed")
         captured.setdefault(table, []).extend(rows)
         return len(rows)
 
     fetcher = _FakeFetcher(fail)
     with patch.object(pipe, "get_pg_client", return_value=pg):
         ing = pipe.FnetDistributionIngestor(fetcher=fetcher, **kw)
-    return ing, pg, fetcher, captured, patch.object(pipe, "upsert_rows", side_effect=fake_upsert)
+    stack = ExitStack()
+    stack.enter_context(patch.object(pipe, "upsert_rows", side_effect=fake_upsert))
+    stack.enter_context(patch.object(pipe, "execute_upsert", side_effect=fake_upsert))
+    return ing, pg, fetcher, captured, stack
 
 
 async def test_a_run_downloads_parses_and_stores_bodies_and_events():
@@ -341,8 +347,10 @@ async def test_a_run_downloads_parses_and_stores_bodies_and_events():
     assert "fetched_at" not in bodies[1383641]  # the first fetch's default stands
     events = captured[pipe.EVENT_TABLE]
     assert len(events) == 6 and {e["fnet_id"] for e in events} == set(REGISTER)
-    # events are rewritten whole: each document's rows are cleared first
-    assert sum(1 for s, _ in pg.sql if s.startswith("DELETE FROM fnet_distribution ")) == 5
+    # events are rewritten whole: each document's rows are cleared first, in
+    # one transaction with its body row
+    stmts = [s for s, _ in pg.sql if s in ("BEGIN", "COMMIT") or s.startswith("DELETE")]
+    assert stmts == ["BEGIN", "DELETE FROM fnet_distribution WHERE fnet_id = %s", "COMMIT"] * 5
     running, finished = captured["cvm_ingest_log"]
     assert (finished["entity"], finished["doc_type"], finished["status"]) == ("fnet", "distribution", "ok")
     assert finished["rows_upserted"] == rows == 11
@@ -381,8 +389,20 @@ async def test_the_cap_leaves_the_rest_queued_and_a_bad_body_is_still_kept():
     assert fetcher.calls == [1381583]
     (body,) = captured[pipe.BODY_TABLE]
     assert body["parse_status"] == "declared_mismatch" and body["content"] == _raw(1381583)
-    assert pipe.EVENT_TABLE not in captured
+    assert captured.get(pipe.EVENT_TABLE, []) == []
     assert outcome.status == "ok" and "declared_mismatch 1" in outcome.error
+
+
+async def test_a_failed_write_rolls_back_the_delete_and_keeps_the_document_queued():
+    queue = [{"fnet_id": 1368155, "stored_version": 0, "linked_cnpjs": []}]
+    stored = {1368155: (_raw(1368155), "text/xml", "x.xml")}
+    ing, pg, fetcher, captured, up = _ingestor(queue, stored=stored, fail_table=pipe.BODY_TABLE)
+    with up:
+        with pytest.raises(pipe.FnetDistributionIncomplete, match="write to fnet_distribution_body failed") as err:
+            await ing.run(date(2026, 11, 1), date(2026, 11, 30))
+    stmts = [s for s, _ in pg.sql if s in ("BEGIN", "COMMIT", "ROLLBACK") or s.startswith("DELETE")]
+    assert stmts == ["BEGIN", "DELETE FROM fnet_distribution WHERE fnet_id = %s", "ROLLBACK"]
+    assert err.value.rows == 0  # nothing counted as stored from a rolled-back write
 
 
 def test_the_queue_sql_names_the_notice_type_and_the_parser_version():

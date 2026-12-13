@@ -13,8 +13,9 @@ first.
   The body is stored as served (owner decision 4), whatever it parses to.
 * A document stored at an older parser version is re-parsed from the stored
   body: no download.
-* Each document's events are rewritten whole, and the body row is written
-  last, so a document whose write fails stays in the queue.
+* Each document's events are rewritten whole, in one transaction with its
+  body row: a failed write leaves the stored events and body as they were,
+  and the document stays in the queue.
 * Every version lands; the effective one is chosen by the chain key
   (``fnet_distribution.effective_events``). A month with no notice has no
   row, never a zero.
@@ -49,7 +50,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 from src.fetchers.fnet_fetcher import FnetFetcher
 from src.parsers import fnet_distribution as fd
 from src.pipeline.ingest_log import Outcome, audited
-from src.store.pg_client import get_pg_client, upsert_rows
+from src.store.pg_client import execute_upsert, get_pg_client, transaction, upsert_rows
 
 logger = logging.getLogger(__name__)
 
@@ -169,14 +170,13 @@ class FnetDistributionIngestor:
                         "WHERE fnet_id = %s", (fnet_id,))
             return cur.fetchone()
 
-    def _clear_events(self, fnet_id: int) -> None:
-        """Drop a document's events before they are rewritten whole."""
-        with self._pg.cursor() as cur:
+    def _store(self, fnet_id: int, events: List[Dict[str, Any]], body: Dict[str, Any]) -> None:
+        """Replace a document's events and write its body row, all or nothing."""
+        with transaction(self._pg) as cur:
             cur.execute("DELETE FROM fnet_distribution WHERE fnet_id = %s", (fnet_id,))
-
-    def _upsert(self, table: str, rows: List[Dict[str, Any]], conflict: str) -> None:
-        if rows:
-            self._stored += upsert_rows(self._pg, table, rows, conflict_columns=conflict)
+            n = execute_upsert(cur, EVENT_TABLE, events, EVENT_CONFLICT)
+            n += execute_upsert(cur, BODY_TABLE, [body], BODY_CONFLICT)
+        self._stored += n
 
     # ── one document ─────────────────────────────────────────────────────
 
@@ -189,10 +189,10 @@ class FnetDistributionIngestor:
         else:
             content, ctype, filename = await self._fetcher.download(http, fnet_id)
         parsed = fd.parse_notice(content, ctype, cand.get("linked_cnpjs") or ())
-        self._clear_events(fnet_id)
-        self._upsert(EVENT_TABLE, event_rows(fnet_id, parsed), EVENT_CONFLICT)
-        # The body row last: until it lands at this version the document stays queued.
-        self._upsert(BODY_TABLE, [body_row(fnet_id, content, ctype, filename, parsed)], BODY_CONFLICT)
+        # One transaction: until the body row lands at this version the
+        # document stays queued, and a failed write erases nothing.
+        self._store(fnet_id, event_rows(fnet_id, parsed),
+                    body_row(fnet_id, content, ctype, filename, parsed))
         return parsed
 
     # ── the run ──────────────────────────────────────────────────────────

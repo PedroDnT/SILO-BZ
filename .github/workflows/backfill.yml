@@ -150,7 +150,7 @@ jobs:
   # fetches. bacen_only runs skip this job — they never touch CVM.
   cvm-preflight:
     name: "Can this runner reach CVM?"
-    if: ${{ inputs.bacen_only != true && !(inputs.fnet_start != '' || inputs.fnet_sweep == true) }}
+    if: ${{ inputs.bacen_only != true && !(inputs.fnet_start != '' || inputs.fnet_sweep == true || inputs.fnet_distribution == true) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -189,7 +189,7 @@ jobs:
   backfill-fi:
     name: "FI ${{ matrix.year }}"
     needs: [apply-schema, inspect-coverage, cvm-preflight]
-    if: ${{ inputs.bacen_only != true && (inputs.entity == 'all' || inputs.entity == 'fi') && !(inputs.fnet_start != '' || inputs.fnet_sweep == true) }}
+    if: ${{ inputs.bacen_only != true && (inputs.entity == 'all' || inputs.entity == 'fi') && !(inputs.fnet_start != '' || inputs.fnet_sweep == true || inputs.fnet_distribution == true) }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:
@@ -320,7 +320,7 @@ jobs:
   backfill-other:
     name: "${{ matrix.entity }} ${{ inputs.start_year }}-${{ inputs.end_year }}"
     needs: [apply-schema, inspect-coverage, cvm-preflight]
-    if: ${{ inputs.bacen_only != true && (inputs.entity == 'all' || contains(fromJSON('["fidc","fii","fiagro","fip","securit","cia_aberta","oferta"]'), inputs.entity)) && !(inputs.fnet_start != '' || inputs.fnet_sweep == true) }}
+    if: ${{ inputs.bacen_only != true && (inputs.entity == 'all' || contains(fromJSON('["fidc","fii","fiagro","fip","securit","cia_aberta","oferta"]'), inputs.entity)) && !(inputs.fnet_start != '' || inputs.fnet_sweep == true || inputs.fnet_distribution == true) }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:
@@ -372,7 +372,7 @@ jobs:
   backfill-etf:
     name: "ETF registry"
     needs: [apply-schema, inspect-coverage, cvm-preflight]
-    if: ${{ inputs.bacen_only != true && (inputs.entity == 'all' || inputs.entity == 'etf') && !(inputs.fnet_start != '' || inputs.fnet_sweep == true) }}
+    if: ${{ inputs.bacen_only != true && (inputs.entity == 'all' || inputs.entity == 'etf') && !(inputs.fnet_start != '' || inputs.fnet_sweep == true || inputs.fnet_distribution == true) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -411,7 +411,7 @@ jobs:
   refresh-etf:
     name: "Refresh ETF metrics"
     needs: [apply-schema, backfill-fi, backfill-other, backfill-etf]
-    if: ${{ always() && !cancelled() && needs.apply-schema.result == 'success' && inputs.bacen_only != true && (inputs.entity == 'all' || inputs.entity == 'fi' || inputs.entity == 'etf') && !(inputs.fnet_start != '' || inputs.fnet_sweep == true) }}
+    if: ${{ always() && !cancelled() && needs.apply-schema.result == 'success' && inputs.bacen_only != true && (inputs.entity == 'all' || inputs.entity == 'fi' || inputs.entity == 'etf') && !(inputs.fnet_start != '' || inputs.fnet_sweep == true || inputs.fnet_distribution == true) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -435,7 +435,7 @@ jobs:
   backfill-bacen:
     name: "BACEN"
     needs: apply-schema
-    if: ${{ (inputs.bacen_only == true || inputs.entity == 'all') && !(inputs.fnet_start != '' || inputs.fnet_sweep == true) }}
+    if: ${{ (inputs.bacen_only == true || inputs.entity == 'all') && !(inputs.fnet_start != '' || inputs.fnet_sweep == true || inputs.fnet_distribution == true) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -471,7 +471,7 @@ jobs:
   backfill-ibge:
     name: "IBGE IPCA item tree"
     needs: [apply-schema, backfill-bacen]
-    if: ${{ always() && needs.apply-schema.result == 'success' && inputs.ibge == true && !(inputs.fnet_start != '' || inputs.fnet_sweep == true) }}
+    if: ${{ always() && needs.apply-schema.result == 'success' && inputs.ibge == true && !(inputs.fnet_start != '' || inputs.fnet_sweep == true || inputs.fnet_distribution == true) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -497,7 +497,7 @@ jobs:
   backfill-tesouro:
     name: "Tesouro Direto rates and prices"
     needs: apply-schema
-    if: ${{ always() && needs.apply-schema.result == 'success' && inputs.tesouro == true && !(inputs.fnet_start != '' || inputs.fnet_sweep == true) }}
+    if: ${{ always() && needs.apply-schema.result == 'success' && inputs.tesouro == true && !(inputs.fnet_start != '' || inputs.fnet_sweep == true || inputs.fnet_distribution == true) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -523,7 +523,9 @@ jobs:
 
   # FNET document register (B3 Fundos.NET, backlog B1). Opt-in and alone:
   # run_backfill --fnet-only never rides along with anything else, and every
-  # other ingest job above is skipped when fnet_start or fnet_sweep is set, so
+  # other ingest job above is skipped when fnet_start, fnet_sweep or
+  # fnet_distribution is set (fnet_distribution alone reaches the validation
+  # below and fails there, #1433), so
   # the default entity=fi does not quietly start an FI 2019-2026 fill beside
   # it. FNET is paced at one request a second (~10 requests a delivery day,
   # 15-25 s a day): a year is 2-3 h and the full fund sweep ~3 h, so one year
@@ -532,7 +534,7 @@ jobs:
   backfill-fnet:
     name: "FNET document register"
     needs: apply-schema
-    if: ${{ inputs.fnet_start != '' || inputs.fnet_sweep == true }}
+    if: ${{ inputs.fnet_start != '' || inputs.fnet_sweep == true || inputs.fnet_distribution == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 355
     # One FNET crawl at a time even across dispatches: two would halve each
@@ -663,7 +665,7 @@ jobs:
     name: "Apply analytical layer"
     needs:
       [backfill-fi, backfill-other, backfill-etf, backfill-bacen, backfill-ibge]
-    if: ${{ always() && (inputs.bacen_only == true || inputs.entity == 'all' || inputs.ibge == true) && !(inputs.fnet_start != '' || inputs.fnet_sweep == true) }}
+    if: ${{ always() && (inputs.bacen_only == true || inputs.entity == 'all' || inputs.ibge == true) && !(inputs.fnet_start != '' || inputs.fnet_sweep == true || inputs.fnet_distribution == true) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
