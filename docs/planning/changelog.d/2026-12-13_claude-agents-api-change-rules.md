@@ -1,0 +1,1 @@
+| 2026-12-13 | claude/agents-api-change-rules | `AGENTS.md` states three API change rules: one PR for the whole change, a `CATALOG_VERSION` bump on a catalog change, and the full test suite before the PR. |
