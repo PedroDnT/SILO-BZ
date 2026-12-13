@@ -188,13 +188,16 @@ catalog v93 (#1283), unit `index_level`, as published.
 | `fnet_document_body`   | FNET document id                                | a downloaded body's hashes (`sha256` as served, `canonical_sha256` of the parsed form), content type, filename and the XML's own CNPJ / reference **as printed**; `parse_status`. No raw XML is kept. Migration 46.                                                                        |
 | `fnet_document_pair`   | restated document × predecessor                 | one row per FIDC informe mensal with `versao` > 1: the predecessor it was compared with (`fund_restatements`' group key) and `n_changed` / `n_added` / `n_removed`, or why it could not be compared (unlinked, no predecessor yet, not XML, a declared key or a body hash that disagrees). |
 | `fnet_document_diff`   | pair × field path                               | one row per differing leaf: old / new text as printed, `old_num` / `new_num` only where the leaf is numeric, `change_kind`, `match_basis` (path / key / position).                                                                                                                         |
+| `fnet_distribution_body` | FNET document id | a distribution notice's body **as served** (raw XML, by owner decision; holds the filer's contact, so private), its hash, the XML's own CNPJ and `parse_status`. Migration 107. |
+| `fnet_distribution` | document × ISIN × event kind × base date | one row per event of a distribution notice (Rendimentos e Amortizações), every version kept: CNPJ from the body, ISIN and ticker as printed, value per quota unrounded, payment date, IR flag. No notice, no row. Not served yet. Migration 107. |
 
 The only public record of FIDC restatements: CVM's FIDC CSVs carry no version
 field. Contract and quirks: `src/fetchers/fnet_fetcher.py`. History is loaded
 with `run_backfill --fnet-only --fnet-start … [--fnet-sweep]`. Restatement diffs (FIDC informe
 mensal, backlog B4) run daily in their own job, capped per run; history is
 `backfill.yml` with `fnet_diff` (`src/pipeline/fnet_diff.py`). Served by
-`fund_restatement_diff` (catalog v40).
+`fund_restatement_diff` (catalog v40). Distribution notices land daily (last 7 delivery days) through
+`src/pipeline/fnet_distribution.py`; history is `backfill.yml` with `fnet_distribution`.
 
 ### ANBIMA / commercial
 

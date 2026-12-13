@@ -64,9 +64,10 @@ CONFLICTING_EVENTS = "conflicting_events"
 
 _ISIN_RE = re.compile(r"^BR[A-Z0-9]{9}[0-9]$")
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-# R$ per quota: digits with at most one decimal separator. No sign, no
-# thousands separator: anything else is dropped, never reinterpreted.
-_VALUE_RE = re.compile(r"^\d+(?:[.,]\d+)?$")
+# R$ per quota, as every sampled notice prints it: digits and a dot decimal.
+# No sign, comma or thousands separator: anything else is dropped and counted,
+# never reinterpreted (the stored body lets a later parser version re-read it).
+_VALUE_RE = re.compile(r"^\d+(?:\.\d+)?$")
 _IR_EXEMPT = {"sim": True, "não": False, "nao": False}
 
 _validator = DataValidator()
@@ -129,7 +130,7 @@ def _value(raw: Optional[str]) -> Optional[Decimal]:
     if raw is None or not _VALUE_RE.match(raw):
         return None
     try:
-        return Decimal(raw.replace(",", "."))
+        return Decimal(raw)
     except InvalidOperation:  # unreachable after the regex; never guess a value
         return None
 

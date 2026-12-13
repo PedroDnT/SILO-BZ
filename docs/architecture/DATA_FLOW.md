@@ -40,8 +40,8 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
   (105): rounded PU only. CVM
   offerings (81): backfill. B3 DEB implied rates (83): calculated, private. FRE
   and escritura (IPE) rate/indexer (88, 91): model-read, gated, private.
-- Fund performance (95): monthly, calculated; a run counts once `complete`.
-- FNET notices (107): raw body, events of every version.
+- Fund performance (95): monthly, calculated, `fund_perf_*`; a run counts once `complete`.
+- FNET notices (107): raw, all versions.
 
 ## Analytical
 

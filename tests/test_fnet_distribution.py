@@ -171,7 +171,7 @@ def test_unknown_register_rows_and_missing_references_are_not_guessed():
 # ---------------------------------------------------------------------------
 
 def test_missing_optional_fields_stay_null():
-    body = "<DataBase>2026-11-13</DataBase><ValorProvento>0,25</ValorProvento><DataPagamento>a definir</DataPagamento>"
+    body = "<DataBase>2026-11-13</DataBase><ValorProvento>0.25</ValorProvento><DataPagamento>a definir</DataPagamento>"
     p = fdp.parse_notice(_doc(_prov(body=body)))
     (r,) = p.events
     assert (r["payment_date"], r["ir_exempt"], r["period_raw"]) == (None, None, None)
@@ -186,6 +186,7 @@ def test_missing_optional_fields_stay_null():
     (_prov(body="<DataBase>2026-02-30</DataBase><ValorProvento>0.1</ValorProvento>"), "not an ISO date"),
     (_prov(body="<DataBase>2026-11-13</DataBase><ValorProvento>-0.1</ValorProvento>"), "non-negative"),
     (_prov(body="<DataBase>2026-11-13</DataBase><ValorProvento>1.000,50</ValorProvento>"), "non-negative"),
+    (_prov(body="<DataBase>2026-11-13</DataBase><ValorProvento>0,25</ValorProvento>"), "non-negative"),
     (_prov(body="<DataBase>2026-11-13</DataBase>"), "ValorProvento None"),
 ])
 def test_an_event_missing_a_required_field_is_dropped_and_counted(prov, why):
