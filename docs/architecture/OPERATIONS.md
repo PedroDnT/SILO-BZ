@@ -19,19 +19,19 @@ after a run    publish_check  green daily run, or red with hook done: wait ≤45
 Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 ```
 
-`rj_collect` runs at 08:07 (11:07). `anbima_capture` is disabled. `fre_debt_terms`, `credit_legacy_convert` (one-off): dispatch only.
+`rj_collect` runs at 08:07 (11:07). `anbima_capture` is disabled. `fre_debt_terms`, `credit_legacy_convert`, `indicative_gap` (one-off): dispatch only.
 
 ## A red day
 
 - If `run_daily` fails, landed rows stay and ANALYZE, apply and deploy still run.
-  Matviews, `api.panel` and dashboard may lag. Source freshness is in `landed_at`
+  Matviews, `api.panel`, dashboard may lag. Source freshness is in `landed_at`
   and `api.coverage()`.
 - Schema/apply failures hold publication until a successful run or
   `mode=analytics-only` with `rebuild_dashboard=true`.
-- Plain views (quotes, short interest) show new data at once, not their
+- Plain views (quotes, short interest) show new rows at once, not their
   matview-fed columns: `days_to_cover` joins `mv_b3_adtv_21`;
   `fund_type` in `api.fund_quotas` falls back to `mv_b3_isin_subtype`.
-- Red ingest or DB Health opens or updates its failure issue.
+- Red ingest or DB Health opens/updates its failure issue.
 - Watchdog heals data without apply or deploy. It and DB Health count errors
   in `src/pipeline/daily_window.py` slices.
 - Routine restatement diffs [defer unavailable downloads](../planning/DOCUMENTS.md#44-audit).
@@ -55,7 +55,7 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
   logs fixed codes, keeps reports on failure.
 - Schema replay skips matching indexes, absent constraints.
 - `fund_performance`: monthly, day 10, 09:00 (12:00).
-- DEB: daily/watchdog B3 step always refreshes 7 days (slice recovery).
+- DEB: daily/watchdog B3 step refreshes 7 days (slice recovery).
   `mode=b3-credit`: one approved slice, ≤7 days
   (item 18). `credit_implied` (ANBIMA) 06:00 (09:00) only if `B3_CREDIT_ENABLED=1`.
   [Contract](../reference/research/debenture-secondary-market-capture.md).

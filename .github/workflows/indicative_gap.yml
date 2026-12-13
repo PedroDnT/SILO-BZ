@@ -1,0 +1,67 @@
+name: Indicative Gap Back-fill
+
+# One-shot (#1386): the indicative PU of the sessions missing from the
+# 5-session tables (debentures 2026-10-27 to 2026-11-30, CRI/CRA 2026-10-22 to
+# 2026-11-30), read from the 6-month chart of each bond's price page, into the
+# private anbima_indicative_gap_pu table. Rounded to 1 decimal, no rate; the
+# two indicative tables are never written. One cvm_ingest_log row
+# (anbima/indicative_gap_<asset>); any failed bond turns the run red with the
+# rows that did land. The chart covers 6 months back, so run it by
+# 2027-04-21, or the parse refuses a chart that no longer covers the gap.
+on:
+  workflow_dispatch:
+    inputs:
+      asset:
+        description: "debentures or cri_cra"
+        type: choice
+        default: debentures
+        options:
+          - debentures
+          - cri_cra
+      codes:
+        description: "Comma-separated codes, e.g. AALM12 or 21D0737500. Blank: every code with an indicative PU on the source's search list today."
+        required: false
+        default: ""
+
+# Same writer group as daily_ingest.yml and backfill.yml: one writer at a time.
+concurrency:
+  group: supabase-ingest
+  cancel-in-progress: false
+
+jobs:
+  # Applies migration 105 when the daily run has not yet done so.
+  apply-schema:
+    name: "Apply schema"
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Apply schema + migrations
+        uses: ./.github/actions/apply-schema
+        with:
+          postgres-url: ${{ secrets.POSTGRES_URL }}
+
+  backfill:
+    name: "Back-fill ${{ inputs.asset }}"
+    needs: [apply-schema]
+    # Pinned: ubuntu-latest became 26.04, which the pinned Playwright has no Chromium for (#1332, #1408).
+    runs-on: ubuntu-24.04
+    # One price page per bond: about 1,250 debentures or 280 CRI/CRA.
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m playwright install --with-deps chromium
+      - name: Back-fill
+        env:
+          POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
+          ASSET: ${{ inputs.asset }}
+          CODES: ${{ inputs.codes }}
+        # The CLI rejects any code that is not alphanumeric.
+        run: |
+          if [ -n "$CODES" ]; then which=(--codes "$CODES"); else which=(--all-priced); fi
+          python -m src.pipeline.anbima_gap_backfill --asset "$ASSET" "${which[@]}"
