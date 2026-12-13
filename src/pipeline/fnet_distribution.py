@@ -12,7 +12,9 @@ first.
 * A document never downloaded is downloaded (1 request/s, the fetcher's pace).
   The body is stored as served (owner decision 4), whatever it parses to.
 * A document stored at an older parser version is re-parsed from the stored
-  body: no download.
+  body: no download. So is a landed document, of any delivery day, whose
+  ``cnpjFundo`` link arrived later and names another CNPJ: it becomes
+  ``declared_mismatch`` and its events go.
 * Each document's events are rewritten whole, in one transaction with its
   body row: a failed write leaves the stored events and body as they were,
   and the document stays in the queue.
@@ -78,9 +80,18 @@ SELECT d.fnet_id,
 FROM fnet_document d
 LEFT JOIN fnet_distribution_body b ON b.fnet_id = d.fnet_id
 WHERE d.tipo_documento = %(tipo_documento)s
-  AND d.delivered_at >= %(start)s
-  AND d.delivered_at < %(stop)s
-  AND (b.fnet_id IS NULL OR b.parser_version < %(parser_version)s)
+  AND ((d.delivered_at >= %(start)s
+        AND d.delivered_at < %(stop)s
+        AND (b.fnet_id IS NULL OR b.parser_version < %(parser_version)s))
+       -- Any delivery day: a body landed before the sweep linked its fund,
+       -- whose link now names another CNPJ. Re-parsed from the stored body,
+       -- it becomes declared_mismatch and its events are removed.
+       OR (b.parse_status = 'ok'
+           AND EXISTS (SELECT 1 FROM fnet_document_filter l
+                       WHERE l.fnet_id = d.fnet_id AND l.filter_name = 'cnpjFundo')
+           AND NOT EXISTS (SELECT 1 FROM fnet_document_filter l
+                           WHERE l.fnet_id = d.fnet_id AND l.filter_name = 'cnpjFundo'
+                             AND l.filter_value = b.declared_cnpj)))
 ORDER BY d.delivered_at DESC, d.fnet_id DESC
 """
 

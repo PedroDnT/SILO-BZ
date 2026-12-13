@@ -414,6 +414,21 @@ def test_the_queue_sql_names_the_notice_type_and_the_parser_version():
     assert params == {"tipo_documento": TIPO, "start": date(2026, 11, 1), "stop": date(2026, 12, 1),
                       "parser_version": fdp.PARSER_VERSION}
     assert "b.parser_version < %(parser_version)s" in sql
+    # a landed body whose later cnpjFundo link names another CNPJ is re-queued on any delivery day
+    assert "l.filter_value = b.declared_cnpj" in sql and sql.index("OR (b.parse_status = 'ok'") > sql.index("%(stop)s")
+
+
+async def test_a_link_that_arrives_later_and_contradicts_the_body_removes_its_events():
+    queue = [{"fnet_id": 1381583, "stored_version": fdp.PARSER_VERSION, "linked_cnpjs": ["11111111000191"]}]
+    stored = {1381583: (_raw(1381583), "text/xml", "x.xml")}
+    ing, pg, fetcher, captured, up = _ingestor(queue, stored=stored)
+    with up:
+        await ing.run(date(2027, 1, 1), date(2027, 1, 7))
+    assert fetcher.calls == []
+    (body,) = captured[pipe.BODY_TABLE]
+    assert body["parse_status"] == "declared_mismatch" and "11111111000191" in body["detail"]
+    assert captured.get(pipe.EVENT_TABLE, []) == []
+    assert any(s.startswith("DELETE FROM fnet_distribution ") for s, _ in pg.sql)
 
 
 # ---------------------------------------------------------------------------
