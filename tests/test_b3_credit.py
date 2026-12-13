@@ -324,10 +324,12 @@ def stored_facts(calls) -> dict[tuple, dict]:
 
 
 def full_facts(calls, capture_id) -> list[dict]:
-    """A capture's facts as fact_credit_market_full returns them: via its links."""
+    """A capture's facts as fact_credit_market_full returns them: via its links,
+    with the stored 32-byte row_sha256 encoded back to hex (#1431)."""
     links = {(row["trade_date"], row["row_sha256"]) for table, rows, _ in calls
              if table == C.LINK_TABLE for row in rows if row["capture_id"] == capture_id}
-    return [{**fact, "capture_id": capture_id} for fact in stored_facts(calls).values()
+    return [{**fact, "capture_id": capture_id, "row_sha256": fact["row_sha256"].hex()}
+            for fact in stored_facts(calls).values()
             if (fact["trade_date"], fact["row_sha256"]) in links]
 
 
@@ -381,6 +383,13 @@ async def test_two_captures_of_a_session_store_its_facts_once(capture):
     # Each capture still reads exactly what it held.
     for c, (start, end), raw in zip(captures, spans, files):
         assert as_held(full_facts(calls, c["capture_id"])) == per_capture(raw, start, end)
+    # Both tables get the 32 raw bytes of the parser's hex digest (#1431).
+    hexes = {f[-1] for raw, (start, end) in zip(files, spans)
+             for f in per_capture(raw, start, end)}
+    written = [row["row_sha256"] for table, rows, _ in calls
+               if table in (C.FACT_TABLE, C.LINK_TABLE) for row in rows]
+    assert all(isinstance(h, bytes) and len(h) == 32 for h in written)
+    assert {h.hex() for h in written} == hexes
 
 
 async def test_latest_capture_drops_a_removed_row_and_keeps_old_values(capture):

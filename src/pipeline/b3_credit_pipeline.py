@@ -131,10 +131,13 @@ class B3CreditIngestor:
                 source_rows=parsed.source_rows, debenture_rows=len(parsed.rows),
                 dropped_rows=parsed.dropped_rows,
             )
-            records = P.facts(parsed)
+            # The tables store the digest as its 32 raw bytes (#1431); the
+            # parser and every reader keep the hex form.
+            records = [{**r, "row_sha256": bytes.fromhex(r["row_sha256"])}
+                       for r in P.facts(parsed)]
             links = [
                 {"capture_id": capture_id, "trade_date": row["trade_date"],
-                 "row_sha256": row["row_sha256"]}
+                 "row_sha256": bytes.fromhex(row["row_sha256"])}
                 for row in parsed.rows
             ]
             n = 0

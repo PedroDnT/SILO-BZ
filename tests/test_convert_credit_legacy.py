@@ -29,6 +29,8 @@ LEGACY = (CAP_A, CAP_B, CAP_C)
 ALL = (CAP_A, CAP_B, CAP_C, CAP_D, CAP_E)
 
 H1, H2, H2R, H9 = ("1" * 64, "2" * 64, "3" * 64, "9" * 64)
+# The new tables hold the 32 raw bytes of the hash (#1431); the legacy one hex.
+NEW_HASHES = [bytes.fromhex(h) for h in (H1, H2, H2R, H9)]
 SESSION = "2001-01-03"
 
 
@@ -82,7 +84,7 @@ def _cleanup(c) -> None:
         cur.execute("DELETE FROM b3_credit_capture_row WHERE capture_id = ANY(%s::uuid[])",
                     (list(ALL),))
         cur.execute("DELETE FROM fact_credit_observation WHERE row_sha256 = ANY(%s)",
-                    ([H1, H2, H2R, H9],))
+                    (NEW_HASHES,))
         cur.execute("DELETE FROM fact_credit_market WHERE capture_id = ANY(%s::uuid[])",
                     (list(ALL),))
         cur.execute("DELETE FROM b3_credit_capture WHERE capture_id = ANY(%s::uuid[])",
@@ -140,9 +142,10 @@ def _new_layout(cur, cid: str, rows, *, value_override=None) -> None:
                            %s, %s, %s, %s)
                    ON CONFLICT ON CONSTRAINT uq_fact_credit_observation DO NOTHING""",
                 (code, SESSION, SESSION, isin, metric, unit,
-                 value_override if value_override is not None else value, sha),
+                 value_override if value_override is not None else value, bytes.fromhex(sha)),
             )
-        cur.execute("INSERT INTO b3_credit_capture_row VALUES (%s, %s, %s)", (cid, SESSION, row[1]))
+        cur.execute("INSERT INTO b3_credit_capture_row VALUES (%s, %s, %s)",
+                    (cid, SESSION, bytes.fromhex(row[1])))
 
 
 def _view(c):
@@ -161,7 +164,7 @@ def _tables(c):
                     "ORDER BY capture_id, row_sha256, metric", (list(ALL),))
         legacy = cur.fetchall()
         cur.execute("SELECT * FROM fact_credit_observation WHERE row_sha256 = ANY(%s) "
-                    "ORDER BY row_sha256, metric", ([H1, H2, H2R, H9],))
+                    "ORDER BY row_sha256, metric", (NEW_HASHES,))
         obs = cur.fetchall()
         cur.execute("SELECT * FROM b3_credit_capture_row WHERE capture_id = ANY(%s::uuid[]) "
                     "ORDER BY capture_id, row_sha256", (list(ALL),))
@@ -247,7 +250,7 @@ def test_a_metric_new_to_a_row_another_capture_links_rolls_the_batch_back(client
         # which would join into D's rows if it were inserted.
         _new_layout(cur, CAP_D, [ROW_1])
         cur.execute("DELETE FROM fact_credit_observation WHERE row_sha256 = %s "
-                    "AND metric = 'quantity'", (H1,))
+                    "AND metric = 'quantity'", (bytes.fromhex(H1),))
         _legacy(cur, CAP_E, [ROW_1])
     before, before_view = _tables(client), _view(client)
 
