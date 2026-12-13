@@ -184,11 +184,11 @@ BEGIN
  (source,instrument_code,trade_date,settlement_date,trade_classification,isin,issuer_name,
   metric,unit,value,row_sha256)
  SELECT DISTINCT source,instrument_code,trade_date,settlement_date,trade_classification,
-        isin,issuer_name,metric,unit,value,row_sha256
+        isin,issuer_name,metric,unit,value,decode(row_sha256,'hex')
  FROM public.fact_credit_market
  WHERE capture_id::text ~ '^(bbbbbbbb|cccccccc)-0000-4000-8000-';
  INSERT INTO public.b3_credit_capture_row (capture_id,trade_date,row_sha256)
- SELECT DISTINCT capture_id,trade_date,row_sha256 FROM public.fact_credit_market
+ SELECT DISTINCT capture_id,trade_date,decode(row_sha256,'hex') FROM public.fact_credit_market
  WHERE capture_id::text ~ '^(bbbbbbbb|cccccccc)-0000-4000-8000-';
  DELETE FROM public.fact_credit_market
  WHERE capture_id::text ~ '^(bbbbbbbb|cccccccc)-0000-4000-8000-';

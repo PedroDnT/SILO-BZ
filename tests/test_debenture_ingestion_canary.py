@@ -120,8 +120,9 @@ class Warehouse:
                        'b3_credit_raw_piece': {}, 'b3_credit_capture_piece': {}}
 
     def full_facts(self):
-        """What fact_credit_market_full returns: each linked fact with its capture."""
-        return [{**fact, 'capture_id': link['capture_id']}
+        """What fact_credit_market_full returns: each linked fact with its capture,
+        row_sha256 as hex (the tables hold its 32 bytes, #1431)."""
+        return [{**fact, 'capture_id': link['capture_id'], 'row_sha256': fact['row_sha256'].hex()}
                 for link in self.tables['b3_credit_capture_row'].values()
                 for fact in self.tables['fact_credit_observation'].values()
                 if (fact['trade_date'], fact['row_sha256'])

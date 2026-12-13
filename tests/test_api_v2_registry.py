@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.contract_util import read_json_block
+from scripts.contract_util import extract_fenced_tiers, read_json_block
 from serve.endpoint_manifest import manifest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -704,13 +704,7 @@ def test_daily_flags_are_well_formed():
 
 
 def _tiers() -> dict:
-    src = CONFIG_TS.read_text(encoding="utf-8")
-    block = re.search(r"// BEGIN TIERS\n(.*?)// END TIERS", src, re.S)
-    assert block, "the TIERS block (between BEGIN and END markers) was not found in config.ts"
-    out: dict = {}
-    for tier, body in re.findall(r"^  (\w+): \{\n(.*?)^  \},", block.group(1), re.S | re.M):
-        out[tier] = {k: json.loads(v) for k, v in re.findall(r"^    (\w+): ([^,\n]+),", body, re.M)}
-    return out
+    return extract_fenced_tiers(CONFIG_TS)
 
 
 def test_tier_numbers_are_the_owner_decision_in_one_block():
