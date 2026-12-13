@@ -1,7 +1,8 @@
 """Pins the `needs:` graph of daily_ingest.yml (#868).
 
 The post-hook jobs need only `ingest`. The indicative price matrix runs its
-asset families in series. `fnet-diff` needs only the FNET register, and
+asset families in series. `fnet-diff` needs only the FNET register,
+`fnet-distribution` only `fnet-diff` (one FNET crawler at a time), and
 `notify-failure` must see every job or a red one files no issue.
 A change to this graph fails here, so it is made on purpose.
 """
@@ -35,7 +36,7 @@ def _needs(job: dict) -> list[str]:
 
 def test_the_job_set_is_pinned():
     assert set(_spec()["jobs"]) == {
-        "ingest", *POST_HOOK, "fnet-diff", "notify-failure",
+        "ingest", *POST_HOOK, "fnet-diff", "fnet-distribution", "notify-failure",
     }
 
 
@@ -51,6 +52,15 @@ def test_each_post_hook_job_needs_only_ingest(name):
 def test_fnet_diff_needs_only_the_fnet_register():
     """It waited for the whole ingest job, though it only needs FNET."""
     assert _needs(_spec()["jobs"]["fnet-diff"]) == ["fnet-register"]
+
+
+def test_fnet_distribution_follows_fnet_diff_on_the_daily_gate():
+    """Two FNET crawlers at once would share one 1 req/s budget (#1433)."""
+    job = _spec()["jobs"]["fnet-distribution"]
+    assert _needs(job) == ["fnet-diff"]
+    cond = str(job["if"])
+    assert "!cancelled()" in cond and "github.event.inputs.mode == 'daily'" in cond
+    assert "python -m src.pipeline.fnet_distribution" in [s.get("run", "") for s in job["steps"]]
 
 
 def test_notify_failure_sees_every_job():

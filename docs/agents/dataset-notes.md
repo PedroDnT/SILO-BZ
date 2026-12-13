@@ -250,6 +250,20 @@ capped per run, the rest stays queued); history is `backfill.yml` `fnet_diff` ov
 `fnet_start..fnet_end`. Served by `api.fund_restatement_diff` and `fund_restatements`'
 `diff_status` / `n_fields_changed` (catalog v40, analytical file 24).
 
+**Distribution notices** (migration 107, #1433; design and owner decisions on #1420)
+land the structured "Rendimentos e Amortizações" notices. `src/pipeline/fnet_distribution.py`
+downloads each body once and keeps it as served in `fnet_distribution_body` (the raw
+XML, by owner decision; it holds the filer's contact, so the table is private), and
+`src/parsers/fnet_distribution.py` writes one `fnet_distribution` row per event, every
+version kept. The CNPJ comes from the body (`CNPJFundo`, exactly 14 digits, never padded)
+and must match any `cnpjFundo` link; the ISIN is printed, never derived from the ticker.
+Read the current version through `effective_events`' rule: chain key
+`(cnpj, isin, tipo_documento, reference_raw)`, highest `versao`, greatest fnet_id on a tie,
+CC dropped, never `status = 'AC'`. No notice means no row, never a zero; FIDC notices and
+subscription receipts land too and stay out of total return. A parser bump re-parses the
+stored bodies without a download. Daily: the last 7 delivery days (audit `fnet` /
+`distribution`); history: `backfill.yml` `fnet_distribution` over `fnet_start..fnet_end`.
+
 **Lineage.** `cvm_ingest_log` carries `git_sha` (from `GITHUB_SHA`, NULL when unset —
 never guessed) and `parser_version` (`PARSER_VERSION` in `src/pipeline/ingest_log.py`;
 bump it only when a parser or field map changes what a stored value means).

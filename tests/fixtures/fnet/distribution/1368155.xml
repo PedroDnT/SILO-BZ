@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<DadosEconomicoFinanceiros>
+	<DadosGerais>
+		<NomeFundo>CAURIS FIC FIDC</NomeFundo>
+		<CNPJFundo>59450268000178</CNPJFundo>
+		<NomeAdministrador>FIDD DISTRIBUIDORA DE TITULOS E VALORES MOBILIARIOS LTDA.</NomeAdministrador>
+		<CNPJAdministrador>37678915000160</CNPJAdministrador>
+		<ResponsavelInformacao>(redacted)</ResponsavelInformacao>
+		<TelefoneContato>(redacted)</TelefoneContato>
+		<DataInformacao>2026-11-04</DataInformacao>
+		<Ano>2026</Ano>
+	</DadosGerais>
+	<InformeRendimentos>
+		<Provento>
+			<CodISIN>BRCAUTCTF002</CodISIN>
+			<CodNegociacao>CAUT11</CodNegociacao>
+			<Amortizacao tipo="Parcial">
+				<AtoSocietarioAprovacao/>
+				<DataBase>2026-11-09</DataBase>
+				<ValorProvento>1.28017478</ValorProvento>
+				<DataPagamento>2026-11-16</DataPagamento>
+				<PeriodoReferencia>Novembro </PeriodoReferencia>
+			</Amortizacao>
+		</Provento>
+	</InformeRendimentos>
+</DadosEconomicoFinanceiros>

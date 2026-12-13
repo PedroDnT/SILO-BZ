@@ -632,6 +632,36 @@ jobs:
       - name: Diff restated FIDC informes
         run: python -m src.pipeline.fnet_diff
 
+  # FNET distribution notices (#1433): download the structured "Rendimentos e
+  # Amortizações" notices of the last 7 delivery days, keep each body as served
+  # and store its events (src/pipeline/fnet_distribution.py). After fnet-diff
+  # and whatever became of it, so two FNET crawlers never share the 1 req/s
+  # budget. Capped at 300 documents and a 20-minute budget; history is
+  # backfill.yml's fnet_distribution, dispatched by the owner. A failed
+  # download fails this job and writes its `error` audit row.
+  fnet-distribution:
+    name: FNET distribution notices
+    needs: fnet-diff
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event.inputs && github.event.inputs.mode == 'daily')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      POSTGRES_URL: "${{ secrets.POSTGRES_URL }}"
+      TZ: "America/Sao_Paulo"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Land FNET distribution notices
+        run: python -m src.pipeline.fnet_distribution
+
   # Archive the published rolling price window separately from the core ingest.
   # Keep the slower characteristics and agenda reads in anbima_capture.yml.
   anbima-indicative:
@@ -665,7 +695,7 @@ jobs:
   # unnoticed). Issue-per-incident, comment-per-day — no new secrets needed.
   notify-failure:
     name: File failure issue
-    needs: [ingest, b3-events, market-data, fnet-register, etf-market, fnet-diff, anbima-indicative]
+    needs: [ingest, b3-events, market-data, fnet-register, etf-market, fnet-diff, fnet-distribution, anbima-indicative]
     if: ${{ failure() && github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
     permissions:
