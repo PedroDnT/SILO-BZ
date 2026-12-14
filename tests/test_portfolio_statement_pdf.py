@@ -11,6 +11,7 @@ from decimal import Decimal
 
 import pytest
 
+from src.portfolio import pdf_reader
 from src.portfolio import statement_pdf as sp
 from src.portfolio.engine import dumps, run_engine
 from src.portfolio.statement import StatementFormatError, StatementTotalMismatch
@@ -258,8 +259,8 @@ def test_pdf_bytes_go_to_the_extractor_on_stdin_and_never_to_disk(monkeypatch, t
         calls.append((cmd, input))
         return subprocess.CompletedProcess(cmd, 0, stdout="\f".join(variant_a_pages()).encode(), stderr=b"")
 
-    monkeypatch.setattr(sp.shutil, "which", lambda name: "/usr/bin/pdftotext")
-    monkeypatch.setattr(sp.subprocess, "run", fake_run)
+    monkeypatch.setattr(pdf_reader.shutil, "which", lambda name: "/usr/bin/pdftotext")
+    monkeypatch.setattr(pdf_reader.subprocess, "run", fake_run)
     monkeypatch.chdir(tmp_path)
     st, diag = read_pdf_statement_bytes(b"%PDF-fake")
     # the layout text, then the raw words that repair split names (#756): both from STDIN
@@ -269,7 +270,7 @@ def test_pdf_bytes_go_to_the_extractor_on_stdin_and_never_to_disk(monkeypatch, t
 
 
 def test_no_extractor_and_no_text_layer_are_format_errors(monkeypatch):
-    monkeypatch.setattr(sp.shutil, "which", lambda name: None)
+    monkeypatch.setattr(pdf_reader.shutil, "which", lambda name: None)
     monkeypatch.setitem(__import__("sys").modules, "pypdf", None)  # import pypdf -> ImportError
     with pytest.raises(StatementFormatError, match="no PDF text extractor"):
         read_pdf_statement_bytes(b"%PDF-1.4")
@@ -310,7 +311,7 @@ def test_real_pdf_through_poppler_matches_the_text_parse(make):
 def test_real_pdf_through_pypdf_fallback(make, monkeypatch):
     pytest.importorskip("pypdf")
     pdf = build_pdf(make())
-    monkeypatch.setattr(sp.shutil, "which", lambda name: None)
+    monkeypatch.setattr(pdf_reader.shutil, "which", lambda name: None)
     st, diag = read_pdf_statement_bytes(pdf)
     assert diag.extractor == "pypdf" and st.sum_of_lines == BRUTO and len(st.positions) == 11
 

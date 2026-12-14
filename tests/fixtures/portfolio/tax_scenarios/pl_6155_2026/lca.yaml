@@ -1,0 +1,77 @@
+# RESEARCH SCENARIO, NOT A RULE IN FORCE (#1371). PL 6.155/2026 is a bill: on 2026-12-10 the Câmara had approved
+# it (2026-12-09) and it still goes to the Senate and to sanction. Read only by src/portfolio/tax_events.py in
+# "pesquisa" mode, from this directory, which the caller names; never from src/portfolio/rules/tax/ (the registry
+# refuses a hypothetical file). The default mode keeps LCA of an individual IR exempt, whatever the date.
+# Sources are press reports of the Câmara text, not the official text; the cutoff date is disputed between them
+# (docs/reference/research/tax-rules-by-instrument.md, addendum 2026-12-10). Promote to the registry only after
+# publication in the DOU, with the law's article, quote and URL (adjustment 2 of #1371).
+schema: silo.tax_scenario/0.1
+scenario_id: pl_6155_2026_camara_lca
+hypothetical: true
+instrument: lca
+label: "Hipótese: PL 6.155/2026, IR de 5% na fonte para PF em LCA novos"
+version: "PL 6.155/2026, texto da Câmara de 09/12/2026"
+sources:
+  - id: eixos_20261209
+    act: PL 6.155/2026, texto da Câmara de 09/12/2026 (relato da imprensa; projeto, não lei)
+    article: "IR de 5% na fonte para PF em LCI, LCA, CRI, CRA e LIG; isenção para os títulos emitidos e integralizados até 31/12/2026"
+    url: https://eixos.com.br/politica/congresso/camara-mantem-taxa-em-lci-e-lca-e-poupa-debentures-incentivadas-no-ajuste-fiscal/
+    accessed: "2026-12-10"
+    quote: "A cobrança começa em 1º de janeiro de 2027, com retenção de 5% na fonte, e vale para pessoas físicas. Pagam os rendimentos destes títulos, exceto os emitidos e integralizados (pagos pelo investidor) até 31 de dezembro de 2026"
+  - id: agencia_brasil_20261209
+    act: PL 6.155/2026, texto da Câmara de 09/12/2026 (relato da imprensa; projeto, não lei)
+    article: "corte divergente: isenção para os papéis emitidos até a publicação da lei"
+    url: https://agenciabrasil.ebc.com.br/politica/noticia/2026-12/relator-exclui-taxacao-de-alta-renda-do-agro-de-pacote-fiscal
+    accessed: "2026-12-10"
+    quote: "O texto preserva a isenção para papéis emitidos até a publicação da lei, inclusive no mercado secundário."
+regimes:
+  # Order matters: the first regime in force whose conditions the lot meets decides, and one it cannot answer
+  # gives "condicional" naming the missing date.
+  - id: lca_ir_pl6155_estoque_isento
+    tax: ir
+    version: 1
+    valid_from: "2027-01-01"
+    valid_to: null
+    events: [redemption, assignment, repricing, coupon]
+    conditions:
+      profile: [pf]
+      issue_date_before: "2027-01-01"
+      settlement_date_before: "2027-01-01"
+    base: remuneracao
+    rate: 0.0
+    exempt: true
+    cap: null
+    transition:
+      text: "título emitido e integralizado até 31/12/2026 segue isento até o vencimento, inclusive no secundário (corte em disputa: outra fonte diz emitido até a publicação da lei)"
+      source: agencia_brasil_20261209
+    source: eixos_20261209
+  - id: lca_ir_pl6155_5pct_emissao
+    tax: ir
+    version: 1
+    valid_from: "2027-01-01"
+    valid_to: null
+    events: [redemption, assignment, repricing, coupon]
+    conditions:
+      profile: [pf]
+      issue_date_from: "2027-01-01"
+    base: remuneracao
+    rate: 0.05
+    exempt: false
+    cap: null
+    transition: null
+    source: eixos_20261209
+  - id: lca_ir_pl6155_5pct_integralizacao
+    tax: ir
+    version: 1
+    valid_from: "2027-01-01"
+    valid_to: null
+    events: [redemption, assignment, repricing, coupon]
+    conditions:
+      profile: [pf]
+      settlement_date_from: "2027-01-01"
+    base: remuneracao
+    rate: 0.05
+    exempt: false
+    cap: null
+    transition: null
+    source: eixos_20261209

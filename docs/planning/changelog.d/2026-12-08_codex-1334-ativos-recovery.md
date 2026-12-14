@@ -1,0 +1,1 @@
+| 2026-12-08 | `codex/1334-ativos-recovery` | Record an audited skip for a judicial-recovery collector whose case links redirect to an access screen, retaining previously collected cases and documents (#1334). |

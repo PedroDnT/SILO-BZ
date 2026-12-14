@@ -17,16 +17,22 @@ research-agent catalog-discovery benchmarks.
 
 ## Live agent evaluation
 
-Install the evaluator dependencies with `.venv/bin/python -m pip install -r
-research_examples/requirements-eval.txt` in an environment with pip, or use
-`uv pip install --python .venv/bin/python -r research_examples/requirements-eval.txt`.
-The evaluator reads `OPENAI_API_KEY` from the environment or the ignored root
-`.env`. It uses the published read-only demo SILO access with `--public-demo`.
+Install the evaluator dependencies from `research_examples/` so the SDK path
+in the requirements file resolves correctly.
+
+```bash
+(cd research_examples && ../.venv/bin/python -m pip install -r requirements-eval.txt)
+```
+
+For a virtual environment without pip, use
+`(cd research_examples && uv pip install --python ../.venv/bin/python -r requirements-eval.txt)`.
+The evaluator uses MCP v2 by default. Paid runs read `OPENAI_API_KEY` from the
+environment or the ignored root `.env`.
 
 The current model is `gpt-6.1-terra` (prices checked 2026-11-12); the saved
 `gpt-5-mini` runs remain historical. Run
-`.venv/bin/python research_examples/agent_eval.py --public-demo` first to
-check the 12-case budget without network or model calls.
+`.venv/bin/python research_examples/agent_eval.py --case-id L1` first to check
+the selected case's budget without network or model calls.
 
 Every model request is capped at 70,000 input tokens (owner's choice,
 2026-11-11). The Agents SDK's `RunConfig(call_model_input_filter=...)` hook
@@ -37,13 +43,20 @@ when tiktoken is absent, and adds 10%. A request over the cap is never sent:
 the case stops as `context_cap_reached` with no answer, its observed usage is
 charged, and the run moves to the next case. Nothing is trimmed. Because the
 cap holds, the reserve is 1.25 × 12 turns × one capped request: US$1.4625 per
-case, US$17.55 for all 12, which fits the cumulative US$20 cap on top of the
-US$2.164687 already in the ledger. This is a configuration bound, not a
-measured model cost. Do not raise the cap or clear the spend ledger.
+case and US$17.55 for all 12. Compare that reserve with the available
+balance in the cumulative US$20 ledger before selecting cases. The reserve
+is a configuration bound, not a measured model cost. Do not raise the cap
+or clear the spend ledger.
 Credential access to the model remains unverified.
 
-To execute, add `--run` and
-`--preflight-report <path>` to execute the cases after the live read-only
+### Historical SDK evaluation (v1)
+
+Select `--transport v1` to reproduce the SDK evaluation.
+`--public-demo` uses the published read-only v1 demo access. Existing commands
+with `--public-demo` or `--preflight-report <path>` also select v1 when
+`--transport` is omitted.
+
+For a paid v1 run, use `--run --preflight-report <path>` after the live read-only
 contract check passes. The report must be a JSON object with a UTC
 `checked_at` (within six hours), the exact `base_url`, `read_only: true`,
 `status: "passed"`, and `endpoints` mapping each of
@@ -72,21 +85,19 @@ turns. All input is conservatively charged at the default 30-minute cache-write
 rate; no cache-read discount is assumed. A model error or missing usage stops
 the run and retains the full-case reserve until billing is reconciled.
 
-### MCP v2 comparison
+### MCP v2 (default)
 
-The original runner remains the default. Use the same entry point with
-`--transport mcp-v2` to expose the live server's 14 native tool schemas:
+The benchmark uses a fixed set of 14 native tool schemas.
 
 ```bash
-python research_examples/agent_eval.py --transport mcp-v2
-python research_examples/agent_eval.py --transport mcp-v2 --preflight
+python research_examples/agent_eval.py --case-id L1
+python research_examples/agent_eval.py --preflight --case-id L1
 ```
 
-The first command is offline and checks the budget gate above. The second
-checks the live catalog and one row
-from each of the three required research paths, with no model requests.
-`--run` repeats those checks before making paid requests; a failed or empty
-probe stops the run. A v1 preflight report cannot authorize a v2 run.
+The first command checks the offline budget. The second checks the live
+catalog and one row from each required research path without model requests.
+For a paid run, explicitly select `--transport mcp-v2 --run`. It repeats the
+live checks before calling the model and stops on a failed or empty probe.
 Anonymous access is the default; `SILO_USER_JWT` selects the caller's own
 signed-in access. No credential is saved in evaluation artifacts.
 
@@ -94,17 +105,17 @@ V2 shares the current runner's model, questions, turn limit, five-data-call limi
 cumulative US$20 spend ledger, and the same 70,000-token input cap, which
 counts the 14 MCP tool schemas (about 18,000 estimated tokens with the
 instructions). Data results retain the 100-row/80-KB caps; catalog discovery
-permits 140 KB because the live catalog (about 129 KB) exceeds 80 KB. The
-catalog plus the tool schemas leave little room under the cap, so a v2 case
-may stop as `context_cap_reached` after its catalog read; that is recorded,
-not worked around.
+allows 140,000 UTF-8 bytes across the catalog and its provenance text blocks.
+The catalog and tool schemas can leave little room under the token cap. The
+input filter records `context_cap_reached` if it refuses a model request.
 Calls are spaced for anonymous rate limits. The agent receives only the
 professional question and the public MCP tools, never the evaluator probes
 or baseline grading. A model error or missing usage stops the run and retains
 the whole-case cost reserve in the shared ledger until billing is reconciled.
 
-New paid runs save `research_examples/eval-v2-gpt-6.1-terra-results.json` and
-`docs/reference/research/agent-evaluation-v2-gpt-6.1-terra-results.md`. They preserve the
+New paid runs with the PDF tool save
+`research_examples/eval-v2-gpt-6.1-terra-filings-results.json` and
+`docs/reference/research/agent-evaluation-v2-gpt-6.1-terra-filings-results.md`. They preserve the
 tool schemas, bounded public rows, errors, usage, and a per-case comparison
 against the saved v1 baseline. V2 rubric scores remain ungraded until an
 independent review; technical completion is not a pass. The original v1
@@ -112,6 +123,25 @@ results and its graded 2/12 baseline are preserved, as are the 2026-11-06 MCP v2
 artifacts in `eval-v2-results.json` and `agent-evaluation-v2-results.md`.
 The new model differs from both historical baselines: score changes cannot be
 attributed to the v1/v2 transport alone.
+
+Each model turn receives a concise index of the current case’s tool results,
+including empty responses, errors and pending pages. After a local context
+refusal with usable rows, the runner can use the refused request’s slot for one
+final synthesis over the retained data envelopes. The synthesis has no tools
+and uses the same input cap. Its outcome and evidence are recorded separately.
+
+`read_pdf_page` accepts a document URL returned in the current case by an
+approved public source and a one-based page number. Each read uses one of the
+remaining data calls. The scratchpad records the link, page and extraction
+method, and the tool event retains the evidence and document hash. Install
+`requirements-eval.txt` for native PDF text and tables, and Tesseract with
+English language data for scanned pages. For a structured quarterly property
+filing in XML, pass page 1. The tool returns the fields in section 1.1.2.1.1
+with the fund identity and quarter end. The scratchpad records the source
+link and section. Unsupported formats return a read error.
+
+The [December 1 retrospective](../docs/reference/research/agent-evaluation-protocol.md)
+documents the claim-level evidence, offline context comparison, and review export.
 
 ## Debenture/equity readiness
 

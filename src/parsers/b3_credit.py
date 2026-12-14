@@ -56,6 +56,7 @@ _VALIDATOR = DataValidator()
 class ParsedCredit:
     rows: list[dict]
     delivered_dates: list[date]
+    debenture_gap_dates: list[date]
     source_rows: int
     dropped_rows: int
 
@@ -83,9 +84,9 @@ def _number(text: str, field: str) -> Decimal | None:
 def parse(text: str, start: date, end: date) -> ParsedCredit:
     """Parse a range, counting invalid rows and refusing ambiguous identity.
 
-    Dates are reconciled using ALL instruments, before filtering DEB: an export
-    with other instruments but no debentures is different from a missing day.
-    The caller must mark any drop/missing session incomplete, never a clean zero.
+    Count publication dates across all instruments and note delivered dates with
+    no DEB rows. Only a parse without dropped rows can confirm those gaps.
+    The caller must mark any drop/missing session incomplete.
     """
     if end < start:
         raise ValueError("end precedes start")
@@ -100,26 +101,30 @@ def parse(text: str, start: date, end: date) -> ParsedCredit:
     if any(normalized.count(label) != 1 for label in required):
         raise B3BdiParseError("ConsolidatedRecords: duplicate column labels")
     ix = {name: normalized.index(_norm(label)) for name, label in FIELDS.items()}
+    last_column = max(ix.values())
     out: dict[tuple, dict] = {}
     dates: set[date] = set()
+    debenture_dates: set[date] = set()
     source_rows = dropped = 0
     for cells in lines[header_at + 1:]:
         if not any(c.strip() for c in cells):
             continue
         source_rows += 1
-        if len(cells) <= max(ix.values()):
+        if len(cells) <= last_column:
             dropped += 1
             continue
-        raw = {k: cells[i].strip() for k, i in ix.items()}
-        session = parse_date(raw["trade_date"])
-        if session is None:
+        session = parse_date(cells[ix["trade_date"]].strip())
+        instrument_type = cells[ix["instrument_type"]].strip().upper()
+        if session is None or instrument_type in {"", "-", "--"}:
             dropped += 1
             continue
         if not start <= session <= end:
             raise B3BdiParseError(f"ConsolidatedRecords: date {session} outside {start}..{end}")
         dates.add(session)
-        if raw["instrument_type"] != "DEB":
+        if instrument_type != "DEB":
             continue
+        debenture_dates.add(session)
+        raw = {k: cells[i].strip() for k, i in ix.items()}
         settlement = parse_date(raw["settlement_date"])
         if settlement is None:
             dropped += 1
@@ -156,14 +161,103 @@ def parse(text: str, start: date, end: date) -> ParsedCredit:
         out[key] = record
     if not source_rows:
         raise B3BdiParseError("ConsolidatedRecords: header without data, not a proven empty slice")
-    return ParsedCredit(list(out.values()), sorted(dates), source_rows, dropped)
+    return ParsedCredit(
+        rows=list(out.values()),
+        delivered_dates=sorted(dates),
+        debenture_gap_dates=[] if dropped else sorted(dates - debenture_dates),
+        source_rows=source_rows,
+        dropped_rows=dropped,
+    )
 
 
-def facts(parsed: ParsedCredit, capture_id: str) -> list[dict]:
-    """Long facts with an explicit NULL for every unavailable source metric."""
+def sha256_text(text: str) -> str:
+    """Hex SHA-256 of the UTF-8 bytes, the same digest as payload_sha256."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _units(lines: list[str]) -> list[tuple[str, list[str]]]:
+    """Group physical lines into csv records: (exact text, cells) per record.
+
+    A quoted field may span lines, so a record's continuation lines go with it
+    and never take a date from text inside the quotes. If csv cannot read the
+    file (a field past csv.field_size_limit, a broken quote), each physical
+    line is its own unit, and a line csv cannot read has no cells.
+    """
+    readable = [lines[0].lstrip("\ufeff")] + lines[1:]
+    reader = csv.reader(iter(readable), delimiter=";")
+    units, first = [], 0
+    try:
+        for cells in reader:
+            units.append(("".join(lines[first:reader.line_num]), cells))
+            first = reader.line_num
+    except csv.Error:
+        units = []
+        for line, text in zip(readable, lines):
+            try:
+                cells = next(csv.reader([line.rstrip("\r\n")], delimiter=";"), [])
+            except csv.Error:
+                cells = []
+            units.append((text, cells))
+        return units
+    if first < len(lines):  # never expected; keep any unread tail as bytes
+        units.append(("".join(lines[first:]), []))
+    return units
+
+
+def split_by_trade_date(text: str) -> list[tuple[date | None, str]]:
+    """Cut a raw export into consecutive pieces, one run of records per trade date.
+
+    Lossless by construction: the pieces, joined in order, are the exact input
+    (every line keeps its own newline). Records before and including the header,
+    and any record whose trade date does not parse, form pieces dated None. A
+    file whose header is not found is one undated piece. This only decides where
+    to cut the stored bytes; it never validates or drops a row (``parse`` does).
+    It never raises: the raw file is saved before anything may fail on it.
+    """
+    lines = text.split("\n")
+    lines = [line + "\n" for line in lines[:-1]] + ([lines[-1]] if lines[-1] else [])
+    if not lines:
+        return [(None, text)]
+    units = _units(lines)
+    required = {_norm(v) for v in FIELDS.values()}
+    header_at = date_at = None
+    for i, (_, cells) in enumerate(units):
+        normalized = [_norm(c) for c in cells]
+        if required <= set(normalized):
+            header_at, date_at = i, normalized.index(_norm(FIELDS["trade_date"]))
+            break
+    if header_at is None:
+        return [(None, text)]
+    pieces: list[tuple[date | None, str]] = [
+        (None, "".join(body for body, _ in units[:header_at + 1]))
+    ]
+    run_date, run = None, []
+    for body, cells in units[header_at + 1:]:
+        session = parse_date(cells[date_at].strip()) if len(cells) > date_at else None
+        if run and session != run_date:
+            pieces.append((run_date, "".join(run)))
+            run = []
+        run_date = session
+        run.append(body)
+    if run:
+        pieces.append((run_date, "".join(run)))
+    if "".join(body for _, body in pieces) != text:
+        return [(None, text)]  # unreachable by construction; the whole file is still exact
+    return pieces
+
+
+def facts(parsed: ParsedCredit, capture_id: str | None = None) -> list[dict]:
+    """Long facts with an explicit NULL for every unavailable source metric.
+
+    The ingest passes no capture_id: a fact is stored once per source row
+    (row_sha256), and a capture reaches it through b3_credit_capture_row
+    (#1388). With a capture_id, each fact carries it, in the shape of
+    fact_credit_market_full.
+    """
+    extra = {} if capture_id is None else {"capture_id": capture_id}
     return [
-        {**{k: v for k, v in row.items() if k != "metrics"},
-         "capture_id": capture_id, "source": SOURCE,
+        {**{k: v for k, v in row.items() if k != "metrics"}, **extra,
+         "source": SOURCE,
          "metric": metric, "unit": unit, "value": row["metrics"][metric]}
         for row in parsed.rows for metric, unit in UNITS.items()
     ]

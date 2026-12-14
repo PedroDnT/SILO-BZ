@@ -112,3 +112,70 @@ def test_cli_needs_codes_or_all_priced():
         A.main(["--codes", "TSTA11", "--all-priced"])
     with pytest.raises(SystemExit, match="needs --codes"):
         A.main(["--all-priced", "--dry-run"])
+
+
+# list_codes on the real fetcher, with a scripted tab instead of a browser (#1387).
+# The capture run of 2026-10-30 died on its first list page: the wait saw the
+# word "Exibindo" but the read had no whole counter, and nothing read it again.
+
+class ScriptedTab:
+    def __init__(self, texts):
+        self.texts, self.urls = list(texts), []
+
+    async def goto(self, url, **kw):
+        self.urls.append(url)
+
+    async def wait_for_selector(self, selector, **kw):
+        return None
+
+    async def query_selector(self, selector):
+        return None  # no <main>: the fetcher reads the body
+
+    async def inner_text(self, selector):
+        return self.texts.pop(0) if len(self.texts) > 1 else self.texts[0]
+
+    async def close(self):
+        return None
+
+
+class ScriptedBrowser:
+    def __init__(self, tab):
+        self.tab = tab
+
+    async def new_page(self):
+        return self.tab
+
+
+def _fetcher(texts, max_retries=2):
+    from src.fetchers import anbima_debenture_fetcher as F
+
+    f = F.AnbimaDebentureFetcher(base_url=F.CRI_CRA_BASE_URL, max_retries=max_retries)
+    tab = ScriptedTab(texts)
+    f._browser = ScriptedBrowser(tab)
+    return f, tab
+
+
+async def _no_sleep(_):
+    return None
+
+
+HALF = "HOME\nCRI E CRA\nExibindo\nItens por página:\n100\n"
+WHOLE = page([cri_card("CRA019001E7", "R$ 1.470,22", name="Klabin", tipo="CRA"),
+              cri_card("13F0056986", "-")], 1, 2, 2)
+
+
+def test_list_page_read_again_when_the_counter_is_not_whole():
+    f, tab = _fetcher([HALF, WHOLE])
+    with patch("asyncio.sleep", _no_sleep):
+        got = asyncio.run(f.list_codes())
+    assert got == [L.Listed("CRA019001E7", True), L.Listed("13F0056986", False)]
+    assert len(tab.urls) == 2 and tab.urls[0] == tab.urls[1]
+
+
+def test_list_page_never_whole_raises_with_what_it_showed():
+    from src.fetchers.anbima_debenture_fetcher import AnbimaPageError
+
+    f, tab = _fetcher([HALF], max_retries=2)
+    with patch("asyncio.sleep", _no_sleep), pytest.raises(AnbimaPageError, match="counter.*'Exibindo'"):
+        asyncio.run(f.list_codes())
+    assert len(tab.urls) == 3  # the same budget as one page fetch, then no list at all

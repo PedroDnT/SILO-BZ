@@ -22,6 +22,9 @@ on:
           - balancete-summary
           - cda-fund-name
           - cda-vacuum-full
+          - credit-raw-pieces
+          - credit-raw-pieces-apply
+          - credit-raw-vacuum-full
       start_year:
         description: "First year of B3 COTAHIST yearly zips (mode=b3-backfill). Try 2025 first — yearly zips are large. With mode=b3-cash-dividends: the issuer universe is every code that printed since this year (use 2019); each issuer's full history is fetched. With mode=b3-trade-consolidated: every weekday from January 1 of this year (B3 kept sessions from 2025-06-10 when checked on 2026-09-30; earlier ones are logged skipped)."
         required: false
@@ -239,6 +242,27 @@ jobs:
       - name: Rewrite the CDA tables (VACUUM FULL)
         if: ${{ github.event.inputs && github.event.inputs.mode == 'cda-vacuum-full' }}
         run: python scripts/strip_cda_fund_name.py --vacuum-full-only
+
+      # Moves the B3 credit raw files stored before migration 102 from inline
+      # raw_csv to pieces (#1427), one capture per transaction, in batches of 10.
+      # A capture is cleared only when the file rebuilt from its pieces has its
+      # payload_sha256; any other capture stays inline and fails the step.
+      # credit-raw-pieces is a dry run that writes nothing; -apply writes. A run
+      # cut by the job timeout resumes on the next dispatch.
+      - name: Dry run of the credit raw-file conversion
+        if: ${{ github.event.inputs && github.event.inputs.mode == 'credit-raw-pieces' }}
+        run: python scripts/convert_credit_raw_pieces.py
+      - name: Convert the credit raw files to pieces
+        if: ${{ github.event.inputs && github.event.inputs.mode == 'credit-raw-pieces-apply' }}
+        run: python scripts/convert_credit_raw_pieces.py --apply
+
+      # Returns b3_credit_capture's freed space to the operating system with
+      # VACUUM FULL (ACCESS EXCLUSIVE lock; the credit ingest blocks meanwhile).
+      # Dispatch it after credit-raw-pieces-apply, not within an hour of the
+      # 06:00 UTC run.
+      - name: Rewrite b3_credit_capture (VACUUM FULL)
+        if: ${{ github.event.inputs && github.event.inputs.mode == 'credit-raw-vacuum-full' }}
+        run: python scripts/convert_credit_raw_pieces.py --vacuum-full-only
 
       # Statistics only — it makes later queries plan better, it never changes a
       # row. continue-on-error because on 2026-08-28 it was the ONE step that
@@ -608,13 +632,40 @@ jobs:
       - name: Diff restated FIDC informes
         run: python -m src.pipeline.fnet_diff
 
+  # Archive the published rolling price window separately from the core ingest.
+  # Keep the slower characteristics and agenda reads in anbima_capture.yml.
+  anbima-indicative:
+    name: Indicative prices (${{ matrix.asset }})
+    needs: ingest
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event.inputs && github.event.inputs.mode == 'daily')) }}
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        asset: [debentures, cri_cra]
+    # Pinned: ubuntu-latest became 26.04, which the pinned Playwright has no Chromium for (#1332).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
+      ASSET: ${{ matrix.asset }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m src.pipeline.anbima_debenture_pipeline --asset "$ASSET" --all-priced --pages precos
+
   # Alerting: a scheduled-run failure files (or bumps) a single tracking issue,
   # so a broken credential or CVM outage emails the repo owner instead of
   # failing silently for weeks (the 2026-07/08 PAM-auth outage went a month
   # unnoticed). Issue-per-incident, comment-per-day — no new secrets needed.
   notify-failure:
     name: File failure issue
-    needs: [ingest, b3-events, market-data, fnet-register, etf-market, fnet-diff]
+    needs: [ingest, b3-events, market-data, fnet-register, etf-market, fnet-diff, anbima-indicative]
     if: ${{ failure() && github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
     permissions:

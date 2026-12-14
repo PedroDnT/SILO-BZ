@@ -1,11 +1,14 @@
 """U.S. Treasury par curve, Cboe VIX, EIA Brent and the OFR FSI — HTTP only.
 
 Primary publishers only; FRED and Yahoo are copies (docs/reference/research/
-dustin_br_data_sources.md §3). Verified 2026-09-26/27, no auth except EIA:
+dustin_br_data_sources.md §3). Verified 2026-09-26/27, no auth except EIA
+(Treasury re-verified 2026-12-02: the old ``daily-treasury-rates.csv/{year}/all``
+query path answers 404 for every year; #1277):
 
     Treasury  https://home.treasury.gov/resource-center/data-chart-center/
-              interest-rates/daily-treasury-rates.csv/{year}/all
-              ?type=daily_treasury_yield_curve&field_tdr_date_value={year}&page&_format=csv
+              interest-rates/daily-treasury-rate-archives/par-yield-curve-rates-{year}.csv
+              (one static file per year, no query string; the current year's
+              file holds rows up to the previous business day)
     Cboe      https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv
     EIA       https://api.eia.gov/v2/petroleum/pri/spt/data/  (series RBRTE)
     OFR       https://www.financialresearch.gov/financial-stress-index/data/fsi.csv
@@ -38,11 +41,12 @@ logger = logging.getLogger(__name__)
 
 TREASURY_URL = (
     "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
-    "daily-treasury-rates.csv/{year}/all"
+    "daily-treasury-rate-archives/par-yield-curve-rates-{year}.csv"
 )
 CBOE_VIX_URL = "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv"
 EIA_SPOT_URL = "https://api.eia.gov/v2/petroleum/pri/spt/data/"
 EIA_PAGE = 5000
+NEFIN_MONTHLY_URL = "https://nefin.com.br/nefindata/risk-factors/nefin_factors_monthly.csv"
 OFR_FSI_URL = "https://www.financialresearch.gov/financial-stress-index/data/fsi.csv"
 OFR_FSI_REVISIONS_URL = ("https://www.financialresearch.gov/financial-stress-index/files/"
                          "FSI_Revision_History_2023-06-27.xlsx")
@@ -88,15 +92,16 @@ class GlobalMarketFetcher:
             )
 
     async def fetch_treasury_year(self, year: int) -> str:
-        params = {"type": "daily_treasury_yield_curve", "field_tdr_date_value": str(year),
-                  "page": "", "_format": "csv"}
-        return await self._get(TREASURY_URL.format(year=year), params, label=f"Treasury par {year}")
+        return await self._get(TREASURY_URL.format(year=year), label=f"Treasury par {year}")
 
     async def fetch_cboe_vix(self) -> str:
         return await self._get(CBOE_VIX_URL, label="Cboe VIX_History.csv")
 
     async def fetch_ofr_fsi(self) -> str:
         return await self._get(OFR_FSI_URL, label="OFR fsi.csv")
+
+    async def fetch_nefin_monthly(self) -> str:
+        return await self._get(NEFIN_MONTHLY_URL, label="NEFIN monthly factors")
 
     async def fetch_ofr_fsi_revisions(self) -> bytes:
         return await self._get(OFR_FSI_REVISIONS_URL, label="OFR FSI revision history", binary=True)

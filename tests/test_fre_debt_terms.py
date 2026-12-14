@@ -6,6 +6,8 @@ from datetime import date
 from decimal import Decimal
 from unittest.mock import patch
 
+import pytest
+
 from src.parsers import fre_debt_terms as T
 from src.parsers.fre_debt_terms import Proposal, gate
 from src.pipeline import fre_debt_terms_pipeline as P
@@ -124,7 +126,8 @@ def test_serie_labels():
 
 class FakeCursor:
     def __init__(self, rows):
-        self.rows, self.sql, self.params = rows, None, None
+        self.rows, self.sql, self.params, self.rowcount = rows, None, None, 0
+        self.executed = []
 
     def __enter__(self):
         return self
@@ -134,9 +137,13 @@ class FakeCursor:
 
     def execute(self, sql, params=None):
         self.sql, self.params = sql, params
+        self.executed.append((sql, params))
 
     def fetchall(self):
         return self.rows
+
+    def fetchone(self):
+        return None
 
 
 class FakeConn:
@@ -161,14 +168,16 @@ def fake_extractor(text):
 def test_pipeline_stores_accepted_records_runs_and_reports_failures():
     calls = []
 
-    def up(conn, table, rows, conflict_columns=None):
-        calls.append((table, rows, conflict_columns))
+    def up(cur, table, rows, conflict_columns=None):
+        if rows:
+            calls.append((table, rows, conflict_columns))
         return len(rows)
 
     conn = FakeConn(SRC)
-    with patch.object(P, "upsert_rows", up):
+    with patch.object(P, "execute_upsert", up):
         out = P.FreDebtTermsExtractor(conn=conn, extractor=fake_extractor, model_id="m").run()
-    assert conn.cur.params["pv"] == T.PROMPT_VERSION and conn.cur.params["force"] is False
+    first_params = conn.cur.executed[0][1]
+    assert first_params["pv"] == T.PROMPT_VERSION and first_params["force"] is False
     data = [c for c in calls if c[0] == P.TABLE]
     runs = [c for c in calls if c[0] == P.RUN_TABLE]
     assert len(data) == 1 and len(data[0][1]) == 2 and data[0][2] == P.CONFLICT
@@ -180,7 +189,7 @@ def test_pipeline_stores_accepted_records_runs_and_reports_failures():
 
 
 def test_pipeline_dry_run_writes_nothing():
-    with patch.object(P, "upsert_rows") as up:
+    with patch.object(P, "execute_upsert") as up:
         out = P.FreDebtTermsExtractor(conn=FakeConn(SRC[:1]), extractor=fake_extractor).run(dry_run=True)
     up.assert_not_called()
     assert out.status == "ok" and out.rows == 0
@@ -203,51 +212,102 @@ def test_rate_over_bond_yield_keeps_value_without_type():
 def test_force_with_cnpj_list_replaces_earlier_reading():
     calls = []
 
-    def up(conn, table, rows, conflict_columns=None):
-        calls.append(table)
+    def up(cur, table, rows, conflict_columns=None):
+        if rows:
+            calls.append(table)
         return len(rows)
 
-    executed = []
-
     class Cur(FakeCursor):
-        rowcount = 3
-
         def execute(self, sql, params=None):
-            executed.append((sql, params))
             super().execute(sql, params)
+            if sql == P.REPLACE_SQL:
+                self.rowcount = 3
 
     conn = FakeConn(SRC[:1])
     conn.cur = Cur(SRC[:1])
-    with patch.object(P, "upsert_rows", up):
+    with patch.object(P, "execute_upsert", up):
         out = P.FreDebtTermsExtractor(conn=conn, extractor=fake_extractor).run(
             cnpj="02558115000121, 61695227000193", force=True)
-    assert executed[0][1]["cnpjs"] == ["02558115000121", "61695227000193"]
-    deletes = [e for e in executed if e[0] == P.REPLACE_SQL]
-    assert len(deletes) == 1 and deletes[0][1][:3] == ("DOC1", "h1", T.PROMPT_VERSION)
-    # the delete comes after the new rows are stored, and spares them by time
-    assert calls.index(P.TABLE) == 0 and deletes[0][1][3] is not None
+    assert conn.cur.executed[0][1]["cnpjs"] == ["02558115000121", "61695227000193"]
+    deletes = [e for e in conn.cur.executed if e[0] == P.REPLACE_SQL]
+    assert len(deletes) == 1 and deletes[0][1] == ("DOC1", "h1", T.PROMPT_VERSION)
+    # delete, spans and run row in one transaction guarded by advisory lock
+    sqls = [e[0] for e in conn.cur.executed]
+    assert sqls[1:] == ["BEGIN", P.LOCK_SQL, P.REPLACE_SQL, "COMMIT"]
+    assert calls == [P.TABLE, P.RUN_TABLE]
     assert "replaced 3" in out.error and out.status == "ok"
 
 
 def test_force_keeps_earlier_reading_when_the_store_fails():
-    executed = []
+    calls = []
 
-    class Cur(FakeCursor):
-        def execute(self, sql, params=None):
-            executed.append(sql)
-            super().execute(sql, params)
-
-    def up(conn, table, rows, conflict_columns=None):
-        raise RuntimeError("db down")
+    def up(cur, table, rows, conflict_columns=None):
+        calls.append(table)
+        if table == P.RUN_TABLE:
+            raise RuntimeError("db down")
+        return len(rows)
 
     conn = FakeConn(SRC[:1])
-    conn.cur = Cur(SRC[:1])
-    with patch.object(P, "upsert_rows", up):
-        try:
-            P.FreDebtTermsExtractor(conn=conn, extractor=fake_extractor).run(force=True)
-        except RuntimeError:
+    with patch.object(P, "execute_upsert", up), pytest.raises(RuntimeError):
+        P.FreDebtTermsExtractor(conn=conn, extractor=fake_extractor).run(force=True)
+    sqls = [e[0] for e in conn.cur.executed]
+    assert calls == [P.TABLE, P.RUN_TABLE]
+    assert sqls[1:] == ["BEGIN", P.LOCK_SQL, P.REPLACE_SQL, "ROLLBACK"] and "COMMIT" not in sqls
+
+
+def test_row_write_order_and_race_loss():
+    calls = []
+
+    def up(cur, table, rows, conflict_columns=None):
+        if rows:
+            calls.append(table)
+        return len(rows)
+
+    conn = FakeConn(SRC[:1])
+    with patch.object(P, "execute_upsert", up):
+        out = P.FreDebtTermsExtractor(conn=conn, extractor=fake_extractor).run()
+    sqls = [e[0] for e in conn.cur.executed]
+    assert sqls[1:] == ["BEGIN", P.LOCK_SQL, P.DONE_SQL, P.REPLACE_SQL, "COMMIT"]
+    assert conn.cur.executed[2][1] == ("DOC1", "h1")
+    assert calls == [P.TABLE, P.RUN_TABLE] and out.status == "ok"
+
+    class Done(FakeCursor):
+        def fetchone(self):
+            return (1,)
+
+    raced_conn = FakeConn(SRC[:1])
+    raced_conn.cur = Done(SRC[:1])
+    written = []
+    with patch.object(P, "execute_upsert", lambda c, t, d, conflict_columns=None: written.append(t)):
+        out = P.FreDebtTermsExtractor(conn=raced_conn, extractor=fake_extractor).run()
+    sqls = [e[0] for e in raced_conn.cur.executed]
+    assert sqls[1:] == ["BEGIN", P.LOCK_SQL, P.DONE_SQL, "COMMIT"] and written == []
+    assert "read by another run 1" in out.error and out.rows == 0
+
+
+def test_dry_run_exits_non_zero_on_error():
+    from src.pipeline import ingest_log
+
+    class Ex:
+        def __init__(self, **kw):
             pass
-    assert P.REPLACE_SQL not in executed
+
+        def run(self, **kw):
+            assert kw["dry_run"] is True
+            return ingest_log.Outcome(0, "error", "1 model calls failed")
+
+    with patch.object(P, "FreDebtTermsExtractor", Ex), pytest.raises(SystemExit) as e:
+        P.main(["--dry-run"])
+    assert "ended error" in str(e.value)
+
+
+def test_unmatched_cnpj_filter_ends_error():
+    with patch.object(P, "execute_upsert") as up:
+        out = P.FreDebtTermsExtractor(conn=FakeConn([]), extractor=fake_extractor).run(cnpj="00000000000000")
+    up.assert_not_called()
+    assert out.status == "error" and "selected no pending row" in out.error
+    out = P.FreDebtTermsExtractor(conn=FakeConn([]), extractor=fake_extractor).run()
+    assert out.status == "ok"
 
 
 def test_bond_yield_clause_of_another_series_keeps_this_type():

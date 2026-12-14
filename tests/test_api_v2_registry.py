@@ -25,6 +25,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts.contract_util import extract_fenced_tiers, read_json_block
 from serve.endpoint_manifest import manifest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,10 +56,7 @@ NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
 def _registry() -> dict:
-    src = REGISTRY_TS.read_text(encoding="utf-8")
-    m = re.search(r"// BEGIN REGISTRY\nexport const REGISTRY: Registry = (\{.*?\});\n// END REGISTRY", src, re.S)
-    assert m, "the REGISTRY block (between BEGIN and END markers) was not found in registry.ts"
-    return json.loads(m.group(1))
+    return read_json_block(REGISTRY_TS, "REGISTRY")
 
 
 def _resources() -> list[dict]:
@@ -233,9 +231,12 @@ def test_error_codes_are_the_ten():
     assert re.findall(r'"([a-z_]+)"', block.group(1)) == ERROR_CODES
 
 
-def test_function_is_read_only_and_holds_no_secret():
+def test_function_is_read_only_and_uses_restricted_postgrest_credentials():
+    shared_dir = ROOT / "supabase" / "functions" / "_shared"
     src = "\n".join(
-        p.read_text(encoding="utf-8") for p in FN_DIR.rglob("*.ts") if not p.name.endswith("_test.ts")
+        p.read_text(encoding="utf-8")
+        for p in (*FN_DIR.rglob("*.ts"), *shared_dir.glob("*.ts"))
+        if not p.name.endswith("_test.ts")
     )
     methods = set(re.findall(r'method: "([A-Z]+)"', src))
     assert methods == {"POST", "GET"}, f"the gateway only calls POST /rpc/<fn> and GET /<view>: {methods}"
@@ -245,7 +246,10 @@ def test_function_is_read_only_and_holds_no_secret():
     for forbidden in ("SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEYS", "SUPABASE_DB_URL"):
         assert forbidden not in src, forbidden
     env_reads = set(re.findall(r'get\("([A-Z_]+)"\)', src))
-    assert env_reads == {"SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_PUBLISHABLE_KEYS"}, env_reads
+    assert env_reads == {
+        "SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_PUBLISHABLE_KEYS", "SILO_GATEWAY_JWT",
+    }, env_reads
+    assert 'get("SILO_GATEWAY_JWT")' in postgrest
     assert not re.search(r"sb_publishable_[A-Za-z0-9_]{8,}", src), "no key literal in the function"
     assert '"Accept-Profile": "api"' in src and '"Content-Profile": "api"' in src
 
@@ -263,6 +267,7 @@ ISSUE_1056 = {
     "funds": {
         "profile": "fund_profile", "nav": "fund_nav", "holdings": "fund_holdings",
         "debentures": "fund_debentures", "properties": "fii_property_history",
+        "investors": "fund_investors", "performance": "fund_performance", "scorecard": "fund_scorecard",
     },
     "fidc": {
         "portfolio": "fidc_portfolio", "tranches": "fidc_tranches", "aging": "fidc_aging",
@@ -271,10 +276,15 @@ ISSUE_1056 = {
     "events": {
         "company": "company_events", "fund": "fund_documents", "restatements": "fund_restatements",
         "restatement_diff": "fund_restatement_diff", "judicial_recovery": "rj_listed_documents", "dividends": "dividends",
+        "legal_fiscal_pulse": "signal_legal_fiscal_pulse", "rj_cases": "rj_cases",
     },
 }
 WINDOWS_1056 = {"funds": 36, "fidc": 24, "events": 12}
-HIDDEN_1056 = {"funds": {"holding", "status"}, "fidc": {"series", "cedente", "item"}, "events": {"family"}}
+HIDDEN_1056 = {
+    "funds": {"holding", "status", "category"},
+    "fidc": {"series", "cedente", "item"},
+    "events": {"family", "identifier", "process", "days_back", "result_limit"},
+}
 
 
 @pytest.mark.parametrize("name", sorted(ISSUE_1056))
@@ -440,9 +450,9 @@ def test_panel_has_one_kind_a_list_id_and_the_issue_parameters():
 def test_screens_are_one_kind_per_screen_function_and_the_catalog_screens():
     s = _resource("screens")
     kinds = {k: v["endpoint"] for k, v in s["kinds"].items() if k != "list"}
-    assert kinds == {k: f"screen_{k}" for k in kinds}
-    assert set(kinds) == set(_catalog()["screens"]), "catalog().screens lists the same screens"
-    assert {n for n in manifest() if n.startswith("screen_")} == set(kinds.values())
+    declared = {kind: screen["function"] for kind, screen in _catalog()["screens"].items()}
+    assert kinds == declared, "catalog().screens lists the same kinds and SQL functions"
+    assert {n for n in manifest() if n.startswith("screen_")} == {n for n in kinds.values() if n.startswith("screen_")}
     assert s["kinds"]["list"]["endpoint"] == "catalog"
     assert [p["name"] for p in s["parameters"] if p["visibility"] == "main"] == ["kind"]
     assert any("signal, not a verdict" in n.lower() for n in s["notes"])
@@ -694,13 +704,7 @@ def test_daily_flags_are_well_formed():
 
 
 def _tiers() -> dict:
-    src = CONFIG_TS.read_text(encoding="utf-8")
-    block = re.search(r"// BEGIN TIERS\n(.*?)// END TIERS", src, re.S)
-    assert block, "the TIERS block (between BEGIN and END markers) was not found in config.ts"
-    out: dict = {}
-    for tier, body in re.findall(r"^  (\w+): \{\n(.*?)^  \},", block.group(1), re.S | re.M):
-        out[tier] = {k: json.loads(v) for k, v in re.findall(r"^    (\w+): ([^,\n]+),", body, re.M)}
-    return out
+    return extract_fenced_tiers(CONFIG_TS)
 
 
 def test_tier_numbers_are_the_owner_decision_in_one_block():

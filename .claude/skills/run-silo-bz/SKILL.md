@@ -59,8 +59,14 @@ psql "postgresql://$(id -un)@/silo_run?host=/var/tmp/silopg_run&port=55433" -c "
 
 On an empty DB that returns 0 rows and the repo's catalog version. To check
 the logic, insert a few rows into `cia_company` / `cia_account` (natural
-keys only) and call the function. To iterate on one file, re-apply it with
-`psql "$URL" -v ON_ERROR_STOP=1 -f src/store/analytical/19_api_contract.sql`.
+keys only) and call the function. To iterate on the API contract, validate the
+gateway role before re-applying it.
+
+```bash
+psql "$URL" -v ON_ERROR_STOP=1 \
+  -f src/store/analytical/00_api_gateway_role.sql \
+  -f src/store/analytical/19_api_contract.sql
+```
 
 ## Run (agent path): dashboard
 

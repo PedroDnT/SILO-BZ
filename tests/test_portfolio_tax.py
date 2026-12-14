@@ -37,7 +37,7 @@ FIXTURE = ROOT / "tests" / "fixtures" / "portfolio" / "demo_engine_output.json"
 D = dt.date(2026, 9, 30)
 FORBIDDEN = ("venda", "vendas", "vende", "vender", "venderia", "troque", "trocar", "troca", "troquem", "escolha",
              "escolher", "escolhe", "escolham")
-INSTRUMENT_FILES = {"cdb", "lci", "lca", "cri", "cra", "debenture", "debenture_incentivized", "fii", "shares",
+INSTRUMENT_FILES = {"cdb", "lci", "lca", "lig", "cri", "cra", "debenture", "debenture_incentivized", "fii", "shares",
                     "etf_equity", "etf_fixed_income", "fund_long", "fund_short", "fund_equity", "pension_regressive",
                     "pension_progressive"}
 
@@ -113,8 +113,9 @@ def test_every_quote_and_url_is_in_the_611_note():
         assert rf.data["engine_cannot_observe"] is not None and "valid_from" in rf.data
 
 
-WORD_FORMS = {"20%": "vinte por cento", "15%": "quinze por cento", "10%": "dez por cento", "30%": "trinta por cento",
-              "0%": "zero por cento", "5%": "cinco por cento"}
+WORD_FORMS = {"20%": ("vinte por cento",), "15%": ("quinze por cento",), "10%": ("dez por cento",),
+              "30%": ("trinta por cento",), "0%": ("zero por cento", "alíquota zero"), "5%": ("cinco por cento",),
+              "1%": ("um por cento",)}
 
 
 def _rates_with_source(node, out):
@@ -147,9 +148,25 @@ def test_every_rate_in_the_yaml_is_in_the_quote_it_cites():
         for rate, sid in found:
             txt = pct_text(rate)
             q = quotes[sid]
-            assert txt in q or WORD_FORMS.get(txt, "\0") in q, f"{rf.name}: {txt} not in quote {sid}"
+            assert txt in q or any(w in q for w in WORD_FORMS.get(txt, ())), f"{rf.name}: {txt} not in quote {sid}"
             checked += 1
     assert checked >= 30
+
+
+def test_lig_is_exempt_for_an_individual_by_lei_13097_art_90_with_its_official_source():
+    # #1373: the article, quote and URL are the planalto text read on 2026-12-10 and quoted in the note's addendum
+    rf = load_rules()["lig"]
+    ev = rf.primary()
+    assert ev["exempt"] is True and ev["rate"] == {"table": "fixed", "rate": 0.0}
+    src = rf.source(ev["source"])
+    assert rf.article(ev["source"]).startswith("Lei 13.097/2015") and "art. 90, I" in rf.article(ev["source"])
+    assert src["url"] == "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2015/lei/l13097.htm"
+    assert "pessoa física residente no país" in src["quote"] and "produzidos pela LIG" in src["quote"]
+    assert str(rf.data["valid_from"]) == "2015-01-20" and in_force(rf, D)
+    # IOF on LIG: the decree does not name it (#1402), so no IOF regime, and the gap is written down
+    assert rf.data["iof"]["rule"] == "not_verified" and not [r for r in rf.data["regimes"] if r["tax"] == "iof"]
+    assert any("IOF" in n for n in rf.data["not_verified"])
+    assert norm(src["quote"]) in norm(NOTE.read_text(encoding="utf-8"))
 
 
 def test_rules_files_record_sha256_like_indexer_rules():
@@ -370,7 +387,9 @@ def test_iof_only_when_under_30_days():
     assert cdb["iof"]["text"] == "IOF regressivo nos primeiros 30 dias; a conferir"
     assert cdb["iof"]["article"].startswith("Decreto 6.306/2007, art. 32")
     lca = one(pos(tipo="LCA", aplicacao=young))
-    assert lca["iof"]["rate_pct"] == 0.0
+    # #1396: LCA's versioned IOF regime decides the lot, so its zero rate is the only IOF line
+    lca_iof = next(r for r in lca["regime"]["results"] if r["tax"] == "iof")
+    assert lca["iof"] is None and lca_iof["rate_pct"] == 0.0 and lca_iof["regime"] == "lca_iof_aliquota_zero"
     assert one(pos(tipo="CDB", aplicacao=dt.date(2026, 8, 1)))["iof"] is None
     assert one(pos(tipo="CDB"))["iof"] is None  # no date, no IOF line
 

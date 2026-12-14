@@ -1,0 +1,1 @@
+| 2026-12-09 | codex/1365-quota-return-label | Label version 1 fund performance and scorecards as quota-value returns in the API v2 response and contract (#1365). Existing values and rankings retain their calculation. |

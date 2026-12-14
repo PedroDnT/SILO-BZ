@@ -104,6 +104,14 @@ def test_spiva_counts_dead_funds_as_underperformers():
     assert row["survivorship"] == pytest.approx(2 / 3)
 
 
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
+def test_grouped_returns_keep_precision_and_missing_months(dtype):
+    panel = pd.DataFrame({"fund_id": ["a", "b", "c"] * 3})
+    panel["ret"] = np.array([0.013, np.nan, -1, 0.08, np.nan, np.nan, -0.02, np.nan, 0.4], dtype=dtype)
+    expected = panel.groupby("fund_id")["ret"].apply(fl._compound)
+    pd.testing.assert_series_equal(fl._fund_window_returns(panel), expected, check_exact=True)
+
+
 def test_ols_nw_recovers_alpha_and_matches_ols_without_lags():
     rng = np.random.default_rng(1)
     x = rng.normal(size=(500, 2))

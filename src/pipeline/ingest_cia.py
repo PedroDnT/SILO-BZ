@@ -11,15 +11,17 @@ W7 scope (ITR/DFP financial statements):
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, Iterator, List, Optional, Sequence
 
-from src.parsers.mapping import apply_map, assert_map_matches, row_hash
+from src.parsers.mapping import assert_map_matches, map_rows, row_hash
 from src.parsers.field_maps import cia_company as _company
 from src.parsers.field_maps import cia_event as _event
 from src.parsers.field_maps import cia_account as _account
 from src.parsers.field_maps import cia_filing as _filing
 from src.parsers.field_maps import cia_fca_valor_mobiliario as _ticker
 from src.parsers.field_maps import cia_fre_outro_valor_mobiliario as _fre_ovm
+from src.parsers.streaming import batched
+from src.pipeline.mapped_ingest import ingest_mapped_rows
 from src.store.pg_client import upsert_rows
 
 logger = logging.getLogger(__name__)
@@ -46,6 +48,21 @@ def _scale_factor(escala_moeda: Optional[str]) -> float:
     return factor
 
 
+# Per-share lines of the income statement (earnings per share: 3.99 and every
+# account under it, e.g. 3.99.01.02 for ON basic). The source publishes them in
+# reais per share whatever ESCALA_MOEDA the filing declares, so they are stored
+# as published and never multiplied (#1115). vl_conta is unconstrained numeric
+# since migration 89, so every published decimal is kept.
+_PER_SHARE_ROOT = "3.99"
+
+
+def _is_per_share_account(cd_conta: Optional[str]) -> bool:
+    """True for ``3.99`` and anything under ``3.99.``; ``3.990`` and ``3.9`` are not."""
+    if not cd_conta:
+        return False
+    return cd_conta == _PER_SHARE_ROOT or cd_conta.startswith(_PER_SHARE_ROOT + ".")
+
+
 def ingest_cia_company(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     """Parse and upsert CAD rows into cia_company.
 
@@ -70,8 +87,7 @@ def ingest_cia_company(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     markets: Dict[str, set] = {}
 
     assert_map_matches(raw_rows, _company.FIELD_MAP, dataset="cia/cad", required=("cd_cvm",))
-    for row in raw_rows:
-        typed, residual = apply_map(row, _company.FIELD_MAP)
+    for row, typed, residual in map_rows(raw_rows, _company.FIELD_MAP):
 
         if not typed.get("cd_cvm"):
             continue
@@ -132,42 +148,30 @@ def ingest_cia_event(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     Returns:
         number of rows upserted
     """
-    records: List[Dict[str, Any]] = []
-    unkeyable_rows = 0
+    def _log_drops(total: int, kept: int) -> None:
+        unkeyable_rows = total - kept
+        if unkeyable_rows:
+            logger.warning(
+                "cia_event: dropped %d of %d IPE source row(s) without a complete "
+                "natural key (cd_cvm, protocolo, versao); these filings remain "
+                "unkeyable",
+                unkeyable_rows,
+                total,
+            )
 
-    assert_map_matches(
-        raw_rows, _event.FIELD_MAP, dataset="cia/ipe",
-        required=("cd_cvm", "protocolo", "versao"),
-    )
-    for row in raw_rows:
-        typed, _residual = apply_map(row, _event.FIELD_MAP)
-
-        if not typed.get("cd_cvm"):
-            unkeyable_rows += 1
-            continue
-        if not typed.get("protocolo") or typed.get("versao") is None:
-            unkeyable_rows += 1
-            continue
-
-        records.append(typed)
-
-    if unkeyable_rows:
-        logger.warning(
-            "cia_event: dropped %d of %d IPE source row(s) without a complete "
-            "natural key (cd_cvm, protocolo, versao); these filings remain "
-            "unkeyable",
-            unkeyable_rows,
-            len(raw_rows),
-        )
-
-    if not records:
-        return 0
-
-    return upsert_rows(
+    return ingest_mapped_rows(
         conn,
-        _event.TABLE,
-        records,
-        conflict_columns=",".join(_event.CONFLICT),
+        raw_rows,
+        field_map=_event.FIELD_MAP,
+        table=_event.TABLE,
+        conflict=_event.CONFLICT,
+        dataset="cia/ipe",
+        required=("cd_cvm", "protocolo", "versao"),
+        keep_raw=False,
+        require_truthy=("cd_cvm", "protocolo"),
+        require_not_none=("versao",),
+        on_complete=_log_drops,
+        upsert=upsert_rows,
     )
 
 
@@ -189,32 +193,27 @@ def ingest_cia_ticker(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     Returns:
         number of rows upserted
     """
-    records: List[Dict[str, Any]] = []
-    assert_map_matches(
-        raw_rows, _ticker.FIELD_MAP, dataset="cia/fca_valor_mobiliario",
-        required=("cnpj_cia", "data_refer"),
-    )
-    for row in raw_rows:
-        typed, residual = apply_map(row, _ticker.FIELD_MAP)
-        if not typed.get("cnpj_cia") or typed.get("data_refer") is None:
-            continue
+    def _prepare(typed: Dict[str, Any], _residual: Dict[str, Any], _row: Dict[str, Any]) -> Dict[str, Any]:
         if typed.get("versao") is None:
             typed["versao"] = 1
         # Tickers are upper-case on the B3 tape; normalise the published code
         # the same way so vw_company_ticker joins b3_cotahist.codneg cleanly.
         if typed.get("codneg"):
             typed["codneg"] = typed["codneg"].strip().upper() or None
-        typed["raw"] = residual
-        records.append(typed)
+        return typed
 
-    if not records:
-        return 0
-
-    return upsert_rows(
+    return ingest_mapped_rows(
         conn,
-        _ticker.TABLE,
-        records,
-        conflict_columns=",".join(_ticker.CONFLICT),
+        raw_rows,
+        field_map=_ticker.FIELD_MAP,
+        table=_ticker.TABLE,
+        conflict=_ticker.CONFLICT,
+        dataset="cia/fca_valor_mobiliario",
+        required=("cnpj_cia", "data_refer"),
+        require_truthy=("cnpj_cia",),
+        require_not_none=("data_refer",),
+        transform=_prepare,
+        upsert=upsert_rows,
     )
 
 
@@ -242,8 +241,7 @@ def ingest_cia_fre_outro_valor_mobiliario(conn: Any, raw_rows: List[Dict[str, An
     )
     by_key: Dict[tuple, Dict[str, Any]] = {}
     dropped = 0
-    for row in raw_rows:
-        typed, residual = apply_map(row, _fre_ovm.FIELD_MAP)
+    for row, typed, residual in map_rows(raw_rows, _fre_ovm.FIELD_MAP):
         if (not typed.get("cnpj_cia") or typed.get("data_refer") is None
                 or typed.get("versao") is None or not typed.get("id_documento")):
             dropped += 1
@@ -287,35 +285,48 @@ def ingest_cia_filing(conn: Any, summary_rows: List[Dict[str, Any]], doc_type: s
     Returns:
         number of rows upserted
     """
-    records: List[Dict[str, Any]] = []
-
-    assert_map_matches(
-        summary_rows, _filing.FIELD_MAP, dataset=f"cia/{doc_type} summary",
-        required=("cd_cvm", "dt_refer"),
-    )
-    for row in summary_rows:
-        typed, _residual = apply_map(row, _filing.FIELD_MAP)
-        typed["doc_type"] = doc_type
-
-        if not typed.get("cd_cvm") or typed.get("dt_refer") is None:
-            continue
-
-        records.append(typed)
-
-    if not records:
-        return 0
-
-    return upsert_rows(
+    return ingest_mapped_rows(
         conn,
-        _filing.TABLE,
-        records,
-        conflict_columns=",".join(_filing.CONFLICT),
+        summary_rows,
+        field_map=_filing.FIELD_MAP,
+        table=_filing.TABLE,
+        conflict=_filing.CONFLICT,
+        dataset=f"cia/{doc_type} summary",
+        required=("cd_cvm", "dt_refer"),
+        keep_raw=False,
+        extra_fields={"doc_type": doc_type},
+        require_truthy=("cd_cvm",),
+        require_not_none=("dt_refer",),
+        upsert=upsert_rows,
     )
 
 
 # Rows of one member held before an upsert. upsert_rows chunks at 1000 per
 # statement anyway; this only bounds the typed copy kept in Python.
 _ACCOUNT_FLUSH_ROWS = 5000
+
+
+def _account_records(member: Any, doc_type: str) -> Iterator[dict[str, Any]]:
+    for _, typed, residual in map_rows(member.rows, _account.FIELD_MAP):
+        typed["grupo"] = member.grupo
+        typed["escopo"] = member.escopo
+        typed["doc_type"] = doc_type
+        typed["raw"] = residual
+
+        if (
+            not typed.get("cd_cvm")
+            or not typed.get("cd_conta")
+            or typed.get("dt_refer") is None
+        ):
+            continue
+
+        # Money lines go to absolute reais. A per-share line already is in
+        # reais per share, so it keeps the published value; escala_moeda is
+        # stored as published either way.
+        if typed.get("vl_conta") is not None and not _is_per_share_account(typed["cd_conta"]):
+            typed["vl_conta"] = typed["vl_conta"] * _scale_factor(typed.get("escala_moeda"))
+
+        yield typed
 
 
 def ingest_cia_account(conn: Any, members: Sequence[Any], doc_type: str) -> int:
@@ -326,7 +337,11 @@ def ingest_cia_account(conn: Any, members: Sequence[Any], doc_type: str) -> int:
     from the member name (CIAFetcher), ``doc_type`` from the call argument, and the
     remaining columns from the declarative field map. ``VL_CONTA`` is scaled to
     absolute reais via ESCALA_MOEDA (e.g. MIL → ×1000); the original escala_moeda
-    string is preserved for audit. Unmapped CSV fields fall through to ``raw``.
+    string is preserved for audit. The per-share accounts (``3.99`` and under,
+    earnings per share) are the exception: they are published in reais per share
+    and stored unscaled, with ``escala_moeda`` still as published (#1115).
+    Unmapped CSV fields fall through to ``raw``; ``VL_CONTA`` is mapped, so
+    ``raw`` holds no copy of it.
 
     Non-account members (``_summary`` header, composicao_capital, parecer) are
     skipped — they have ``escopo is None`` (``is_account_data`` False) and are
@@ -358,42 +373,8 @@ def ingest_cia_account(conn: Any, members: Sequence[Any], doc_type: str) -> int:
         )
 
     for member in account_members:
-        records: List[Dict[str, Any]] = []
-        for row in member.rows:
-            if len(records) >= _ACCOUNT_FLUSH_ROWS:
-                total += upsert_rows(
-                    conn,
-                    _account.TABLE,
-                    records,
-                    conflict_columns=",".join(_account.CONFLICT),
-                )
-                records = []
-
-            typed, residual = apply_map(row, _account.FIELD_MAP)
-            typed["grupo"] = member.grupo
-            typed["escopo"] = member.escopo
-            typed["doc_type"] = doc_type
-            typed["raw"] = residual
-
-            if (
-                not typed.get("cd_cvm")
-                or not typed.get("cd_conta")
-                or typed.get("dt_refer") is None
-            ):
-                continue
-
-            if typed.get("vl_conta") is not None:
-                typed["vl_conta"] = typed["vl_conta"] * _scale_factor(typed.get("escala_moeda"))
-
-            records.append(typed)
-
-        if records:
-            total += upsert_rows(
-                conn,
-                _account.TABLE,
-                records,
-                conflict_columns=",".join(_account.CONFLICT),
-            )
+        for records in batched(_account_records(member, doc_type), _ACCOUNT_FLUSH_ROWS):
+            total += upsert_rows(conn, _account.TABLE, records, conflict_columns=",".join(_account.CONFLICT))
 
     return total
 
@@ -415,25 +396,32 @@ def _ingest_cia_counts(
     """
     from src.parsers.validation import validate_cnpj
 
-    assert_map_matches(raw_rows, fm.FIELD_MAP, dataset=dataset, required=("cnpj_cia", date_col))
-    records: List[Dict[str, Any]] = []
-    dropped = 0
-    for row in raw_rows:
-        typed, residual = apply_map(row, fm.FIELD_MAP)
+    def _prepare(typed: Dict[str, Any], _residual: Dict[str, Any], _row: Dict[str, Any]) -> Dict[str, Any] | None:
         cnpj = typed.get("cnpj_cia")
         counts = [v for k, v in typed.items() if k.startswith(("qt_", "n_acionistas_")) and v is not None]
         if not cnpj or not validate_cnpj(cnpj) or typed.get(date_col) is None or any(v < 0 for v in counts):
-            dropped += 1
-            continue
-        typed.update(extra or {})
-        typed["raw"] = residual
-        records.append(typed)
-    if dropped:
-        logger.warning("%s: dropped %d of %d rows (no valid CNPJ or date, or a negative count)",
-                       dataset, dropped, len(raw_rows))
-    if not records:
-        return 0
-    return upsert_rows(conn, fm.TABLE, records, conflict_columns=",".join(fm.CONFLICT))
+            return None
+        return typed
+
+    def _log_drops(total: int, kept: int) -> None:
+        dropped = total - kept
+        if dropped:
+            logger.warning("%s: dropped %d of %d rows (no valid CNPJ or date, or a negative count)",
+                           dataset, dropped, total)
+
+    return ingest_mapped_rows(
+        conn,
+        raw_rows,
+        field_map=fm.FIELD_MAP,
+        table=fm.TABLE,
+        conflict=fm.CONFLICT,
+        dataset=dataset,
+        required=("cnpj_cia", date_col),
+        extra_fields=extra,
+        transform=_prepare,
+        on_complete=_log_drops,
+        upsert=upsert_rows,
+    )
 
 
 def ingest_cia_share_count(conn: Any, raw_rows: List[Dict[str, Any]], doc_type: str) -> int:

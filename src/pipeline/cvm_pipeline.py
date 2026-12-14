@@ -37,7 +37,13 @@ from src import cnpj as cnpj_text
 from src.fetchers import conditional
 from src.fetchers.cvm_fetcher import CVMFetcher
 from src.store.pg_client import get_pg_client, upsert_rows
-from src.pipeline.ingest_log import describe, finish as _finish_row, lineage
+from src.pipeline.ingest_log import (
+    PartialIngestError,
+    describe,
+    lineage,
+    start as _start_row,
+    update_finish as _update_finish_row,
+)
 from src.pipeline import daily_window
 
 # Per-entity ingest modules (parsing logic lives there)
@@ -52,6 +58,8 @@ from src.pipeline.ingest_fi import (
     ingest_fi_perfil,
     ingest_fi_balancete,
     ingest_fund_registry_fi,
+    ingest_fi_cad_hist,
+    ingest_fi_month_end_hist,
 )
 from src.pipeline.ingest_oferta import ingest_oferta_160, ingest_oferta_400
 from src.pipeline.ingest_fidc import (
@@ -191,7 +199,7 @@ _ALL_TABLES: List[str] = [
     "cia_company", "cia_event", "cia_filing", "cia_account", "cia_ticker",
     "cia_share_count", "cia_fre_capital", "cia_fre_free_float",
     "cvm_fre_outro_valor_mobiliario",
-    "cvm_fund_registry", "cvm_etf_registry",
+    "cvm_fund_registry", "cvm_etf_registry", "cvm_fi_cad_hist", "cvm_fi_month_end_hist",
     "cvm_oferta_distrib_160", "cvm_oferta_distrib_400",
 ]
 # The daily scope. oferta (#1005) is backfill-only until the owner approves it
@@ -228,6 +236,9 @@ _CIA_FRE_FIRST_YEAR = 2010
 # the floor is the answer, not more partitions.
 # A test pins this to the earliest partition actually declared in schema.sql.
 _FI_DIARIO_FIRST_YEAR = 2019
+# Month-end rows before the daily table starts (#1286): the fund performance
+# method's history begins in 2005, the first year with CVM's registry history.
+_FI_MONTH_END_FIRST_YEAR = 2005
 # The Extrato das Informacoes yearly files (extrato_fi_YYYY.csv) are loaded from 2021
 # (owner decision, issue #515); the directory also holds 2015..2020, not read.
 _FI_EXTRATO_FIRST_YEAR = 2021
@@ -287,7 +298,7 @@ class CVMSliceError(RuntimeError):
         super().__init__(f"CVM slice failed: {first}{more}")
 
 
-class PartialSliceError(RuntimeError):
+class PartialSliceError(PartialIngestError):
     """Part of a slice failed after other parts had already upserted rows.
 
     Raised from inside an ``_audited`` work coroutine. ``_audited`` logs the
@@ -295,9 +306,8 @@ class PartialSliceError(RuntimeError):
     rows_upserted: the rows that landed stay, and the audit row says so (#1105).
     """
 
-    def __init__(self, message: str, rows: int) -> None:
-        self.rows = rows
-        super().__init__(message)
+    def __init__(self, message: str, rows: int = 0) -> None:
+        super().__init__(message, rows=rows)
 
 
 class CVMRunFailed(RuntimeError):
@@ -765,18 +775,10 @@ class CVMIngestor:
         # fails while the audit table is unreachable is still nameable.
         self._slice_of_run[run_id] = (entity, doc_type, year, month)
         try:
-            upsert_rows(self._supabase, "cvm_ingest_log", [{
-                "run_id":       run_id,
-                "entity":       entity,
-                "doc_type":     doc_type,
-                "period_year":  year,
-                "period_month": month,
-                "status":       "running",
-                "started_at":   datetime.now(timezone.utc).isoformat(),
-                # Which code produced this slice (migration 44): the same
-                # lineage() every other audit writer stamps, never invented.
-                **lineage(),
-            }])
+            _start_row(
+                self._supabase, run_id, entity, doc_type,
+                period_year=year, period_month=month, upsert=upsert_rows,
+            )
         except Exception as e:
             logger.warning("ingest_log start failed: %s", _describe(e))
 
@@ -828,73 +830,20 @@ class CVMIngestor:
         error: Optional[str],
         deleted: Optional[int],
     ) -> None:
-        # The shared connection may have idled out during a long fetch (CVM
-        # hangs of 15+ min killed it in the 2026-06-10 backfill, leaving every
-        # slice stuck 'running'). Reconnect once and retry so the audit log
-        # reflects what actually happened; still best-effort after that.
-        lin = lineage()
-        for attempt in (1, 2):
-            try:
-                deleted_set = "" if deleted is None else ", rows_deleted=%s"
-                deleted_arg = () if deleted is None else (deleted,)
-                with self._supabase.cursor() as cur:
-                    cur.execute(
-                        "UPDATE cvm_ingest_log SET rows_upserted=%s, status=%s,"
-                        " error_msg=%s, finished_at=%s, git_sha=%s, parser_version=%s"
-                        + deleted_set +
-                        " WHERE run_id=%s",
-                        (
-                            rows,
-                            status,
-                            error,
-                            datetime.now(timezone.utc).isoformat(),
-                            lin["git_sha"],
-                            lin["parser_version"],
-                            *deleted_arg,
-                            run_id,
-                        ),
-                    )
-                    landed = getattr(cur, "rowcount", None)
-                if landed == 0:
-                    self._finish_without_start_row(run_id, rows, status, error, deleted)
-                return
-            except Exception as e:
-                if attempt == 1:
-                    logger.warning(
-                        "ingest_log finish failed (%s) — reconnecting to retry", e
-                    )
-                    try:
-                        self._supabase.reconnect()
-                    except Exception as reconnect_exc:
-                        logger.warning(
-                            "ingest_log finish reconnect failed: %s", reconnect_exc
-                        )
-                        return
-                else:
-                    logger.warning("ingest_log finish failed after reconnect: %s", e)
-
-    def _finish_without_start_row(
-        self, run_id: str, rows: int, status: str, error: Optional[str],
-        deleted: Optional[int] = None,
-    ) -> None:
-        """Insert the terminal row when the UPDATE found no start row to finish.
-
-        The start write is best-effort (see _log_start), so after a failed one
-        the UPDATE above matches 0 rows and the slice would leave no audit row
-        at all (integrity rule 3). ingest_log.finish is an upsert for exactly
-        this case. The period key is passed: without it the row would carry a
-        NULL period that a later dated 'ok' never heals.
-        """
         slice_ = self._slice_of_run.get(run_id)
-        if slice_ is None:
-            logger.warning("ingest_log finish: no start row and no slice for run %s", run_id)
-            return
-        entity, doc_type, year, month = slice_
-        _finish_row(
-            self._supabase, run_id, entity, doc_type,
-            status=status, rows=rows, error=error,
-            period_year=year, period_month=month, upsert=upsert_rows,
+        entity, doc_type, year, month = slice_ if slice_ is not None else (None, None, None, None)
+        _update_finish_row(
+            self._supabase,
+            run_id,
+            status=status,
+            rows=rows,
+            error=error,
+            entity=entity,
+            doc_type=doc_type,
+            period_year=year,
+            period_month=month,
             rows_deleted=deleted,
+            upsert=upsert_rows,
         )
 
     async def _audited(
@@ -943,7 +892,7 @@ class CVMIngestor:
             logger.warning("ingest %s failed: %s", name, _describe(exc))
             # rows_deleted only for a slice that replaces rows; NULL otherwise.
             extra = {} if stats is None else {"deleted": stats.get("rows_deleted") or None}
-            landed = exc.rows if isinstance(exc, PartialSliceError) else 0
+            landed = exc.rows if isinstance(exc, PartialIngestError) else 0
             status = self._log_finish(run_id, landed, _describe(exc), **extra)
             if status == "error":
                 raise CVMSliceError([self.failures[-1]]) from exc
@@ -1255,6 +1204,35 @@ class CVMIngestor:
             )
             return rows_inserted, fetched
         return await self._audited("fi", "inf_diario", year, None, work)
+
+    async def ingest_fi_month_end_hist(self, year: int) -> int:
+        """Load one pre-2019 year of FI month-end rows (#1286 step 3).
+
+        Reads the twelve monthly members of the yearly HIST archive (one
+        download, served from the on-disk cache after the first month) and
+        keeps, per fund and month, the last daily report plus the month's
+        summed flows (ingest_fi.reduce_fi_month_end). The daily rows are not
+        stored: cvm_fi_diario starts in 2019 by the owner's choice (2026-12-02).
+        One slice and one cvm_ingest_log row per month (doc_type
+        ``inf_diario_month_end``); a failed month does not stop the others, and
+        the call raises once, after all ran.
+        """
+        if year >= _FI_DIARIO_FIRST_YEAR or year < _FI_MONTH_END_FIRST_YEAR:
+            return 0
+        total = 0
+        failed: List[SliceFailure] = []
+        for month in range(1, 13):
+            async def work(month: int = month):
+                raw_rows = await self._fetch_all_pages("fi", "hist_inf_diario", year, month)
+                n = await self._store(ingest_fi_month_end_hist, self._supabase, raw_rows, year, month)
+                return n, len(raw_rows)
+            try:
+                total += await self._audited("fi", "inf_diario_month_end", year, month, work)
+            except CVMSliceError as exc:
+                failed.extend(exc.failures)
+        if failed:
+            raise CVMSliceError(failed)
+        return total
 
     # ------------------------------------------------------------------
     # FI — historical portfolio composition (2005-2022) from HIST/ ZIPs
@@ -1724,6 +1702,44 @@ class CVMIngestor:
             raise CVMSliceError(failed)
         return total
 
+    async def ingest_fi_cad_hist(self) -> int:
+        """Ingest the legacy FI registry history (cad_fi_hist.zip, #1287).
+
+        One slice and one cvm_ingest_log row per member (attribute); all come
+        from one download, which the on-disk cache serves after the first. A
+        failed member does not stop the others; the call raises once, after all
+        ran. Feeds the point-in-time class, benchmark and fees of the fund
+        performance job.
+        """
+        from src.parsers.field_maps.fi_cad_hist import MEMBERS
+
+        total = 0
+        failed: List[SliceFailure] = []
+        for attribute in MEMBERS:
+            doc_type = f"cad_hist_{attribute}"
+
+            async def work(doc_type: str = doc_type, attribute: str = attribute):
+                try:
+                    raw_rows = await self._fetch_all_pages("fi", doc_type, None, None)
+                except Exception as exc:
+                    # A static archive is always published: a 404 or a missing
+                    # member is a moved URL or a renamed file, never a period
+                    # CVM has not released yet. Reword it so it is not 'skipped'.
+                    if any(m in str(exc) for m in _NOT_PUBLISHED_MARKERS):
+                        raise RuntimeError(
+                            f"fi/{doc_type}: the history archive or its member is missing"
+                        ) from exc
+                    raise
+                rows = ingest_fi_cad_hist(self._supabase, raw_rows, attribute)
+                return rows, len(raw_rows)
+            try:
+                total += await self._audited("fi", doc_type, None, None, work)
+            except CVMSliceError as exc:
+                failed.extend(exc.failures)
+        if failed:
+            raise CVMSliceError(failed)
+        return total
+
     # ------------------------------------------------------------------
     # ETF registry — curated ticker->CNPJ seed enriched from cad_fi
     # ------------------------------------------------------------------
@@ -2160,7 +2176,7 @@ class CVMIngestor:
         # gaps.FI_MONTHLY_TABLES by a parity test — a value in one list and not
         # the others is a dispatch that dies before fetching anything.
         fi_doc_types = {
-            "inf_diario", "cda", "cda_acoes", "cda_cotas", "cda_debentures",
+            "inf_diario", "inf_diario_month_end", "cda", "cda_acoes", "cda_cotas", "cda_debentures",
             "perfil_mensal", "balancete", "lamina", "extrato",
         }
         if doc_type_filter not in fi_doc_types | {None}:
@@ -2194,6 +2210,10 @@ class CVMIngestor:
         if _want("fi") and doc_type_filter is None:
             totals["cvm_fund_registry"] += await self._isolated(self.ingest_fund_registry_cvm175())
 
+        # Legacy FI registry history (point-in-time class, benchmark, fees; #1287)
+        if _want("fi") and doc_type_filter is None:
+            totals["cvm_fi_cad_hist"] += await self._isolated(self.ingest_fi_cad_hist())
+
         # -- ETF registry (distinct entity: curated seed, self-fetches cad_fi) --
         if _want("etf"):
             totals["cvm_etf_registry"] += await self._isolated(self.ingest_etf_registry())
@@ -2212,6 +2232,14 @@ class CVMIngestor:
                 for year in hist_diario_years:
                     n = await self._isolated(self.ingest_fi_hist_diario(year))
                     totals["cvm_fi_diario"] += n
+
+            # Pre-2019 years keep month-end rows only (owner, 2026-12-02).
+            if _want_fi_doc("inf_diario_month_end") and months is None:
+                for year in years:
+                    if _FI_MONTH_END_FIRST_YEAR <= year < _FI_DIARIO_FIRST_YEAR:
+                        totals["cvm_fi_month_end_hist"] += await self._isolated(
+                            self.ingest_fi_month_end_hist(year)
+                        )
 
             if _want_fi_doc("cda") and months is None:
                 for year in hist_cda_years:
@@ -2788,6 +2816,10 @@ class CVMIngestor:
         # CVM-175 unified registry refresh (active universe, all fund families)
         if "fi" in daily_entities:
             totals["cvm_fund_registry"] += await self._isolated(self.ingest_fund_registry_cvm175())
+
+        # Legacy FI registry history (point-in-time class, benchmark, fees; #1287)
+        if "fi" in daily_entities:
+            totals["cvm_fi_cad_hist"] += await self._isolated(self.ingest_fi_cad_hist())
 
         # ETF registry refresh (distinct entity: curated seed, self-fetches cad_fi)
         if "etf" in daily_entities:

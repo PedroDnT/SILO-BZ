@@ -11,7 +11,7 @@ export interface ContractEntry {
   inputSchema: Record<string, unknown>;
 }
 
-export const CONTRACT_VERSION = "91";
+export const CONTRACT_VERSION = "99";
 
 // The MCP tool names: every api.* function and view granted to anon /
 // authenticated in src/store/analytical/NN_*.sql (serve/endpoint_manifest.py).
@@ -30,6 +30,7 @@ export const ENDPOINT_NAMES: string[] = [
   "coverage",
   "credit_implied_rate",
   "credit_market_history",
+  "credit_market_session_status",
   "curve",
   "curve_history",
   "debt_issues",
@@ -49,15 +50,19 @@ export const ENDPOINT_NAMES: string[] = [
   "fund_debentures",
   "fund_documents",
   "fund_holdings",
+  "fund_investors",
   "fund_nav",
+  "fund_performance",
   "fund_profile",
   "fund_quotas",
   "fund_restatement_diff",
   "fund_restatements",
+  "fund_scorecard",
   "funds",
   "future_curve",
   "future_nth_series",
   "future_series",
+  "get_fidc_subordination_tracker",
   "income_statements",
   "index_history",
   "inflation",
@@ -90,6 +95,7 @@ export const ENDPOINT_NAMES: string[] = [
   "reference_rate",
   "research_universe",
   "risk_decompose",
+  "rj_cases",
   "rj_listed_documents",
   "screen_captive_vehicles",
   "screen_delinquency_drivers",
@@ -105,6 +111,10 @@ export const ENDPOINT_NAMES: string[] = [
   "share_counts",
   "short_interest",
   "short_interest_by_sector",
+  "signal_carveout_events",
+  "signal_forced_sellers",
+  "signal_legal_fiscal_pulse",
+  "signal_mark_dispersion",
   "termo_history",
   "trade_consolidated_history",
   "treasury_direct",
@@ -2254,7 +2264,7 @@ export const CONTRACT: Record<string, ContractEntry> = {
   "credit_market_history": {
     "kind": "rpc",
     "path": "/rpc/credit_market_history",
-    "description": "Debenture market observations for one instrument code, oldest first, one row per trade_date, settlement_date and trade_classification. Select the latest complete successfully audited capture PER TRADE DATE before instrument filtering; a newer snapshot removing a code does not resurrect an older row. p_as_of defaults to current knowledge and requires both observed_at and available_at (successful audit completion) no later than that cutoff; backfilled trade dates never become original publication-time PIT. Unknown code at the cutoff raises 22023; a known code with no observations in the window returns an empty set, never a zero or filled price. Nine nullable metrics with explicit units and capture/raw/row hashes, ISIN and source-reported issuer name; no inferred issuer CNPJ or stock ticker. min/avg/max prices, quantity, trade_count and volume_brl belong to the full group. last_price and reference_price are instrument-wide and repeat across groups: never sum or average their repeated copies. reference_price may be modeled, is not a trade and never substitutes for last_price. Prices are BRL/unit, quantity units, trade_count trades, volume_brl BRL and oscillation_pct percent. volume_brl is transaction volume, not outstanding. No yield, spread, coupon/amortization-adjusted total return or cash-flow engine. NULL stays unpublished. Row cap: more than 1000 rows RAISES 22023, never trimmed; narrow p_from/p_to. No date-only cursor because several groups share a date. Capture completeness covers requested sessions, not every session across the warehouse history; inspect api.coverage for known span, and absence is never filled.",
+    "description": "Debenture market observations for one instrument code, oldest first, one row per trade_date, settlement_date and trade_classification. Select the latest complete successfully audited capture PER TRADE DATE before instrument filtering; a newer snapshot removing a code does not resurrect an older row. p_as_of defaults to current knowledge and requires both observed_at and available_at (successful audit completion) no later than that cutoff; backfilled trade dates never become original publication-time PIT. Unknown code at the cutoff raises 22023; a known code with no observations in the window returns an empty set, never a zero or filled price. Consult api.credit_market_session_status for session-wide B3 publication gaps. Nine nullable metrics with explicit units and capture/raw/row hashes, ISIN and source-reported issuer name; no inferred issuer CNPJ or stock ticker. min/avg/max prices, quantity, trade_count and volume_brl belong to the full group. last_price and reference_price are instrument-wide and repeat across groups: never sum or average their repeated copies. reference_price may be modeled, is not a trade and never substitutes for last_price. Prices are BRL/unit, quantity units, trade_count trades, volume_brl BRL and oscillation_pct percent. volume_brl is transaction volume, not outstanding. No yield, spread, coupon/amortization-adjusted total return or cash-flow engine. NULL stays unpublished. Row cap: more than 1000 rows RAISES 22023, never trimmed; narrow p_from/p_to. No date-only cursor because several groups share a date. Capture completeness covers requested sessions, not every session across the warehouse history; inspect api.coverage for known span, and absence is never filled.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2292,6 +2302,41 @@ export const CONTRACT: Record<string, ContractEntry> = {
       "required": [
         "p_code"
       ],
+      "additionalProperties": false
+    }
+  },
+  "credit_market_session_status": {
+    "kind": "rpc",
+    "path": "/rpc/credit_market_session_status",
+    "description": "Debenture publication status for one B3 trade session per row, oldest first. The latest complete and successfully audited capture per session determines the status as of p_as_of. not_published_by_source means B3 delivered other instruments but no debenture rows. published means the selected capture contains debenture rows for that date, including legacy captures with stored facts. A later published capture can clear an earlier gap. Sessions without publication evidence or an explicit gap are omitted. The result contains capture provenance and no trade observations or economic values. Row cap: more than 1000 rows RAISES 22023, never trimmed; narrow p_from/p_to.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "p_from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Defaults to `(CURRENT_DATE - 365)`."
+        },
+        "p_to": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Defaults to `CURRENT_DATE`."
+        },
+        "p_as_of": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "Defaults to `now()`."
+        }
+      },
       "additionalProperties": false
     }
   },
@@ -3139,6 +3184,44 @@ export const CONTRACT: Record<string, ContractEntry> = {
       "additionalProperties": false
     }
   },
+  "fund_investors": {
+    "kind": "rpc",
+    "path": "/rpc/fund_investors",
+    "description": "One FI fund's monthly investor profile (CVM PERFIL_MENSAL), oldest first: one row per stored (cnpj, period), period being the month's last day (DT_COMPTC). For each of CVM's 16 investor types (pf_pb, pf_varejo, pj_nao_financ_pb, pj_nao_financ_varejo, banco, corretora_distrib, pj_financ, invnr, eapc, efpc, rpps, segur, capitaliz, fi_clube, distrib, outro): holders_<type> is the number of quotaholders of that type (NR_COTST_*) and pl_pct_<type> their share of the fund's PL in percent as filed (PR_PL_COTST_*), never rescaled. largest_holder_pl_pct is PR_PATRIM_LIQ_MAIOR_COTST, the largest single quotaholder's share of PL in percent as filed; CVM files 0 for most funds, so a 0 is not evidence of no concentration. Nothing is derived: no type is merged, no total or retail split is computed, shares are not normalised to 100, and no investor is identified. NULL means the source left it blank, never zero. Months ingested before the typed columns existed are read from the raw source row, validated (digits only for counts, digits with one decimal separator for percentages; anything else NULL). FI funds only, from 2019-01. Not point-in-time: the newest file ingested for each month. p_cnpj is required (punctuation is stripped); p_from / p_to bound period (NULL = no bound). More than 1000 rows RAISES 22023 (never trimmed): narrow the window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "p_cnpj": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "p_from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Defaults to `NULL::date`.",
+          "default": null
+        },
+        "p_to": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Defaults to `NULL::date`.",
+          "default": null
+        }
+      },
+      "required": [
+        "p_cnpj"
+      ],
+      "additionalProperties": false
+    }
+  },
   "fund_nav": {
     "kind": "rpc",
     "path": "/rpc/fund_nav",
@@ -3185,6 +3268,26 @@ export const CONTRACT: Record<string, ContractEntry> = {
           ],
           "description": "Defaults to `NULL::text`.",
           "default": null
+        }
+      },
+      "required": [
+        "p_cnpj"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "fund_performance": {
+    "kind": "rpc",
+    "path": "/rpc/fund_performance",
+    "description": "One fund class's trailing performance from the newest complete run of the monthly fund performance job: one row per horizon (1, 3, 5, 10, 15 years) with a full window, shortest first. ret_ann, bench_ann and excess_ann are compound annual rates as fractions (0.12 = 12%), net of all fees, against the category benchmark (IBOV for Ações, CDI for Multimercado and Renda Fixa, USD for Cambial). rank (1 = best) and n_ranked are precomputed inside the category. Clone classes are grouped into one strategy (strategy_id), so clones return the same numbers. Alpha columns repeat on every row: one factor model per category (C4+IML for Ações, MM4 for Multimercado; NULL for other categories or under 36 months), alpha_ann = 12 x monthly alpha, t_alpha_nw Newey-West, bh_skilled = Benjamini-Hochberg at q = 10% with positive alpha, betas the loadings; raw factor values are not served. A class outside the universe (entry filters, category), a class that did not report in the run's last month (even when a clone still does), or no complete run yet returns no rows. Alpha comes only from the model of the category the row is ranked in, else NULL. run_end_month and method_version say which run. More than 1000 rows RAISES 22023 (never trimmed).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "p_cnpj": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -3301,6 +3404,25 @@ export const CONTRACT: Record<string, ContractEntry> = {
           "default": null
         },
         "p_tipo_fundo": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Defaults to `NULL::text`.",
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "fund_scorecard": {
+    "kind": "rpc",
+    "path": "/rpc/fund_scorecard",
+    "description": "The active-versus-benchmark scorecard from the newest complete run of the monthly fund performance job: one row per category, horizon (1, 3, 5, 10, 15 years), benchmark_kind (category: the category benchmark; declared: the benchmark the fund declares, where SILO holds that series) and fee_basis (net: CVM quota returns; gross_mgmt_fee: the management fee added back). The cohort is every eligible fund alive at start_month, in its category at that month. pct_underperform is the fraction that did not beat the benchmark over (start_month, end_month]; a fund that died counts as not beating it. survivorship and style_consistency are fractions of the cohort and of its survivors. ew_ann, aw_ann (PL-weighted), benchmark_ann and the quartiles q75 / q50 / q25 of the survivors are compound annual returns as fractions (0.12 = 12%). p_category filters one category; accents and case do not matter; NULL returns all. No complete run yet: no rows. More than 1000 rows RAISES 22023 (never trimmed).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "p_category": {
           "type": [
             "string",
             "null"
@@ -3433,6 +3555,75 @@ export const CONTRACT: Record<string, ContractEntry> = {
       "required": [
         "p_ticker"
       ],
+      "additionalProperties": false
+    }
+  },
+  "get_fidc_subordination_tracker": {
+    "kind": "rpc",
+    "path": "/rpc/get_fidc_subordination_tracker",
+    "description": "FIDC subordination tracker over public.cvm_fidc_tranche LEFT JOIN public.cvm_fidc_mensal with optional FNET restatement metadata (versao > 1) and diff presence. Classifies CVM-175-safe tranche tiers (senior, mezanino, subordinada, other), computes implied_tranche_pl and subordination ratios without silent zero-imputation (cushion_vs_min_bps stays NULL; missing_source_fields enumerates absent/NULL fields), supports point-in-time cutoff via p_as_of_date, and enforces a pre-return LIMIT 1001 row-cap probe raising SQLSTATE 22023 above 1000 or p_limit.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "p_cnpjs": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": "Defaults to `NULL::text[]`.",
+          "default": null
+        },
+        "p_date_from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Defaults to `NULL::date`.",
+          "default": null
+        },
+        "p_date_to": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Defaults to `NULL::date`.",
+          "default": null
+        },
+        "p_as_of_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "Defaults to `NULL::timestamp with time zone`.",
+          "default": null
+        },
+        "p_include_restatement_meta": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Defaults to `true`.",
+          "default": true
+        },
+        "p_limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "Defaults to `200`.",
+          "default": 200
+        }
+      },
       "additionalProperties": false
     }
   },
@@ -3671,7 +3862,7 @@ export const CONTRACT: Record<string, ContractEntry> = {
   "macro_series": {
     "kind": "rpc",
     "path": "/rpc/macro_series",
-    "description": "One non-inflation BACEN SGS series as published, oldest first, the unit on every row: SELIC_META (432, % a.a., the Copom target — dated per calendar day and published AHEAD to the next meeting, so an explicit p_to after today can return forward-dated rows), SELIC_DIARIA (11) and CDI (12, % per business day), IGPM (189) and INPC (188, % change in the month), POUPANCA (25, the OLD-RULE deposit return for deposits until 2012-05-03: one value per anniversary day, each the return over the month starting that day — not a calendar-month figure), USDBRL (1) and EURBRL (21619, BRL per unit, SGS's selling rates; PTAX buy and sell per currency are api.ptax), PIB (4380, monthly GDP, R$ millions, current prices), and four fiscal series in % of GDP, monthly, published about 60 days after the reference month: DBGG_PIB (13762, general-government gross debt, 2008 methodology), DLSP_PIB (4513, consolidated public sector net debt), NFSP_PRIMARIO_12M (5793) and NFSP_NOMINAL_12M (5727), the consolidated public sector borrowing requirement over 12 months, primary and nominal result, without exchange devaluation — a positive value is a DEFICIT. p_series takes the label or the SGS code; an IPCA code is refused with a pointer to api.inflation, and an unknown series raises 22023 listing what exists. Nothing is derived, annualised or filled; a missing day stays missing. Default window 12 months for the daily series, 120 for the monthly ones. More than 1000 rows RAISES 22023 (never trimmed): narrow p_from/p_to.",
+    "description": "One non-inflation BACEN SGS series as published, oldest first, the unit on every row: SELIC_META (432, % a.a., the Copom target — dated per calendar day and published AHEAD to the next meeting, so an explicit p_to after today can return forward-dated rows), SELIC_DIARIA (11) and CDI (12, % per business day), IGPM (189) and INPC (188, % change in the month), POUPANCA (25, the OLD-RULE deposit return for deposits until 2012-05-03: one value per anniversary day, each the return over the month starting that day — not a calendar-month figure), USDBRL (1) and EURBRL (21619, BRL per unit, SGS's selling rates; PTAX buy and sell per currency are api.ptax), PIB (4380, monthly GDP, R$ millions, current prices), and four fiscal series in % of GDP, monthly, published about 60 days after the reference month: DBGG_PIB (13762, general-government gross debt, 2008 methodology), DLSP_PIB (4513, consolidated public sector net debt), NFSP_PRIMARIO_12M (5793) and NFSP_NOMINAL_12M (5727), the consolidated public sector borrowing requirement over 12 months, primary and nominal result, without exchange devaluation — a positive value is a DEFICIT; and the IC-Br commodity index, monthly, dated the 1st of the month and published early in the next: ICBR (27574, total), ICBR_AGRO (27575), ICBR_METAL (27576) and ICBR_ENERGIA (27577), unit index_level, the level as published, never rebased. p_series takes the label or the SGS code; an IPCA code is refused with a pointer to api.inflation, and an unknown series raises 22023 listing what exists. Nothing is derived, annualised or filled; a missing day stays missing. Default window 12 months for the daily series, 120 for the monthly ones. More than 1000 rows RAISES 22023 (never trimmed): narrow p_from/p_to.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4586,6 +4777,52 @@ export const CONTRACT: Record<string, ContractEntry> = {
       "additionalProperties": false
     }
   },
+  "rj_cases": {
+    "kind": "rpc",
+    "path": "/rpc/rj_cases",
+    "description": "Archived official judicial notices with exact process number, filed class, publication date and certificate link. Default 90 days, up to 366 inclusive. The explicit limit selects the newest rows.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "p_process": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Defaults to `NULL::text`.",
+          "default": null
+        },
+        "p_from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Defaults to `NULL::date`.",
+          "default": null
+        },
+        "p_to": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Defaults to `NULL::date`.",
+          "default": null
+        },
+        "p_limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "Defaults to `15`.",
+          "default": 15
+        }
+      },
+      "additionalProperties": false
+    }
+  },
   "rj_listed_documents": {
     "kind": "rpc",
     "path": "/rpc/rj_listed_documents",
@@ -5105,7 +5342,7 @@ export const CONTRACT: Record<string, ContractEntry> = {
   "share_counts": {
     "kind": "rpc",
     "path": "/rpc/share_counts",
-    "description": "A listed company's issued share count through time, as filed with CVM: ON, PN and total, plus treasury shares where the form has them. source = cvm_itr / cvm_dfp (composição do capital, quarterly, from 2020) or cvm_fre (FRE capital social, Capital Integralizado, yearly, from 2010; no treasury count, those columns NULL). The newest version of each period is served, which is not point-in-time. Nothing is derived or filled forward; an empty value stays NULL. Counts are per company, not per ticker. p_id is required and resolves as api.financials resolves it (ticker through CVM's FCA map, 14-digit CNPJ or CVM code, never a name); an id that resolves to nothing returns no rows. p_from / p_to bound the reference date (NULL = no bound). Newest period first. More than 1000 rows RAISES 22023 (never trimmed).",
+    "description": "A listed company's issued share count through time, as filed with CVM: ON, PN and total, plus treasury shares where the form has them. source = cvm_itr / cvm_dfp (composição do capital, quarterly, from 2020) or cvm_fre (FRE capital social, Capital Integralizado, yearly, from 2010; no treasury count, those columns NULL). The newest version of each period is served, which is not point-in-time. No count is derived, rescaled or filled forward; an empty value stays NULL. The ITR / DFP counts carry no unit and are filed in shares or in thousands of shares, varying by filing. unit_evidence is the one inferred field, never a filed value: on an ITR / DFP row, shares when shares_total is 0.5-2x the FRE Capital Integralizado total of the same calendar year, thousands when 0.0005-0.002x, and only when net income / filed basic EPS does not contradict it (EPS only vetoes); otherwise NULL. unit_basis names the evidence (fre_match or fre_match;eps_agrees), NULL when unit_evidence is. Both are NULL on cvm_fre rows and do not depend on p_from / p_to. Never rescaled: multiply a thousands row by 1000 yourself. Counts are per company, not per ticker. p_id is required and resolves as api.financials resolves it (ticker through CVM's FCA map, 14-digit CNPJ or CVM code, never a name); an id that resolves to nothing returns no rows. p_from / p_to bound the reference date (NULL = no bound). Newest period first. More than 1000 rows RAISES 22023 (never trimmed).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5137,6 +5374,185 @@ export const CONTRACT: Record<string, ContractEntry> = {
       "required": [
         "p_id"
       ],
+      "additionalProperties": false
+    }
+  },
+  "signal_carveout_events": {
+    "kind": "rpc",
+    "path": "/rpc/signal_carveout_events",
+    "description": "Reports FNET metadata matches, two or more distinct linked re-filings in 90 days, a >150 bps FIDC month-to-month increase in >90-day overdue receivables as a share of filed NAV, or the latest CVM CRI, CRA or OTS status. Exact FNET document and filing keys. Optional focus fii, fidc, cri, cra, ots, fnet, fidc_delinquency or securit. Returns a top list with recent events from each observed event type.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "p_focus": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Defaults to `NULL::text`.",
+          "default": null,
+          "enum": [
+            "fii",
+            "fidc",
+            "cri",
+            "cra",
+            "ots",
+            "fnet",
+            "fidc_delinquency",
+            "securit",
+            null
+          ]
+        },
+        "p_days_back": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "Defaults to `90`.",
+          "default": 90
+        },
+        "p_limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "Defaults to `15`.",
+          "default": 15
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "signal_forced_sellers": {
+    "kind": "rpc",
+    "path": "/rpc/signal_forced_sellers",
+    "description": "Shows filed credit positions for which at least 30% of identified same-period fund-held units sit in classes crossing p_min_outflow_pct in either of the preceding 15 or 30 calendar days. Folds subclasses before summing subscriptions, redemptions and NAV. Uses each window first observed class NAV and requires filings on all CVM dates with at least 80% of the trailing 45-calendar-day median class coverage. Unassessed holders remain in the denominator. The ratio describes identifiable CDA holdings. The holder and flow dates, source archives and native keys accompany each observation.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "p_asset_type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Defaults to `NULL::text`.",
+          "default": null,
+          "enum": [
+            "debenture",
+            "cri",
+            "cra",
+            "fidc_quota",
+            null
+          ]
+        },
+        "p_min_outflow_pct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Defaults to `3.0`.",
+          "default": 3.0
+        },
+        "p_limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "Defaults to `15`.",
+          "default": 15
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "signal_legal_fiscal_pulse": {
+    "kind": "rpc",
+    "path": "/rpc/signal_legal_fiscal_pulse",
+    "description": "Official notice observations by exact CNJ or corporate identifier and scoped fiscal velocity by CNPJ root. A corporate mention establishes no party role or solvency. Fiscal data is unavailable for a case number without verified defendant identity. The limit applies to each evidence list.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "p_identifier": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "p_days_back": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "Defaults to `90`.",
+          "default": 90
+        },
+        "p_limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "Defaults to `15`.",
+          "default": 15
+        }
+      },
+      "required": [
+        "p_identifier"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "signal_mark_dispersion": {
+    "kind": "rpc",
+    "path": "/rpc/signal_mark_dispersion",
+    "description": "Descriptive CVM filing unit marks for exact ISINs held across at least three identifiable classes in one CDA snapshot. Range in bps is (maximum - minimum) / median * 10000. Omit min_dispersion_bps for diagnostics or explicitly select basis=peer_median to filter by that measure. Par trigger status is reference_unavailable. The endpoint uses CDA filings only.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "p_asset_type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Defaults to `NULL::text`.",
+          "default": null,
+          "enum": [
+            "debenture",
+            "cri",
+            "cra",
+            null
+          ]
+        },
+        "p_min_dispersion_bps": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Defaults to `NULL::numeric`.",
+          "default": null
+        },
+        "p_limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "Defaults to `15`.",
+          "default": 15
+        },
+        "p_basis": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Defaults to `NULL::text`.",
+          "default": null
+        }
+      },
       "additionalProperties": false
     }
   },

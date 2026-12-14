@@ -515,12 +515,6 @@ SITES += (
          case_pattern=r"^https://safirajud\.com\.br/recuperacoes-judiciais/empresas/\d+$",
          doc_pattern=r"^https://safirajud\.com\.br/recuperacoes-judiciais/assets/uploads/[^?#]+\.(?i:pdf)$",
          platform="custom PHP", debtor_xpath='//section[@id="capa"]//strong'),
-    # Ativos: /processo?c=<id> on the recuperações list (natureza=1); same download.php as DoubleOne.
-    Site(domain="ativosajce.com.br", aj_name="Ativos Administração Judicial e Consultoria",
-         list_urls=("https://ativosajce.com.br/processos?natureza=1",),
-         case_pattern=r"^https://ativosajce\.com\.br/processo\?c=\d+$",
-         doc_pattern=DOUBLEONE_DOC, platform="custom PHP",
-         debtor_xpath='//h4'),
     # Innovare: cliente_r.php?id=N; the page prints the debtor in the first bold line and
     # the process number with no punctuation after "Número do Processo".
     Site(domain="innovareadministradora.com.br", aj_name="Innovare Administradora",
@@ -611,14 +605,15 @@ SITES += (
 # carry a per-load token), murillolobo.adv.br (rows link other cases' files) and
 # joanamelloadvogados.com (an unfinished template page whose PDFs answer 404).
 SITES += (
-    # Atlas: one Elementor accordion item per case; the type is the item's <h2>, so only the
-    # recuperação blocks are read (the page also lists a falência and a perícia).
+    # Atlas: the list publishes each case as an inline article. Earlier
+    # snapshots use an Elementor details block for the same case and type.
     Site(domain="atlaspartnersaj.com.br", aj_name="Atlas Partners Administração e Consultoria Empresarial Ltda",
          list_urls=("https://atlaspartnersaj.com.br/processos/",),
          case_pattern="",
          doc_pattern=r"^https://atlaspartnersaj\.com\.br/wp-content/uploads/[^?#]+\.(?:pdf|docx?)$",
-         platform="WordPress, Elementor accordion", debtor_xpath="//summary",
-         inline_blocks_xpath="//details[contains(@class, 'e-n-accordion-item')][.//h2[contains(., 'Recuperação')]]"),
+         platform="WordPress, inline case cards", debtor_xpath="//summary | //span[@class='ap-proc__name']",
+         inline_blocks_xpath="//details[contains(@class, 'e-n-accordion-item')][.//h2[contains(., 'Recuperação')]]"
+         " | //article[./h2//span[@class='ap-proc__nat'][normalize-space()='Recuperação Judicial']]"),
     # Salgado Rocha: one Elementor container per case; the falências are the "MASSA FALIDA" ones.
     Site(domain="salgadorocha.com.br", aj_name="Salgado Rocha Sociedade Individual de Advocacia",
          list_urls=("https://salgadorocha.com.br/our_services/administracao-judicial/",),
@@ -649,17 +644,18 @@ SITES += (
 )
 
 
-# Known dead (#943): inventoried sites the collector cannot read from where it runs.
+# Known dead (#943, #1334): inventoried sites the collector cannot read from where it runs.
 # Each run logs one ``skipped`` row per domain (doc_type ``aj_site:<domain>``, as
 # ``Site.source``) with this reason and sends the site no request. The skip stays
-# visible in cvm_ingest_log and heals the domain's earlier error rows, so a site
-# that never answers does not keep the watchdog red. Move a domain back to a
-# ``Site`` only once a run from the GitHub runners reads it.
+# visible in cvm_ingest_log and heals the domain's earlier error rows. Move a
+# domain back to a ``Site`` once a run from the GitHub runners reads its documents.
 _RUNNER_403 = ("known dead since 2026-10-13: HTTP 403 to the GitHub runners on every run; "
                "it answers 200 to the same User-Agent from another network (#943)")
 KNOWN_DEAD: Dict[str, str] = {
     "mdse.com.br": _RUNNER_403,
     "administracaojudicialrs.com.br": _RUNNER_403,
+    "ativosajce.com.br": ("document collection suspended since 2026-12-08: public case links "
+                         "redirect to the access screen without case documents (#1334)"),
 }
 
 

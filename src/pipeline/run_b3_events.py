@@ -62,14 +62,16 @@ async def main() -> None:
         failures.append(("b3_trade_consolidated", exc))
 
     # OTC debentures (#662), a different export from the FORWARD ETFs above.
-    # Explicit opt-in pending coverage/storage checks and approved rollout.
-    # Lives here so watchdog recovery follows the same path; failures remain red.
-    if os.getenv("B3_CREDIT_ENABLED") == "1":
-        try:
-            totals.update(await B3CreditIngestor().daily_update())
-        except Exception as exc:
-            logger.error("B3 OTC credit refresh failed: %s", exc, exc_info=True)
-            failures.append(("b3_credit", exc))
+    # B3 data only: it reads no ANBIMA table, so since #1116 it runs every
+    # night with no flag, like every other source here. B3_CREDIT_ENABLED no
+    # longer gates it: it gates only credit_implied.yml, which reads ANBIMA
+    # tables. Lives here so watchdog recovery follows the same path; failures
+    # remain red.
+    try:
+        totals.update(await B3CreditIngestor().daily_update())
+    except Exception as exc:
+        logger.error("B3 OTC credit refresh failed: %s", exc, exc_info=True)
+        failures.append(("b3_credit", exc))
 
     # Published splits, groupings, bonuses, dividends and subscriptions per
     # ISIN. One request per issuer due tonight (B3Ingestor._sweep_plan): the

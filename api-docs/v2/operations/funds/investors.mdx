@@ -1,0 +1,81 @@
+---
+title: "Investor profile"
+description: "An FI fund's monthly holder counts and shares of PL by investor type, as filed, oldest first."
+keywords: ["funds", "investors", "API", "MCP"]
+openapi: "api-docs/v2/specs/funds-investors.json GET /funds/investors"
+---
+
+
+
+## Overview
+
+An FI fund's monthly holder counts and shares of PL by investor type, as filed, oldest first.
+
+
+## Coverage
+
+Coverage varies by dataset and date. [Check current dataset coverage](/api-docs/v2/operations/coverage/freshness) before drawing conclusions from missing data.
+
+## Try the API
+
+
+import { OperationQuery } from "/snippets/operation-query.jsx";
+
+<OperationQuery operation={{"resource": "funds", "kind": "investors", "path": "/funds/investors", "method": "GET", "title": "Investor profile", "group": "Funds and holdings", "description": "An FI fund's monthly holder counts and shares of PL by investor type, as filed, oldest first.", "parameters": [{"name": "cnpj", "target": "id", "description": "Fund CNPJ (14 digits).", "schema": {"type": "string"}, "required": true, "advanced": false}, {"name": "from", "target": "from", "description": "Start date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "to", "target": "to", "description": "End date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}], "body": []}} />
+
+[Request and response schema](/api-docs/v2/specs/funds-investors.json)
+
+## Example
+
+```bash
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/funds/investors?cnpj=05943661000174&from=2026-10-01&to=2026-10-31' \
+  --header "Authorization: Bearer $SILO_TOKEN"
+```
+
+## Example response
+
+Built from the production cvm_fi_perfil row of 2026-10-31, mapped as api.fund_investors maps it, before the endpoint was deployed. This excerpt omits fields and pagination links.
+
+```json
+{
+  "data": [
+    {
+      "cnpj": "05943661000174",
+      "period": "2026-10-31",
+      "fund_type": "CLASSES - FIF",
+      "holders_pf_pb": 9102,
+      "holders_pf_varejo": 541908,
+      "holders_pj_nao_financ_pb": 819,
+      "holders_pj_nao_financ_varejo": 39800,
+      "holders_banco": 0,
+      "holders_outro": 0,
+      "pl_pct_pf_pb": 7.9,
+      "pl_pct_pf_varejo": 75.5,
+      "pl_pct_pj_nao_financ_pb": 3.4,
+      "pl_pct_pj_nao_financ_varejo": 13.2,
+      "pl_pct_banco": 0,
+      "pl_pct_outro": 0,
+      "largest_holder_pl_pct": 0
+    }
+  ],
+  "meta": {
+    "tier": "pro"
+  }
+}
+```
+
+## FAQ
+
+<Accordion title="How do I check for more results?">
+
+When present, follow `next_page_url` to request the next page. See [pagination and errors](/api-docs/v2/responses).
+
+</Accordion>
+
+<Accordion title="Can an agent use this data?">
+
+Yes. Connect an agent through the [MCP server](/api-docs/v2/mcp).
+
+</Accordion>
+
+[Python DataFrames](/api-docs/v2/python)

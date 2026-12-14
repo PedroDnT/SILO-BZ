@@ -170,6 +170,7 @@ otherwise. "At source" means withheld by the payer and definitive unless marked
 | LCA                                                      | —                                                                                                                     | 0                                                                                                                                                                             | Exempt at source and in the annual return                                                                                                             | Lei 11.033 art. 3º IV (by Lei 11.311/2006)                                                                                  | same                                                                                                                                                                                                                                                    | 2006 (Lei 11.311)                                                                     |
 | CRI                                                      | —                                                                                                                     | 0                                                                                                                                                                             | Exempt at source and in the annual return                                                                                                             | Lei 11.033 art. 3º II                                                                                                       | same                                                                                                                                                                                                                                                    | 2005-01-01                                                                            |
 | CRA                                                      | —                                                                                                                     | 0                                                                                                                                                                             | Exempt at source and in the annual return                                                                                                             | Lei 11.033 art. 3º IV                                                                                                       | same                                                                                                                                                                                                                                                    | 2006 (Lei 11.311)                                                                     |
+| LIG                                                      | —                                                                                                                     | 0                                                                                                                                                                             | Exempt for an individual resident in Brazil (art. 90, I); not checked: IOF                                                                            | Lei 13.097/2015 art. 90 I                                                                                                   | [L13097](https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2015/lei/l13097.htm)                                                                                                                                                                       | 2015-01-20 (art. 168 V; addendum 2026-12-10, LIG)                                     |
 | Incentivized debenture (also CRI and closed FIDC quotas) | IR exclusively at source                                                                                              | 0% for the individual                                                                                                                                                         | Only for assets meeting art. 1º §§1º–2º and issued from the regulation up to **2030-12-31**                                                           | Lei 12.431/2011 art. 2º caput I and §1º (by Lei 13.043/2014)                                                                | [L12431](https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2011/lei/l12431.htm)                                                                                                                                                                       | 2011; window to 2030-12-31                                                            |
 | Common debenture                                         | IR at source at payment or redemption                                                                                 | 22.5 / 20 / 17.5 / 15% as CDB                                                                                                                                                 | none                                                                                                                                                  | Lei 11.033 art. 1º                                                                                                          | [L11033](https://www.planalto.gov.br/ccivil_03/_ato2004-2006/2004/lei/l11033.htm)                                                                                                                                                                       | 2005-01-01                                                                            |
 | FII, distributions                                       | IR at source on distributions                                                                                         | 20% if the exemption fails                                                                                                                                                    | Exempt if: quotas traded exclusively on exchange or organized OTC; fund has ≥ 100 holders; holder has < 10% of quotas or income; linked holders < 30% | Lei 11.033 art. 3º III and §1º I–III, §§2º–4º (by Lei 14.754 art. 41); Lei 8.668/1993 art. 17                               | [L11033](https://www.planalto.gov.br/ccivil_03/_ato2004-2006/2004/lei/l11033.htm), [L8668](https://www.planalto.gov.br/ccivil_03/LEIS/L8668.htm)                                                                                                        | 100 holders from 2024-01-01; funds existing on 2023-12-31 had to comply by 2024-06-30 |
@@ -561,3 +562,134 @@ The STF's own news item of 2025-07-16 ("STF restabelece parcialmente decreto que
 eleva alíquotas do IOF", noticias.stf.jus.br, cache 2026-10-03 20:31 UTC) says the
 same and that "A determinação será analisada pelo Plenário do Supremo, em data a
 ser definida"; it is used only as a cross-check of the progress page.
+
+## Addendum 2026-12-09 (UTC-3): IOF table, CRI and CRA zero rate (#1368)
+
+Read on 2026-12-09 from the compiled text of Decreto 6.306/2007
+([d6306compilado.htm](https://www.planalto.gov.br/ccivil_03/_ato2007-2010/2007/decreto/d6306compilado.htm))
+and from Decreto 7.487/2011
+([D7487.htm](https://www.planalto.gov.br/ccivil_03/_Ato2011-2014/2011/Decreto/D7487.htm)), for #1368.
+On that date art. 32 §2º V and VI still gave CRA and CRI operations the zero rate, and the
+Anexo had the 30 rows below. The Anexo row is transcribed as "day percentage", one pair per
+row, in the table's own order. Decreto 7.487 was published in the DOU of 24.5.2011 (a
+Tuesday); its art. 2º gives the §2º V and VI effect "para as aplicações contratadas a partir
+do primeiro dia útil subsequente", which the rule files write as 2011-05-25. Lots bought
+before that date have no regime in the rule files. The rule files keep research scenarios
+out of the registry: `src/portfolio/tax_events.py` reads them only from a directory the
+caller names, in `pesquisa` mode.
+
+| Item                 | Quote                                                                                                                                                                                                                                                                                                                                     | Article                                  |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| IOF, caput           | "O IOF será cobrado à alíquota de um por cento ao dia sobre o valor do resgate, cessão ou repactuação, limitado ao rendimento da operação, em função do prazo, conforme tabela constante do Anexo"                                                                                                                                          | Decreto 6.306 art. 32 caput              |
+| IOF, Anexo           | "Nº de dias / % LIMITE DO RENDIMENTO: 01 96; 02 93; 03 90; 04 86; 05 83; 06 80; 07 76; 08 73; 09 70; 10 66; 11 63; 12 60; 13 56; 14 53; 15 50; 16 46; 17 43; 18 40; 19 36; 20 33; 21 30; 22 26; 23 23; 24 20; 25 16; 26 13; 27 10; 28 06; 29 03; 30 00"                                                                                       | Decreto 6.306 Anexo                      |
+| IOF zero, CRA        | "Ficam sujeitas à alíquota zero as operações, sem prejuízo do disposto no inciso III do § 1º: ... V - com Certificado de Direitos Creditórios do Agronegócio - CDCA, com Letra de Crédito do Agronegócio - LCA, e com Certificado de Recebíveis do Agronegócio - CRA, criados pelo art. 23 da Lei no 11.076, de 30 de dezembro de 2004"     | Decreto 6.306 art. 32 §2º V              |
+| IOF zero, CRI        | "Ficam sujeitas à alíquota zero as operações, sem prejuízo do disposto no inciso III do § 1º: ... VI - com debêntures de que trata o art. 52 da Lei no 6.404, de 15 de dezembro de 1976, com Certificados de Recebíveis Imobiliários de que trata o art. 6o da Lei no 9.514, de 20 de novembro de 1997, e com Letras Financeiras de que trata o art. 37 da Lei no 12.249, de 11 de junho de 2010." | Decreto 6.306 art. 32 §2º VI             |
+| Decreto 7.487, effect | "Este Decreto entra em vigor na data de sua publicação, produzindo efeitos em relação às alterações introduzidas no art. 32 do Decreto no 6.306, de 2007, para as aplicações contratadas a partir do primeiro dia útil subsequente à data da publicação deste ato. ... Este texto não substitui o publicado no DOU de 24.5.2011"                | Decreto 7.487/2011 art. 2º               |
+
+## Addendum 2026-12-10 (UTC-3): PL 6.155/2026, a bill and not law (#1371)
+
+**Status on 2026-12-10: PL 6.155/2026 is a bill, not law.** The Câmara approved it on
+2026-12-09 (361 to 122, per #1371); it still goes to the Senate and to sanction, and its
+text can change. Nothing in the rule registry changes: CRI and CRA of an individual keep
+IOF zero and the IR exemption of Lei 11.033/2004, art. 3º, in the default mode, whatever
+the reference date, including after 2027-01-01.
+
+What the Câmara text says, according to press reports of 2026-12-09 and 2026-12-10 (the
+official text was not read for this addendum; read it before promoting anything):
+
+- IR of 5% withheld at source, for individuals, on the income of new LCI, LCA, CRI, CRA
+  and LIG, from 2027-01-01.
+- Titles issued and paid in (integralizados) by 2026-12-31 stay exempt until maturity,
+  also when sold later on the secondary market.
+- Still exempt: debêntures incentivadas and infrastructure funds, FII and Fiagro holdings
+  of those titles within the legal requirements, LH, LCD, CPR, CDCA, CDA and WA.
+- It replaces the IOF by decree announced on 2026-12-07 (#1368): no IOF scenario is kept
+  for CRI and CRA.
+
+**The cutoff date is disputed.** One report gives the exemption to titles "emitidos e
+integralizados" by 2026-12-31; two others give it to titles issued before the
+publication of the law. Only the sanctioned text settles it. The research scenario
+models the first (issue date **and** integralização date by 2026-12-31) because the
+issue asks for it; the other reading would move the cutoff to the date of publication.
+
+| Item                         | Quote                                                                                                                                                                                                                                             | Source                                                                                                                                                  |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 5%, from 2027, cutoff 31/12  | "A cobrança começa em 1º de janeiro de 2027, com retenção de 5% na fonte, e vale para pessoas físicas. Pagam os rendimentos destes títulos, exceto os emitidos e integralizados (pagos pelo investidor) até 31 de dezembro de 2026"                  | [eixos](https://eixos.com.br/politica/congresso/camara-mantem-taxa-em-lci-e-lca-e-poupa-debentures-incentivadas-no-ajuste-fiscal/), read 2026-12-10      |
+| Cutoff at publication        | "O texto preserva a isenção para papéis emitidos até a publicação da lei, inclusive no mercado secundário."                                                                                                                                         | [Agência Brasil](https://agenciabrasil.ebc.com.br/politica/noticia/2026-12/relator-exclui-taxacao-de-alta-renda-do-agro-de-pacote-fiscal), 2026-12-09 |
+| Cutoff at publication        | "Proposta preserva a isenção para títulos e valores mobiliários emitidos antes da publicação da nova lei."                                                                                                                                          | [Times Brasil](https://timesbrasil.com.br/brasil/pl-fiscal-estabelecemos-5-de-ir-sobre-lcis-cris-lcas-e-cras-diz-cajado/), 2026-12-09                  |
+
+**The research scenario.** `tests/fixtures/portfolio/tax_scenarios/pl_6155_2026/`
+(`cri.yaml`, `cra.yaml`, `lci.yaml`, `lca.yaml`), schema `silo.tax_scenario/0.1`,
+`hypothetical: true`, version "PL 6.155/2026, texto da Câmara de 09/12/2026". It lives
+outside the registry, as #1368 requires, and `src/portfolio/tax_events.py` reads it only in
+`pesquisa` mode from a directory the caller names. From 2027-01-01, for an individual: a
+lot whose title was issued and paid in by 2026-12-31 is exempt; issued or paid in later, it
+pays 5%. The paid-in date is a new lot field, `settlement_date`: the title's own
+integralização, not the holder's purchase. A lot without it, when the issue date does not
+already decide, is `condicional` and names the missing "data de integralização". IOF is
+untouched. LIG is not covered: it has no rule file in the registry, and `resolve` needs one
+for the instrument, so a LIG scenario would need a registry file first, which this bill
+does not justify yet.
+
+**Promotion (after sanction only).** Promote the scenario to `src/portfolio/rules/tax/`
+(`cri.yaml`, `cra.yaml`, the LCI, LCA and LIG rules) with the article, quote and URL of the
+law published in the DOU, and the cutoff the sanctioned text gives.
+
+## Addendum 2026-12-10 (UTC-3): LIG, the rule in force and the PL 6.155/2026 scenario (#1373)
+
+Read on 2026-12-10 from the text of Lei 13.097/2015 on planalto
+([l13097.htm](https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2015/lei/l13097.htm)),
+a live fetch. Art. 90, I exempts from IR the income and capital gains of a LIG (Letra
+Imobiliária Garantida) when the beneficiary is an individual resident in Brazil. Art. 168, V
+puts art. 90 in force on the date of publication, and the page says the law was published in
+the DOU of 20.1.2015, which `lig.yaml` writes as 2015-01-20. Planalto marks the references to
+MP 1.303/2025 on art. 90 "Vigência encerrada" (the MP lapsed, section 4), so they change
+nothing.
+
+This takes LIG off the "not checked" list of section 6 for the IR of an individual only. Not
+read: the IOF on LIG (Decreto 6.306/2007 was not searched for it), so `lig.yaml` has no IOF
+regime and lists it under `not_verified`; and art. 90, II and its parágrafo único (residents
+abroad, 15% in a country with favoured taxation), which the engine does not model. The
+statement parser has no LIG `tipo`, so the per-line tax block routes no line to `lig.yaml`;
+the per-lot resolution of `src/portfolio/tax_events.py` reads it.
+
+With the registry file in place, the PL 6.155/2026 research scenario (addendum above) now
+covers LIG too: `tests/fixtures/portfolio/tax_scenarios/pl_6155_2026/lig.yaml`, the same
+regimes as LCI and LCA (exempt when issued and paid in by 2026-12-31, 5% otherwise,
+`condicional` without the paid-in date), with the same press sources and the same caveat: a
+bill, not law.
+
+| Item              | Quote                                                                                                                                                                 | Article                     |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| LIG, IR exemption | "Ficam isentos de imposto sobre a renda os rendimentos e ganhos de capital produzidos pela LIG quando o beneficiário for: I - pessoa física residente no país"         | Lei 13.097/2015 art. 90, I  |
+| Lei 13.097, force | "Esta Lei entra em vigor: ... V - a partir da data de sua publicação, em relação aos demais artigos. ... Este texto não substitui o publicado no D.O.U. de 20.1.2015." | Lei 13.097/2015 art. 168, V |
+
+## Addendum 2026-12-11 (UTC-3): IOF of LCI and LIG (#1402)
+
+Read on 2026-12-11 from the compiled text of Decreto 6.306/2007
+([d6306compilado.htm](https://www.planalto.gov.br/ccivil_03/_ato2007-2010/2007/decreto/d6306compilado.htm)),
+its original text with the struck wordings
+([d6306.htm](https://www.planalto.gov.br/ccivil_03/_ato2007-2010/2007/decreto/d6306.htm)) and
+Lei 13.097/2015 ([L13097](https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2015/lei/l13097.htm)).
+
+**LCI.** Art. 32 §1º I applies the caput (1% a day, limited by the Anexo) to "operações
+realizadas no mercado de renda fixa", in the wording of Decreto 7.487/2011, whose art. 2º
+(addendum of 2026-12-09) gives it effect for the aplicações contracted from 2011-05-25. The
+§2º zero-rate list (I to VIII on that date) does not name the LCI. `lci.yaml` already named
+the 30-day table as its IOF rule; it now has a versioned regime, `lci_iof_tabela_anexo`, for
+lots acquired from 2011-05-25. Between Decreto 7.412/2010 and Decreto 7.487/2011 §1º I read
+"às operações realizadas no mercado de renda fixa com títulos públicos federais, estaduais e
+municipais" (struck text on d6306.htm). That window and the 2007 wording were not studied, so
+a lot acquired before 2011-05-25 has no regime. The CMN minimum term of section 6 is still
+not checked.
+
+**LIG.** The compiled decree does not name the LIG: it is not in the §2º zero-rate list, and
+no text read says whether LIG operations are of the "mercado de renda fixa" of §1º I. Lei
+13.097 art. 63 calls the LIG "título de crédito nominativo, transferível e de livre
+negociação" and sets no IOF rule. `lig.yaml` therefore keeps no IOF regime, and the gap
+stays under `not_verified`.
+
+| Item                     | Quote                                                                                                                                                                                                                                                                                  | Article                               |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| IOF, caput and §1º I     | "O IOF será cobrado à alíquota de um por cento ao dia sobre o valor do resgate, cessão ou repactuação, limitado ao rendimento da operação, em função do prazo, conforme tabela constante do Anexo. § 1o O disposto neste artigo aplica-se: I - às operações realizadas no mercado de renda fixa;" | Decreto 6.306 art. 32 caput e §1º I   |
+| LIG, nature              | "A Letra Imobiliária Garantida - LIG é título de crédito nominativo, transferível e de livre negociação, garantido por Carteira de Ativos submetida ao regime fiduciário disciplinado na forma desta Lei."                                                                              | Lei 13.097/2015 art. 63               |

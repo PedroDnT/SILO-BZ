@@ -18,7 +18,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
@@ -312,7 +312,7 @@ class _FakeFetcher:
         return _raw(fnet_id), "text/xml", f"{fnet_id}.xml"
 
 
-def _ingestor(queue, *, stored=None, fail=(), **kw):
+def _ingestor(queue, *, stored=None, fail=(), fetcher=None, **kw):
     pg = _Pg(queue, stored)
     captured: Dict[str, List[dict]] = {}
 
@@ -320,7 +320,7 @@ def _ingestor(queue, *, stored=None, fail=(), **kw):
         captured.setdefault(table, []).extend(rows)
         return len(rows)
 
-    fetcher = _FakeFetcher(fail)
+    fetcher = fetcher or _FakeFetcher(fail)
     with patch.object(fd, "get_pg_client", return_value=pg):
         ing = fd.FnetDiffIngestor(fetcher=fetcher, **kw)
     return ing, pg, fetcher, captured, patch.object(fd, "upsert_rows", side_effect=fake_upsert)
@@ -383,6 +383,156 @@ async def test_a_failed_download_does_not_stop_the_others_but_fails_the_run():
             await ing.run(date(2026, 1, 1), date(2026, 9, 30))
     assert [p["fnet_id"] for p in captured[fd.PAIR_TABLE]] == [609333]
     assert err.value.rows > 0  # audited() records it on the error row
+
+
+@pytest.mark.parametrize("body, content_type, reason", [
+    (b"", "text/xml", "empty body"),
+    (b"<html>wait</html>", "text/html", "HTML body"),
+])
+@pytest.mark.parametrize("has_healthy_pair", [True, False], ids=["mixed", "deferred-only"])
+async def test_routine_diff_audits_an_unavailable_predecessor_and_retries_next_run(
+    body, content_type, reason, has_healthy_pair,
+):
+    deferred_pair = _cand(857292, 828381)
+    queue = [deferred_pair]
+    if has_healthy_pair:
+        queue.append(_cand(609333, 584347, ref="12/2023"))
+    ing, pg, fetcher, captured, up = _ingestor(queue, fetcher=_fetcher())
+    seen = []
+    available = False
+
+    def handler(req):
+        document_id = int(req.url.params["id"])
+        seen.append(document_id)
+        if document_id == 828381 and not available:
+            return httpx.Response(200, content=body, headers={"content-type": content_type})
+        return httpx.Response(200, content=_raw(document_id), headers={"content-type": "text/xml"})
+
+    with up, patch.object(fetcher, "client", side_effect=lambda: _client(handler)):
+        rows = await ing.update(date(2026, 1, 1), date(2026, 12, 5), defer_unavailable=True)
+        assert seen == [857292, 828381, 828381, 828381] + ([609333, 584347] if has_healthy_pair else [])
+        pair_ids = [pair["fnet_id"] for pair in captured.get(fd.PAIR_TABLE, [])]
+        assert pair_ids == ([609333] if has_healthy_pair else [])
+        assert 828381 not in [b["fnet_id"] for b in captured[fd.BODY_TABLE]]
+        running, finished = captured["cvm_ingest_log"]
+        assert running["run_id"] == finished["run_id"]
+        assert finished["status"] == ("ok" if has_healthy_pair else "error")
+        assert finished["rows_upserted"] == rows > 0
+        assert "857292" in finished["error_msg"] and "download id=828381" in finished["error_msg"]
+        assert "failed after 3 attempts" in finished["error_msg"] and reason in finished["error_msg"]
+
+        available = True
+        pg.queue = [deferred_pair]  # The successful pair is off the queue.
+        await ing.update(date(2026, 1, 1), date(2026, 12, 6), defer_unavailable=True)
+
+    assert captured[fd.PAIR_TABLE][-1]["fnet_id"] == 857292
+    assert captured[fd.PAIR_TABLE][-1]["status"] == "compared"
+    assert captured["cvm_ingest_log"][-1]["status"] == "ok"
+    assert captured["cvm_ingest_log"][-1]["error_msg"] is None
+
+
+async def test_routine_diff_audits_an_empty_queue_as_success():
+    ing, _, _, captured, up = _ingestor([])
+    with up:
+        assert await ing.update(date(2026, 1, 1), date(2026, 12, 5), defer_unavailable=True) == 0
+
+    assert captured["cvm_ingest_log"][-1]["status"] == "ok"
+    assert captured["cvm_ingest_log"][-1]["error_msg"] is None
+
+
+@pytest.mark.parametrize("defer_unavailable, statuses", [
+    (False, [200, 200, 200]),  # Explicit backfills remain strict.
+    (True, [503, 200, 200]),   # A mixed sequence is still a fetch failure.
+])
+async def test_strict_or_mixed_download_failures_still_raise(defer_unavailable, statuses):
+    ing, _, fetcher, captured, up = _ingestor([_cand(857292, 828381)], fetcher=_fetcher())
+    attempts = iter(statuses)
+
+    def handler(req):
+        return httpx.Response(next(attempts), text="<html>wait</html>", headers={"content-type": "text/html"})
+
+    with up, patch.object(fetcher, "client", side_effect=lambda: _client(handler)):
+        with pytest.raises(fd.FnetDiffIncomplete, match="1 document.*857292"):
+            await ing.update(date(2026, 1, 1), date(2026, 12, 5), defer_unavailable=defer_unavailable)
+
+    assert fd.PAIR_TABLE not in captured
+    assert captured["cvm_ingest_log"][-1]["status"] == "error"
+
+
+async def test_three_consecutive_deferrals_fail_the_routine_run():
+    queue = [_cand(i, i - 1) for i in (11, 21, 31, 41)]
+    ing, _, fetcher, captured, up = _ingestor(queue, fetcher=_fetcher())
+    seen = []
+
+    def handler(req):
+        seen.append(int(req.url.params["id"]))
+        return httpx.Response(200, text="<html>wait</html>", headers={"content-type": "text/html"})
+
+    with up, patch.object(fetcher, "client", side_effect=lambda: _client(handler)):
+        with pytest.raises(fd.FnetDiffIncomplete, match="3 document.*Deferred 3 pair"):
+            await ing.update(date(2026, 1, 1), date(2026, 12, 5), defer_unavailable=True)
+
+    assert seen == [11] * 3 + [21] * 3 + [31] * 3
+    assert fd.PAIR_TABLE not in captured
+    assert captured["cvm_ingest_log"][-1]["status"] == "error"
+
+
+async def test_pairs_sharing_an_unavailable_predecessor_use_one_download_budget():
+    shared_predecessor = 828381
+    restatements = (857292, 857293, 857294)
+    queue = [_cand(document_id, shared_predecessor) for document_id in restatements]
+    queue.append(_cand(609333, 584347, ref="12/2023"))
+    ing, _, fetcher, captured, up = _ingestor(queue, fetcher=_fetcher())
+    seen = []
+
+    def handler(req):
+        document_id = int(req.url.params["id"])
+        seen.append(document_id)
+        if document_id == shared_predecessor:
+            return httpx.Response(200, text="<html>wait</html>", headers={"content-type": "text/html"})
+        fixture_id = 857292 if document_id in restatements else document_id
+        return httpx.Response(200, content=_raw(fixture_id), headers={"content-type": "text/xml"})
+
+    with up, patch.object(fetcher, "client", side_effect=lambda: _client(handler)):
+        await ing.update(date(2026, 1, 1), date(2026, 12, 5), defer_unavailable=True)
+
+    assert seen.count(shared_predecessor) == 3
+    assert [pair["fnet_id"] for pair in captured[fd.PAIR_TABLE]] == [609333]
+    audit = captured["cvm_ingest_log"][-1]
+    assert audit["status"] == "ok"
+    for document_id in restatements:
+        assert f"{document_id} (prev {shared_predecessor})" in audit["error_msg"]
+
+
+async def test_routine_diff_raises_on_storage_failure():
+    ing, _, _, captured, up = _ingestor([_cand(857292, 828381)])
+    with up as write:
+        normal_write = write.side_effect
+
+        def fail_pair_write(client, table, rows, conflict_columns=None):
+            if table == fd.PAIR_TABLE:
+                raise OSError("storage unavailable")
+            return normal_write(client, table, rows, conflict_columns)
+
+        write.side_effect = fail_pair_write
+        with pytest.raises(fd.FnetDiffIncomplete, match="storage unavailable"):
+            await ing.update(date(2026, 1, 1), date(2026, 12, 5), defer_unavailable=True)
+
+    assert captured["cvm_ingest_log"][-1]["status"] == "error"
+
+
+@pytest.mark.parametrize("args, defer_unavailable", [
+    ([], True),
+    (["--from", "2026-01-01", "--max-docs", "0", "--budget-minutes", "320"], False),
+])
+async def test_cli_defers_by_default_and_keeps_explicit_backfills_strict(args, defer_unavailable):
+    update = AsyncMock(return_value=0)
+    with patch.object(fd, "FnetDiffIngestor") as ingestor:
+        ingestor.return_value.update = update
+        await fd._main(args)
+
+    update.assert_awaited_once()
+    assert update.await_args.kwargs == {"defer_unavailable": defer_unavailable}
 
 
 async def test_three_failures_in_a_row_stop_the_run():

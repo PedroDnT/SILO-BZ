@@ -19,6 +19,8 @@ import json
 import re
 from pathlib import Path
 
+from scripts.contract_util import read_json_block
+
 ROOT = Path(__file__).resolve().parents[1]
 FN = ROOT / "supabase" / "functions"
 V2 = FN / "silo-mcp-v2"
@@ -32,10 +34,7 @@ RESOURCES = [
 
 
 def _registry() -> dict:
-    src = REGISTRY_TS.read_text(encoding="utf-8")
-    m = re.search(r"// BEGIN REGISTRY\nexport const REGISTRY: Registry = (\{.*?\});\n// END REGISTRY", src, re.S)
-    assert m, "the REGISTRY block was not found in silo-api/registry.ts"
-    return json.loads(m.group(1))
+    return read_json_block(REGISTRY_TS, "REGISTRY")
 
 
 def _tool_names() -> list[str]:
@@ -83,10 +82,7 @@ def test_main_parameters_fit_the_tool_schema_rule():
 
 
 def _id_docs() -> dict[str, str]:
-    src = (V2 / "id_docs.ts").read_text(encoding="utf-8")
-    m = re.search(r"// BEGIN ID_DOCS\nexport const ID_DOCS: Record<string, string> = (\{.*?\});\n// END ID_DOCS", src, re.S)
-    assert m, "the ID_DOCS block was not found in silo-mcp-v2/id_docs.ts"
-    return json.loads(m.group(1))
+    return read_json_block(V2 / "id_docs.ts", "ID_DOCS")
 
 
 def _id_mappings() -> dict[tuple[str, str], str]:
@@ -103,23 +99,20 @@ def _id_mappings() -> dict[tuple[str, str], str]:
 
 
 def _cnpj_normalised() -> set[tuple[str, str]]:
-    """(resource, kind) pairs whose id the gateway runs through normalizeCnpjId (resources/*.ts)."""
+    """(resource, kind) pairs whose id the gateway runs through normalizeCnpjId (registry.ts id_normalizer)."""
     out: set[tuple[str, str]] = set()
-    kinds = {r["name"]: list(r.get("kinds") or {}) for r in _registry()["resources"]}
+    for r in _registry()["resources"]:
+        res_norm = r.get("id_normalizer")
+        for kind, spec in (r.get("kinds") or {}).items():
+            if (spec.get("id_normalizer") or res_norm) == "cnpj":
+                out.add((r["name"], kind))
     for path in (FN / "silo-api" / "resources").glob("*.ts"):
-        src = path.read_text(encoding="utf-8")
-        if "normalizeCnpjId(" not in src.replace("import { normalizeCnpjId", ""):
+        if path.name == "run.ts":
             continue
-        only = re.search(r"const FUND_KINDS = new Set\(\[(.*?)\]\);", src)
-        if only:
-            assert "FUND_KINDS.has(kind) ? normalizeCnpjId(" in src, path.name
-            names = re.findall(r'"([a-z_]+)"', only.group(1))
-        else:
-            assert re.search(r"\(kind, _plan, values\) => normalizeCnpjId\(", src), (
-                f"{path.name}: normalizeCnpjId applies in a way this test does not recognise; update the test"
-            )
-            names = kinds[path.stem]
-        out |= {(path.stem, k) for k in names}
+        src = path.read_text(encoding="utf-8")
+        assert "normalizeCnpjId(" not in src.replace("import { normalizeCnpjId", ""), (
+            f"{path.name}: declare id_normalizer in registry.ts instead of calling normalizeCnpjId directly"
+        )
     return out
 
 

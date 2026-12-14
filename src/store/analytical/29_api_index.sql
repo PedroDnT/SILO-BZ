@@ -122,6 +122,7 @@ COMMENT ON FUNCTION api.index_history(TEXT, DATE, DATE, TEXT) IS
 
 REVOKE ALL ON FUNCTION api.index_history(TEXT, DATE, DATE, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.index_history(TEXT, DATE, DATE, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.index_history(TEXT, DATE, DATE, TEXT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.index_history(TEXT, DATE, DATE, TEXT) TO silo_api;
 
 COMMIT;

@@ -15,7 +15,8 @@ name: Ingest Watchdog
 # FNET and FNET diffs are not written by run_daily, so the staleness check
 # judges each on its own (heal_fnet / heal_fnet_diff) and only a flagged one is
 # re-run: the FNET register step in this job, the fnet-diff job below (#870).
-# RJ is no longer collected, so it has no recovery job (#877).
+# RJ (rj_collect.yml) is judged the same way (heal_rj, #1382); the rj job below
+# runs rj_collect.yml's steps when it is flagged (#1397).
 #
 # This lives entirely in GitHub Actions and reuses the existing POSTGRES_URL
 # secret — no GitHub PAT in the database, no pg_net. See scripts/check_staleness.py.
@@ -68,6 +69,7 @@ jobs:
     timeout-minutes: 180
     outputs:
       heal_fnet_diff: ${{ steps.staleness.outputs.heal_fnet_diff }}
+      heal_rj: ${{ steps.staleness.outputs.heal_rj }}
     env:
       POSTGRES_URL: "${{ secrets.POSTGRES_URL }}"
       CVM_DNS_NAMESERVERS: "1.1.1.1,8.8.8.8,9.9.9.9"
@@ -196,7 +198,7 @@ jobs:
           exit 1
 
       - name: Report no-op
-        if: ${{ steps.staleness.outputs.stale == 'false' && steps.staleness.outputs.heal_fnet != 'true' && steps.staleness.outputs.heal_fnet_diff != 'true' && github.event.inputs.force != 'true' }}
+        if: ${{ steps.staleness.outputs.stale == 'false' && steps.staleness.outputs.heal_fnet != 'true' && steps.staleness.outputs.heal_fnet_diff != 'true' && steps.staleness.outputs.heal_rj != 'true' && github.event.inputs.force != 'true' }}
         run: echo "All ingest slices are fresh — watchdog took no action."
 
   # FNET restatement diffs: the same job as daily_ingest.yml's fnet-diff, run
@@ -224,3 +226,99 @@ jobs:
 
       - name: Diff restated FIDC informes
         run: python -m src.pipeline.fnet_diff
+
+  # RJ (#1397): the same job as rj_collect.yml's collect job, run here only when
+  # the staleness check flags RJ (heal_rj; force does not run it). Inside this
+  # run, not a dispatch: a dispatched run would wait in supabase-ingest and could
+  # replace, or be replaced by, another pending run there. !cancelled(): a red
+  # watchdog job must not hold it back. After fnet-diff, so one job writes at a
+  # time. The steps are rj_collect.yml's word for word; their inputs.* are
+  # rj_collect's dispatch inputs, which this workflow does not declare, so they
+  # are empty here, exactly as on rj_collect's own schedule (every site, all three
+  # parts, the default DJEN window). One difference: the steps after the schema
+  # also need it to have succeeded (id: schema), as the watchdog job's recovery
+  # steps do, so a failed migration stops every write (Codex on #1422).
+  rj:
+    name: Collect RJ document links (recovery)
+    needs: [watchdog, fnet-diff]
+    if: ${{ !cancelled() && needs.watchdog.outputs.heal_rj == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      POSTGRES_URL: "${{ secrets.POSTGRES_URL }}"
+      TZ: "America/Sao_Paulo"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # The same composite action as daily / watchdog / backfill, so this run
+      # never writes to a database that is missing migration 75.
+      - name: Apply schema + migrations
+        id: schema
+        uses: ./.github/actions/apply-schema
+        with:
+          postgres-url: ${{ secrets.POSTGRES_URL }}
+
+      - name: Collect
+        if: ${{ !inputs.only || inputs.only == 'sites' }}
+        env:
+          SITES: ${{ inputs.sites }}
+        run: |
+          args=()
+          for s in $SITES; do args+=(--site "$s"); done
+          python -m src.pipeline.ingest_rj "${args[@]}"
+
+      # DJEN (#846) answers 403 outside Brazil (#843), so it goes out from
+      # Brazil: through supabase/functions/djen-relay (sa-east-1), or the
+      # BR_PROXY_URL proxy as a fallback. With neither, record an audited
+      # credentials skip. A configured route that fails still turns the step red.
+      - name: Discover RJ cases on DJEN
+        if: ${{ !cancelled() && steps.schema.outcome == 'success' && (!inputs.only || inputs.only == 'djen') }}
+        env:
+          DJEN_RELAY_URL: https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/djen-relay
+          DJEN_RELAY_TOKEN: ${{ secrets.DJEN_RELAY_TOKEN }}
+          BR_PROXY_URL: ${{ secrets.BR_PROXY_URL }}
+          DJEN_START: ${{ inputs.djen_start }}
+          DJEN_END: ${{ inputs.djen_end }}
+        run: |
+          args=()
+          [ -n "$DJEN_START" ] && args+=(--start "$DJEN_START")
+          [ -n "$DJEN_END" ] && args+=(--end "$DJEN_END")
+          python -m src.pipeline.ingest_rj_djen --skip-if-unconfigured "${args[@]}"
+
+      - name: Discover watched cases and corporate mentions on DJEN
+        if: ${{ !cancelled() && steps.schema.outcome == 'success' && (!inputs.only || inputs.only == 'djen') }}
+        env:
+          DJEN_RELAY_URL: https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/djen-relay
+          DJEN_RELAY_TOKEN: ${{ secrets.DJEN_RELAY_TOKEN }}
+          BR_PROXY_URL: ${{ secrets.BR_PROXY_URL }}
+          DJEN_WATCHLIST_CNPJS: ${{ secrets.DJEN_WATCHLIST_CNPJS }}
+          DJEN_WATCHLIST_PROCESSES: ${{ secrets.DJEN_WATCHLIST_PROCESSES }}
+          DJEN_START: ${{ inputs.djen_start }}
+          DJEN_END: ${{ inputs.djen_end }}
+        run: |
+          if [ -z "$DJEN_WATCHLIST_CNPJS$DJEN_WATCHLIST_PROCESSES" ]; then
+            echo "No DJEN corporate or process watchlist configured."
+            exit 0
+          fi
+          if [ -z "$DJEN_RELAY_TOKEN$BR_PROXY_URL" ]; then
+            echo "::warning::DJEN watchlist skipped. The DJEN credentials audit records missing access."
+            exit 0
+          fi
+          args=()
+          [ -n "$DJEN_START" ] && args+=(--start "$DJEN_START")
+          [ -n "$DJEN_END" ] && args+=(--end "$DJEN_END")
+          python -m src.pipeline.ingest_djen_watchlist "${args[@]}"
+
+      # Resolver (#846): a DJEN case whose acts name an inventoried AJ is searched
+      # for on that AJ's own site; a page counts only if it prints the case number.
+      - name: Resolve DJEN cases on their AJ sites
+        if: ${{ !cancelled() && steps.schema.outcome == 'success' && (!inputs.only || inputs.only == 'resolve') }}
+        run: python -m src.pipeline.resolve_rj

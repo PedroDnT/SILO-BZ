@@ -1,0 +1,69 @@
+---
+title: "/v2/panel"
+description: "A clean (id, date, metric, value) table across families."
+keywords: ["panel", "resource", "API", "MCP"]
+---
+
+A clean (id, date, metric, value) table across families.
+
+`GET /v2/panel` serves 1 kind; the default is `panel`.
+Every parameter, kind and default: `GET /v2/panel?help=all`.
+
+## What it returns
+
+| Kind | Returns | Operation page |
+| --- | --- | --- |
+| `panel` (default) | api.panel: long rows (id, id_type, asset_class, date, metric, value, source), 3 years back from to by default, paged with the function's p_after cursor. | [Cross-asset panel](/api-docs/v2/operations/panel/panel) |
+
+## Main parameters
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `id` | none | The id is a comma-separated list of tickers, fund CNPJs, option or termo tickers and futures codes, up to the tier's id ceiling. |
+| `metric` | auto | Comma-separated catalog metric names (close, close_adj, close_return, volume, nav, delinquency, ...). auto: each id's family default, as api.panel with no p_metrics (close_adj for shares and units, close for other tickers, settlement_rate for futures, nav for funds). |
+| `freq` | month | month: the last session of each month for tickers, the filed month for funds. day: tickers and futures only (funds file monthly). |
+
+With no `from`, a windowed kind reads the 36 months up to `to`.
+
+## Tier limits
+
+| Limit | Anonymous | Signed in | Pro |
+| --- | --- | --- | --- |
+| Rows per page (`limit` maximum) | 10 | 100 | 1,000 |
+| Rows per call, across pages | 50 | 1,000 | no limit |
+| Widest `from`..`to` on `panel` | 3 months | 24 months | no limit |
+| Ids per call | 1 | 3 | 50 |
+| A whole family with no `id` | no | no | yes |
+| Requests per minute | 10 | 30 | 300 |
+
+A call over a limit is refused or reports `meta.tier_cap_reached`; it is never cut silently. See [authentication](/api-docs/v2/authentication) for the tiers.
+
+## Example call
+
+```bash
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/panel/panel?identifiers=PETR4&limit=1' \
+  --header "Authorization: Bearer $SILO_TOKEN"
+```
+
+The same resource in its generic form: `GET /v2/panel?id=PETR4,VALE3&metric=close_return`.
+
+## Example response
+
+Successful response from a Pro request on 2026-11-13. This excerpt omits fields and pagination links.
+
+```json
+{
+  "data": [
+    {
+      "id": "PETR4",
+      "id_type": "ticker",
+      "asset_class": "equity",
+      "date": "2023-11-01",
+      "metric": "close_adj"
+    }
+  ],
+  "meta": {
+    "tier": "pro"
+  }
+}
+```

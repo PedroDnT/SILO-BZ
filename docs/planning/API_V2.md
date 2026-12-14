@@ -536,6 +536,17 @@ As built (#1059):
   timeout, a function not yet applied), the request is `unavailable` and no
   data is read. So the analytical apply must precede the next deploy of
   `silo-api`.
+- **Dedicated anonymous gateway access** (#1065). Apply the
+  `api_gateway` analytical grants, then provision a project-trusted signed
+  JWT with role `api_gateway` and an omitted user subject as the
+  `SILO_GATEWAY_JWT` Edge secret. With this setting, anonymous view, RPC,
+  rate-count and coverage calls use the dedicated role. Signed-in callers
+  continue to send their own JWT to PostgREST. A deployment without the
+  setting uses the existing public-key path. Check the anonymous, signed-in
+  and Pro tiers with the setting enabled before changing legacy grants.
+  The additive grant sync derives gateway permissions from direct `anon`
+  grants. Replace that source with explicit gateway grants before removing
+  the legacy grants.
 - **Honest limit.** The limit protects the v2 surface only. While the v1
   PostgREST paths stay public (`/rest/v1/rpc/*` with the publishable key), a
   caller can skip the gateway and its limit entirely; retiring v1 is the

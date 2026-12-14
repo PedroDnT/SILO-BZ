@@ -86,7 +86,7 @@ def read_one(data: bytes, fmt: str, workdir: Path) -> Statement:
 
     The xlsx reader needs a path: the bytes are written in ``workdir`` and removed at once."""
     if fmt == "pdf":
-        from src.portfolio.statement_pdf_extrato import read_any_pdf_bytes
+        from src.portfolio.pdf_reader import read_any_pdf_bytes
 
         stmt, _diag, _layout = read_any_pdf_bytes(data)
         return stmt

@@ -15,6 +15,7 @@
 
 export type Visibility = "main" | "hidden";
 export type ParamType = "string" | "enum" | "date" | "list" | "integer" | "number";
+export type IdNormalizer = "cnpj" | "upper";
 
 export interface ParamSpec {
   name: string;
@@ -126,6 +127,8 @@ export interface BodySpec {
 
 export interface KindSpec extends Plan {
   doc: string;
+  /** Declarative id normalisation for this kind (overrides resource.id_normalizer). */
+  id_normalizer?: IdNormalizer;
   /** When `parameter` is empty, this plan runs instead (with no id, list what is held). */
   when_empty?: { parameter: string; plan: Plan; /** This value selects the fallback too (#1057: currency=all). */ value?: string };
 }
@@ -135,6 +138,8 @@ export interface ResourceSpec {
   status: "built" | "planned";
   summary: string;
   example: string;
+  /** Declarative id normalisation for every kind of this resource. */
+  id_normalizer?: IdNormalizer;
   /** Which of the shared parameters this resource takes. */
   shared?: string[];
   parameters?: ParamSpec[];
@@ -550,8 +555,9 @@ export const REGISTRY: Registry = {
     {
       "name": "funds",
       "status": "built",
-      "summary": "What is this fund and how is it doing? Profile, NAV, holdings, debentures, FII properties.",
+      "summary": "What is this fund and how is it doing? Profile, NAV, holdings, debentures, FII properties, FI investor profile, performance and the category scorecard.",
       "example": "/v2/funds?id=33000167000101&kind=nav",
+      "id_normalizer": "cnpj",
       "shared": ["id", "from", "to", "limit"],
       "window_months": 36,
       "notes": [
@@ -569,10 +575,13 @@ export const REGISTRY: Registry = {
             "nav",
             "holdings",
             "debentures",
-            "properties"
+            "properties",
+            "investors",
+            "performance",
+            "scorecard"
           ],
           "default": "profile",
-          "doc": "profile: one fund's registry row and AUM (with no id: the fund registry). nav: the monthly NAV and flows series. holdings: the listed equities it holds (CDA). debentures: the debentures it holds. properties: an FII's real estate."
+          "doc": "profile: one fund's registry row and AUM (with no id: the fund registry). nav: the monthly NAV and flows series. holdings: the listed equities it holds (CDA). debentures: the debentures it holds. properties: an FII's real estate. investors: an FI fund's monthly investor profile, holder counts and shares of PL by investor type, as filed. performance: a fund class's trailing quota returns, category rank and factor alpha. scorecard: the share of funds per category that did not beat the benchmark, including funds that did not survive the horizon (no id)."
         },
         {
           "name": "family",
@@ -605,6 +614,14 @@ export const REGISTRY: Registry = {
           "default": "all",
           "null_value": "all",
           "doc": "With no id: only registry rows whose status is this, exactly as CVM publishes it (e.g. EM FUNCIONAMENTO NORMAL)."
+        },
+        {
+          "name": "category",
+          "visibility": "hidden",
+          "type": "string",
+          "default": null,
+          "default_doc": "none: every category",
+          "doc": "kind=scorecard: one category (Ações, Multimercado, Renda Fixa CDI, Renda Fixa outros, Cambial). Accents and case do not matter."
         }
       ],
       "kinds": {
@@ -685,6 +702,38 @@ export const REGISTRY: Registry = {
           "require_one_of": [
             "id"
           ]
+        },
+        "investors": {
+          "doc": "api.fund_investors: one FI fund's monthly investor profile (CVM PERFIL_MENSAL), oldest first. holders_<type> is a headcount and pl_pct_<type> a share of PL in percent, for 16 investor types, as filed; largest_holder_pl_pct as filed (CVM files 0 for most funds). NULL is a blank, never zero. FI only, from 2019-01. Paged by date windows.",
+          "endpoint": "fund_investors",
+          "paging": { "method": "date_window", "order": "asc" },
+          "args": {
+            "id": "p_cnpj",
+            "from": "p_from",
+            "to": "p_to"
+          },
+          "require_one_of": [
+            "id"
+          ]
+        },
+        "performance": {
+          "doc": "api.fund_performance: one fund class's trailing performance from the newest complete monthly run, one row per horizon (1, 3, 5, 10, 15 years) with a full window. Method 1 reports compound annual quota-value returns as fractions, net of fees and excluding separate cash distributions. The category rank (1 = best) uses those quota returns. The response labels this basis in meta.fund_return_basis. Alpha columns (C4+IML for Ações, MM4 for Multimercado) repeat on each row. Clone classes share one strategy_id. A class outside the universe returns no rows.",
+          "endpoint": "fund_performance",
+          "paging": { "method": "single_page", "reason": "api.fund_performance returns at most 5 rows for one class" },
+          "args": {
+            "id": "p_cnpj"
+          },
+          "require_one_of": [
+            "id"
+          ]
+        },
+        "scorecard": {
+          "doc": "api.fund_scorecard: the active-versus-benchmark scorecard from the newest complete monthly run, per category, horizon, benchmark kind (category or declared) and fee basis (net or gross_mgmt_fee). pct_underperform counts a fund that died as not beating the benchmark. In method 1 the fund side reports compound annual quota-value returns as fractions and excludes separate cash distributions. The response labels this basis in meta.fund_return_basis. Takes no id.",
+          "endpoint": "fund_scorecard",
+          "paging": { "method": "single_page", "reason": "api.fund_scorecard returns at most 100 rows" },
+          "args": {
+            "category": "p_category"
+          }
         }
       }
     },
@@ -693,6 +742,7 @@ export const REGISTRY: Registry = {
       "status": "built",
       "summary": "What is inside this FIDC? Portfolio, tranches, aging, cedentes, sacados.",
       "example": "/v2/fidc?id=<cnpj>&kind=tranches",
+      "id_normalizer": "cnpj",
       "shared": ["id", "from", "to", "limit"],
       "window_months": 24,
       "notes": [
@@ -1129,6 +1179,7 @@ export const REGISTRY: Registry = {
       "status": "built",
       "summary": "Who is short, lending or flowing in? Short interest, lending trades and brokers, investor flow.",
       "example": "/v2/positioning?id=PETR4",
+      "id_normalizer": "upper",
       "shared": ["id", "from", "to", "limit"],
       "window_months": 3,
       "notes": [
@@ -1214,7 +1265,7 @@ export const REGISTRY: Registry = {
     {
       "name": "events",
       "status": "built",
-      "summary": "What was filed, restated or paid? Company IPE filings, fund documents, restatements, judicial recovery, cash dividends.",
+      "summary": "Company filings, fund documents and restatements, cash dividends, judicial notices, and corporate fiscal and legal observations.",
       "example": "/v2/events?id=PETR4",
       "shared": ["id", "from", "to", "limit"],
       "window_months": 12,
@@ -1234,10 +1285,12 @@ export const REGISTRY: Registry = {
             "restatements",
             "restatement_diff",
             "judicial_recovery",
-            "dividends"
+            "dividends",
+            "legal_fiscal_pulse",
+            "rj_cases"
           ],
           "default": "company",
-          "doc": "company: a listed company's IPE filings (fatos relevantes, comunicados, ...). fund: a fund's FNET documents. restatements: FNET documents re-filed as a new version (with no id: every fund's). restatement_diff: field by field, what changed in a fund's restated documents. judicial_recovery: listed companies' judicial recovery filings (with no id: every company's). dividends: one ticker's cash distributions (dividends, JCP gross of tax, rendimentos) with value per share, ex-date and payment date."
+          "doc": "company reads a listed company's IPE filings. fund reads a fund's FNET documents. restatements lists re-filed documents and restatement_diff shows their field changes. judicial_recovery reads listed companies' filings. dividends reads a ticker's cash distributions. legal_fiscal_pulse reads sourced observations for an exact identifier. rj_cases reads the archived judicial recovery notices."
         },
         {
           "name": "category",
@@ -1260,7 +1313,11 @@ export const REGISTRY: Registry = {
           "default": "all",
           "null_value": "all",
           "doc": "kind=restatements: the FNET fund type link (FII, FIDC or ETF). all includes documents not linked to a fund type yet."
-        }
+        },
+        { "name": "identifier", "visibility": "hidden", "type": "string", "default": null, "default_doc": "none, required for legal_fiscal_pulse", "doc": "Full CNPJ, eight-digit root or full CNJ case number for legal_fiscal_pulse." },
+        { "name": "process", "visibility": "hidden", "type": "string", "default": null, "default_doc": "all archived processes in the window", "doc": "Exact full CNJ case number for rj_cases." },
+        { "name": "days_back", "visibility": "hidden", "type": "integer", "default": null, "default_doc": "the SQL default (90)", "doc": "Recent judicial notice window for legal_fiscal_pulse, 1..90 calendar days." },
+        { "name": "result_limit", "visibility": "hidden", "type": "integer", "default": null, "default_doc": "the SQL default (15)", "doc": "Maximum observations selected by legal_fiscal_pulse within each evidence category or by rj_cases overall, 1..1000." }
       ],
       "kinds": {
         "company": {
@@ -1279,6 +1336,7 @@ export const REGISTRY: Registry = {
         },
         "fund": {
           "doc": "api.fund_documents: FNET documents, newest first, each version its own fnet_id. Refuses above 1000 rows: narrow from or pin category.",
+          "id_normalizer": "cnpj",
           "endpoint": "fund_documents",
           "paging": { "method": "date_window", "order": "desc" },
           "args": {
@@ -1293,6 +1351,7 @@ export const REGISTRY: Registry = {
         },
         "restatements": {
           "doc": "api.fund_restatements: one row per document with versao > 1, with the version it most plausibly replaced and whether SILO diffed the pair.",
+          "id_normalizer": "cnpj",
           "endpoint": "fund_restatements",
           "paging": { "method": "date_window", "order": "desc" },
           "args": {
@@ -1304,6 +1363,7 @@ export const REGISTRY: Registry = {
         },
         "restatement_diff": {
           "doc": "api.fund_restatement_diff: one row per field that changed between a restated document and its predecessor (the FIDC informe mensal for now).",
+          "id_normalizer": "cnpj",
           "endpoint": "fund_restatement_diff",
           "paging": { "method": "date_window", "order": "desc" },
           "args": {
@@ -1340,6 +1400,20 @@ export const REGISTRY: Registry = {
           "require_one_of": [
             "id"
           ]
+        },
+        "legal_fiscal_pulse": {
+          "doc": "Corporate fiscal and judicial evidence with source availability by exact CNPJ, root or CNJ case number. A CNPJ mention does not establish a party role.",
+          "endpoint": "signal_legal_fiscal_pulse",
+          "paging": { "method": "single_page", "reason": "One row carries the bounded legal and fiscal evidence arrays." },
+          "args": { "identifier": "p_identifier", "days_back": "p_days_back", "result_limit": "p_limit" },
+          "require_one_of": ["identifier"]
+        },
+        "rj_cases": {
+          "doc": "Archived judicial recovery notices with a case number, filed class, publication date and certificate link.",
+          "endpoint": "rj_cases",
+          "paging": { "method": "single_page", "reason": "The SQL returns a top list within the archive window." },
+          "window_months": 0,
+          "args": { "process": "p_process", "from": "p_from", "to": "p_to", "result_limit": "p_limit" }
         }
       }
     },
@@ -1358,9 +1432,9 @@ export const REGISTRY: Registry = {
           "name": "kind",
           "visibility": "main",
           "type": "enum",
-          "values": ["list", "captive_vehicles", "delinquency_drivers", "dormant_funds", "dormant_trend", "evergreen_aging", "late_filers", "overdue_securit", "restatements", "silent_filers", "zombie_growth"],
+          "values": ["list", "captive_vehicles", "delinquency_drivers", "dormant_funds", "dormant_trend", "evergreen_aging", "late_filers", "overdue_securit", "restatements", "silent_filers", "zombie_growth", "forced_sellers", "mark_dispersion", "carveout_radar"],
           "default": "list",
-          "doc": "list (the default, no kind given): the screens, one line each, with their defaults. Any other value runs that screen (api.screen_<kind>)."
+          "doc": "list returns each screen and its defaults. Choose another kind to run its registered SQL function."
         },
         { "name": "date", "visibility": "hidden", "type": "date", "default": null, "default_doc": "the screen's own: zombie_growth the latest aging month; delinquency_drivers the latest complete FIDC month; restatements today; late_filers the newest month whose deadline has passed", "doc": "zombie_growth: the aging month-end (p_period). delinquency_drivers, restatements, late_filers: the window end (p_end)." },
         { "name": "months", "visibility": "hidden", "type": "integer", "default": null, "default_doc": "the screen's SQL default (12)", "doc": "delinquency_drivers (2..24), restatements, late_filers (1..36): the window length in months." },
@@ -1385,7 +1459,14 @@ export const REGISTRY: Registry = {
         { "name": "dormancy", "visibility": "hidden", "type": "enum", "values": ["all", "empty_shell", "parked_capital"], "default": "all", "null_value": "all", "doc": "dormant_funds: keep one dormancy (an output filter). empty_shell: no quotaholder. parked_capital: quotaholders, no flow." },
         { "name": "driver", "visibility": "hidden", "type": "enum", "values": ["all", "consistent_worsening", "value_up_rate_masked", "denominator_only", "improvement", "stable"], "default": "all", "null_value": "all", "doc": "delinquency_drivers: keep one class of move (an output filter)." },
         { "name": "modality", "visibility": "hidden", "type": "enum", "values": ["all", "RE", "RC"], "default": "all", "null_value": "all", "doc": "restatements: count only one FNET modalidade. RE: voluntary. RC: required by CVM." },
-        { "name": "family", "visibility": "hidden", "type": "enum", "values": ["all", "fi", "fidc", "fii", "fiagro"], "default": "all", "null_value": "all", "doc": "late_filers (fii, fidc) and silent_filers (fi, fidc, fii, fiagro): keep one family (an output filter)." }
+        { "name": "family", "visibility": "hidden", "type": "enum", "values": ["all", "fi", "fidc", "fii", "fiagro"], "default": "all", "null_value": "all", "doc": "late_filers (fii, fidc) and silent_filers (fi, fidc, fii, fiagro): keep one family (an output filter)." },
+        { "name": "asset_type", "visibility": "hidden", "type": "enum", "values": ["all", "debenture", "cri", "cra", "fidc_quota"], "default": "all", "null_value": "all", "doc": "Credit family for forced_sellers and mark_dispersion. fidc_quota applies only to forced_sellers." },
+        { "name": "min_outflow_pct", "visibility": "hidden", "type": "number", "default": null, "default_doc": "the SQL default (3)", "doc": "Minimum net outflow as a percentage of the first filed NAV, 0..100, for forced_sellers." },
+        { "name": "min_dispersion_bps", "visibility": "hidden", "type": "number", "default": null, "default_doc": "no threshold", "doc": "Peer-range threshold in basis points for mark_dispersion. Requires basis=peer_median." },
+        { "name": "basis", "visibility": "hidden", "type": "enum", "values": ["none", "peer_median"], "default": "none", "null_value": "none", "doc": "Basis for applying min_dispersion_bps. The peer median is the available comparison." },
+        { "name": "focus", "visibility": "hidden", "type": "enum", "values": ["all", "fii", "fidc", "cri", "cra", "ots", "fnet", "fidc_delinquency", "securit"], "default": "all", "null_value": "all", "doc": "Asset family or evidence channel for carveout_radar." },
+        { "name": "days_back", "visibility": "hidden", "type": "integer", "default": null, "default_doc": "the SQL default (90)", "doc": "Recent evidence window for carveout_radar, 1..90 calendar days." },
+        { "name": "result_limit", "visibility": "hidden", "type": "integer", "default": null, "default_doc": "the SQL default (15)", "doc": "Maximum rows selected by forced_sellers, mark_dispersion or carveout_radar, 1..1000." }
       ],
       "kinds": {
         "list": {
@@ -1464,6 +1545,27 @@ export const REGISTRY: Registry = {
           "paging": { "method": "single_page", "reason": "screens do not page: one call is the whole screen, refused over 1000 rows (raise its thresholds)" },
           "args": { "date": "p_period", "min_delinq_pct": "p_min_delinq_pct", "min_aum": "p_min_aum" },
           "sql_defaults": { "min_delinq_pct": 5, "min_aum": 1000000 }
+        },
+        "forced_sellers": {
+          "doc": "At least 30% of identifiable same-period fund-held units sit in classes with net outflow above the threshold.",
+          "endpoint": "signal_forced_sellers",
+          "paging": { "method": "single_page", "reason": "The screen returns a top list limited in SQL." },
+          "args": { "asset_type": "p_asset_type", "min_outflow_pct": "p_min_outflow_pct", "result_limit": "p_limit" },
+          "sql_defaults": { "min_outflow_pct": 3.0, "result_limit": 15 }
+        },
+        "mark_dispersion": {
+          "doc": "Filed market value per unit for at least three holders of an exact ISIN in the same month. Thresholds apply only on the explicit peer_median basis.",
+          "endpoint": "signal_mark_dispersion",
+          "paging": { "method": "single_page", "reason": "The diagnostic returns a top list limited in SQL." },
+          "args": { "asset_type": "p_asset_type", "min_dispersion_bps": "p_min_dispersion_bps", "result_limit": "p_limit", "basis": "p_basis" },
+          "sql_defaults": { "result_limit": 15 }
+        },
+        "carveout_radar": {
+          "doc": "Same-source observations from fund filings, repeat filings, FIDC delinquency changes, and securitization series status.",
+          "endpoint": "signal_carveout_events",
+          "paging": { "method": "single_page", "reason": "The radar returns a top list limited in SQL." },
+          "args": { "focus": "p_focus", "days_back": "p_days_back", "result_limit": "p_limit" },
+          "sql_defaults": { "days_back": 90, "result_limit": 15 }
         }
       }
     },

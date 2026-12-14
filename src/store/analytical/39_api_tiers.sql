@@ -82,6 +82,7 @@ COMMENT ON FUNCTION api.my_tier() IS
 
 REVOKE ALL ON FUNCTION api.my_tier() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.my_tier() TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.my_tier() TO api_gateway;
 
 CREATE OR REPLACE FUNCTION api.rate_hit(p_bucket TEXT DEFAULT NULL)
 RETURNS INTEGER
@@ -131,5 +132,6 @@ COMMENT ON FUNCTION api.rate_hit(TEXT) IS
 
 REVOKE ALL ON FUNCTION api.rate_hit(TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.rate_hit(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.rate_hit(TEXT) TO api_gateway;
 
 COMMIT;

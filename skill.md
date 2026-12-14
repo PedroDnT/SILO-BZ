@@ -16,9 +16,17 @@ description: >
 
 ## Clear REST routes and Python
 
-Prefer operation routes: `GET /macro/series?series=CDI`, `GET /prices/latest?ticker=PETR4`, or `GET /statements/income?identifier=PETR4`. See the [operation directory](https://octo-98895abd.mintlify.site/api-docs/v2/endpoints.md) for all 74 routes. These return compact metadata; request `details=true` for applied parameters. Existing resource routes and the 14 MCP tools keep their current arguments and responses.
+Use an operation route for a specific query. Examples include `GET /macro/series?series=CDI`, `GET /prices/latest?ticker=PETR4`, and `GET /statements/income?identifier=PETR4`. Request `details=true` for applied parameters. [Operation directory](https://octo-98895abd.mintlify.site/api-docs/v2/endpoints.md)
 
 In Python, use `silo.v2.get("macro/series", series="CDI")`, explicitly collect with `max_pages`, then call `to_pandas()` or `to_polars()`. Conversion refuses incomplete results by default and makes no network calls.
+
+## Special Situations
+
+Use `get_forced_sellers`, `get_mark_dispersion` and `get_carveout_and_assembly_radar` with signed-in access. The rows cite dated filings. Forced-seller share refers to identifiable fund-held units. Mark dispersion reports the range relative to the filed peer median. The par trigger is explicitly unavailable.
+
+Call `get_group_fiscal_legal_pulse` with an exact corporate CNPJ, CNPJ root or CNJ process number. A corporate mention records that the notice contains that identifier. Fiscal comparisons use complete retained extracts for exact corporate roots. For a court case without a verified defendant link, the fiscal status reports that the identity is unavailable.
+
+`generate_special_sits_dossier` accepts `INSOLVENCY_DIP` or `REAL_ESTATE_CRI` and a watchlist of those exact identifiers. Read each section's status before citing a row. Use the filed facts as leads for diligence.
 
 ## Credentials
 

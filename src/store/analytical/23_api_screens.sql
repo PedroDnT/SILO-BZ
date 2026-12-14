@@ -166,6 +166,7 @@ COMMENT ON FUNCTION api.screen_zombie_growth(DATE, NUMERIC, NUMERIC) IS
 
 REVOKE ALL ON FUNCTION api.screen_zombie_growth(DATE, NUMERIC, NUMERIC) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.screen_zombie_growth(DATE, NUMERIC, NUMERIC) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.screen_zombie_growth(DATE, NUMERIC, NUMERIC) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
 -- Captive vehicles (FII) — large NAV, very few quotaholders over a trailing
@@ -230,6 +231,7 @@ COMMENT ON FUNCTION api.screen_captive_vehicles(INT, INT, NUMERIC) IS
 
 REVOKE ALL ON FUNCTION api.screen_captive_vehicles(INT, INT, NUMERIC) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.screen_captive_vehicles(INT, INT, NUMERIC) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.screen_captive_vehicles(INT, INT, NUMERIC) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
 -- Evergreen aging (FIDC) — the >1080-day bucket stays a large, flat share of
@@ -294,6 +296,7 @@ COMMENT ON FUNCTION api.screen_evergreen_aging(INT, NUMERIC, NUMERIC) IS
 
 REVOKE ALL ON FUNCTION api.screen_evergreen_aging(INT, NUMERIC, NUMERIC) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.screen_evergreen_aging(INT, NUMERIC, NUMERIC) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.screen_evergreen_aging(INT, NUMERIC, NUMERIC) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
 -- Overdue securitisation (CRI/CRA/other) — series past maturity whose NEWEST
@@ -352,6 +355,7 @@ COMMENT ON FUNCTION api.screen_overdue_securit(NUMERIC) IS
 
 REVOKE ALL ON FUNCTION api.screen_overdue_securit(NUMERIC) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.screen_overdue_securit(NUMERIC) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.screen_overdue_securit(NUMERIC) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
 -- Dormant funds (FI) — every month of the window filed, zero subscriptions and
@@ -428,6 +432,7 @@ COMMENT ON FUNCTION api.screen_dormant_funds(INT, TEXT, NUMERIC) IS
 
 REVOKE ALL ON FUNCTION api.screen_dormant_funds(INT, TEXT, NUMERIC) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.screen_dormant_funds(INT, TEXT, NUMERIC) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.screen_dormant_funds(INT, TEXT, NUMERIC) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
 -- Dormant trend (FI) — the dormant screen evaluated at every month-end.
@@ -486,6 +491,7 @@ COMMENT ON FUNCTION api.screen_dormant_trend(INT, INT) IS
 
 REVOKE ALL ON FUNCTION api.screen_dormant_trend(INT, INT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.screen_dormant_trend(INT, INT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.screen_dormant_trend(INT, INT) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
 -- Delinquency drivers (FIDC) — first vs last observation of delinquency in BRL
@@ -591,6 +597,7 @@ COMMENT ON FUNCTION api.screen_delinquency_drivers(DATE, INT, INT, NUMERIC, NUME
 
 REVOKE ALL ON FUNCTION api.screen_delinquency_drivers(DATE, INT, INT, NUMERIC, NUMERIC, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.screen_delinquency_drivers(DATE, INT, INT, NUMERIC, NUMERIC, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.screen_delinquency_drivers(DATE, INT, INT, NUMERIC, NUMERIC, TEXT) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
 -- The boundary, asserted. 15_fraud_screens.sql revokes the public screens from

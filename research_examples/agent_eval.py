@@ -2,8 +2,8 @@
 """Run the 12 discovery-first SILO research questions with a bounded agent.
 
 Only each case's ``question`` reaches the model. Expected dispositions and
-review notes stay in the local evaluator. The run uses public read-only SILO
-SDK methods, and writes a Markdown summary plus a machine-readable record.
+review notes stay in the local evaluator. The evaluator uses read-only SILO
+tools and writes a Markdown summary plus a machine-readable record.
 """
 
 from __future__ import annotations
@@ -670,17 +670,28 @@ def write_results(record: dict[str, Any]) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", action="store_true", help="Make paid OpenAI requests; default validates configuration only")
-    parser.add_argument("--public-demo", action="store_true", help="Use the read-only publishable testing access documented in api-docs/agents.mdx")
+    parser.add_argument("--public-demo", action="store_true", help="Use the documented v1 publishable testing access")
     parser.add_argument("--case-id", action="append", help="Run only the specified case ID; may be repeated")
-    parser.add_argument("--preflight-report", type=Path, help="Fresh read-only live contract report required with --run")
+    parser.add_argument("--preflight-report", type=Path, help="Fresh read-only live contract report required for paid v1 runs")
     parser.add_argument("--budget-usd", type=float, default=DEFAULT_BUDGET_USD)
-    parser.add_argument("--transport", choices=("v1", "mcp-v2"), default="v1")
-    parser.add_argument("--preflight", action="store_true", help="Read-only live checks for --transport mcp-v2")
+    parser.add_argument("--transport", choices=("v1", "mcp-v2"), help="MCP v2 by default; v1 flags select the legacy transport")
+    parser.add_argument("--preflight", action="store_true", help="Read-only live checks for MCP v2")
     args = parser.parse_args()
 
-    if args.transport == "mcp-v2":
-        if args.preflight_report:
+    transport = args.transport
+    if transport is None:
+        if args.public_demo or args.preflight_report is not None:
+            transport = "v1"
+        elif args.run:
+            parser.error("--run requires an explicit transport or a v1 preflight report")
+        else:
+            transport = "mcp-v2"
+
+    if transport == "mcp-v2":
+        if args.preflight_report is not None:
             parser.error("MCP v2 performs its own live preflight; a v1 report cannot authorize it")
+        if args.public_demo:
+            parser.error("--public-demo applies only to v1; MCP v2 has its own anonymous access")
         sys.path.insert(0, str(ROOT))
         from research_examples.mcp_v2_eval import main as mcp_main
 

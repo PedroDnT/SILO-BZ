@@ -22,7 +22,7 @@ Same hard rules as the other readers:
 
 * the cover page is read only to build the masker (the unlabelled holder name line, "Conta
   investimento", "CPF" and the address line) and then discarded; every later line is scrubbed;
-* the PDF bytes go to the extractor on STDIN (``statement_pdf.extract_pages``) and never touch disk;
+* the PDF bytes go to the extractor on STDIN (``pdf_reader.extract_pages``) and never touch disk;
 * every table subtotal, every Sumário class row and the Sumário ``Total`` are checked within
   R$ 0,01 x the number of rows; a failure raises ``StatementTotalMismatch`` naming the check, the
   gap and the rows not read, by page, line and shape, never by their text;
@@ -43,8 +43,37 @@ from pathlib import Path
 from typing import Callable
 
 from src.portfolio import statement_ocr as ocr
-from src.portfolio import statement_pdf as sp
-from src.portfolio.mask import Masker, _strip_accents
+from src.portfolio.mask import (
+    TOKEN_CNPJ_TITULAR,
+    TOKEN_CONTA,
+    TOKEN_CPF,
+    TOKEN_ENDERECO,
+    TOKEN_TITULAR,
+    MaskedHolder,
+    Masker,
+    _strip_accents,
+    edit_distance,
+)
+from src.portfolio.pdf_reader import (
+    DASHES as _DASHES,
+    EXTRATO_KEY,
+    Diagnostics as PdfDiagnostics,
+    Tok,
+    _gap_join,
+    approximate_substring,
+    extract_layout_pages,
+    format_br_money,
+    is_extrato,
+    join_fragments,
+    key,
+    opt_num,
+    parse_br_date as date_of,
+    parse_br_number as num,
+    read_any_pdf_bytes as read_any_pdf_bytes,
+    shape_of,
+    tok_kind as tok_kind,
+    tokens,
+)
 from src.portfolio.statement import (
     Position,
     Statement,
@@ -55,21 +84,13 @@ from src.portfolio.statement import (
     codigo_cnpj,
 )
 
-key = sp.key
 CENT = Decimal("0.01")
-EXTRATO_KEY = "extratodacontainvestimento"
-TOKEN_ENDERECO = "[ENDERECO]"
-MASK_TOKENS = ("[TITULAR]", "[CPF]", "[CONTA]", "[CNPJ_TITULAR]", TOKEN_ENDERECO)
+MASK_TOKENS = (TOKEN_TITULAR, TOKEN_CPF, TOKEN_CONTA, TOKEN_CNPJ_TITULAR, TOKEN_ENDERECO)
 
 # ---------------------------------------------------------------------------
 # Tokens: this layout prints dd/mm/yy dates, en dashes, 9-decimal prices and 1.725 quantities.
 # ---------------------------------------------------------------------------
 
-_DATE = re.compile(r"^\d{2}/\d{2}/(\d{2}|\d{4})$")
-_CNPJ = re.compile(r"^\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}$")
-_NUM = re.compile(r"^-?(\d{1,3}(\.\d{3})+|\d+)(,\d+)?$")
-_PCT = re.compile(r"^-?(\d{1,3}(\.\d{3})+|\d+)(,\d+)?%$")
-_DASHES = {"-", "–", "—"}
 _PERIOD = re.compile(r"per[ií]odo\s+de\s+(\d{2}/\d{2}/\d{2,4})\s+(?:a|à|até)\s+(\d{2}/\d{2}/\d{2,4})", re.I)
 # OCR may drop the one-letter 'a' between the two dates, or misread 'Período'
 _PERIOD_OCR = re.compile(r"per\S{0,2}odo\s+de\s+(\d{2}/\d{2}/\d{2,4})\s+(?:\S{1,3}\s+)?(\d{2}/\d{2}/\d{2,4})", re.I)
@@ -113,78 +134,9 @@ HEADER_VOCAB = {
 HEADER_UPPER_OK = {"R$", "IR", "IOF", "CNPJ", "IR R$", "IOF R$"}
 
 
-def tok_kind(t: str) -> str:
-    """'D' date, 'C' CNPJ, 'P' percent, 'N' number, '-' missing, 'L' text."""
-    if _DATE.match(t):
-        return "D"
-    if _CNPJ.match(t):
-        return "C"
-    if _PCT.match(t):
-        return "P"
-    if _NUM.match(t):
-        return "N"
-    if t in _DASHES:
-        return "-"
-    return "L"
-
-
-@dataclass
-class Tok:
-    x: int
-    t: str
-    k: str
-
-    @property
-    def end(self) -> int:
-        return self.x + len(self.t)
-
-
-def tokens(line: str) -> list[Tok]:
-    return [Tok(m.start(), m.group(), tok_kind(m.group())) for m in re.finditer(r"\S+", line)]
-
-
-def shape_of(toks: list[Tok]) -> str:
-    """The structure of a line, never its text: L text run, D date, N number, P percent, C CNPJ, - missing."""
-    out: list[str] = []
-    for t in toks:
-        if t.k == "L" and out and out[-1] == "L":
-            continue
-        out.append(t.k)
-    return "".join(out) or "empty"
-
-
-def num(t: str) -> Decimal:
-    return Decimal(t.strip().rstrip("%").replace(".", "").replace(",", "."))
-
-
-def opt_num(t: Tok) -> Decimal | None:
-    return None if t.k == "-" else num(t.t)
-
-
-def date_of(t: str) -> dt.date:
-    d, m, y = t.split("/")
-    yy = int(y) + (2000 if len(y) == 2 else 0)
-    return dt.date(yy, int(m), int(d))
-
-
-def _gap_join(toks: list[Tok]) -> str:
-    return " ".join(t.t for t in toks)
-
-
 # ---------------------------------------------------------------------------
-# Format detection.
+# Layout matching and the explicit extrato reader.
 # ---------------------------------------------------------------------------
-
-
-def _lev(a: str, b: str) -> int:
-    """Edit distance (insert, delete, substitute)."""
-    prev = list(range(len(b) + 1))
-    for i, ca in enumerate(a, 1):
-        cur = [i]
-        for j, cb in enumerate(b, 1):
-            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
-        prev = cur
-    return prev[-1]
 
 
 def _fuzzy_prefix(k: str, prefix: str) -> int | None:
@@ -198,77 +150,14 @@ def _fuzzy_prefix(k: str, prefix: str) -> int | None:
     for n in range(len(prefix) - allowed, len(prefix) + allowed + 1):
         if n <= 0 or n > len(k):
             continue
-        d = _lev(k[:n], prefix)
+        d = edit_distance(k[:n], prefix)
         if d <= allowed and (best is None or d < best[0]):
             best = (d, n)
     return best[1] if best else None
 
 
-def _approx_in(needle: str, hay: str, allowed: int = 2) -> bool:
-    """``needle`` occurs in ``hay`` with at most ``allowed`` edits (Sellers' approximate substring match)."""
-    if needle in hay:
-        return True
-    prev = [0] * (len(hay) + 1)
-    for i, c in enumerate(needle, 1):
-        cur = [i] + [0] * len(hay)
-        for j, h in enumerate(hay, 1):
-            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (c != h))
-        prev = cur
-    return min(prev) <= allowed
-
-
-def is_extrato(pages: list[str], tolerant: bool = False) -> bool:
-    """True when the first page is headed 'Extrato da Conta Investimento' (the performance report never is).
-
-    ``tolerant`` (OCR text only) accepts the heading with two OCR errors.
-    """
-    if not pages:
-        return False
-    k = key(pages[0])
-    return EXTRATO_KEY in k or (tolerant and _approx_in(EXTRATO_KEY, k))
-
-
-def _extract(data: bytes) -> tuple[list[str], str, "ocr.OcrResult | None"]:
-    """The pages as layout text: the text layer, or, for the extrato whose labels are outlines, text layer + OCR."""
-    pages, extractor = sp.extract_pages(data)
-    if is_extrato(pages) or not ocr.may_need_ocr(pages):
-        return pages, extractor, None
-    # The SAC footer and no extrato heading in the text layer. Only page 1 is read by OCR first: if it
-    # is not the extrato either, the file goes to the performance reader exactly as before.
-    certain = ocr.needs_ocr(pages)  # nothing but numbers beside the footer
-    if not certain and not ocr.available():
-        return pages, extractor, None
-    res = ocr.ocr_pages(data, first_page_ok=lambda text: is_extrato([text], tolerant=True))
-    if res is None:
-        if certain:
-            raise StatementFormatError(
-                "the PDF's text layer holds only numbers and the SAC footer, and OCR found no 'Extrato da Conta "
-                "Investimento' heading on the first page: nothing was read"
-            )
-        return pages, extractor, None
-    return res.pages, ocr.EXTRACTOR, res
-
-
-def read_any_pdf_bytes(data: bytes):
-    """(statement, diagnostics, layout) for either BTG PDF layout, picked by content.
-
-    ``layout`` is ``"extrato"`` or ``"performance"``; anything that is not an extrato goes to the
-    performance reader, exactly as before this reader existed. An extrato whose labels are drawn as
-    outlines (a text layer of numbers and the SAC footer only) is read through OCR (``statement_ocr``).
-    """
-    pages, extractor, res = _extract(data)
-    if res is not None:
-        stmt, diag = parse_extrato_pages(pages, extractor, ocr_mode=True, ocr_stats=res.stats, line_ys=res.ys)
-        return stmt, diag, "extrato"
-    if is_extrato(pages):
-        stmt, diag = parse_extrato_pages(pages, extractor)
-        return stmt, diag, "extrato"
-    stmt, diag = sp.parse_pdf_pages(pages, extractor, sp.raw_words(data) if extractor == "poppler" else frozenset())
-    return stmt, diag, "performance"
-
-
 def read_extrato_bytes(data: bytes):
-    pages, extractor, res = _extract(data)
+    pages, extractor, res = extract_layout_pages(data)
     return parse_extrato_pages(
         pages, extractor, ocr_mode=res is not None, ocr_stats=res.stats if res else None, line_ys=res.ys if res else None
     )
@@ -279,70 +168,10 @@ def read_extrato_bytes(data: bytes):
 # ---------------------------------------------------------------------------
 
 
-class _Scrubber:
-    """The holder's masker plus the address, which ``Masker`` does not know. Transient: never store one."""
-
-    __slots__ = ("_masker", "_patterns", "_name_words")
-
-    def __init__(self, masker: Masker, address_parts: list[str], fuzzy_name: str | None = None):
-        self._masker = masker
-        # OCR text only: the holder's name words, to mask a reading one letter off from the cover's
-        self._name_words = [_strip_accents(w).upper() for w in (fuzzy_name or "").split()]
-        pats: list[re.Pattern[str]] = []
-        for part in sorted({p for p in address_parts if p}, key=len, reverse=True):
-            for variant in {part, _strip_accents(part)}:
-                words = variant.split()
-                if words:
-                    pats.append(re.compile(r"\s+".join(re.escape(w) for w in words), re.I))
-        self._patterns = pats
-
-    def __repr__(self) -> str:
-        return "_Scrubber(<redacted>)"
-
-    def __call__(self, s: str) -> str:
-        for p in self._patterns:
-            s = p.sub(TOKEN_ENDERECO, s)
-        s = str(self._masker.scrub(s))
-        return self._fuzzy(s) if self._name_words else s
-
-    def _fuzzy(self, s: str) -> str:
-        """Two or more consecutive words that read as consecutive holder-name words, each at most one
-        letter off (exactly, for words under four letters), with at least one long word: '[TITULAR]'."""
-        words = self._name_words
-        toks = list(re.finditer(r"\S+", s))
-        norm = [_strip_accents(m.group()).upper().strip(".,;:") for m in toks]
-
-        def close(a: str, b: str) -> bool:
-            return a == b or (len(b) >= 4 and abs(len(a) - len(b)) <= 1 and _lev(a, b) <= 1)
-
-        spans: list[tuple[int, int]] = []
-        i = 0
-        while i < len(toks):
-            best = 0
-            for j in range(len(words)):
-                k = 0
-                while i + k < len(toks) and j + k < len(words) and close(norm[i + k], words[j + k]):
-                    k += 1
-                if k >= 2 and any(len(words[j + q]) >= 4 for q in range(k)):
-                    best = max(best, k)
-            if best:
-                spans.append((toks[i].start(), toks[i + best - 1].end()))
-                i += best
-            else:
-                i += 1
-        for a, b in reversed(spans):
-            s = s[:a] + "[TITULAR]" + s[b:]
-        return s
-
-    @property
-    def holder(self):
-        return self._masker.holder
-
-
 _LABEL_KEYS = ("containvestimento", "cpf", "periodo", "emitidoem", "extratodacontainvestimento", "informacoesdetalhadas")
 
 
-def _cover_scrubber(cover: str, tolerant: bool = False) -> tuple[_Scrubber, list[str]]:
+def _cover_scrubber(cover: str, tolerant: bool = False) -> tuple[Masker, list[str]]:
     lines = [ln.strip() for ln in cover.splitlines() if ln.strip()]
     # The real cover wraps the heading: "Informações detalhadas sobre" / "investimentos" (OCR, 2026-10-04).
     for i in range(len(lines) - 1):
@@ -393,8 +222,7 @@ def _cover_scrubber(cover: str, tolerant: bool = False) -> tuple[_Scrubber, list
             address.append(first)
         for cep in re.findall(r"\d{5}-?\d{3}", ln):
             address.append(cep)
-    masker = Masker(nome, cpf, conta)
-    return _Scrubber(masker, address, fuzzy_name=nome if tolerant else None), notes
+    return Masker(nome, cpf, conta, address_parts=address, fuzzy_name=tolerant), notes
 
 
 # ---------------------------------------------------------------------------
@@ -488,7 +316,7 @@ def _vocab_word(w: str, tolerant: bool) -> bool:
         return False
     if w in ("rs", "r"):  # 'R$' read by OCR
         return True
-    return len(w) >= 4 and any(abs(len(v) - len(w)) <= 1 and _lev(w, v) <= 1 for v in HEADER_VOCAB if len(v) >= 4)
+    return len(w) >= 4 and any(abs(len(v) - len(w)) <= 1 and edit_distance(w, v) <= 1 for v in HEADER_VOCAB if len(v) >= 4)
 
 
 def _is_col_header(toks: list[Tok], tolerant: bool = False) -> bool:
@@ -545,21 +373,15 @@ class Block:
 
 
 @dataclass
-class Diagnostics:
-    extractor: str = ""
-    pages: int = 0
+class Diagnostics(PdfDiagnostics):
     sections: Counter = field(default_factory=Counter)
     unknown_sections: list[str] = field(default_factory=list)
     masked_lines_skipped: int = 0
-    wrapped_prefix: int = 0
-    wrapped_tail: int = 0
-    wrap_ambiguous: int = 0
     layout_modes: Counter = field(default_factory=Counter)  # per table: top / bottom / centered / none
     fund_ref_date_differs: int = 0
     lines_after_total: int = 0
     emissor_table: str = "ausente"
     by_group: dict[str, tuple[int, Decimal]] = field(default_factory=dict)
-    checks: list[tuple[str, bool, Decimal | None]] = field(default_factory=list)
     unread: list[str] = field(default_factory=list)
     # lines with money outside every table the reader knows (before any heading, or under an unknown
     # one): printed when a check fails, by page, line and shape, so an unread heading is findable
@@ -604,7 +426,7 @@ def _blocks(lines: list[Line], diag: Diagnostics) -> list[Block]:
         if id(ln) in edge and any(t in ln.text for t in MASK_TOKENS):
             diag.masked_lines_skipped += 1
             continue
-        if diag.ocr and id(ln) in edge and ("containvestimento" in key(ln.text) or _approx_in(EXTRATO_KEY, key(ln.text))):
+        if diag.ocr and id(ln) in edge and ("containvestimento" in key(ln.text) or approximate_substring(EXTRATO_KEY, key(ln.text))):
             # OCR reads the holder in each page header on its own, and one character off would escape the
             # mask: the header line with the account is furniture whether or not it was masked
             diag.masked_lines_skipped += 1
@@ -1257,7 +1079,7 @@ def _parse_rf_ocr(b: Block, ctx: _Ctx) -> None:
 
 def _rf_item(r: RfRow, kind: str, emissor_parts: list[str], ativo_parts: list[str], taxa_parts: list[str], ctx: _Ctx) -> Item | None:
     ativo = "".join(ativo_parts).upper()
-    emissor = sp.join_fragments(emissor_parts) or None
+    emissor = join_fragments(emissor_parts) or None
     if not ativo or ativo.endswith("-"):
         ctx.bad(r.line, "renda fixa row with no complete Ativo code")
         return None
@@ -1486,7 +1308,7 @@ def _parse_prev(b: Block, ctx: _Ctx, plan_no: int) -> None:
             parts.append(_gap_join(fl.toks))
         if not ok:
             continue
-        name = sp.join_fragments(parts)
+        name = join_fragments(parts)
         if not name:
             ctx.bad(ln, "previdência row with no fund name")
             continue
@@ -1570,7 +1392,7 @@ def _parse_rv(b: Block, ctx: _Ctx) -> None:
             parts.append(_gap_join(fl.toks))
         if not ok:
             continue
-        name = sp.join_fragments(parts) or t[0].t
+        name = join_fragments(parts) or t[0].t
         if ctx.ocr and not _qty_price_ok(ln, t[-4], t[-3], t[-1], ctx):
             continue
         chk = ocr.normalize_ticker(t[0].t) if ctx.ocr else None
@@ -1645,7 +1467,7 @@ def parse_extrato_pages(
         raise StatementFormatError("the PDF has no text")
     if not is_extrato(pages, tolerant=ocr_mode):
         raise StatementFormatError("not a BTG 'Extrato da Conta Investimento' (no such heading on the first page)")
-    scrub, notes = _cover_scrubber(pages[0], tolerant=ocr_mode)
+    masker, notes = _cover_scrubber(pages[0], tolerant=ocr_mode)
     broker = "BTG Pactual" if "btgpactual" in key(pages[0]) else None
     period_end = _period_end([ln for pg in pages for ln in pg.splitlines()], tolerant=ocr_mode)
     rest = pages[1:]
@@ -1658,9 +1480,10 @@ def parse_extrato_pages(
     lines = [
         Line(pi + 2, li + 1, s, tokens(s), y_of(pi, li))
         for pi, pg in enumerate(rest)
-        for li, s in enumerate(scrub(raw) for raw in pg.splitlines())
+        for li, s in enumerate(str(masker.scrub(raw)) for raw in pg.splitlines())
     ]
-    del rest
+    holder = masker.holder
+    del rest, masker
     blocks = _blocks(lines, diag)
     probe = _Ctx(Diagnostics(ocr=ocr_mode))
     _run_blocks(blocks, probe, period_end)
@@ -1673,7 +1496,7 @@ def parse_extrato_pages(
         ctx.mode = "abaixo"
         ctx.mode_assumed = not probe.ev_top
     _run_blocks(blocks, ctx, period_end)
-    return _finish(ctx, diag, scrub, notes, broker, period_end)
+    return _finish(ctx, diag, holder, notes, broker, period_end)
 
 
 def _run_blocks(blocks: list[Block], ctx: "_Ctx", period_end: dt.date) -> None:
@@ -1696,7 +1519,7 @@ def _run_blocks(blocks: list[Block], ctx: "_Ctx", period_end: dt.date) -> None:
             _parse_cc(b, ctx)
 
 
-def _finish(ctx: "_Ctx", diag: Diagnostics, scrub, notes: list[str], broker, period_end: dt.date):
+def _finish(ctx: "_Ctx", diag: Diagnostics, holder: MaskedHolder, notes: list[str], broker, period_end: dt.date):
     if ctx.sumario_total is None:
         raise StatementFormatError("no 'Sumário - Distribuição' Total row: the statement's own total is unknown, nothing was reconciled")
     if not ctx.items and not ctx.unread:
@@ -1798,7 +1621,7 @@ def _finish(ctx: "_Ctx", diag: Diagnostics, scrub, notes: list[str], broker, per
             "valores, quantidades e datas lidos da camada de texto do PDF. Somas conferidas."
         )
     stmt = Statement(
-        holder=scrub.holder,
+        holder=holder,
         corretora=broker,
         stated_total=ctx.sumario_total,
         sum_of_lines=sum_all,
@@ -1829,13 +1652,13 @@ def describe(stmt: Statement, diag: Diagnostics) -> list[str]:
         "seções: " + ", ".join(f"{k} {v}" for k, v in sorted(diag.sections.items()))
         + (f"; desconhecidas: {', '.join(diag.unknown_sections)}" if diag.unknown_sections else ""),
         f"posições: {n} (por tipo: {dict(sorted(Counter(p.tipo for p in ps).items()))}); "
-        f"total das linhas R$ {sp._fmt(stmt.sum_of_lines)}; total declarado R$ {sp._fmt(stmt.stated_total)}",
+        f"total das linhas R$ {format_br_money(stmt.sum_of_lines)}; total declarado R$ {format_br_money(stmt.stated_total)}",
         f"linhas não lidas: {len(diag.unread)}",
     ]
     for g, (cnt, tot) in sorted(diag.by_group.items()):
-        out.append(f"  {GROUP_LABEL.get(g, g)}: {cnt} posições, R$ {sp._fmt(tot)}")
+        out.append(f"  {GROUP_LABEL.get(g, g)}: {cnt} posições, R$ {format_br_money(tot)}")
     for name, ok, gap in diag.checks:
-        out.append(f"  verificação [{'ok' if ok else 'FALHOU'}] {name}" + (f" (diferença R$ {sp._fmt(gap)})" if gap is not None else ""))
+        out.append(f"  verificação [{'ok' if ok else 'FALHOU'}] {name}" + (f" (diferença R$ {format_br_money(gap)})" if gap is not None else ""))
     out.append(
         "cobertura: "
         f"codigo {sum(1 for p in ps if p.codigo)}/{n}; "
@@ -1893,7 +1716,7 @@ def describe_assets(stmt: Statement) -> list[str]:
         out.append(
             f"  {p.line_no:>3} {p.tipo} | {p.linha_extrato} | codigo {p.codigo or '-'} | cnpj {cnpj or '-'} | "
             f"vencimento {p.vencimento.isoformat() if p.vencimento else '-'} | taxa {p.taxa_texto or '-'} | "
-            f"valor R$ {sp._fmt(p.valor)}" + (f" | {'; '.join(flags)}" if flags else "")
+            f"valor R$ {format_br_money(p.valor)}" + (f" | {'; '.join(flags)}" if flags else "")
         )
     return out
 
@@ -1909,9 +1732,9 @@ def _describe_failure(exc: StatementError) -> list[str]:
         out.append(f"linhas não lidas: {len(diag.unread)}")
         out += [f"  não lida: {u}" for u in diag.unread]
         for g, (cnt, tot) in sorted(diag.by_group.items()):
-            out.append(f"  {GROUP_LABEL.get(g, g)}: {cnt} posições, R$ {sp._fmt(tot)}")
+            out.append(f"  {GROUP_LABEL.get(g, g)}: {cnt} posições, R$ {format_br_money(tot)}")
         for name, ok, gap in diag.checks:
-            out.append(f"  verificação [{'ok' if ok else 'FALHOU'}] {name}" + (f" (diferença R$ {sp._fmt(gap)})" if gap is not None else ""))
+            out.append(f"  verificação [{'ok' if ok else 'FALHOU'}] {name}" + (f" (diferença R$ {format_br_money(gap)})" if gap is not None else ""))
         out.append(f"quebras de linha: prefixo {diag.wrapped_prefix}, cauda {diag.wrapped_tail}, ambíguas {diag.wrap_ambiguous}; "
                    f"tabelas: {dict(sorted(diag.layout_modes.items()))}; por emissor: {diag.emissor_table}")
     return out
@@ -1948,8 +1771,10 @@ def main(argv: list[str] | None = None) -> int:
         if layout == "extrato":
             print("\n".join(describe(stmt, diag)))
         else:
+            from src.portfolio.statement_pdf import describe as describe_performance
+
             print("layout: relatório de performance")
-            print("\n".join(sp.describe(stmt, diag)))
+            print("\n".join(describe_performance(stmt, diag)))
         if args.mostrar_ativos:
             print("ativos:")
             print("\n".join(describe_assets(stmt)))

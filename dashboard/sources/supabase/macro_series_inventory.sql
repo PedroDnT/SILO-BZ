@@ -2,8 +2,9 @@
 --
 -- The driver is the literal series list from SGS_SERIES in
 -- src/pipeline/bacen_pipeline.py (the ten policy / price / FX series, the
--- four fiscal series of FISCAL_SERIES and the 25 extra codes of
--- INFLATION_SERIES), so the source always returns exactly 39 rows and a series that has never been ingested shows up as an explicit
+-- four fiscal series of FISCAL_SERIES, the four IC-Br series of
+-- COMMODITY_SERIES and the 25 extra codes of
+-- INFLATION_SERIES), so the source always returns exactly 43 rows and a series that has never been ingested shows up as an explicit
 -- blank line rather than silently disappearing (or emptying the parquet and
 -- killing the build). Nothing is filled in for a missing series.
 -- tests/test_inflation_contract.py pins the inflation codes here to the
@@ -27,6 +28,10 @@ with configured (series_code, series_name, unit) as (
     (4513,  'DLSP_PIB',          '% of GDP, monthly'),
     (5793,  'NFSP_PRIMARIO_12M', '% of GDP, 12 months, positive = deficit'),
     (5727,  'NFSP_NOMINAL_12M',  '% of GDP, 12 months, positive = deficit'),
+    (27574, 'ICBR',              'index level, monthly'),
+    (27575, 'ICBR_AGRO',         'index level, monthly'),
+    (27576, 'ICBR_METAL',        'index level, monthly'),
+    (27577, 'ICBR_ENERGIA',      'index level, monthly'),
     -- the IPCA set (INFLATION_SERIES); group codes 1640..1643 are
     -- Comunicação / Saúde / Despesas pessoais / Educação — measured, not IBGE's order
     (13522, 'IPCA_12M',                  '% accumulated 12 months'),
@@ -72,10 +77,10 @@ left join lateral (
     max(b.reference_date) as last_obs,
     (select v.value
        from bacen_sgs v
-      where v.series_code = c.series_code
+      where v.ativo and v.series_code = c.series_code
       order by v.reference_date desc
       limit 1)            as last_value
   from bacen_sgs b
-  where b.series_code = c.series_code
+  where b.ativo and b.series_code = c.series_code
 ) s on true
 order by c.series_code

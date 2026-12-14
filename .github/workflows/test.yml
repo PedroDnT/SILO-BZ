@@ -90,7 +90,7 @@ jobs:
           sudo apt-get install --yes poppler-utils libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libharfbuzz-subset0
 
       - name: Set up Node.js 22
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
 
@@ -161,7 +161,7 @@ jobs:
           # openapi.json, both Evidence source folders, the apply-schema action
           # and this file. When in doubt a path belongs here. If this job
           # fails, sql-compile runs anyway.
-          pattern='^(src/|scripts/|tests/sql/|tests/test_b3_credit\.py$|tests/test_guard_noop_ddl\.py$|tests/conftest\.py$|pytest\.ini$|openapi\.json$|dashboard/sources/|webapp/sources/|requirements[^/]*\.txt$|\.github/actions/|\.github/workflows/test\.yml$)'
+          pattern='^(src/|scripts/|tests/sql/|tests/test_b3_credit\.py$|tests/test_convert_credit_legacy\.py$|tests/test_bacen_sgs_soft_version\.py$|tests/test_guard_noop_ddl\.py$|tests/conftest\.py$|pytest\.ini$|openapi\.json$|dashboard/sources/|webapp/sources/|requirements[^/]*\.txt$|\.github/actions/|\.github/workflows/test\.yml$)'
           # A renamed file counts by its old path too: a migration moved out
           # of src/ still changes what the replay applies.
           files=""
@@ -234,13 +234,14 @@ jobs:
       - name: Install schema comparison dependency
         run: pip install psycopg2-binary==2.9.13
 
-      # Supabase provides anon/authenticated; a vanilla postgres:15 does not.
+      # Supabase provides the client roles and PostgREST's login role.
       # silo_api is created by 12_grants_and_rls.sql itself (guarded).
       - name: Create Supabase client roles
         run: |
           psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 \
             -c "CREATE ROLE anon NOLOGIN;" \
-            -c "CREATE ROLE authenticated NOLOGIN;"
+            -c "CREATE ROLE authenticated NOLOGIN;" \
+            -c "CREATE ROLE authenticator LOGIN NOINHERIT;"
 
       # Reproduce the live-warehouse replay that empty-DB compile cannot catch.
       # Migration 32 created cvm_fi_cda_acoes / cvm_fi_cda_cotas; schema.sql
@@ -791,6 +792,9 @@ jobs:
       - name: quote_history behaves (executed, not just compiled)
         run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/quote_history_behaviour.sql
 
+      - name: PostgREST can assume and use the restricted API gateway role
+        run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/api_gateway_access.sql
+
       # vw_company_ticker.is_active (migration 63, #381): a ticker absent from
       # the company's newest FCA filing is inactive. Synthetic CNPJs inside a
       # transaction that is rolled back.
@@ -901,6 +905,30 @@ jobs:
       - name: risk_decompose behaves (executed, not just compiled)
         run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/risk_decompose_behaviour.sql
 
+      # vw_fre_debt_terms_ticker (46, #1212) on synthetic issuers: each match
+      # status, a printed code over the name, and issues 1 and 11 that share
+      # a last digit. Rolled back.
+      - name: fre_debt_terms_ticker behaves (executed, not just compiled)
+        run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/fre_debt_terms_ticker_behaviour.sql
+
+      # vw_fre_debt_terms_cda_indexer (48, #1289) on a synthetic issuer: agree,
+      # disagree, fill, ambiguity on either side, the 'N' flag, an unmapped
+      # code, the completeness rule and the month setting. Rolled back.
+      - name: fre_debt_terms_cda_indexer behaves (executed, not just compiled)
+        run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/fre_debt_terms_cda_indexer_behaviour.sql
+
+      # api.fund_performance / api.fund_scorecard (49, #1286) on synthetic runs:
+      # only the newest complete run is read, clones share a strategy, a
+      # missing alpha is NULL, and the tables stay closed. Rolled back.
+      - name: fund_performance behaves (executed, not just compiled)
+        run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/fund_performance_behaviour.sql
+
+      - name: Filing-backed market signals preserve coverage and source keys
+        run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/special_situations_market_behaviour.sql
+
+      - name: Judicial notices preserve case provenance and corporate mention scope
+        run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/special_situations_legal.sql
+
       - name: identical index replay preserves indexes; required widening still applies
         run: |
           python3 scripts/guard_noop_ddl.py tests/sql/guard_index_replay_behaviour.sql > /tmp/guard-index-test.sql
@@ -972,14 +1000,15 @@ jobs:
           echo "checked ${#files[@]} sources, ${#failed[@]} failed"
           [ ${#failed[@]} -eq 0 ]
 
-      # Two pytest tests need a real Postgres and skip without
+      # Five pytest tests need a real Postgres and skip without
       # SILO_TEST_CREDIT_DATABASE_URL, which the offline pytest job never sets
       # (#1114). One reproduces the production lock failure behind
-      # guard_noop_ddl; the other writes credit captures through pg_client.
-      # Both refuse any URL that is not loopback and does not end in _test, so
-      # they get a fresh silo_credit_test database in this job's service
-      # container, built by the same apply-schema action. The URL is this job's
-      # POSTGRES_URL with the database swapped, so no new credential is written.
+      # guard_noop_ddl; one writes credit captures through pg_client; three run
+      # the legacy credit conversion (#1395). All refuse any URL that is not
+      # loopback and does not end in _test, so they get a fresh
+      # silo_credit_test database in this job's service container, built by
+      # the same apply-schema action. The URL is this job's POSTGRES_URL with
+      # the database swapped, so no new credential is written.
       - name: Create the credit-test database
         run: |
           set -euo pipefail
@@ -1001,11 +1030,22 @@ jobs:
           python -m pytest -v -rs -p no:cacheprovider \
             "tests/test_guard_noop_ddl.py::test_matching_index_replay_succeeds_under_a_concurrent_reader" \
             "tests/test_b3_credit.py::test_real_pg_client_writes_capture_dates_facts_and_single_audit" \
+            "tests/test_convert_credit_legacy.py::test_two_captures_of_a_session_convert_without_changing_what_they_read" \
+            "tests/test_convert_credit_legacy.py::test_a_clash_with_a_stored_observation_rolls_the_batch_back" \
+            "tests/test_convert_credit_legacy.py::test_a_metric_new_to_a_row_another_capture_links_rolls_the_batch_back" \
             | tee /tmp/credit-db-tests.log
-          grep -Eq '(^|[^0-9])2 passed' /tmp/credit-db-tests.log || {
-            echo "::error::expected 2 passed, none skipped"; exit 1; }
+          grep -Eq '(^|[^0-9])5 passed' /tmp/credit-db-tests.log || {
+            echo "::error::expected 5 passed, none skipped"; exit 1; }
           if grep -q ' skipped' /tmp/credit-db-tests.log; then
             echo "::error::a DB test skipped"; exit 1; fi
+
+      - name: Verify SGS versioning against legacy and concurrent writes
+        run: |
+          set -euo pipefail
+          psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE silo_sgs_test;"
+          export SILO_TEST_SGS_DATABASE_URL="${POSTGRES_URL%/*}/silo_sgs_test"
+          python -m pytest -v -rs -p no:cacheprovider \
+            tests/test_bacen_sgs_soft_version.py::test_real_sgs_upgrade_concurrency_and_audit
 
   # The Edge Functions' own offline Deno tests (#1054). Before this job no
   # workflow ran supabase/functions/silo-mcp/silo_mcp_test.ts. Every function

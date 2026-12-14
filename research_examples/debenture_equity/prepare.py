@@ -101,7 +101,7 @@ WITH captures AS MATERIALIZED (
  SELECT capture_id,source,requested_from,requested_to,observed_at,status,
         expected_dates,delivered_dates,missing_dates,debenture_rows,dropped_rows,payload_sha256,
         encode(sha256(convert_to(raw_csv, 'UTF8')), 'hex') = payload_sha256 AS hash_valid
- FROM public.b3_credit_capture
+ FROM public.b3_credit_capture_full
  WHERE requested_from <= '{end}'::date AND requested_to >= '{start}'::date
 ), census AS (
  SELECT c.capture_id,c.debenture_rows,
@@ -110,10 +110,10 @@ WITH captures AS MATERIALIZED (
           FILTER (WHERE f.metric IS NOT NULL) AS group_count,
         count(f.metric) FILTER (WHERE f.trade_date BETWEEN '{start}'::date AND '{end}'::date
           AND f.instrument_code IN ({bond_list})) AS selected_fact_count
- FROM captures c LEFT JOIN public.fact_credit_market f USING(capture_id)
+ FROM captures c LEFT JOIN public.fact_credit_market_full f USING(capture_id)
  GROUP BY c.capture_id,c.debenture_rows
 ), credit AS (
- SELECT f.* FROM public.fact_credit_market f JOIN captures c USING(capture_id)
+ SELECT f.* FROM public.fact_credit_market_full f JOIN captures c USING(capture_id)
  WHERE f.trade_date BETWEEN '{start}'::date AND '{end}'::date
    AND f.instrument_code IN ({bond_list})
 ), equities AS (

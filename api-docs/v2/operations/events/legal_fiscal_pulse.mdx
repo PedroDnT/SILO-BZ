@@ -1,0 +1,67 @@
+---
+title: "Corporate fiscal and legal observations"
+description: "Look up documented legal and fiscal observations by exact CNPJ, CNPJ root or CNJ case number. The legal and fiscal status fields describe source coverage for the identifier. A CNPJ mention records a mention and leaves party role unconfirmed."
+keywords: ["events", "legal_fiscal_pulse", "API", "MCP"]
+openapi: "api-docs/v2/specs/events-legal_fiscal_pulse.json GET /events/legal-fiscal-pulse"
+---
+
+
+
+## Overview
+
+Look up documented legal and fiscal observations by exact CNPJ, CNPJ root or CNJ case number. The legal and fiscal status fields describe source coverage for the identifier. A CNPJ mention records a mention and leaves party role unconfirmed.
+
+
+## Coverage
+
+Coverage varies by dataset and date. [Check current dataset coverage](/api-docs/v2/operations/coverage/freshness) before drawing conclusions from missing data.
+
+## Try the API
+
+
+import { OperationQuery } from "/snippets/operation-query.jsx";
+
+<OperationQuery operation={{"resource": "events", "kind": "legal_fiscal_pulse", "path": "/events/legal-fiscal-pulse", "method": "GET", "title": "Corporate fiscal and legal observations", "group": "Filings and events", "description": "Look up documented legal and fiscal observations by exact CNPJ, CNPJ root or CNJ case number. The legal and fiscal status fields describe source coverage for the identifier. A CNPJ mention records a mention and leaves party role unconfirmed.", "parameters": [{"name": "cnpj_or_root_or_process", "target": "identifier", "description": "Full CNPJ, eight-digit CNPJ root, or full 20-digit CNJ process number. Standard punctuation is accepted.", "schema": {"type": "string"}, "required": true, "advanced": false, "example": "00010288220268160159"}, {"name": "days_back", "target": "days_back", "description": "Lookback in calendar days for judicial notices.", "schema": {"type": "integer", "minimum": 1, "maximum": 90, "default": 90}, "required": false, "advanced": true}, {"name": "limit", "target": "result_limit", "description": "Maximum observations returned per evidence category.", "schema": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 15}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}], "body": []}} />
+
+[Request and response schema](/api-docs/v2/specs/events-legal_fiscal_pulse.json)
+
+## Example
+
+```bash
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/events/legal-fiscal-pulse?cnpj_or_root_or_process=00010288220268160159&days_back=90' \
+  --header "Authorization: Bearer $SILO_TOKEN"
+```
+
+## Example response
+
+Archived judicial notice verified by read-only warehouse query on 2026-12-05. This is a source observation for the requested process. The combined REST route is pending live rollout.
+
+```json
+{
+  "archived_notice": {
+    "tribunal": "TJPR",
+    "source_url": "https://comunicaapi.pje.jus.br/api/v1/comunicacao/Kg5dkqmYLxcdwMGSmTwgaa5Y1NarD3/certidao",
+    "filed_class": "RECUPERAçãO JUDICIAL",
+    "document_url": "https://projudi.tjpr.jus.br/projudi/processo/validacaoDocumentos.do?_tj=8a6c53f8698c7ff7826b4c776d71316d1925abc508bbf0c37395a1a670526233ac6b65d3e60b64fc9ced64dc4d0ff77605b11014b7366348",
+    "document_type": "outros",
+    "process_number": "00010288220268160159",
+    "publication_date": "2026-10-16"
+  }
+}
+```
+
+## FAQ
+
+<Accordion title="How do I check for more results?">
+
+When present, follow `next_page_url` to request the next page. See [pagination and errors](/api-docs/v2/responses).
+
+</Accordion>
+
+<Accordion title="Can an agent use this data?">
+
+Yes. Connect an agent through the [MCP server](/api-docs/v2/mcp).
+
+</Accordion>
+
+[Python DataFrames](/api-docs/v2/python)

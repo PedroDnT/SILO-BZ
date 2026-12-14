@@ -115,7 +115,11 @@ def _json_value(value):
 def storage(conn):
     with conn.cursor() as cur:
         cur.execute("""SELECT pg_total_relation_size('public.b3_credit_capture') +
-            pg_total_relation_size('public.fact_credit_market'),
+            pg_total_relation_size('public.b3_credit_raw_piece') +
+            pg_total_relation_size('public.b3_credit_capture_piece') +
+            pg_total_relation_size('public.fact_credit_market') +
+            pg_total_relation_size('public.fact_credit_observation') +
+            pg_total_relation_size('public.b3_credit_capture_row'),
             pg_database_size(current_database())""")
         relations, database = cur.fetchone()
     return {'relation_bytes': int(relations), 'database_bytes': int(database)}
@@ -133,7 +137,7 @@ def already_delivered(conn, day):
 def read_capture(conn, plan, started, digest):
     """Bound all reads to this request/hash/time; fail ambiguous concurrent captures."""
     with conn.cursor() as cur:
-        cur.execute("""SELECT to_jsonb(c) FROM public.b3_credit_capture c
+        cur.execute("""SELECT to_jsonb(c) FROM public.b3_credit_capture_full c
             WHERE requested_from=%s AND requested_to=%s AND payload_sha256=%s
               AND observed_at >= %s ORDER BY observed_at LIMIT 2""",
             (plan['signal_date'], plan['signal_date'], digest, started))
@@ -142,7 +146,7 @@ def read_capture(conn, plan, started, digest):
             raise ValueError('Cannot identify exactly one new canary capture')
         cid = captures[0]['capture_id']
         cur.execute("""SELECT to_jsonb(f) || jsonb_build_object('value', f.value::text)
-            FROM public.fact_credit_market f WHERE capture_id=%s LIMIT %s""",
+            FROM public.fact_credit_market_full f WHERE capture_id=%s LIMIT %s""",
             (cid, plan['max_facts']+1))
         credit = [row[0] for row in cur.fetchall()]
         cur.execute("""SELECT jsonb_build_object('capture_id',run_id,'entity',entity,

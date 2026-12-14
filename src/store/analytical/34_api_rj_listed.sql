@@ -191,6 +191,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.rj_listed_documents(TEXT, DATE, DATE, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.rj_listed_documents(TEXT, DATE, DATE, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.rj_listed_documents(TEXT, DATE, DATE, TEXT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.rj_listed_documents(TEXT, DATE, DATE, TEXT) TO silo_api;
 
 COMMENT ON FUNCTION api.rj_listed_documents(TEXT, DATE, DATE, TEXT) IS

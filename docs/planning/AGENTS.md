@@ -140,6 +140,20 @@ is the owner's next action. The three-open-agent-PR budget still applies.
 Sentinel runtime must be checked in its provider; its recorded id alone does not
 prove execution. Daily-ingest failure alerts remain deterministic.
 
+#### Activation evidence (#1079)
+
+The owner recorded provider verification of Sentinel routine
+`trig_012S452r8KbfeRNkua8DVwzr` on 2026-12-01. Its daily schedule is 05:51
+Brasília time. Provider session `cse_01546AxkJqTZ84fxAjf1SCvq` started at
+05:52 and succeeded at 05:54. [Provider verification record](https://github.com/PedroDnT/SILO-BZ/issues/1079#issuecomment-7311051704)
+
+Codex workflow `408543709` passed queue preparation in dry run
+[47590227442](https://github.com/PedroDnT/SILO-BZ/actions/runs/47590227442).
+Manual run [47679259925](https://github.com/PedroDnT/SILO-BZ/actions/runs/47679259925)
+released #1314 because it optimizes an existing endpoint. The next trial
+requires an eligible dataset or new endpoint. Weekly activation follows owner
+review of the draft from that trial.
+
 ### b. Prompts are versioned files
 
 Each agent's prompt lives at `.claude/agents/<name>.md` and is the whole of

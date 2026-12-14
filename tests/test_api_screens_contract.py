@@ -375,7 +375,9 @@ def test_catalog_publishes_every_screen():
 
     assert CATALOG_VERSION >= 31
     payload = catalog_payload()
-    assert set(payload["screens"]) == {key for _, key in WRAPPERS.values()} | FILING_SCREENS
+    assert set(payload["screens"]) == {key for _, key in WRAPPERS.values()} | FILING_SCREENS | {
+        "forced_sellers", "mark_dispersion", "carveout_radar",
+    }
     for name, (_, key) in WRAPPERS.items():
         entry = payload["screens"][key]
         assert entry["function"] == name

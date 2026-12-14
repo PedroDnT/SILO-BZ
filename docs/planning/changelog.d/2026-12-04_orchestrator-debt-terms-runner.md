@@ -1,0 +1,1 @@
+| 2026-12-04 | `orchestrator/debt-terms-runner` | Extracted shared transactional debt-terms runner (`src/pipeline/debt_terms_runner.py`) with advisory-lock and atomic-replace parity for both debt-terms pipelines, and moved the host-pinned document downloader into `src/fetchers/rad_fetcher.py` over `src/fetchers/http.py` retry helpers (#1308). |

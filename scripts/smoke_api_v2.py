@@ -7,8 +7,8 @@
 
 The operation list comes from supabase/functions/silo-api/operations.json, the
 same file the gateway routes on, so a new operation without a case in CASES
-fails here and in tests/test_smoke_api_v2.py. Each case sends real inputs that
-returned rows when the case was written.
+fails here and in tests/test_smoke_api_v2.py. Cases use source-verified inputs
+and check whether the deployed operation can return its documented envelope.
 
 For every operation the script checks:
 
@@ -26,6 +26,8 @@ then says "passed on retry after 504".
 The token: sign in at https://silo-bz-deloslabs.vercel.app/signin.html and copy
 the access token (it expires after about 1 hour). The script sends only
 `Authorization: Bearer <token>`. It never prints the token.
+For live checks, `--expect-tier` requires `SILO_TOKEN` and `--only` must
+match at least one operation.
 
 Anonymous calls are rate limited (10 per minute at the time of writing). On a
 429 the script waits for Retry-After and tries again, so an anonymous run of
@@ -57,6 +59,8 @@ DEFAULT_BASE = "https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v
 FUND = "00322699000106"  # a fund that files CDA holdings and debentures
 FIDC = "05754060000113"  # a FIDC that files tranches, aging, cedentes and sacados
 FII = "07122725000100"  # a FII that files its properties and FNET documents
+PERFIL_FUND = "05943661000174"  # an FI fund that files its monthly investor profile (checked 2026-12-01)
+RJ_PROCESS = "00010288220268160159"  # retained notice published 2026-10-16
 FROM = "2026-09-01"  # inside the anonymous 3-month window for some months
 
 # config.ts: these resources answer 403 forbidden_for_tier to the anonymous tier.
@@ -96,6 +100,11 @@ CASES: dict[str, Case] = {
     "/funds/holdings": Case({"cnpj": FUND}),
     "/funds/debentures": Case({"cnpj": FUND}),
     "/funds/properties": Case({"cnpj": FII}),
+    "/funds/investors": Case({"cnpj": PERFIL_FUND}),
+    # Empty until the first complete fund performance run, and for a class
+    # outside the performance universe.
+    "/funds/performance": Case({"cnpj": FUND}, empty_ok=True),
+    "/funds/scorecard": Case({"category": "Ações"}, empty_ok=True),
     "/fidc/portfolio": Case({"cnpj": FIDC}),
     "/fidc/tranches": Case({"cnpj": FIDC}),
     "/fidc/aging": Case({"cnpj": FIDC}),
@@ -129,6 +138,8 @@ CASES: dict[str, Case] = {
     "/events/restatement-diff": Case({"cnpj": FUND}, empty_ok=True),
     "/events/judicial-recovery": Case(),
     "/events/dividends": Case({"identifier": "PETR4"}),
+    "/events/legal-fiscal-pulse": Case({"cnpj_or_root_or_process": RJ_PROCESS}),
+    "/events/rj-cases": Case({"process_number": RJ_PROCESS, "from": "2026-10-01", "to": "2026-10-16"}),
     "/screens/list": Case(),
     "/screens/captive-vehicles": Case(),
     "/screens/delinquency-drivers": Case(),
@@ -140,6 +151,9 @@ CASES: dict[str, Case] = {
     "/screens/restatements": Case(),
     "/screens/silent-filers": Case(),
     "/screens/zombie-growth": Case(),
+    "/screens/forced-sellers": Case({"asset_type": "debenture"}, empty_ok=True),
+    "/screens/mark-dispersion": Case({"asset_type": "debenture"}),
+    "/screens/carveout-radar": Case({"focus": "fnet"}),
     "/panel/panel": Case({"identifiers": "PETR4", "from": FROM}),
     "/portfolio/resolve": Case(body={"cnpjs": [FUND], "names": [None]}),
     "/portfolio/fees": Case(body={"cnpjs": [FUND]}),
@@ -266,7 +280,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--base", default=os.environ.get("SILO_API_BASE", DEFAULT_BASE))
     ap.add_argument("--only", help="run only operation paths that contain this text, e.g. /fidc/")
-    ap.add_argument("--expect-tier", help="tier meta must report with a token (e.g. pro)")
+    ap.add_argument("--expect-tier", choices=("anonymous", "signed_in", "pro"),
+                    help="tier meta must report with a caller token")
     ap.add_argument("--timeout", type=float, default=60.0)
     ap.add_argument("--retries", type=int, default=3, help="retries after a 429")
     ap.add_argument("--list", action="store_true", help="print the calls and exit")
@@ -288,6 +303,11 @@ def main(argv: list[str] | None = None) -> int:
             line = f"{op['method']:4} {request_url(args.base, op['path'], case)}"
             print(line + (f"  {json.dumps(case.body)}" if case.body else ""))
         return 0
+
+    if args.expect_tier and not token:
+        ap.error("--expect-tier requires SILO_TOKEN")
+    if not operations:
+        ap.error("--only did not match any API v2 operation")
 
     who = "with SILO_TOKEN" if token else "anonymous (set SILO_TOKEN for your tier)"
     print(f"{len(operations)} operations against {args.base}, {who}\n")

@@ -1,5 +1,5 @@
-// silo-mcp-v2 server wiring (index.ts serves it): 14 read-only tools, one per
-// v2 resource, over the silo-api gateway (tools.ts).
+// silo-mcp-v2 server wiring (index.ts serves it): one tool per v2 resource
+// and named Special Situations tools, over the same gateway.
 //
 // Streamable HTTP, stateless: createMcpHandler builds a fresh McpServer per
 // request, the same pattern as silo-mcp (v1), which stays untouched beside it.
@@ -16,10 +16,12 @@
 
 import { createMcpHandler, fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
 
+import { MCP_CORS, withCors } from "../_shared/http.ts";
 import { REGISTRY } from "../silo-api/registry.ts";
 import type { Gate } from "../silo-api/tier.ts";
 import type { Freshness } from "../silo-api/provenance.ts";
-import { callTool, type FetchLike, type Gateway, makeGatewayFor, SERVER_INSTRUCTIONS, TOOLS } from "./tools.ts";
+import { ANNOTATIONS, callTool, type FetchLike, type Gateway, makeGatewayFor, SERVER_INSTRUCTIONS, TOOLS } from "./tools.ts";
+import { callSpecialSitsAlias, callSpecialSitsDossier, DOSSIER_NAME, DOSSIER_SCHEMA, specialSitsAliasSpecs } from "./special_situations.ts";
 
 export interface ServerDeps {
   fetchImpl?: FetchLike;
@@ -46,7 +48,8 @@ export function buildServer(deps: ServerDeps | Resolved = {}, headers: Headers |
   const r = "gateway" in deps ? deps : resolve(deps);
   const server = new McpServer(
     { name: "silo-v2", title: "SILO v2 (preview): Brazilian public financial data, read-only", version: `api-${REGISTRY.version}` },
-    { instructions: SERVER_INSTRUCTIONS },
+    { instructions: SERVER_INSTRUCTIONS +
+      " Special Situations named tools read filing and legal/fiscal evidence. The dossier reports availability for each section." },
   );
   for (const tool of TOOLS) {
     server.registerTool(
@@ -62,25 +65,38 @@ export function buildServer(deps: ServerDeps | Resolved = {}, headers: Headers |
       (args: unknown) => callTool(tool.name, args, { env: r.env, fetchImpl: r.fetchImpl, gateway: r.gateway, headers }) as any,
     );
   }
+  const toolDeps = { gateway: r.gateway, env: r.env, headers };
+  for (const tool of specialSitsAliasSpecs()) {
+    server.registerTool(
+      tool.name,
+      {
+        title: tool.title,
+        description: tool.description,
+        // deno-lint-ignore no-explicit-any
+        inputSchema: fromJsonSchema(tool.schema as any),
+        annotations: { ...ANNOTATIONS, title: tool.title },
+      },
+      // deno-lint-ignore no-explicit-any
+      (args: unknown) => callSpecialSitsAlias(tool.name, args as Record<string, unknown>, toolDeps) as any,
+    );
+  }
+  server.registerTool(
+    DOSSIER_NAME,
+    {
+      title: "Special Situations dossier",
+      description: "Combine bounded filing, fiscal and judicial reads for one profile and up to five exact identifiers. Each section reports availability and source dates.",
+      // deno-lint-ignore no-explicit-any
+      inputSchema: fromJsonSchema(DOSSIER_SCHEMA as any),
+      annotations: { ...ANNOTATIONS, title: "Special Situations dossier" },
+    },
+    // deno-lint-ignore no-explicit-any
+    (args: unknown) => callSpecialSitsDossier(args as Record<string, unknown>, toolDeps) as any,
+  );
   return server;
 }
-
-const CORS: Record<string, string> = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "POST, GET, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type, accept, mcp-session-id, mcp-protocol-version, last-event-id",
-  "Access-Control-Expose-Headers": "mcp-session-id, mcp-protocol-version",
-};
 
 export function makeHandler(deps: ServerDeps = {}): (req: Request) => Promise<Response> {
   const resolved = resolve(deps); // one gateway for every request this handler serves
   const handler = createMcpHandler((ctx) => buildServer(resolved, ctx.requestInfo?.headers ?? null));
-  return async (req: Request) => {
-    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
-    const res = await handler.fetch(req);
-    const headers = new Headers(res.headers);
-    for (const [k, v] of Object.entries(CORS)) headers.set(k, v);
-    return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
-  };
+  return withCors(MCP_CORS, (req) => handler.fetch(req));
 }

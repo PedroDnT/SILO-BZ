@@ -1,0 +1,1 @@
+| 2026-12-05 | codex/special-situations-radar | Add Special Situations filing signals, scoped fiscal alerts and exact judicial notices to the read-only contract (#1316). Schedule the private five-session price archive and the judicial collector. |

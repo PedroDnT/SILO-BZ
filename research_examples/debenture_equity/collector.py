@@ -42,13 +42,13 @@ def export_query(signal_date, equity_from, cutoff_at, identity):
     stocks = ','.join("('"+t+"')" for t in tickers)
     return f"""-- SELECT only. Capture absence is a blocker, not zero trading.
 WITH cap AS MATERIALIZED (
- SELECT * FROM public.b3_credit_capture
+ SELECT * FROM public.b3_credit_capture_full
  WHERE source='b3_bdi_consolidated_records' AND status='complete'
    AND requested_from<='{day}' AND requested_to='{day}'
    AND observed_at<='{cutoff}'::timestamptz
  ORDER BY observed_at DESC FETCH FIRST 1 ROWS WITH TIES
 ), facts AS MATERIALIZED (
- SELECT f.* FROM public.fact_credit_market f JOIN cap c USING(capture_id)
+ SELECT f.* FROM public.fact_credit_market_full f JOIN cap c USING(capture_id)
 ), selected AS (
  SELECT * FROM facts WHERE instrument_code IN ({codes})
 ), quotes AS (

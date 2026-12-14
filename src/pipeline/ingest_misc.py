@@ -9,7 +9,7 @@ import logging
 from typing import Any, Dict, List
 
 from src.parsers.mapping import (
-    _norm, apply_map, assert_map_matches, derive_is_active, row_hash,
+    _norm, assert_map_matches, derive_is_active, map_rows, row_hash,
 )
 from src.parsers.field_maps import fiagro_mensal as _fiagro
 from src.parsers.field_maps import fip_periodic as _fip
@@ -34,8 +34,7 @@ def ingest_fiagro_mensal(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     )
     records: List[Dict[str, Any]] = []
 
-    for row in raw_rows:
-        typed, residual = apply_map(row, _fiagro.FIELD_MAP)
+    for row, typed, residual in map_rows(raw_rows, _fiagro.FIELD_MAP):
         typed["raw"] = residual
 
         if not typed.get("cnpj") or not typed.get("period"):
@@ -75,8 +74,7 @@ def ingest_fip_periodic(
         raw_rows, _fip.FIELD_MAP, dataset=f"fip/{doc_type}",
         required=("cnpj", "period"),
     )
-    for row in raw_rows:
-        typed, residual = apply_map(row, _fip.FIELD_MAP)
+    for row, typed, residual in map_rows(raw_rows, _fip.FIELD_MAP):
         typed["doc_type"] = doc_type
         typed["raw"] = residual
 
@@ -182,8 +180,7 @@ def ingest_fund_registry_cvm175(conn: Any, raw_rows: List[Dict[str, Any]]) -> in
     records: List[Dict[str, Any]] = []
     published = _columns_published_by(raw_rows, _reg.FIELD_MAP)
 
-    for row in raw_rows:
-        typed, residual = apply_map(row, _reg.FIELD_MAP)
+    for row, typed, residual in map_rows(raw_rows, _reg.FIELD_MAP):
         if not typed.get("cnpj"):
             continue
         typed = {k: v for k, v in typed.items() if k in published}
@@ -262,8 +259,7 @@ def ingest_registro_level(conn: Any, raw_rows: List[Dict[str, Any]], doc_type: s
     records: List[Dict[str, Any]] = []
     missing_key = 0
 
-    for row in raw_rows:
-        typed, residual = apply_map(row, level.FIELD_MAP)
+    for row, typed, residual in map_rows(raw_rows, level.FIELD_MAP):
         if any(not typed.get(col) for col in level.REQUIRED):
             missing_key += 1
             continue
@@ -300,8 +296,7 @@ def ingest_fund_registry(conn: Any, raw_rows: List[Dict[str, Any]], entity_type:
     records: List[Dict[str, Any]] = []
     published = _columns_published_by(raw_rows, _reg.FIELD_MAP)
 
-    for row in raw_rows:
-        typed, residual = apply_map(row, _reg.FIELD_MAP)
+    for row, typed, residual in map_rows(raw_rows, _reg.FIELD_MAP):
         # Same rule as the CVM-175 path: this table is written by several source
         # files with different column sets, so a file may only assert the columns
         # it publishes. Otherwise whichever file loads last wins with NULLs.

@@ -36,30 +36,6 @@
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------
--- Recreate from scratch, innermost last.
--- -----------------------------------------------------------------------------
--- CREATE OR REPLACE VIEW cannot insert a column in the middle of an existing
--- view's column list, and these views gain columns as the panels grow. A
--- guarded DROP makes the apply idempotent across versions instead of failing
--- on "cannot change name of view column" the first time a column lands before
--- an existing one.
---
--- CASCADE is confined to this file's own dependents (the api.* views below are
--- the only things that read these), so it cannot repeat 18_savings_flow's
--- lesson about a CASCADE reaching a relation nothing here owns.
-DROP VIEW IF EXISTS api.short_interest           CASCADE;
-DROP VIEW IF EXISTS api.short_interest_by_sector CASCADE;
-DROP VIEW IF EXISTS api.investor_flow            CASCADE;
-DROP VIEW IF EXISTS vw_short_by_sector           CASCADE;
-DROP VIEW IF EXISTS fact_short_interest_daily    CASCADE;
-DROP VIEW IF EXISTS fact_investor_flow_daily     CASCADE;
-DROP VIEW IF EXISTS dim_ticker_float             CASCADE;
-DROP MATERIALIZED VIEW IF EXISTS mv_b3_adtv_21 CASCADE;
--- The pre-2026-09-17 name, when this was a plain view. Dropped so the
--- rename is idempotent and no stale copy is left answering queries.
-DROP VIEW IF EXISTS vw_b3_adtv_21                CASCADE;
-
--- -----------------------------------------------------------------------------
 -- Trailing 21-session ADTV, per ticker per session.
 -- -----------------------------------------------------------------------------
 -- The window is computed per short-interest date rather than once over "the
@@ -86,7 +62,18 @@ DROP VIEW IF EXISTS vw_b3_adtv_21                CASCADE;
 -- a trailing 21-session average only changes when a new session lands, which
 -- is once a day, which is exactly the refresh cadence. Everything downstream
 -- stays a plain view.
-CREATE MATERIALIZED VIEW mv_b3_adtv_21 AS
+-- Build and index the new copy while the live views keep serving. The
+-- transaction lock serializes overlapping applies through the swap. Replace
+-- any staged matview left by an older apply.
+BEGIN;
+SELECT pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtext('silo-bz:analytical'),
+    pg_catalog.hashtext('short-interest')
+);
+CREATE SCHEMA IF NOT EXISTS analytical_build_short_interest;
+DROP MATERIALIZED VIEW IF EXISTS analytical_build_short_interest.mv_b3_adtv_21;
+
+CREATE MATERIALIZED VIEW analytical_build_short_interest.mv_b3_adtv_21 AS
 WITH recent AS (
     SELECT
         q.codneg,
@@ -115,10 +102,27 @@ WINDOW w AS (
 
 -- (codneg, trade_date) is the grain, so this doubles as the CONCURRENTLY
 -- prerequisite and the index fact_short_interest_daily joins on.
-CREATE UNIQUE INDEX ix_b3_adtv_21_pk ON mv_b3_adtv_21 (codneg, trade_date);
+CREATE UNIQUE INDEX ix_b3_adtv_21_pk
+    ON analytical_build_short_interest.mv_b3_adtv_21 (codneg, trade_date);
 
-COMMENT ON MATERIALIZED VIEW mv_b3_adtv_21 IS
+COMMENT ON MATERIALIZED VIEW analytical_build_short_interest.mv_b3_adtv_21 IS
     'Trailing 21-session average traded value and quantity per (ticker, session), from the cash tape. adtv_sessions says how many sessions the average actually covers — fewer than 21 means a shorter, noisier window, not a gap.';
+
+-- Swap the finished matview and replace its plain views and grants together.
+-- The guarded drops allow columns to be added anywhere in a view's column list.
+DROP VIEW IF EXISTS api.short_interest               CASCADE;
+DROP VIEW IF EXISTS api.short_interest_by_sector     CASCADE;
+DROP VIEW IF EXISTS api.investor_flow                CASCADE;
+DROP VIEW IF EXISTS public.vw_short_by_sector        CASCADE;
+DROP VIEW IF EXISTS public.fact_short_interest_daily CASCADE;
+DROP VIEW IF EXISTS public.fact_investor_flow_daily  CASCADE;
+DROP VIEW IF EXISTS public.dim_ticker_float          CASCADE;
+DROP MATERIALIZED VIEW IF EXISTS public.mv_b3_adtv_21 CASCADE;
+-- Clean up the pre-2026-09-17 plain-view name on an older warehouse.
+DROP VIEW IF EXISTS public.vw_b3_adtv_21             CASCADE;
+
+ALTER MATERIALIZED VIEW analytical_build_short_interest.mv_b3_adtv_21 SET SCHEMA public;
+DROP SCHEMA analytical_build_short_interest;  -- The staging schema must be empty after the move.
 
 -- -----------------------------------------------------------------------------
 -- dim_ticker_float — one row per ticker: the float denominator and its basis.
@@ -577,6 +581,7 @@ FROM fact_short_interest_daily s;
 
 ALTER VIEW api.short_interest SET (security_invoker = false);
 GRANT SELECT ON api.short_interest TO anon, authenticated;
+GRANT SELECT ON api.short_interest TO api_gateway;
 
 COMMENT ON VIEW api.short_interest IS
     'Short interest per (ticker, trade_date) from B3''s securities-lending book: balance, % of float (read float_basis — index_free_float and shares_outstanding are different denominators), days to cover vs 21-session ADTV, and lending rates in percentage points a.a. History starts when SILO began capturing: B3 retains only ~21 business days.';
@@ -593,6 +598,7 @@ FROM vw_short_by_sector v;
 
 ALTER VIEW api.short_interest_by_sector SET (security_invoker = false);
 GRANT SELECT ON api.short_interest_by_sector TO anon, authenticated;
+GRANT SELECT ON api.short_interest_by_sector TO api_gateway;
 
 COMMENT ON VIEW api.short_interest_by_sector IS
     'Short balance by B3 sector per session. Tickers with no published sector are bucketed as Não classificado, never dropped.';
@@ -611,6 +617,7 @@ FROM fact_investor_flow_daily f;
 
 ALTER VIEW api.investor_flow SET (security_invoker = false);
 GRANT SELECT ON api.investor_flow TO anon, authenticated;
+GRANT SELECT ON api.investor_flow TO api_gateway;
 
 COMMENT ON VIEW api.investor_flow IS
     'Daily net flow by investor type (R$ thousands), differenced from B3''s month-to-date participation snapshots, T+2. Rows with flow_basis = unknown_opening_snapshot carry NULL flows on purpose — see fact_investor_flow_daily.';
@@ -630,3 +637,5 @@ GRANT SELECT ON dim_ticker_float            TO anon, authenticated;
 GRANT SELECT ON fact_short_interest_daily   TO anon, authenticated;
 GRANT SELECT ON vw_short_by_sector          TO anon, authenticated;
 GRANT SELECT ON fact_investor_flow_daily    TO anon, authenticated;
+
+COMMIT;

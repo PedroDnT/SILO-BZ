@@ -19,12 +19,13 @@ INDEX_TS = ROOT / "deploy/cloudflare/src/index.ts"
 WRANGLER = ROOT / "deploy/cloudflare/wrangler.jsonc"
 NODE = shutil.which("node")
 TOKEN = "synthetic-demo-token"
+OWNER_TOKEN = "synthetic-owner-token"
 
 LOADER = """
 import { existsSync } from "node:fs";
 export async function resolve(specifier, context, nextResolve) {
   if (specifier === "@cloudflare/containers") {
-    const source = "export class Container {} export class ContainerProxy {} export function getContainer() { return globalThis.testContainer; }";
+    const source = "export class Container {} export class ContainerProxy {} export function getContainer() { throw new Error('unexpected default getContainer'); }";
     return { url: "data:text/javascript," + encodeURIComponent(source), shortCircuit: true };
   }
   if (specifier.startsWith("./") && context.parentURL?.endsWith(".ts")) {
@@ -37,21 +38,26 @@ export async function resolve(specifier, context, nextResolve) {
 
 RUNNER = """
 import { timingSafeEqual } from "node:crypto";
-crypto.subtle.timingSafeEqual = (a, b) => timingSafeEqual(Buffer.from(a), Buffer.from(b));
-const x = await import(process.argv[2]);
-const [method, path, mode, token] = process.argv.slice(3);
+const { makeHandler } = await import(process.argv[2]);
+const [method, path, mode, token, ownerToken] = process.argv.slice(3);
 const keys = [];
 const limiter = mode === "missing" ? undefined : { async limit({ key }) { keys.push(key); return { success: mode !== "over" }; } };
 let started = 0;
-globalThis.testContainer = {
+const container = {
   async fetch() { started++; return new Response("ok", { status: 200, headers: { "content-type": "text/html" } }); },
   async stop() {}, async destroy() {}
 };
+const fetchHandler = makeHandler({
+  getContainer: () => container,
+  timingSafeEqual: (a, b) => timingSafeEqual(Buffer.from(a), Buffer.from(b)),
+});
 const headers = token === "-" ? {} : { "x-demo-token": token };
-const response = await x.default.fetch(new Request("https://worker.invalid" + path, { method, headers, body: method === "POST" ? "upload" : undefined }),
+const response = await fetchHandler(
+  new Request("https://worker.invalid" + path, { method, headers, body: method === "POST" ? "upload" : undefined }),
   { ENGINE: {}, TRACES: { async put() {}, async list() { return { objects: [] }; } }, DEMO_ACCESS_TOKEN: "%(token)s",
-    DIAGNOSE_LIMITER: limiter, TRACES_LIMITER: limiter },
-  { waitUntil() {} });
+    DEMO_OWNER_TOKEN: ownerToken, DIAGNOSE_LIMITER: limiter, TRACES_LIMITER: limiter },
+  { waitUntil() {} },
+);
 await response.text();
 process.stdout.write(JSON.stringify({ status: response.status, retryAfter: response.headers.get("retry-after"), keys, started }));
 """
@@ -70,9 +76,11 @@ def harness(tmp_path_factory):
     return folder
 
 
-def call(harness, method, path, mode="under", token=TOKEN):
+def call(harness, method, path, mode="under", token=None, owner_token=OWNER_TOKEN):
+    if token is None:
+        token = OWNER_TOKEN if path.startswith("/api/traces") else TOKEN
     run = subprocess.run([NODE, "--experimental-strip-types", "--no-warnings", "--loader", str(harness / "loader.mjs"),
-                          str(harness / "run.mjs"), INDEX_TS.as_uri(), method, path, mode, token],
+                          str(harness / "run.mjs"), INDEX_TS.as_uri(), method, path, mode, token, owner_token],
                          capture_output=True, text=True, timeout=30)
     assert run.returncode == 0, run.stderr
     return json.loads(run.stdout.strip().splitlines()[-1])
@@ -93,8 +101,9 @@ def test_the_key_is_the_token_digest_plus_the_route_never_the_raw_token(harness)
 
     digest = hashlib.sha256(TOKEN.encode()).hexdigest()
     assert call(harness, "POST", "/diagnose")["keys"] == [f"/diagnose:{digest}"]
-    assert call(harness, "GET", "/api/traces")["keys"] == [f"/api/traces:{digest}"]
-    assert call(harness, "GET", "/api/traces/pdf")["keys"] == [f"/api/traces/pdf:{digest}"]
+    owner_digest = hashlib.sha256(OWNER_TOKEN.encode()).hexdigest()
+    assert call(harness, "GET", "/api/traces")["keys"] == [f"/api/traces:{owner_digest}"]
+    assert call(harness, "GET", "/api/traces/pdf")["keys"] == [f"/api/traces/pdf:{owner_digest}"]
     assert TOKEN not in json.dumps(call(harness, "POST", "/diagnose")["keys"])
 
 
@@ -115,8 +124,9 @@ def test_a_wrong_or_absent_token_is_401_and_spends_no_count(harness, method, pat
         assert out["status"] == 401 and out["keys"] == []
 
 
-def test_the_public_routes_are_not_limited(harness):
-    out = call(harness, "GET", "/health", "over")
+@pytest.mark.parametrize("path", ["/health", "/", "/traces"])
+def test_the_public_routes_are_not_limited(harness, path):
+    out = call(harness, "GET", path, "over")
     assert out["status"] == 200 and out["keys"] == []
 
 
@@ -128,3 +138,25 @@ def test_wrangler_declares_both_bindings_and_the_retry_after_matches_the_period(
     assert len(ids) == len(set(ids)) == 2
     assert set(re.findall(r'"period": (\d+)', cfg)) == {"60"}
     assert "const LIMIT_PERIOD_SECONDS = 60;" in INDEX_TS.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("suffix", ["", "/exposure", "/pdf", "/report", "/agents", "/investigation"])
+def test_saved_report_routes_require_the_owner_token(harness, suffix):
+    path = "/api/traces" + suffix
+    out = call(harness, "GET", path, token=TOKEN)
+    assert out["status"] == 401 and out["keys"] == []
+    # The list has an empty bucket, and artifact routes require a trace key.
+    allowed = call(harness, "GET", path)
+    assert allowed["status"] == (400 if suffix else 200)
+
+
+@pytest.mark.parametrize("owner_token", ["", TOKEN])
+def test_saved_reports_fail_closed_without_a_distinct_owner_token(harness, owner_token):
+    out = call(harness, "GET", "/api/traces", token=TOKEN, owner_token=owner_token)
+    assert out["status"] == 503 and out["keys"] == []
+    assert call(harness, "POST", "/diagnose", owner_token=owner_token)["status"] == 200
+
+
+def test_owner_token_does_not_authorize_upload(harness):
+    out = call(harness, "POST", "/diagnose", token=OWNER_TOKEN)
+    assert out["status"] == 401 and out["keys"] == [] and out["started"] == 0

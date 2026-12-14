@@ -237,6 +237,7 @@ COMMENT ON FUNCTION api.screen_restatements(INT, DATE, INT, NUMERIC, TEXT) IS
 
 REVOKE ALL ON FUNCTION api.screen_restatements(INT, DATE, INT, NUMERIC, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.screen_restatements(INT, DATE, INT, NUMERIC, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.screen_restatements(INT, DATE, INT, NUMERIC, TEXT) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
 -- Late filers (FII / FIDC, FNET) — the monthly informe's first delivery
@@ -404,6 +405,7 @@ COMMENT ON FUNCTION api.screen_late_filers(INT, DATE, INT, INT, TEXT) IS
 
 REVOKE ALL ON FUNCTION api.screen_late_filers(INT, DATE, INT, INT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.screen_late_filers(INT, DATE, INT, INT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.screen_late_filers(INT, DATE, INT, INT, TEXT) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
 -- Silent filers (FI / FIDC / FII / FIAGRO, CVM) — registered as active, no
@@ -517,5 +519,6 @@ COMMENT ON FUNCTION api.screen_silent_filers(INT, INT, TEXT) IS
 
 REVOKE ALL ON FUNCTION api.screen_silent_filers(INT, INT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.screen_silent_filers(INT, INT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.screen_silent_filers(INT, INT, TEXT) TO api_gateway;
 
 COMMIT;

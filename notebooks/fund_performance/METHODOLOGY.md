@@ -44,7 +44,10 @@ SILO public API, and the rate and FX series from BCB's SGS.
 return is **net of management and performance fees**. Income tax for
 non-equity funds (*come-cotas*) is charged by cancelling quotas, not by
 lowering the quota price, so quota returns are **gross of tax**. Entry and exit
-loads are not in the quota (they are rare in Brazil). The CDI and the B3 indices
+loads are not in the quota (they are rare in Brazil). Method 1 also excludes
+separate cash payments such as amortizations. Rankings based on this series
+compare changes in quota value. A reinvested total return needs verified
+payments per quota and their effective dates. The CDI and the B3 indices
 are also gross of tax, so the comparison is consistent.
 
 **The unit of analysis is a strategy, not a CNPJ.** Three things make one

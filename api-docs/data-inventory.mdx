@@ -138,7 +138,7 @@ Each endpoint's page has the detail; this maps table to endpoint.
 | `fnet_document_pair`, `fnet_document_diff` | Since v40: `fund_restatement_diff` and `fund_restatements`' `diff_status` / `n_fields_changed`. Restatements delivered from 2026 on; no document body is kept. [Fund documents and restatements](/api-docs/fnet-documents) |
 | `cia_event` | Since v38: `company_events`, one `coverage()` row; from 2015, protocol-less filings are not held. [Company events](/api-docs/company-events) |
 | `b3_futures_settlement`, `b3_reference_rate` | Since v42: [`future_curve` / `future_series` / `future_nth_series`](/api-docs/rates) (from 2018) and [`curve` / `curve_history`](/api-docs/rates) (from 2008; never interpolated; the long end is B3's extrapolation), two `coverage()` rows |
-| `bacen_sgs` (thirteen non-inflation series, four of them fiscal in % of GDP: three since v78, net debt DLSP_PIB since v83), `bacen_ptax` | Since v38: `macro_series` (unit on every row) and `ptax`, two `coverage()` rows. [Macro series and PTAX](/api-docs/macro) |
+| `bacen_sgs` (seventeen non-inflation series, four of them fiscal in % of GDP: three since v78, net debt DLSP_PIB since v83; the four IC-Br commodity index levels since v93), `bacen_ptax` | Since v38: `macro_series` (unit on every row) and `ptax`, two `coverage()` rows. [Macro series and PTAX](/api-docs/macro) |
 | Forensic screens over `cvm_fidc_aging`, `cvm_fidc_mensal`, `cvm_fii_mensal`, `cvm_securit_serie`, `fact_fund_monthly` | Seven `screen_*` functions as signals; every row carries `screen` and `params`; no score. [Forensic screens](/api-docs/screens) |
 | FNET register and `dim_fund` / `cvm_fund_registry`, as filing behaviour | Since v37: `screen_restatements`, `screen_late_filers` (deadline from Resolução CVM 175, cited on every row), `screen_silent_filers`. [Filing-behaviour screens](/api-docs/filing-screens) |
 
@@ -151,7 +151,7 @@ Real gaps a caller could want; none has an endpoint.
 | `bacen_expectativas` (Focus survey) | Its own shape (indicator × horizon × statistic) |
 | `cvm_fiagro_mensal.vl_quota` / `nr_cotst` / `vl_total`; `cvm_fidc_mensal.vl_total` (pre-2025, ~82% of rows) | `fact_fund_monthly`'s fiagro arm sets all three `NULL`. Pass them through; the applicability block and its lockstep test follow |
 | `cvm_fi_perfil` (FI investor mix, single-holder concentration) | `fund_investors(p_cnpj, …)` |
-| `mkt_series`; IC-Br in `bacen_sgs` | Would follow `macro_series`: a registry, the unit on every row. Held for rates research (`research_examples/dustin_br/`). Not VIX: Cboe requires a signed licence |
+| `mkt_series` | Would follow `macro_series`: a registry, the unit on every row. Held for rates research (`research_examples/dustin_br/`). Not VIX: Cboe requires a signed licence |
 | `cvm_fii_periodic`, `cvm_fii_imovel` | `fii_properties(p_cnpj)`; the register is the one FII fact with no monthly counterpart |
 | `cvm_securit_*` (4 tables) | Structural: CRI/CRA are notes, not funds, and need a third id type (securitiser CNPJ plus a series key) |
 | `etf_market_snapshot`, `cvm_etf_registry` | `etf_snapshot(p_ticker)`. Post-CVM-175 ETFs have no monthly CVM row, so this is the only ETF fundamentals path |

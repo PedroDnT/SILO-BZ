@@ -1409,8 +1409,17 @@ CREATE TABLE IF NOT EXISTS bacen_sgs (
     reference_date DATE         NOT NULL,
     value          NUMERIC,
     fetched_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    ativo          BOOLEAN      NOT NULL DEFAULT TRUE,
+    loaded_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_bacen_sgs UNIQUE (series_code, reference_date)
 );
+-- This file runs before migrations, also on databases with the original table.
+ALTER TABLE bacen_sgs
+    ADD COLUMN IF NOT EXISTS ativo BOOLEAN NOT NULL DEFAULT TRUE,
+    ADD COLUMN IF NOT EXISTS loaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+CREATE UNIQUE INDEX IF NOT EXISTS uq_bacen_sgs_active
+    ON bacen_sgs (series_code, reference_date)
+    WHERE ativo;
 CREATE INDEX IF NOT EXISTS idx_sgs_code_date ON bacen_sgs (series_code, reference_date DESC);
 CREATE INDEX IF NOT EXISTS idx_sgs_name_date ON bacen_sgs (series_name, reference_date DESC);
 
@@ -3049,14 +3058,15 @@ CREATE TABLE IF NOT EXISTS anbima_debenture_capture (
     page           TEXT NOT NULL CHECK (page IN ('caracteristicas', 'agenda', 'precos')),
     observed_at    TIMESTAMPTZ NOT NULL,
     source_url     TEXT NOT NULL,
-    status         TEXT NOT NULL CHECK (status IN ('parsed', 'no_data', 'fetch_error', 'parse_error')),
+    status         TEXT NOT NULL CHECK (status IN ('parsed', 'no_data', 'not_published', 'fetch_error', 'parse_error')),
     rows_parsed    INTEGER NOT NULL DEFAULT 0 CHECK (rows_parsed >= 0),
     payload_sha256 TEXT CHECK (payload_sha256 ~ '^[0-9a-f]{64}$'),
     raw_text       TEXT,
     error          TEXT,
+    compact_prices BOOLEAN NOT NULL DEFAULT false,
     CONSTRAINT uq_anbima_debenture_capture UNIQUE (capture_id, codigo, page),
     CONSTRAINT ck_anbima_debenture_capture_evidence CHECK (
-        (status IN ('parsed', 'no_data') AND payload_sha256 IS NOT NULL AND error IS NULL)
+        (status IN ('parsed', 'no_data', 'not_published') AND payload_sha256 IS NOT NULL AND error IS NULL)
         OR (status = 'parse_error' AND raw_text IS NOT NULL AND error IS NOT NULL)
         OR (status = 'fetch_error' AND error IS NOT NULL)
     )
@@ -3106,12 +3116,12 @@ CREATE TABLE IF NOT EXISTS anbima_debenture_event (
     data_evento         DATE NOT NULL,
     evento              TEXT NOT NULL CHECK (btrim(evento) <> ''),
     data_liquidacao     DATE,
-    percentual_taxa_pct NUMERIC,
+    percentual_taxa_pct NUMERIC NOT NULL,
     valor_pago_brl      NUMERIC,
     status              TEXT,
     capture_id          UUID NOT NULL,
     observed_at         TIMESTAMPTZ NOT NULL,
-    CONSTRAINT uq_anbima_debenture_event UNIQUE (codigo, data_evento, evento)
+    CONSTRAINT uq_anbima_debenture_event UNIQUE (codigo, data_evento, evento, percentual_taxa_pct)
 );
 CREATE TABLE IF NOT EXISTS anbima_debenture_indicative (
     codigo              TEXT NOT NULL CHECK (btrim(codigo) <> ''),
@@ -3134,11 +3144,11 @@ CREATE TABLE IF NOT EXISTS anbima_debenture_indicative (
 CREATE INDEX IF NOT EXISTS idx_anbima_debenture_indicative_date
     ON anbima_debenture_indicative (data_referencia DESC);
 COMMENT ON TABLE anbima_debenture_capture IS
-    'One ANBIMA public debenture page read per run (capture_id = cvm_ingest_log run_id). raw_text is kept only for parse_error. observed_at is SILO retrieval time.';
+    'One ANBIMA public debenture page read per run (capture_id = cvm_ingest_log run_id). raw_text is kept only for parse_error. not_published: the agenda tab of a rendered asset says the page does not exist, so no event row is written (not the same as no_data, a published empty agenda). observed_at is SILO retrieval time.';
 COMMENT ON TABLE anbima_debenture IS
     'Latest characteristics of each debenture as ANBIMA publishes them (data.anbima.com.br/debentures/<codigo>/caracteristicas). remuneracao is the published text; indexador, forma_remuneracao and taxa_remuneracao_pct are split from it and NULL when the text is not recognised. Private: no serving grant.';
 COMMENT ON TABLE anbima_debenture_event IS
-    'Event agenda (interest, amortisation, maturity) as published. A later capture updates a row; an event ANBIMA drops keeps its old capture_id, so read the rows of the latest capture per codigo. Private.';
+    'Event agenda (interest, amortisation, maturity) as published, keyed on (codigo, data_evento, evento, percentual_taxa_pct): two events on one date and name with different rates are two rows. A later capture updates a row with the same key; an event ANBIMA drops, or whose rate it changes, keeps its old row and capture_id, so read the rows of the latest capture per codigo. Private.';
 COMMENT ON TABLE anbima_debenture_indicative IS
     'ANBIMA indicative prices for the last 5 sessions, as published, captured forward only. taxa_indicativa_pct is an ANBIMA model value, not a trade; for percentual (% DI) bonds every rate is a percent of DI. Private.';
 ALTER TABLE anbima_debenture_capture ENABLE ROW LEVEL SECURITY;
@@ -3262,14 +3272,14 @@ CREATE TABLE IF NOT EXISTS anbima_cri_cra_capture (
     page           TEXT NOT NULL CHECK (page IN ('caracteristicas', 'agenda', 'precos')),
     observed_at    TIMESTAMPTZ NOT NULL,
     source_url     TEXT NOT NULL,
-    status         TEXT NOT NULL CHECK (status IN ('parsed', 'no_data', 'fetch_error', 'parse_error')),
+    status         TEXT NOT NULL CHECK (status IN ('parsed', 'no_data', 'not_published', 'fetch_error', 'parse_error')),
     rows_parsed    INTEGER NOT NULL DEFAULT 0 CHECK (rows_parsed >= 0),
     payload_sha256 TEXT CHECK (payload_sha256 ~ '^[0-9a-f]{64}$'),
     raw_text       TEXT,
     error          TEXT,
     CONSTRAINT uq_anbima_cri_cra_capture UNIQUE (capture_id, codigo, page),
     CONSTRAINT ck_anbima_cri_cra_capture_evidence CHECK (
-        (status IN ('parsed', 'no_data') AND payload_sha256 IS NOT NULL AND error IS NULL)
+        (status IN ('parsed', 'no_data', 'not_published') AND payload_sha256 IS NOT NULL AND error IS NULL)
         OR (status = 'parse_error' AND raw_text IS NOT NULL AND error IS NOT NULL)
         OR (status = 'fetch_error' AND error IS NOT NULL)
     )
@@ -3318,12 +3328,12 @@ CREATE TABLE IF NOT EXISTS anbima_cri_cra_event (
     data_evento         DATE NOT NULL,
     evento              TEXT NOT NULL CHECK (btrim(evento) <> ''),
     data_liquidacao     DATE,
-    percentual_taxa_pct NUMERIC,
+    percentual_taxa_pct NUMERIC NOT NULL,
     valor_pago_brl      NUMERIC,
     status              TEXT,
     capture_id          UUID NOT NULL,
     observed_at         TIMESTAMPTZ NOT NULL,
-    CONSTRAINT uq_anbima_cri_cra_event UNIQUE (codigo, data_evento, evento)
+    CONSTRAINT uq_anbima_cri_cra_event UNIQUE (codigo, data_evento, evento, percentual_taxa_pct)
 );
 CREATE TABLE IF NOT EXISTS anbima_cri_cra_indicative (
     codigo              TEXT NOT NULL CHECK (btrim(codigo) <> ''),
@@ -3344,11 +3354,11 @@ CREATE TABLE IF NOT EXISTS anbima_cri_cra_indicative (
 CREATE INDEX IF NOT EXISTS idx_anbima_cri_cra_indicative_date
     ON anbima_cri_cra_indicative (data_referencia DESC);
 COMMENT ON TABLE anbima_cri_cra_capture IS
-    'One ANBIMA public CRI/CRA page read per run (capture_id = cvm_ingest_log run_id). raw_text is kept only for parse_error. observed_at is SILO retrieval time.';
+    'One ANBIMA public CRI/CRA page read per run (capture_id = cvm_ingest_log run_id). raw_text is kept only for parse_error. not_published: the agenda tab of a rendered asset says the page does not exist, so no event row is written (not the same as no_data, a published empty agenda). observed_at is SILO retrieval time.';
 COMMENT ON TABLE anbima_cri_cra IS
     'Latest characteristics of each CRI and CRA as ANBIMA publishes them (data.anbima.com.br/certificado-de-recebiveis/<codigo>/caracteristicas). The issuer is the securitizadora; the devedor has no CNPJ on the page. remuneracao is the published text; indexador, forma_remuneracao and taxa_remuneracao_pct are split from it and NULL when the text is not recognised. Private: no serving grant.';
 COMMENT ON TABLE anbima_cri_cra_event IS
-    'CRI/CRA event agenda (interest, amortisation, maturity) as published. An event ANBIMA drops keeps its old capture_id, so read the rows of the latest capture per codigo. Private.';
+    'CRI/CRA event agenda (interest, amortisation, maturity) as published, keyed on (codigo, data_evento, evento, percentual_taxa_pct): two events on one date and name with different rates are two rows. An event ANBIMA drops, or whose rate it changes, keeps its old row and capture_id, so read the rows of the latest capture per codigo. Private.';
 COMMENT ON TABLE anbima_cri_cra_indicative IS
     'ANBIMA CRI/CRA indicative prices for the last 5 sessions, as published, captured forward only. taxa_indicativa_pct is an ANBIMA model value, not a trade; for a DI-indexed CRI/CRA it is the spread over DI (or the percent of DI). Private.';
 ALTER TABLE anbima_cri_cra_capture ENABLE ROW LEVEL SECURITY;
@@ -3364,6 +3374,36 @@ BEGIN
         IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
             EXECUTE format('REVOKE ALL ON anbima_cri_cra_capture, anbima_cri_cra, '
                            'anbima_cri_cra_event, anbima_cri_cra_indicative FROM %I', role_name);
+        END IF;
+    END LOOP;
+END
+$grants$;
+
+-- Indicative PU of the 5-session gap, rounded, from each bond page's chart (migration 105, #1386).
+-- Never written into the two indicative tables above. Private: no serving grant.
+CREATE TABLE IF NOT EXISTS anbima_indicative_gap_pu (
+    asset                     TEXT        NOT NULL CHECK (asset IN ('debentures', 'cri_cra')),
+    codigo                    TEXT        NOT NULL CHECK (btrim(codigo) <> ''),
+    data_referencia           DATE        NOT NULL,
+    pu_indicativo_rounded_brl NUMERIC     NOT NULL CHECK (pu_indicativo_rounded_brl > 0),
+    precision_note            TEXT        NOT NULL CHECK (btrim(precision_note) <> ''),
+    source_url                TEXT        NOT NULL,
+    chart_url                 TEXT        NOT NULL,
+    payload_sha256            TEXT        NOT NULL,
+    capture_id                UUID        NOT NULL,
+    observed_at               TIMESTAMPTZ NOT NULL,
+    CONSTRAINT uq_anbima_indicative_gap_pu UNIQUE (asset, codigo, data_referencia)
+);
+COMMENT ON TABLE anbima_indicative_gap_pu IS
+    'Indicative PU of the sessions missing from anbima_debenture_indicative (2026-10-27 to 2026-11-30) and anbima_cri_cra_indicative (2026-10-22 to 2026-11-30), read once from the 6-month chart of each bond''s price page (#1386). The PU is rounded to 1 decimal; the chart has no rate, bid, ask, duration or NTN-B reference, and none is computed. A session without a PU has no row. capture_id = cvm_ingest_log run_id (anbima/indicative_gap_<asset>); observed_at is SILO retrieval time; payload_sha256 hashes the chart body. Private: no serving grant.';
+ALTER TABLE anbima_indicative_gap_pu ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON anbima_indicative_gap_pu FROM PUBLIC;
+DO $grants$
+DECLARE role_name TEXT;
+BEGIN
+    FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'silo_api'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+            EXECUTE format('REVOKE ALL ON anbima_indicative_gap_pu FROM %I', role_name);
         END IF;
     END LOOP;
 END
@@ -3602,7 +3642,7 @@ CREATE TABLE IF NOT EXISTS cia_fre_free_float (
     versao               INT,
     id_documento         TEXT,
     n_acionistas_pf      INT,
-    n_acionistas_pj      INT,
+    n_acionistas_pj      BIGINT,      -- migration 93 (#1292): 2010 FRE rows file values above INT
     n_acionistas_inst    INT,
     qt_ordin_circ        NUMERIC(20, 0),
     pct_ordin_circ       NUMERIC(12, 6),
@@ -3735,3 +3775,664 @@ BEGIN
 END
 $grants$;
 
+
+-- Debenture rate and indexer read from IPE escritura PDFs (#1228, migration 91).
+
+-- One row per span a language model proposed in the remuneração / atualização
+-- monetária clauses of a debenture escritura (or its amendment) filed on CVM's IPE,
+-- and the gates of src/parsers/fre_debt_terms.py accepted. The source is the
+-- cia_event filing (protocolo, versao); the text is the PDF's own text layer
+-- (no OCR), and span_text is its slice [char_start, char_end), never the model's
+-- copy. emissao is the issue number printed in cia_event.assunto, else null.
+-- These are model readings of company text, not CVM fields.
+CREATE TABLE IF NOT EXISTS cia_escritura_debt_terms_extracted (
+    cd_cvm            TEXT         NOT NULL,
+    cnpj_cia          TEXT         CHECK (cnpj_cia ~ '^\d{14}$'),
+    protocolo         TEXT         NOT NULL,
+    versao            INT          NOT NULL,
+    emissao           INT          CHECK (emissao > 0),
+    prompt_version    TEXT         NOT NULL,
+    extraction_class  TEXT         NOT NULL CHECK (extraction_class IN ('indexador', 'taxa')),
+    char_start        INT          NOT NULL CHECK (char_start >= 0),
+    char_end          INT          NOT NULL CHECK (char_end > char_start),
+    span_text         TEXT         NOT NULL,
+    serie             TEXT,
+    indexer           TEXT         CHECK (indexer IN ('IPCA', 'DI', 'IGP-M', 'SELIC', 'PRE', 'USD')),
+    rate_kind         TEXT         CHECK (rate_kind IN ('spread', 'percent_of_index', 'fixed')),
+    rate_value        NUMERIC,
+    rate_unit         TEXT         CHECK (rate_unit IN ('a.a.', 'a.m.')),
+    conflict          BOOLEAN      NOT NULL DEFAULT FALSE,
+    model_id          TEXT         NOT NULL,
+    extracted_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_cia_escritura_debt_terms_extracted
+        UNIQUE (protocolo, versao, prompt_version, extraction_class, char_start, char_end)
+);
+
+CREATE INDEX IF NOT EXISTS idx_cia_escritura_debt_terms_cnpj
+    ON cia_escritura_debt_terms_extracted (cnpj_cia, emissao);
+
+COMMENT ON TABLE cia_escritura_debt_terms_extracted IS
+    'Debenture rate and indexer READ BY A LANGUAGE MODEL from the text layer of escritura PDFs filed on IPE (cia_event, category Escrituras e aditamentos de debêntures; #1228), one row per accepted span, keyed on the IPE protocol. Same gates as cvm_fre_debt_terms_extracted (src/parsers/fre_debt_terms.py). char_start/char_end index the text pypdf extracted from the whole PDF (text_sha256 in cia_escritura_debt_terms_run). emissao is the number printed in cia_event.assunto, else null; no link to a series is synthesized. Internal, no client grant.';
+
+-- One row per filing read, also when nothing was accepted or the PDF had no text,
+-- so a rerun skips it.
+CREATE TABLE IF NOT EXISTS cia_escritura_debt_terms_run (
+    cd_cvm          TEXT         NOT NULL,
+    cnpj_cia        TEXT         CHECK (cnpj_cia ~ '^\d{14}$'),
+    protocolo       TEXT         NOT NULL,
+    versao          INT          NOT NULL,
+    emissao         INT          CHECK (emissao > 0),
+    prompt_version  TEXT         NOT NULL,
+    model_id        TEXT         NOT NULL,
+    status          TEXT         NOT NULL CHECK (status IN ('read', 'no_text', 'no_clause', 'not_pdf')),
+    pages           INT,
+    text_chars      INT,
+    text_sha256     TEXT,
+    clause_chars    INT          NOT NULL DEFAULT 0,
+    proposed        INT          NOT NULL DEFAULT 0,
+    accepted        INT          NOT NULL DEFAULT 0,
+    dropped         JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    extracted_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_cia_escritura_debt_terms_run UNIQUE (protocolo, versao, prompt_version)
+);
+
+COMMENT ON TABLE cia_escritura_debt_terms_run IS
+    'Which IPE escritura filings the rate/indexer extractor read (#1228): status read, no_text (PDF without a text layer, skipped, no OCR), no_clause (no remuneração / atualização monetária clause found, no model call) or not_pdf; with model, prompt version, page and character counts, the SHA-256 of the extracted text and counts of proposed, accepted and dropped (by reason) spans. Internal, no client grant.';
+
+ALTER TABLE cia_escritura_debt_terms_extracted ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cia_escritura_debt_terms_run ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON cia_escritura_debt_terms_extracted FROM PUBLIC;
+REVOKE ALL ON cia_escritura_debt_terms_run FROM PUBLIC;
+DO $grants$
+DECLARE role_name TEXT;
+BEGIN
+    FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'silo_api'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+            EXECUTE format('REVOKE ALL ON cia_escritura_debt_terms_extracted FROM %I', role_name);
+            EXECUTE format('REVOKE ALL ON cia_escritura_debt_terms_run FROM %I', role_name);
+        END IF;
+    END LOOP;
+END
+$grants$;
+
+-- ---------------------------------------------------------------------------
+-- Migration 92: legacy FI registry history
+-- ---------------------------------------------------------------------------
+-- Legacy FI registry history (cad_fi_hist.zip, #1287): one row per published
+-- attribute value with its validity dates, so a past month reads the class,
+-- declared benchmark (rentab), fees and status as they were then. Values are the
+-- published text; fee parsing happens in the reader. dt_fim is NULL while a value
+-- is open, and the fee members publish no end date at all. A fund can carry two
+-- rows that differ only in dt_fim, so dt_fim is part of the key, and
+-- NULLS NOT DISTINCT keeps an open row unique. detail holds the second column of
+-- a member (gestor CPF or CNPJ, INF_TAXA_ADM, DS_TAXA_PERFM), so it is text.
+CREATE TABLE IF NOT EXISTS cvm_fi_cad_hist (
+    id          BIGSERIAL    PRIMARY KEY,
+    cnpj        TEXT         NOT NULL CHECK (cnpj ~ '^\d{14}$'),
+    dt_reg      DATE,
+    attribute   TEXT         NOT NULL CHECK (attribute IN (
+                    'classe', 'sit', 'fic', 'exclusivo', 'condom', 'rentab',
+                    'publico_alvo', 'denom_social', 'gestor', 'taxa_adm', 'taxa_perfm')),
+    value       TEXT,
+    detail      TEXT,
+    dt_ini      DATE         NOT NULL,
+    dt_fim      DATE,
+    raw         JSONB,
+    fetched_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_fi_cad_hist UNIQUE NULLS NOT DISTINCT
+        (cnpj, dt_reg, attribute, dt_ini, value, detail, dt_fim)
+);
+CREATE INDEX IF NOT EXISTS idx_fi_cad_hist_attr_cnpj ON cvm_fi_cad_hist (attribute, cnpj, dt_ini);
+COMMENT ON TABLE cvm_fi_cad_hist IS
+    'CVM legacy FI registry history (cad_fi_hist.zip): attribute values with validity dates, as published. Internal landing table, no client grant.';
+ALTER TABLE cvm_fi_cad_hist ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON cvm_fi_cad_hist FROM PUBLIC;
+DO $grants$
+DECLARE role_name TEXT;
+BEGIN
+    FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'silo_api'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+            EXECUTE format('REVOKE ALL ON cvm_fi_cad_hist FROM %I', role_name);
+        END IF;
+    END LOOP;
+END
+$grants$;
+
+-- ---------------------------------------------------------------------------
+-- Migration 94: FI month-end quotas before 2019
+-- ---------------------------------------------------------------------------
+-- One row per fund and month, 2005 to 2018: the last daily report CVM holds for
+-- that fund in that month (dt_comptc_last, as filed, with its quota, net assets,
+-- total and holders), plus the month's summed inflows and redemptions over the
+-- n_reports daily rows. cvm_fi_diario holds the daily rows from 2019; the owner
+-- chose month-end rows only for the earlier years (2026-12-02), because the fund
+-- performance method needs monthly returns and daily rows would add about 100M
+-- rows. Only reports with a quota above zero count (a zero or missing quota is
+-- an empty vehicle, not a price). Nothing is filled: a month without such a
+-- report has no row.
+CREATE TABLE IF NOT EXISTS cvm_fi_month_end_hist (
+    id              BIGSERIAL      PRIMARY KEY,
+    cnpj            TEXT           NOT NULL CHECK (cnpj ~ '^\d{14}$'),
+    competencia     DATE           NOT NULL CHECK (EXTRACT(DAY FROM competencia) = 1),
+    dt_comptc_last  DATE           NOT NULL,
+    vl_quota        NUMERIC,
+    vl_patrim_liq   NUMERIC,
+    vl_total        NUMERIC,
+    nr_cotst        INT,
+    captc_mes       NUMERIC,
+    resg_mes        NUMERIC,
+    n_reports       INT            NOT NULL CHECK (n_reports > 0),
+    fetched_at      TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_fi_month_end_hist UNIQUE (cnpj, competencia),
+    CONSTRAINT ck_fi_month_end_hist_same_month
+        CHECK (date_trunc('month', dt_comptc_last)::date = competencia)
+);
+CREATE INDEX IF NOT EXISTS idx_fi_month_end_hist_comp ON cvm_fi_month_end_hist (competencia);
+COMMENT ON TABLE cvm_fi_month_end_hist IS
+    'CVM FI daily reports 2005-2018 reduced to the last report of each fund-month (as filed) plus the month''s summed flows. Internal landing table, no client grant.';
+ALTER TABLE cvm_fi_month_end_hist ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON cvm_fi_month_end_hist FROM PUBLIC;
+DO $grants$
+DECLARE role_name TEXT;
+BEGIN
+    FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'silo_api'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+            EXECUTE format('REVOKE ALL ON cvm_fi_month_end_hist FROM %I', role_name);
+        END IF;
+    END LOOP;
+END
+$grants$;
+
+-- ---------------------------------------------------------------------------
+-- Migration 95: fund performance result tables
+-- ---------------------------------------------------------------------------
+-- Fund performance results (#1286 step 4), written by the monthly job
+-- src/fund_performance/job.py (workflow fund_performance.yml). Derived results,
+-- not source data (DECISIONS.md): every row carries its run_id, and a run is
+-- read only once fund_perf_run.status = 'complete'. A rerun writes a new run_id
+-- beside the old one; nothing is overwritten or deleted. Internal tables, no
+-- client grant (the v2 API reads them through api.* functions, step 5).
+CREATE TABLE IF NOT EXISTS fund_perf_run (
+    run_id          UUID         PRIMARY KEY,
+    method_version  TEXT         NOT NULL,
+    end_month       DATE         NOT NULL CHECK (EXTRACT(DAY FROM end_month) = 1),
+    start_month     DATE         NOT NULL CHECK (EXTRACT(DAY FROM start_month) = 1),
+    status          TEXT         NOT NULL CHECK (status IN ('running', 'complete')),
+    n_classes       INT,
+    n_strategies    INT,
+    inputs          JSONB        NOT NULL,   -- per input: first and last month read
+    notes           TEXT,                    -- e.g. a model skipped for short factors
+    computed_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_fund_perf_run_end ON fund_perf_run (end_month DESC, computed_at DESC);
+
+-- Each class (CNPJ) that was ever eligible, and the strategy it pools into.
+CREATE TABLE IF NOT EXISTS fund_perf_member (
+    run_id          UUID         NOT NULL,
+    cnpj            TEXT         NOT NULL CHECK (cnpj ~ '^\d{14}$'),
+    strategy_id     TEXT         NOT NULL,
+    entry_month     DATE         NOT NULL,
+    last_month      DATE         NOT NULL,
+    entry_category  TEXT,
+    CONSTRAINT uq_fund_perf_member UNIQUE (run_id, cnpj)
+);
+CREATE INDEX IF NOT EXISTS idx_fund_perf_member_cnpj ON fund_perf_member (cnpj, run_id);
+
+-- One row per strategy and eligible month: pooled return and attributes.
+CREATE TABLE IF NOT EXISTS fund_perf_panel (
+    run_id              UUID     NOT NULL,
+    strategy_id         TEXT     NOT NULL,
+    month               DATE     NOT NULL CHECK (EXTRACT(DAY FROM month) = 1),
+    ret                 NUMERIC,
+    bench_ret           NUMERIC,              -- category benchmark that month
+    pl                  NUMERIC,
+    prev_pl             NUMERIC,
+    pl_real             NUMERIC,
+    holders             NUMERIC,
+    inflow              NUMERIC,
+    outflow             NUMERIC,
+    n_members           INT,
+    category            TEXT,
+    benchmark           TEXT,
+    declared_benchmark  TEXT,
+    name                TEXT,
+    gestor              TEXT,
+    taxa_adm            NUMERIC,
+    taxa_perfm          NUMERIC,
+    class_source        TEXT,
+    CONSTRAINT uq_fund_perf_panel UNIQUE (run_id, strategy_id, month)
+);
+
+CREATE TABLE IF NOT EXISTS fund_perf_scorecard (
+    run_id                     UUID     NOT NULL,
+    category                   TEXT     NOT NULL,
+    horizon_y                  INT      NOT NULL,
+    benchmark_kind             TEXT     NOT NULL CHECK (benchmark_kind IN ('category', 'declared')),
+    fee_basis                  TEXT     NOT NULL CHECK (fee_basis IN ('net', 'gross_mgmt_fee')),
+    start_month                DATE     NOT NULL,
+    end_month                  DATE     NOT NULL,
+    n_start                    INT      NOT NULL,
+    pct_underperform           NUMERIC,
+    survivorship               NUMERIC,
+    style_consistency          NUMERIC,
+    funds_with_missing_months  INT,
+    benchmark                  TEXT,
+    benchmark_ann              NUMERIC,
+    ew_ann                     NUMERIC,
+    aw_ann                     NUMERIC,
+    q75                        NUMERIC,
+    q50                        NUMERIC,
+    q25                        NUMERIC,
+    CONSTRAINT uq_fund_perf_scorecard UNIQUE (run_id, category, horizon_y, benchmark_kind, fee_basis)
+);
+
+-- Per strategy alive at the run's end month and horizon (years): annualized
+-- return over a window with every month present, its category benchmark's,
+-- the difference, and the rank inside the category (1 = best of n_ranked).
+CREATE TABLE IF NOT EXISTS fund_perf_trailing (
+    run_id       UUID     NOT NULL,
+    strategy_id  TEXT     NOT NULL,
+    horizon_y    INT      NOT NULL,
+    category     TEXT,
+    benchmark    TEXT,
+    ret_ann      NUMERIC,
+    bench_ann    NUMERIC,
+    excess_ann   NUMERIC,
+    rank         INT      NOT NULL,
+    n_ranked     INT      NOT NULL,
+    CONSTRAINT uq_fund_perf_trailing UNIQUE (run_id, strategy_id, horizon_y)
+);
+
+CREATE TABLE IF NOT EXISTS fund_perf_alpha (
+    run_id       UUID     NOT NULL,
+    strategy_id  TEXT     NOT NULL,
+    model        TEXT     NOT NULL,
+    category     TEXT     NOT NULL,
+    n_months     INT      NOT NULL,
+    alpha_m      NUMERIC,
+    alpha_ann    NUMERIC,
+    t_alpha_nw   NUMERIC,
+    p_alpha      NUMERIC,
+    r2           NUMERIC,
+    bh_skilled   BOOLEAN  NOT NULL,   -- Benjamini-Hochberg at q = 10%, positive alpha
+    betas        JSONB    NOT NULL,
+    CONSTRAINT uq_fund_perf_alpha UNIQUE (run_id, strategy_id, model)
+);
+
+CREATE TABLE IF NOT EXISTS fund_perf_alpha_summary (
+    run_id              UUID     NOT NULL,
+    category            TEXT     NOT NULL,
+    model               TEXT     NOT NULL,
+    n_funds             INT      NOT NULL,
+    pi0_zero_alpha      NUMERIC,
+    pi_plus_skilled     NUMERIC,
+    pi_minus_unskilled  NUMERIC,
+    fdr_plus            NUMERIC,
+    median_alpha_ann    NUMERIC,
+    bootstrap           JSONB    NOT NULL,   -- percentile -> actual t, simulated mean t, % sims below
+    n_sims              INT      NOT NULL,
+    CONSTRAINT uq_fund_perf_alpha_summary UNIQUE (run_id, category, model)
+);
+
+DO $grants$
+DECLARE t TEXT; role_name TEXT;
+BEGIN
+    FOREACH t IN ARRAY ARRAY['fund_perf_run', 'fund_perf_member', 'fund_perf_panel',
+                             'fund_perf_scorecard', 'fund_perf_trailing', 'fund_perf_alpha',
+                             'fund_perf_alpha_summary'] LOOP
+        EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+        EXECUTE format('REVOKE ALL ON %I FROM PUBLIC', t);
+        FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'silo_api'] LOOP
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+                EXECUTE format('REVOKE ALL ON %I FROM %I', t, role_name);
+            END IF;
+        END LOOP;
+    END LOOP;
+END
+$grants$;
+
+-- Judicial watchlist and private enrichment (migration 96).
+-- An act returned for a watched process or mentioning a watched corporate
+-- identifier. The match is a lead and does not establish a party's role.
+CREATE TABLE IF NOT EXISTS public.legal_djen_notice (
+    communication_hash TEXT NOT NULL CHECK (communication_hash ~ '^[A-Za-z0-9_-]+$'),
+    numero_processo TEXT NOT NULL CHECK (numero_processo ~ '^[0-9]{20}$'),
+    tribunal TEXT NOT NULL CHECK (tribunal IN ('TJSP', 'TJRJ', 'TJMG', 'TRF3', 'TRT2')),
+    data_disponibilizacao DATE NOT NULL,
+    class_code INTEGER NOT NULL CHECK (class_code > 0),
+    class_name TEXT NOT NULL CHECK (btrim(class_name) <> ''),
+    matched_cnpj TEXT CHECK (matched_cnpj ~ '^[0-9]{14}$'),
+    matched_cnpj_root TEXT GENERATED ALWAYS AS (left(matched_cnpj, 8)) STORED,
+    source_url TEXT NOT NULL CHECK (source_url ~ '^https://comunicaapi[.]pje[.]jus[.]br/api/v1/comunicacao/'),
+    raw JSONB NOT NULL CHECK (jsonb_typeof(raw) = 'object'),
+    CONSTRAINT uq_legal_djen_notice UNIQUE NULLS NOT DISTINCT (communication_hash, matched_cnpj)
+);
+CREATE INDEX IF NOT EXISTS idx_legal_djen_notice_process ON public.legal_djen_notice
+    (numero_processo, data_disponibilizacao DESC);
+CREATE INDEX IF NOT EXISTS idx_legal_djen_notice_cnpj ON public.legal_djen_notice
+    (matched_cnpj, data_disponibilizacao DESC);
+CREATE INDEX IF NOT EXISTS idx_legal_djen_notice_root ON public.legal_djen_notice
+    (matched_cnpj_root, data_disponibilizacao DESC);
+
+-- DataJud use is authorization-bound. The analytical API never reads this
+-- landing table. A case can have several documents, one per origin and degree.
+CREATE TABLE IF NOT EXISTS public.legal_process_enriched (
+    datajud_id TEXT NOT NULL CHECK (btrim(datajud_id) <> ''),
+    numero_processo TEXT NOT NULL CHECK (numero_processo ~ '^[0-9]{20}$'),
+    tribunal TEXT NOT NULL CHECK (tribunal IN ('TJSP', 'TJRJ', 'TJMG', 'TRF3', 'TRT2')),
+    class_code INTEGER NOT NULL CHECK (class_code > 0),
+    class_name TEXT NOT NULL CHECK (btrim(class_name) <> ''),
+    filed_at DATE,
+    subjects JSONB NOT NULL CHECK (jsonb_typeof(subjects) = 'array'),
+    judging_body JSONB NOT NULL CHECK (jsonb_typeof(judging_body) = 'object'),
+    movements JSONB NOT NULL CHECK (jsonb_typeof(movements) = 'array'),
+    source_url TEXT NOT NULL CHECK (source_url ~ '^https://api-publica[.]datajud[.]cnj[.]jus[.]br/'),
+    raw JSONB NOT NULL CHECK (jsonb_typeof(raw) = 'object'),
+    CONSTRAINT uq_legal_process_enriched UNIQUE (tribunal, datajud_id)
+);
+CREATE INDEX IF NOT EXISTS idx_legal_process_enriched_numero ON public.legal_process_enriched
+    (numero_processo);
+
+ALTER TABLE public.legal_djen_notice ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.legal_process_enriched ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.legal_djen_notice, public.legal_process_enriched FROM PUBLIC;
+DO $grants$
+DECLARE
+    role_name TEXT;
+BEGIN
+    FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'silo_api'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = role_name) THEN
+            EXECUTE format('REVOKE ALL ON public.legal_djen_notice, public.legal_process_enriched FROM %I', role_name);
+        END IF;
+    END LOOP;
+END
+$grants$;
+
+-- Exact corporate and certificate edges, and complete scoped PGFN archive facts.
+
+CREATE TABLE IF NOT EXISTS public.credit_entity_graph (
+    edge_type TEXT NOT NULL CHECK (edge_type IN ('underlying_debtor', 'underlying_cedente', 'qsa_corporate_shareholder')),
+    cnpj TEXT CHECK (cnpj ~ '^[0-9]{14}$'),
+    cnpj_root TEXT NOT NULL CHECK (cnpj_root ~ '^[0-9]{8}$' AND (cnpj IS NULL OR left(cnpj, 8) = cnpj_root)),
+    counterparty_cnpj TEXT CHECK (counterparty_cnpj ~ '^[0-9]{14}$'),
+    counterparty_root TEXT NOT NULL CHECK (
+        counterparty_root ~ '^[0-9]{8}$' AND (counterparty_cnpj IS NULL OR left(counterparty_cnpj, 8) = counterparty_root)
+    ),
+    instrument_type TEXT CHECK (instrument_type IN ('cri', 'cra', 'ots')),
+    instrument_code TEXT,
+    source_date DATE NOT NULL,
+    source_version INTEGER CHECK (source_version > 0),
+    source_url TEXT NOT NULL,
+    source_member TEXT NOT NULL,
+    row_sha256 TEXT NOT NULL CHECK (row_sha256 ~ '^[0-9a-f]{64}$'),
+    raw JSONB NOT NULL CHECK (jsonb_typeof(raw) = 'object'),
+    CONSTRAINT ck_credit_entity_graph_edge CHECK (
+        (edge_type = 'qsa_corporate_shareholder' AND instrument_type IS NULL AND instrument_code IS NULL)
+        OR (edge_type <> 'qsa_corporate_shareholder' AND cnpj IS NOT NULL AND counterparty_cnpj IS NOT NULL
+            AND instrument_type IS NOT NULL AND instrument_code IS NOT NULL AND source_version IS NOT NULL)
+    ),
+    CONSTRAINT uq_credit_entity_graph UNIQUE (source_url, source_member, row_sha256)
+);
+CREATE INDEX IF NOT EXISTS idx_credit_entity_graph_root ON public.credit_entity_graph (cnpj_root, source_date DESC);
+CREATE INDEX IF NOT EXISTS idx_credit_entity_graph_counterparty ON public.credit_entity_graph (counterparty_root, source_date DESC);
+
+CREATE TABLE IF NOT EXISTS public.pgfn_group_arrears (
+    cnpj_root TEXT NOT NULL CHECK (cnpj_root ~ '^[0-9]{8}$'),
+    system TEXT NOT NULL CHECK (system IN ('fgts', 'sida', 'divida')),
+    release_year INTEGER NOT NULL CHECK (release_year >= 2020),
+    release_quarter INTEGER NOT NULL CHECK (release_quarter BETWEEN 1 AND 4),
+    reference_month DATE NOT NULL CHECK (extract(day FROM reference_month) = 1),
+    archive_sha256 TEXT NOT NULL CHECK (archive_sha256 ~ '^[0-9a-f]{64}$'),
+    source_url TEXT NOT NULL,
+    amount_brl NUMERIC NOT NULL CHECK (amount_brl >= 0),
+    inscription_count INTEGER NOT NULL CHECK (inscription_count >= 0),
+    source_rows BIGINT NOT NULL CHECK (source_rows > 0),
+    raw JSONB NOT NULL CHECK (jsonb_typeof(raw) = 'object'),
+    captured_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    is_complete BOOLEAN NOT NULL DEFAULT TRUE,
+    CONSTRAINT ck_pgfn_group_arrears_release CHECK (
+        extract(year FROM reference_month) = release_year AND extract(quarter FROM reference_month) = release_quarter
+    ),
+    CONSTRAINT uq_pgfn_group_arrears UNIQUE (cnpj_root, system, release_year, release_quarter, archive_sha256)
+);
+CREATE INDEX IF NOT EXISTS idx_pgfn_arrears_latest
+    ON public.pgfn_group_arrears (system, release_year DESC, release_quarter DESC, captured_at DESC);
+
+ALTER TABLE public.credit_entity_graph ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.pgfn_group_arrears ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.credit_entity_graph, public.pgfn_group_arrears FROM PUBLIC, anon, authenticated;
+
+COMMENT ON TABLE public.credit_entity_graph IS
+    'Exact source-backed corporate edges. Corporate shareholding establishes a reported relationship. Each securitization edge carries the disclosed party role and certificate key of its filing.';
+COMMENT ON TABLE public.pgfn_group_arrears IS
+    'One complete official archive scan per selected CNPJ root, debt system, release and archive hash. Amount/count cover corporate principal inscriptions explicitly in collection. Raw evidence retains every counted source row and archive member.';
+
+CREATE TABLE IF NOT EXISTS public.pgfn_archive_editions (
+    system TEXT NOT NULL CHECK (system IN ('fgts', 'sida', 'divida')),
+    release_year INTEGER NOT NULL CHECK (release_year >= 2020),
+    release_quarter INTEGER NOT NULL CHECK (release_quarter BETWEEN 1 AND 4),
+    archive_sha256 TEXT NOT NULL CHECK (archive_sha256 ~ '^[0-9a-f]{64}$'),
+    source_url TEXT NOT NULL,
+    source_rows BIGINT NOT NULL CHECK (source_rows > 0),
+    captured_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_pgfn_archive_editions UNIQUE (system, release_year, release_quarter, archive_sha256)
+);
+
+ALTER TABLE public.pgfn_archive_editions ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.pgfn_archive_editions FROM PUBLIC, anon, authenticated;
+
+COMMENT ON TABLE public.pgfn_archive_editions IS
+    'One record per fully scanned fiscal archive edition, independent of complete watched-root observations.';
+
+ALTER TABLE public.b3_credit_capture
+    ADD COLUMN IF NOT EXISTS debenture_gap_dates JSONB
+    CONSTRAINT ck_credit_capture_debenture_gap_dates CHECK (
+        debenture_gap_dates IS NULL OR (
+            status = 'complete' AND jsonb_typeof(debenture_gap_dates) = 'array'
+            AND delivered_dates @> debenture_gap_dates
+        )
+    );
+
+COMMENT ON COLUMN public.b3_credit_capture.debenture_gap_dates IS
+    'Delivered ISO dates with no DEB rows in the source publication. An empty array confirms no gap in this capture. NULL means the classification was not recorded or the capture is incomplete.';
+
+-- Migration 102: B3 credit raw files stored once per trade-date piece (#1364).
+
+CREATE TABLE IF NOT EXISTS b3_credit_raw_piece (
+    piece_sha256  TEXT NOT NULL CHECK (piece_sha256 ~ '^[0-9a-f]{64}$'),
+    byte_length   INTEGER NOT NULL CHECK (byte_length >= 0),
+    body          TEXT NOT NULL,
+    CONSTRAINT uq_b3_credit_raw_piece UNIQUE (piece_sha256),
+    CONSTRAINT ck_b3_credit_raw_piece_hash CHECK (
+        encode(sha256(convert_to(body, 'UTF8')), 'hex') = piece_sha256
+        AND octet_length(convert_to(body, 'UTF8')) = byte_length
+    )
+);
+
+-- No foreign key to b3_credit_capture, on purpose: the manifest is written
+-- BEFORE its capture row, so a capture row exists only once every piece of its
+-- file is listed. A failed run can leave a manifest with no capture; its
+-- capture_id is the cvm_ingest_log run_id of that failed run.
+CREATE TABLE IF NOT EXISTS b3_credit_capture_piece (
+    capture_id    UUID NOT NULL,
+    ordinal       INTEGER NOT NULL CHECK (ordinal >= 0),
+    piece_sha256  TEXT NOT NULL REFERENCES b3_credit_raw_piece(piece_sha256),
+    trade_date    DATE,
+    CONSTRAINT uq_b3_credit_capture_piece UNIQUE (capture_id, ordinal)
+);
+CREATE INDEX IF NOT EXISTS idx_b3_credit_capture_piece_sha
+    ON b3_credit_capture_piece (piece_sha256);
+
+ALTER TABLE public.b3_credit_capture ALTER COLUMN raw_csv DROP NOT NULL;
+ALTER TABLE public.b3_credit_capture
+    ADD COLUMN IF NOT EXISTS raw_pieces INTEGER
+    CONSTRAINT ck_credit_capture_raw_storage CHECK (
+        (raw_csv IS NOT NULL AND raw_pieces IS NULL)
+        OR (raw_csv IS NULL AND raw_pieces IS NOT NULL AND raw_pieces > 0)
+    );
+
+-- Every reader of a capture's file reads raw_csv here, never the table: inline
+-- for an old capture, rebuilt from its pieces for a new one. A manifest that
+-- does not hold every piece yields NULL, never a partial file.
+CREATE OR REPLACE VIEW b3_credit_capture_full WITH (security_invoker = true) AS
+SELECT c.capture_id, c.source, c.requested_from, c.requested_to, c.observed_at,
+       c.source_url, c.payload_sha256,
+       COALESCE(c.raw_csv, (
+           SELECT CASE WHEN count(*) = c.raw_pieces
+                       THEN string_agg(p.body, '' ORDER BY m.ordinal) END
+           FROM public.b3_credit_capture_piece m
+           JOIN public.b3_credit_raw_piece p USING (piece_sha256)
+           WHERE m.capture_id = c.capture_id
+       )) AS raw_csv,
+       c.status, c.expected_dates, c.delivered_dates, c.missing_dates,
+       c.source_rows, c.debenture_rows, c.dropped_rows, c.debenture_gap_dates,
+       c.raw_pieces
+FROM public.b3_credit_capture c;
+
+COMMENT ON TABLE b3_credit_raw_piece IS
+    'Raw B3 ConsolidatedRecords bytes, one row per distinct piece (a run of lines of one trade date, or the header). Keyed by the SHA-256 of its UTF-8 bytes, so a session repeated across captures is stored once and a changed session is stored again.';
+COMMENT ON TABLE b3_credit_capture_piece IS
+    'The ordered pieces that rebuild one capture''s exact raw file. trade_date is NULL for the header and for lines without a parseable trade date.';
+COMMENT ON COLUMN public.b3_credit_capture.raw_csv IS
+    'Inline raw file for captures stored before migration 102; NULL when the file is stored as pieces (raw_pieces). Read the file through b3_credit_capture_full.';
+COMMENT ON COLUMN public.b3_credit_capture.raw_pieces IS
+    'Number of b3_credit_capture_piece rows that rebuild this capture''s raw file; NULL for an inline raw_csv.';
+COMMENT ON VIEW b3_credit_capture_full IS
+    'b3_credit_capture with raw_csv always holding the full raw file: inline, or rebuilt from its pieces in order. Its SHA-256 equals payload_sha256. NULL raw_csv means the manifest is incomplete.';
+
+ALTER TABLE b3_credit_raw_piece ENABLE ROW LEVEL SECURITY;
+ALTER TABLE b3_credit_capture_piece ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON b3_credit_raw_piece, b3_credit_capture_piece, b3_credit_capture_full FROM PUBLIC;
+DO $grants$
+DECLARE role_name TEXT;
+BEGIN
+    FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'silo_api'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+            EXECUTE format('REVOKE ALL ON b3_credit_raw_piece, b3_credit_capture_piece, b3_credit_capture_full FROM %I', role_name);
+        END IF;
+    END LOOP;
+END
+$grants$;
+
+
+-- Migration 103: B3 credit facts stored once per source row (#1388).
+CREATE TABLE IF NOT EXISTS fact_credit_observation (
+    source                TEXT NOT NULL,
+    instrument_code       TEXT NOT NULL CHECK (btrim(instrument_code) <> ''),
+    trade_date            DATE NOT NULL,
+    settlement_date       DATE NOT NULL CHECK (settlement_date >= trade_date),
+    trade_classification  TEXT NOT NULL CHECK (btrim(trade_classification) <> ''),
+    isin                  TEXT,
+    issuer_name           TEXT,
+    metric                TEXT NOT NULL,
+    unit                  TEXT NOT NULL,
+    value                 NUMERIC,
+    -- The 32 raw bytes of the SHA-256 (migration 106, #1431); readers get hex.
+    row_sha256            BYTEA NOT NULL CHECK (octet_length(row_sha256) = 32),
+    CONSTRAINT uq_fact_credit_observation UNIQUE (
+        instrument_code, trade_date, settlement_date, trade_classification, metric, row_sha256
+    )
+);
+CREATE INDEX IF NOT EXISTS idx_fact_credit_observation_row
+    ON fact_credit_observation (row_sha256, trade_date);
+
+-- One row per source row a capture held, never per metric. The capture row is
+-- written (status captured) before its facts and links, so the key holds.
+CREATE TABLE IF NOT EXISTS b3_credit_capture_row (
+    capture_id    UUID NOT NULL REFERENCES b3_credit_capture(capture_id),
+    trade_date    DATE NOT NULL,
+    row_sha256    BYTEA NOT NULL CHECK (octet_length(row_sha256) = 32),
+    CONSTRAINT uq_b3_credit_capture_row UNIQUE (capture_id, trade_date, row_sha256)
+);
+CREATE INDEX IF NOT EXISTS idx_b3_credit_capture_row_sha
+    ON b3_credit_capture_row (row_sha256, trade_date);
+
+-- Migration 106 (#1431): a database built before it holds row_sha256 as hex
+-- TEXT; convert it here, before the view below needs bytea. Same block as 106.
+-- Guarded per table on the column's type, so a replay changes nothing. The
+-- views that read the column block ALTER TYPE: fact_credit_market_full comes
+-- back right below, and vw_fre_debt_terms_ticker (analytical, file 46) is
+-- recreated here from its own definition, so its readers never miss it.
+DO $credit_sha_bytea$
+DECLARE
+    pending TEXT[];
+    t TEXT;
+    c RECORD;
+    ticker_def TEXT;
+    ticker_comment TEXT;
+    role_name TEXT;
+BEGIN
+    SELECT array_agg(a.attrelid::regclass::text) INTO pending
+      FROM pg_attribute a
+     WHERE a.attrelid IN (to_regclass('public.fact_credit_observation'),
+                          to_regclass('public.b3_credit_capture_row'))
+       AND a.attname = 'row_sha256' AND NOT a.attisdropped
+       AND a.atttypid = 'text'::regtype;
+    IF pending IS NULL THEN
+        RETURN;
+    END IF;
+    IF to_regclass('public.vw_fre_debt_terms_ticker') IS NOT NULL THEN
+        ticker_def := pg_get_viewdef('public.vw_fre_debt_terms_ticker'::regclass);
+        ticker_comment := obj_description('public.vw_fre_debt_terms_ticker'::regclass, 'pg_class');
+        DROP VIEW public.vw_fre_debt_terms_ticker;
+    END IF;
+    DROP VIEW IF EXISTS public.fact_credit_market_full;
+    FOREACH t IN ARRAY pending LOOP
+        FOR c IN SELECT conname FROM pg_constraint
+                  WHERE conrelid = t::regclass AND contype = 'c'
+                    AND pg_get_constraintdef(oid) LIKE '%row_sha256%' LOOP
+            EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', t, c.conname);
+        END LOOP;
+        EXECUTE format('ALTER TABLE %s ALTER COLUMN row_sha256 TYPE BYTEA '
+                       'USING decode(row_sha256, ''hex'')', t);
+        EXECUTE format('ALTER TABLE %s ADD CONSTRAINT %I CHECK (octet_length(row_sha256) = 32)',
+                       t, (SELECT relname FROM pg_class WHERE oid = t::regclass) || '_row_sha256_check');
+    END LOOP;
+    IF ticker_def IS NOT NULL THEN
+        EXECUTE 'CREATE VIEW public.vw_fre_debt_terms_ticker AS ' || ticker_def;
+        EXECUTE format('COMMENT ON VIEW public.vw_fre_debt_terms_ticker IS %L', ticker_comment);
+        REVOKE ALL ON public.vw_fre_debt_terms_ticker FROM PUBLIC;
+        FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+                EXECUTE format('REVOKE ALL ON public.vw_fre_debt_terms_ticker FROM %I', role_name);
+            END IF;
+        END LOOP;
+    END IF;
+END
+$credit_sha_bytea$;
+
+-- Every reader of a capture's facts reads them here, never a table: legacy rows
+-- keyed by capture, and the rows each newer capture links to.
+CREATE OR REPLACE VIEW fact_credit_market_full WITH (security_invoker = true) AS
+SELECT f.capture_id, f.source, f.instrument_code, f.trade_date, f.settlement_date,
+       f.trade_classification, f.isin, f.issuer_name, f.metric, f.unit, f.value,
+       f.row_sha256
+FROM public.fact_credit_market f
+UNION ALL
+SELECT r.capture_id, o.source, o.instrument_code, o.trade_date, o.settlement_date,
+       o.trade_classification, o.isin, o.issuer_name, o.metric, o.unit, o.value,
+       encode(o.row_sha256, 'hex') AS row_sha256
+FROM public.b3_credit_capture_row r
+JOIN public.fact_credit_observation o
+  ON o.trade_date = r.trade_date AND o.row_sha256 = r.row_sha256;
+
+COMMENT ON TABLE fact_credit_observation IS
+    'Long DEB-only observations stored once per source row: source instrument/date/settlement/classification/metric plus row_sha256, the SHA-256 of the whole source row as 32 bytes (fact_credit_market_full returns it as hex). A capture reaches its rows through b3_credit_capture_row; read both through fact_credit_market_full. A revised row is a new row_sha256 and a new fact. Same metric semantics as fact_credit_market. Private until a reviewed serving contract exists.';
+COMMENT ON TABLE b3_credit_capture_row IS
+    'The source rows one B3 credit capture held, by trade date and row_sha256. A row absent here was not in that capture, so selecting the latest eligible capture per trade date keeps removed rows removed.';
+COMMENT ON VIEW fact_credit_market_full IS
+    'Every credit fact by capture, in fact_credit_market''s columns (row_sha256 as hex text in both arms): legacy rows of fact_credit_market and the fact_credit_observation rows each newer capture links to in b3_credit_capture_row. Choose the latest eligible capture per trade date before joining.';
+
+ALTER TABLE fact_credit_observation ENABLE ROW LEVEL SECURITY;
+ALTER TABLE b3_credit_capture_row ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON fact_credit_observation, b3_credit_capture_row, fact_credit_market_full FROM PUBLIC;
+DO $grants$
+DECLARE role_name TEXT;
+BEGIN
+    FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'silo_api'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+            EXECUTE format('REVOKE ALL ON fact_credit_observation, b3_credit_capture_row, fact_credit_market_full FROM %I', role_name);
+        END IF;
+    END LOOP;
+END
+$grants$;

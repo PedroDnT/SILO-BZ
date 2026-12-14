@@ -126,6 +126,7 @@ COMMENT ON FUNCTION api.credit_implied_rate(TEXT, DATE, DATE) IS
 
 REVOKE ALL ON FUNCTION api.credit_implied_rate(TEXT, DATE, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.credit_implied_rate(TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.credit_implied_rate(TEXT, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.credit_implied_rate(TEXT, DATE, DATE) TO silo_api;
 
 COMMIT;

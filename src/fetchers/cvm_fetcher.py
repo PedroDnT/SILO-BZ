@@ -9,7 +9,6 @@ Used by src/pipeline/cvm_pipeline.py.
 """
 
 import asyncio
-import csv
 import hashlib
 import io
 import itertools
@@ -18,9 +17,9 @@ import logging
 import os
 import re
 import socket
-import sys
 import time
 import zipfile
+
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -28,6 +27,9 @@ import aiofiles
 import aiohttp
 import dns.resolver
 from aiohttp.abc import AbstractResolver
+
+from src.parsers.streaming import RAGGED_ROW as RAGGED_ROW
+from src.parsers.streaming import iter_csv_rows, iter_csv_stream, iter_zip_csv_rows, strict_decode
 
 from . import conditional
 from .cvm_config import config, dataset_config
@@ -578,26 +580,12 @@ class CVMFetcher:
         expected = csv_name_pattern.format(year=year or "", month=month or "")
         with zipfile.ZipFile(io.BytesIO(zip_content)) as zf:
             csv_file = self._select_zip_member(zf.namelist(), expected)
-            return zf.read(csv_file).decode(self.encoding)
+            return strict_decode(zf.read(csv_file), self.encoding)
 
-    def _parse_csv(self, csv_content: str) -> List[Dict[str, Any]]:
-        # Some CVM CSVs have very long fields (e.g. FI perfil_mensal).
-        # Raise the Python csv module's default 128KB limit.
-        try:
-            csv.field_size_limit(sys.maxsize)
-        except OverflowError:
-            csv.field_size_limit(2 ** 31 - 1)
-        reader = csv.DictReader(io.StringIO(csv_content), delimiter=self.separator)
-        rows: List[Dict[str, Any]] = []
-        for row in reader:
-            cleaned = {
-                k.strip(): (v.strip() if v else None)
-                for k, v in row.items()
-                if k
-            }
-            if cleaned:
-                rows.append(cleaned)
-        return rows
+    def _parse_csv(self, csv_content: str, *, quote_none: bool = False) -> List[Dict[str, Any]]:
+        return list(
+            iter_csv_rows(io.StringIO(csv_content), separator=self.separator, quote_none=quote_none)
+        )
 
     # ---------------------------------------------------------------- public API
     async def fetch(
@@ -620,12 +608,29 @@ class CVMFetcher:
         started = time.time()
         content = await self._download(url)
 
+        quote_none = ds.get("quote_none", False)
         if ds["is_zip"]:
-            csv_text = self._extract_csv_from_zip(content, ds["csv_name_pattern"], year, month)
+            expected = ds["csv_name_pattern"].format(year=year or "", month=month or "")
+            with zipfile.ZipFile(io.BytesIO(content)) as zf:
+                csv_file = self._select_zip_member(zf.namelist(), expected)
+            rows = list(
+                iter_zip_csv_rows(
+                    content,
+                    csv_file,
+                    encoding=self.encoding,
+                    separator=self.separator,
+                    quote_none=quote_none,
+                )
+            )
         else:
-            csv_text = content.decode(self.encoding)
-
-        rows = self._parse_csv(csv_text)
+            rows = list(
+                iter_csv_stream(
+                    io.BytesIO(content),
+                    encoding=self.encoding,
+                    separator=self.separator,
+                    quote_none=quote_none,
+                )
+            )
         logger.info(f"CVM parse: {entity}/{doc_type} -> {len(rows)} rows in {time.time() - started:.1f}s")
         return rows
 

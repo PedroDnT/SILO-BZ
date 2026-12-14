@@ -1,0 +1,69 @@
+---
+title: "Archived judicial recovery notices"
+description: "Read notices in the retained judicial recovery archive with the exact CNJ case number, filed class, date and public certificate link."
+keywords: ["events", "rj_cases", "API", "MCP"]
+openapi: "api-docs/v2/specs/events-rj_cases.json GET /events/rj-cases"
+---
+
+
+
+## Overview
+
+Read notices in the retained judicial recovery archive with the exact CNJ case number, filed class, date and public certificate link.
+
+
+## Coverage
+
+Coverage varies by dataset and date. [Check current dataset coverage](/api-docs/v2/operations/coverage/freshness) before drawing conclusions from missing data.
+
+## Try the API
+
+
+import { OperationQuery } from "/snippets/operation-query.jsx";
+
+<OperationQuery operation={{"resource": "events", "kind": "rj_cases", "path": "/events/rj-cases", "method": "GET", "title": "Archived judicial recovery notices", "group": "Filings and events", "description": "Read notices in the retained judicial recovery archive with the exact CNJ case number, filed class, date and public certificate link.", "parameters": [{"name": "process_number", "target": "process", "description": "Full CNJ process number. Omit to read all processes in the requested archive window.", "schema": {"type": "string"}, "required": false, "advanced": false, "example": "00010288220268160159"}, {"name": "from", "target": "from", "description": "First publication day, inclusive. The default archive window is 90 days.", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false, "example": "2026-10-01"}, {"name": "to", "target": "to", "description": "Last publication day, inclusive. Defaults to the current date in Brasília.", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false, "example": "2026-10-16"}, {"name": "limit", "target": "result_limit", "description": "Maximum notices selected, newest first.", "schema": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 15}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}], "body": []}} />
+
+[Request and response schema](/api-docs/v2/specs/events-rj_cases.json)
+
+## Example
+
+```bash
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/events/rj-cases?process_number=00010288220268160159&from=2026-10-01&to=2026-10-16&limit=15' \
+  --header "Authorization: Bearer $SILO_TOKEN"
+```
+
+## Example response
+
+Read-only warehouse query on 2026-12-05. The REST route is pending live rollout. This excerpt omits fields.
+
+```json
+{
+  "data": [
+    {
+      "tribunal": "TJPR",
+      "source_url": "https://comunicaapi.pje.jus.br/api/v1/comunicacao/Kg5dkqmYLxcdwMGSmTwgaa5Y1NarD3/certidao",
+      "filed_class": "RECUPERAçãO JUDICIAL",
+      "document_url": "https://projudi.tjpr.jus.br/projudi/processo/validacaoDocumentos.do?_tj=8a6c53f8698c7ff7826b4c776d71316d1925abc508bbf0c37395a1a670526233ac6b65d3e60b64fc9ced64dc4d0ff77605b11014b7366348",
+      "document_type": "outros",
+      "process_number": "00010288220268160159",
+      "publication_date": "2026-10-16"
+    }
+  ]
+}
+```
+
+## FAQ
+
+<Accordion title="How do I check for more results?">
+
+When present, follow `next_page_url` to request the next page. See [pagination and errors](/api-docs/v2/responses).
+
+</Accordion>
+
+<Accordion title="Can an agent use this data?">
+
+Yes. Connect an agent through the [MCP server](/api-docs/v2/mcp).
+
+</Accordion>
+
+[Python DataFrames](/api-docs/v2/python)

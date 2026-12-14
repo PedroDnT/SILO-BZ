@@ -16,8 +16,8 @@ from decimal import Decimal
 
 import pytest
 
+from src.portfolio import pdf_reader
 from src.portfolio import statement_ocr as ocr
-from src.portfolio import statement_pdf as sp
 from src.portfolio import statement_pdf_extrato as ex
 from src.portfolio.consolidate import consolidate
 from src.portfolio.engine import dumps, run_engine
@@ -73,7 +73,7 @@ def test_footer_without_extrato_heading_reads_page_one_only_and_falls_back(monke
     extrato either, the file goes to the performance reader as before; the other pages are never OCR'd."""
     perf = variant_a_pages()
     perf[0] = perf[0] + "\n" + FOOTER
-    monkeypatch.setattr(sp, "extract_pages", lambda data: (perf, "poppler"))
+    monkeypatch.setattr(pdf_reader, "extract_pages", lambda data: (perf, "poppler"))
     monkeypatch.setattr(ocr, "available", lambda: True)
     monkeypatch.setattr(ocr, "text_layer", lambda data: [ocr.PageWords(842, 595, []) for _ in perf])
     seen = []
@@ -99,7 +99,7 @@ def test_workers_are_bounded(monkeypatch):
 
 
 def test_ocr_needed_but_tools_missing_is_a_clear_format_error(monkeypatch):
-    monkeypatch.setattr(sp, "extract_pages", lambda data: (outlined_text_layer(), "poppler"))
+    monkeypatch.setattr(pdf_reader, "extract_pages", lambda data: (outlined_text_layer(), "poppler"))
     monkeypatch.setattr(ocr.shutil, "which", lambda name: None)
     with pytest.raises(StatementFormatError, match="needs OCR: install poppler-utils, tesseract-ocr and tesseract-ocr-por"):
         read_any_pdf_bytes(b"%PDF-outlined")
@@ -107,7 +107,7 @@ def test_ocr_needed_but_tools_missing_is_a_clear_format_error(monkeypatch):
 
 def test_text_layer_files_never_reach_ocr(monkeypatch):
     pages = {b"%PDF-e": extrato_pages(), b"%PDF-p": variant_a_pages()}
-    monkeypatch.setattr(sp, "extract_pages", lambda data: (pages[data], "poppler"))
+    monkeypatch.setattr(pdf_reader, "extract_pages", lambda data: (pages[data], "poppler"))
     monkeypatch.setattr(ocr, "ocr_pages", lambda *a, **k: pytest.fail("OCR must not run for a text layer"))
     assert read_any_pdf_bytes(b"%PDF-e")[2] == "extrato"
     assert read_any_pdf_bytes(b"%PDF-p")[2] == "performance"
@@ -429,7 +429,11 @@ def test_engine_output_carries_the_ocr_fields():
 def test_runner_shows_assets_only_when_asked_and_never_the_holder(tmp_path, capsys, monkeypatch):
     f = tmp_path / "x.pdf"
     f.write_bytes(b"%PDF-x")
-    monkeypatch.setattr(ex, "_extract", lambda data: (ocr_like_pages(), ocr.EXTRACTOR, ocr.OcrResult([], ocr.MergeStats(5, 3), 10)))
+    monkeypatch.setattr(
+        pdf_reader,
+        "extract_layout_pages",
+        lambda data: (ocr_like_pages(), ocr.EXTRACTOR, ocr.OcrResult([], ocr.MergeStats(5, 3), 10)),
+    )
     assert main([str(f)]) == 0
     plain = capsys.readouterr().out
     assert "BOA SAFRA" not in plain and "OCR: rótulos lidos por OCR" in plain and "OCR conferência:" in plain
@@ -495,7 +499,7 @@ def outlined():
 def test_outlined_pdf_reads_end_to_end_through_ocr(outlined, align):
     build, mapping = outlined
     pages, pdf = build(align)
-    text_only, _ = sp.extract_pages(pdf)
+    text_only, _ = pdf_reader.extract_pages(pdf)
     assert not re.search(r"[A-Za-z]{2,}", text_only[0].replace(FOOTER, "")) and ocr.needs_ocr(text_only)
 
     st, diag, layout = read_any_pdf_bytes(pdf)  # raises if any sum check fails or a row is not read

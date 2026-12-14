@@ -41,10 +41,11 @@ def test_capped_reserve_fits_all_twelve_cases_under_the_cumulative_cap(pre_run_l
     assert prior + len(cases) * agent_eval.worst_case_cost_usd() < agent_eval.DEFAULT_BUDGET_USD
 
 
-def test_offline_v1_budget_check_passes_for_twelve_cases(pre_run_ledger, monkeypatch, capsys):
-    monkeypatch.setattr(agent_eval.sys, "argv", ["agent_eval.py"])
+@pytest.mark.parametrize("arguments", [["--transport", "v1"], ["--public-demo"]])
+def test_offline_v1_budget_check_passes_for_twelve_cases(pre_run_ledger, monkeypatch, capsys, arguments):
+    monkeypatch.setattr(agent_eval.sys, "argv", ["agent_eval.py", *arguments])
     assert agent_eval.main() == 0
-    assert "Validated 12 cases" in capsys.readouterr().out
+    assert "conservative reserve" in capsys.readouterr().out
 
 
 def _call(instructions, items, tools=()):
@@ -319,7 +320,7 @@ def test_replacement_refuses_unaffordable_v1_before_credentials_or_network(monke
     monkeypatch.setattr(agent_eval, "load_spend_ledger", lambda: {
         "entries": [{"estimated_usd": 19.0}], "estimated_usd": 19.0,
     })
-    monkeypatch.setattr(agent_eval.sys, "argv", ["agent_eval.py", *args])
+    monkeypatch.setattr(agent_eval.sys, "argv", ["agent_eval.py", "--transport", "v1", *args])
     with pytest.raises(SystemExit) as exc:
         agent_eval.main()
     assert exc.value.code == 2

@@ -246,14 +246,26 @@ def _anon_step():
 def test_public_api_is_probed_as_anon_over_https():
     step = _anon_step()
     body = step["run"]
-    # The whole point: an HTTP request carrying the publishable key, not psql.
-    assert "apikey: $key" in body
+    # The whole point: an anonymous HTTP request, not psql.
     assert "psql" not in body, (
         "this check must not use psql — connecting as the owner bypasses the "
         "grants whose loss it exists to detect"
     )
-    for route in ("rpc/coverage", "rpc/catalog", "quotes?limit=1", "funds?limit=1"):
+    # The documented surface is API v2 (#1398): coverage, catalog and the
+    # quotes and funds views, each through the gateway, as a caller reaches it.
+    assert step["env"]["SILO_V2"].endswith("/functions/v1/silo-api/v2")
+    for route in ("coverage/freshness", "coverage/catalog", "prices/session?ticker=PETR4",
+                  "funds/profile?limit=1"):
         assert route in body, f"{route} is part of the documented surface"
+    assert '"$SILO_V2/$path"' in body
+    for v1 in ("rpc/coverage", "rpc/catalog", '"quotes?limit=1"', '"funds?limit=1"'):
+        assert v1 not in body, f"{v1} is the v1 path the revoke (#1065) closes"
+
+
+def test_a_v2_probe_checks_the_anonymous_envelope_not_only_the_status():
+    body = _anon_step()["run"]
+    assert 'd.get("meta", {}).get("tier") == "anonymous"' in body
+    assert 'isinstance(d.get("data"), list)' in body
 
 
 def test_public_api_check_runs_even_when_the_db_checks_fail():
@@ -265,6 +277,8 @@ def test_public_api_check_runs_even_when_the_db_checks_fail():
 def test_landing_tables_are_verified_closed_against_production():
     """The standing rule, checked live rather than inferred from the SQL."""
     body = _anon_step()["run"]
+    # PostgREST is where a landing table would be exposed: this half stays on it.
+    assert '"$SILO_REST/$t?limit=1"' in body
     assert "Accept-Profile: public" in body, (
         "landing tables are only reachable under the public profile; without "
         "this header the check proves nothing about them"

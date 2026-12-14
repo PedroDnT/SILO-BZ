@@ -1,0 +1,1 @@
+| 2026-12-04 | orchestrator/contract-compiler | **Contract generator follow-up (#1309).** Added `--list` to show targets in dependency order, shared the TIERS reader between docs and registry tests, and formatted catalog counts of 100 or more as digits. |

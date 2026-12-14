@@ -1,5 +1,8 @@
-# FRE debenture rate / indexer extractor (src/pipeline/fre_debt_terms_pipeline.py, #1212).
+# FRE debenture rate / indexer extractor (src/pipeline/fre_debt_terms_pipeline.py, #1212)
+# and its escritura sibling (src/pipeline/escritura_debt_terms_pipeline.py, #1228).
 # Not in requirements.txt: only .github/workflows/fre_debt_terms.yml installs it.
 # Install with: pip install -r requirements.txt -r requirements-extract.txt
 langextract[openai]==1.7.2
 openai==3.28.0
+# PDF text layer of the IPE escrituras (#1228); same version as requirements-report.txt.
+pypdf==7.2.0

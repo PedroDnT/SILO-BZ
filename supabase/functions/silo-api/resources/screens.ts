@@ -20,7 +20,15 @@ const SCREENS = RESOURCES_BY_NAME.get("screens")!;
 export const SIGNAL =
   "Signal, not a verdict: a row is a pattern worth a look, not a finding. Legal funds match every screen; read the screen's meaning in coverage?kind=catalog (screens) before drawing a conclusion.";
 
-function withSqlDefaults(_kind: string, plan: Plan, values: Record<string, Value>): Record<string, Value> {
+function prepareScreen(kind: string, plan: Plan, values: Record<string, Value>): Record<string, Value> {
+  if (kind === "mark_dispersion") {
+    if (typeof values.min_dispersion_bps === "number" && values.basis !== "peer_median") {
+      throw new ApiError(400, "bad_request", "A threshold requires basis=peer_median. Omit the threshold to read filed mark diagnostics.", "basis");
+    }
+    if (values.asset_type === "fidc_quota") {
+      throw new ApiError(400, "bad_request", "Mark dispersion accepts debenture, cri or cra.", "asset_type");
+    }
+  }
   const out = { ...values };
   for (const [name, v] of Object.entries(plan.sql_defaults ?? {})) if (out[name] === null) out[name] = v;
   return out;
@@ -49,7 +57,7 @@ function listScreens(rows: Row[]): Row[] {
 
 export async function screens(req: ParsedRequest, ctx: CallContext): Promise<Envelope> {
   const env = await runKind(SCREENS, req, ctx, {
-    prepare: withSqlDefaults,
+    prepare: prepareScreen,
     rows: (plan, _values, rows) => (plan.endpoint === "catalog" ? listScreens(rows) : rows),
   });
   env.meta.signal = SIGNAL;

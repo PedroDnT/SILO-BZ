@@ -293,6 +293,7 @@ class TestCopyStagingUpsert:
         assert n == 1
         assert "ROLLBACK" in bad_cur.statements
         assert "COMMIT" not in bad_cur.statements
+        assert good_cur.copies == bad_cur.copies
         assert good_cur.statements[-1] == "COMMIT"
         assert client.reconnects == 1
 
@@ -363,7 +364,7 @@ class TestIngestorDependencyInjection:
         by_code = {r["series_code"]: r["value"] for r in store.rows("bacen_sgs")}
         assert by_code[432] == 11.25
         assert by_code[13762] == 78.5
-        assert by_code[27574] == 410.2
+        assert by_code[27574] == Decimal("410.2")
 
     @pytest.mark.asyncio
     async def test_anbima_ingestor_di_with_fake_store(self):

@@ -8,7 +8,8 @@ latest complete capture of each trade date and are never changed.
 
 A trade that cannot be priced writes no row. Each reason is counted and the counts go
 in the ``cvm_ingest_log`` note of the one ``credit/implied_rate`` row of the run. A
-holiday list that disagrees with B3's own business-day count for a curve fails that
+code whose latest agenda capture is not ``parsed`` is not priced at all
+(``agenda_<status>``), never from its older events (#1415). A holiday list that disagrees with B3's own business-day count for a curve fails that
 trade date instead of pricing it.
 
     python -m src.pipeline.credit_implied_pipeline --from 2026-09-01 --to 2026-10-08
@@ -49,12 +50,16 @@ WITH cap AS (
      CROSS JOIN LATERAL jsonb_array_elements_text(c.delivered_dates) AS x(d)
      WHERE c.status = 'complete' AND x.d::date BETWEEN %(a)s AND %(b)s
 ), latest AS (
+    -- cap holds complete captures only, so this is vw_fre_debt_terms_ticker's
+    -- order: complete first, then the latest observed_at, then the highest
+    -- capture_id, so two captures observed at the same instant never pick a
+    -- different one on each run (#1403).
     SELECT DISTINCT ON (trade_date) trade_date, capture_id FROM cap
-     ORDER BY trade_date, observed_at DESC
+     ORDER BY trade_date, observed_at DESC, capture_id DESC
 )
 SELECT f.capture_id, f.instrument_code, f.trade_date, f.settlement_date,
        f.trade_classification, f.metric, f.value
-  FROM fact_credit_market f
+  FROM fact_credit_market_full f
   JOIN latest l ON l.capture_id = f.capture_id AND l.trade_date = f.trade_date
  WHERE f.instrument_code = ANY(%(codes)s) AND f.metric = ANY(%(metrics)s)
 """
@@ -100,26 +105,59 @@ class CreditImpliedIngestor:
             have = [(r["holiday_date"],) for r in rows]
         return Calendar(r[0] for r in have)
 
-    def _bonds(self, codes: Optional[list[str]]) -> dict[str, Bond]:
+    def _bonds(self, codes: Optional[list[str]]) -> dict[str, "Bond | Unsupported"]:
+        """Each code's bond, built from the events of its latest agenda capture.
+
+        A code whose latest agenda capture is not ``parsed`` (``not_published``,
+        ``no_data``, a fetch or parse error, no capture at all, or ``partial``: fewer or
+        more events under it than its ``rows_parsed``) maps to the
+        ``Unsupported`` that says why: its older event rows are a schedule the source no
+        longer shows, so they are never used in its place (#1415).
+        """
         where, params = ("AND d.codigo = ANY(%s)", (codes,)) if codes else ("", None)
+        cwhere = "AND c.codigo = ANY(%s)" if codes else ""
+        # One statement, so the capture and its events come from one snapshot; the
+        # event count must equal the capture's rows_parsed, or the read is partial.
+        latest: dict[str, tuple[str, str, int]] = {}
+        events: dict[str, list[Event]] = defaultdict(list)
+        for c, status, cap, parsed_n, de, ev, dl, pct in self._rows(f"""
+            WITH latest AS (
+                SELECT DISTINCT ON (c.codigo) c.codigo, c.status, c.capture_id, c.rows_parsed
+                  FROM anbima_debenture_capture c
+                 WHERE c.page = 'agenda' {cwhere}
+                 ORDER BY c.codigo, c.observed_at DESC, c.capture_id DESC
+            )
+            SELECT l.codigo, l.status, l.capture_id, l.rows_parsed,
+                   e.data_evento, e.evento, e.data_liquidacao, e.percentual_taxa_pct
+              FROM latest l
+              LEFT JOIN anbima_debenture_event e
+                ON l.status = 'parsed' AND e.codigo = l.codigo AND e.capture_id = l.capture_id
+             ORDER BY l.codigo, e.data_evento, e.evento, e.percentual_taxa_pct
+        """, params):
+            latest[c] = (status, str(cap), parsed_n)
+            if de is not None:
+                events[c].append(Event(de, ev, dl or de, None if pct is None else float(pct)))
         heads = self._rows(f"""
             SELECT d.codigo, d.indexador, d.forma_remuneracao, d.taxa_remuneracao_pct, d.vne_brl,
                    d.data_inicio_rentabilidade, d.data_vencimento
               FROM anbima_debenture d
-             WHERE EXISTS (SELECT 1 FROM anbima_debenture_event e WHERE e.codigo = d.codigo) {where}
+             WHERE (EXISTS (SELECT 1 FROM anbima_debenture_event e WHERE e.codigo = d.codigo)
+                    OR EXISTS (SELECT 1 FROM anbima_debenture_capture a
+                                WHERE a.codigo = d.codigo AND a.page = 'agenda')) {where}
         """, params)
-        events: dict[str, list[Event]] = defaultdict(list)
-        for codigo, de, ev, dl, pct in self._rows("""
-            SELECT e.codigo, e.data_evento, e.evento, e.data_liquidacao, e.percentual_taxa_pct
-              FROM anbima_debenture_event e
-             WHERE e.observed_at = (SELECT max(x.observed_at) FROM anbima_debenture_event x
-                                     WHERE x.codigo = e.codigo)
-        """, None):
-            events[codigo].append(Event(de, ev, dl or de, None if pct is None else float(pct)))
-        return {
-            c: Bond(c, idx, forma, None if tx is None else float(tx), float(vne), start, venc, tuple(events[c]))
-            for c, idx, forma, tx, vne, start, venc in heads if events.get(c) and vne is not None
-        }
+        out: dict[str, Bond | Unsupported] = {}
+        for c, idx, forma, tx, vne, start, venc in heads:
+            status, cap, parsed_n = latest.get(c, ("capture_missing", None, 0))
+            if status == "parsed" and len(events.get(c, ())) != parsed_n:
+                status = "partial"
+            if status != "parsed":
+                logger.warning("credit/implied_rate: %s not priced, latest agenda capture %s is %s",
+                               c, cap, status)
+                out[c] = Unsupported(f"agenda_{status}", f"{c}: latest agenda capture {cap}")
+            elif events.get(c) and vne is not None:
+                out[c] = Bond(c, idx, forma, None if tx is None else float(tx), float(vne), start, venc,
+                              tuple(events[c]))
+        return out
 
     def _trades(self, start: date, end: date, codes: list[str]) -> list[dict]:
         groups: dict[tuple, dict] = {}
@@ -167,10 +205,10 @@ class CreditImpliedIngestor:
         wanted = codes or sorted(bonds)
         trades = self._trades(start, end, wanted) if wanted else []
         cdi = {d: float(v) for d, v in self._rows(
-            "SELECT reference_date, value FROM bacen_sgs WHERE series_code = 12 AND reference_date >= %s",
+            "SELECT reference_date, value FROM bacen_sgs WHERE ativo AND series_code = 12 AND reference_date >= %s",
             (start - timedelta(days=CDI_LOOKBACK_DAYS),)) if v is not None}
         ipca = {(d.year, d.month): float(v) for d, v in self._rows(
-            "SELECT reference_date, value FROM bacen_sgs WHERE series_code = 433 AND reference_date >= '2000-01-01'",
+            "SELECT reference_date, value FROM bacen_sgs WHERE ativo AND series_code = 433 AND reference_date >= '2000-01-01'",
             None) if v is not None}
 
         skipped: Counter = Counter()
@@ -184,10 +222,15 @@ class CreditImpliedIngestor:
                 except Unsupported as exc:
                     markets[td] = exc
             market = markets[td]
+            # The bond's own agenda refusal is counted before the market's, so an
+            # agenda_<status> is never hidden behind curve_missing.
+            bond = bonds.get(t["codigo"])
+            if isinstance(bond, Unsupported):
+                skipped[bond.reason] += 1
+                continue
             if isinstance(market, Unsupported):
                 skipped[market.reason] += 1
                 continue
-            bond = bonds.get(t["codigo"])
             if bond is None:
                 skipped["no_schedule"] += 1
                 continue

@@ -1,0 +1,74 @@
+---
+title: "/v2/portfolio"
+description: "Diagnose a portfolio: resolve statement lines, fees, look-through, movement (POST)."
+keywords: ["portfolio", "resource", "API", "MCP"]
+---
+
+Diagnose a portfolio: resolve statement lines, fees, look-through, movement (POST).
+
+`POST /v2/portfolio` serves 9 kinds; the default is `resolve`.
+Every parameter, kind and default: `GET /v2/portfolio?help=all`.
+
+## What it returns
+
+| Kind | Returns | Operation page |
+| --- | --- | --- |
+| `resolve` (default) | api.portfolio_resolve: up to 5 ranked candidate funds per statement line (a printed CNPJ wins, then an ETF ticker, an exact name, a trigram match). | [Resolve portfolio entries](/api-docs/v2/operations/portfolio/resolve) |
+| `fees` | api.portfolio_fees: the disclosed fee and the fee estimated from the balancete, never mixed. | [Disclosed and estimated fees](/api-docs/v2/operations/portfolio/fees) |
+| `fee_peers` | api.portfolio_fee_peers: the admin fee against funds and ETFs of the same filed class, one row per CNPJ. | [Fee peer comparison](/api-docs/v2/operations/portfolio/fee_peers) |
+| `lookthrough` | api.portfolio_lookthrough: one CDA month, holdings followed through fund quotas up to max_depth levels. | [Portfolio look-through](/api-docs/v2/operations/portfolio/lookthrough) |
+| `movement` | api.portfolio_movement: the fund's monthly quota return against its filed class (movimento incomum). | [Monthly return comparison](/api-docs/v2/operations/portfolio/movement) |
+| `instruments` | api.portfolio_instruments: CRA, CRI and debenture codes matched to their series, one line per code. | [Resolve credit instruments](/api-docs/v2/operations/portfolio/instruments) |
+| `fund_terms` | api.portfolio_fund_terms: manager, administrator and redemption terms as filed, one line per CNPJ. | [Fund redemption terms](/api-docs/v2/operations/portfolio/fund_terms) |
+| `equivalents` | api.portfolio_equivalents: the active ETFs tracking an index the owner-reviewed list maps to each filed class. | [ETF equivalents](/api-docs/v2/operations/portfolio/equivalents) |
+| `debenture_returns` | api.portfolio_debenture_returns: 13 month-ends of median fund marks (CDA block 4) per debenture ticker; marks, not trades. Needs month. | [Debenture fund marks](/api-docs/v2/operations/portfolio/debenture_returns) |
+
+## Main parameters
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `kind` | resolve | resolve: statement lines to candidate funds. fees: estimated and disclosed fees. fee_peers: the admin fee against its filed class. lookthrough: holdings through fund quotas. movement: the month's quota return against its class. instruments: CRA, CRI and debenture codes. fund_terms: manager, administrator, redemption terms. equivalents: the ETFs that track a class's index. debenture_returns: 13 month-ends of debenture marks. |
+| `month` | the latest complete month, as each function defines it (fees: each fund's newest balancete; lookthrough: the last complete CDA month; movement: the last complete FI month). debenture_returns has no default month and needs one | Any day of the month. fees, lookthrough, movement: the month read. debenture_returns: the window's last month. |
+
+## Tier limits
+
+| Limit | Anonymous | Signed in | Pro |
+| --- | --- | --- | --- |
+| Rows per page (`limit` maximum) | 10 | 100 | 1,000 |
+| Rows per call, across pages | 50 | 1,000 | no limit |
+| Served at all | no | yes | yes |
+| Requests per minute | 10 | 30 | 300 |
+
+A call over a limit is refused or reports `meta.tier_cap_reached`; it is never cut silently. See [authentication](/api-docs/v2/authentication) for the tiers.
+
+## Example call
+
+```bash
+curl --request POST 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/portfolio/resolve?limit=1' \
+  --header "Authorization: Bearer $SILO_TOKEN" \
+  --header 'Content-Type: application/json' \
+  --data '{"names": ["ITAU RF"]}'
+```
+
+The same resource in its generic form: `POST /v2/portfolio?kind=resolve {"names": ["ITAU RF DI"]}`.
+
+## Example response
+
+Successful response from a Pro request on 2026-11-13. This excerpt omits fields and pagination links.
+
+```json
+{
+  "data": [
+    {
+      "line_no": 1,
+      "input_name": "ITAU RF",
+      "candidate_cnpj": "11858554000140",
+      "candidate_name": "ITAÚ RF MIX CRED PRIV FIF DA CLASSE DE INVESTIMENTO EM COTAS RESP LIMITADA",
+      "matched_name": "ITAÚ RF MIX CRED PRIV FIF DA CLASSE DE INVESTIMENTO EM COTAS RESP LIMITADA"
+    }
+  ],
+  "meta": {
+    "tier": "pro"
+  }
+}
+```

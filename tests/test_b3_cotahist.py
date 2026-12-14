@@ -166,6 +166,18 @@ class TestLayoutRoundtrip:
     def test_short_line_dropped(self):
         assert parse_quote_line("01PETR4") is None
 
+    def test_overlong_line_dropped_and_counted(self, caplog):
+        # COTAHIST_D22102026, FR0T5L: the name holds UTF-8 bytes C3 82 in a
+        # latin-1 file, so the record is 246 long and parsed as price 5e10.
+        bad = make_quote_line(ticker="FR0T5L")
+        bad = bad[:30] + "\xc3\x82" + bad[31:]
+        assert len(bad) == 246
+        assert parse_quote_line(bad) is None
+        txt = make_txt(make_quote_line(), bad)
+        rows = parse_cotahist_bytes(txt.encode("latin-1"), origin="fixture")
+        assert [r["codneg"] for r in rows] == ["PETR4"]
+        assert "dropped 1 invalid" in caplog.text
+
     def test_empty_ticker_dropped(self):
         line = make_quote_line(ticker="")
         assert parse_quote_line(line) is None

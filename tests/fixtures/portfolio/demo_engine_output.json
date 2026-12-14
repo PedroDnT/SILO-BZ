@@ -20507,11 +20507,11 @@
       {
         "file": "src/portfolio/rules/tax/cra.yaml",
         "instrument": "cra",
-        "version": 1,
+        "version": 2,
         "valid_from": "2006",
         "valid_to": null,
         "in_force": true,
-        "sha256": "501e90a6e835aeb12ae1de06caf907f7864f26e2cf15a0977f2e1851369b963b",
+        "sha256": "57f2e9f92684b829d4787e35b7483c30beb738ca0d2d17618be21061bbdca2cc",
         "not_verified": [
           "valid_from: a nota dá só o ano (2006, Lei 11.311)"
         ]
@@ -20519,11 +20519,11 @@
       {
         "file": "src/portfolio/rules/tax/cri.yaml",
         "instrument": "cri",
-        "version": 1,
+        "version": 2,
         "valid_from": "2005-01-01",
         "valid_to": null,
         "in_force": true,
-        "sha256": "06a06ddce90bd2b13599046f81e8195aa71fdd998712e94ff7129541ac51339a",
+        "sha256": "fc0307ca1679d573ce3325a3548a146ab4d6107b7b505424cd6e4f79fc4c7790",
         "not_verified": []
       },
       {
@@ -20618,11 +20618,11 @@
       {
         "file": "src/portfolio/rules/tax/iof.yaml",
         "instrument": "iof",
-        "version": 1,
+        "version": 2,
         "valid_from": "2026-01-01",
         "valid_to": null,
         "in_force": true,
-        "sha256": "a9c2e4548f0116f7ea9189f7859a3e8e8b5d008d9610446a97eebe4a9de11ea2",
+        "sha256": "a06844e164d3f1968358b092c004ee59076ab33dcca545f3498ce216bf8b0e4f",
         "not_verified": [
           "ADC 96: liminar do relator em vigor, aguardando o Plenário; uma votação posterior pode mudar o IOF sobre aportes do VGBL (nota #611, seção 6)"
         ]
@@ -20630,11 +20630,11 @@
       {
         "file": "src/portfolio/rules/tax/lca.yaml",
         "instrument": "lca",
-        "version": 1,
+        "version": 3,
         "valid_from": "2006",
         "valid_to": null,
         "in_force": true,
-        "sha256": "489d67053f9f89ce211a01edbce415f316af76fefdc15782fe700eef64848e70",
+        "sha256": "6ee0a94436afc45718b6746df02fd5ddb96528007062df64e3d2046a372ee753",
         "not_verified": [
           "valid_from: a nota dá só o ano (2006, Lei 11.311)"
         ]
@@ -20642,13 +20642,27 @@
       {
         "file": "src/portfolio/rules/tax/lci.yaml",
         "instrument": "lci",
-        "version": 1,
+        "version": 3,
         "valid_from": "2005-01-01",
         "valid_to": null,
         "in_force": true,
-        "sha256": "da0a0c2e3f7133f755b3d7250d9aebc020d623341b0c3df759326932ad2f1a1a",
+        "sha256": "c2ea668ccd8c2bbbe33b0020e75bae86c0e8b0796cc407f808860bd07122cd8a",
         "not_verified": [
-          "IOF: a LCI não está na lista de alíquota zero do art. 32 §2º, então a tabela de 30 dias se aplica pelo texto; um prazo mínimo do CMN que torne isso irrelevante não foi verificado (nota #611, seção 6)"
+          "IOF: a LCI não está na lista de alíquota zero do art. 32 §2º, então a tabela de 30 dias se aplica pelo texto; um prazo mínimo do CMN que torne isso irrelevante não foi verificado (nota #611, seção 6)",
+          "IOF de aplicação anterior a 2011-05-25: o § 1º, I teve outras redações (a de 2007; a do Decreto 7.412/2010, só títulos públicos), não estudadas; sem regime registrado"
+        ]
+      },
+      {
+        "file": "src/portfolio/rules/tax/lig.yaml",
+        "instrument": "lig",
+        "version": 2,
+        "valid_from": "2015-01-20",
+        "valid_to": null,
+        "in_force": true,
+        "sha256": "3350b03063db26a7468efd0ec1a36b90443839d6977376fdb7f59fa1c28a056a",
+        "not_verified": [
+          "IOF da LIG: o Decreto 6.306/2007 (texto compilado, lido em 2026-12-11) não nomeia a LIG: ela não está na alíquota zero do art. 32 § 2º, e nenhum texto lido diz se a LIG é operação do mercado de renda fixa do § 1º, I; sem regime de IOF registrado (nota #611, adendo de 2026-12-11, #1402)",
+          "Residente no exterior (art. 90, II e parágrafo único): não registrado; o motor cobre só a pessoa física residente"
         ]
       },
       {
@@ -20773,6 +20787,7 @@
         "pension": null,
         "optimization": [],
         "iof": null,
+        "regime": null,
         "a_conferir": [],
         "sources": [
           {
@@ -20895,6 +20910,7 @@
         "pension": null,
         "optimization": [],
         "iof": null,
+        "regime": null,
         "a_conferir": [
           {
             "id": "alienacoes_do_mes",
@@ -21067,6 +21083,7 @@
           }
         ],
         "iof": null,
+        "regime": null,
         "a_conferir": [
           {
             "id": "fia_67_pct",
@@ -21283,6 +21300,7 @@
           }
         ],
         "iof": null,
+        "regime": null,
         "a_conferir": [
           {
             "id": "data_aplicacao",
@@ -21513,6 +21531,7 @@
           }
         ],
         "iof": null,
+        "regime": null,
         "a_conferir": [
           {
             "id": "data_aplicacao",
@@ -21609,6 +21628,7 @@
         "pension": null,
         "optimization": [],
         "iof": null,
+        "regime": null,
         "a_conferir": [],
         "sources": [
           {
@@ -21817,6 +21837,7 @@
           }
         ],
         "iof": null,
+        "regime": null,
         "a_conferir": [
           {
             "id": "data_aplicacao",
@@ -22008,6 +22029,7 @@
           }
         ],
         "iof": null,
+        "regime": null,
         "a_conferir": [
           {
             "id": "fii_isencao_rendimentos",
@@ -22125,6 +22147,7 @@
         "pension": null,
         "optimization": [],
         "iof": null,
+        "regime": null,
         "a_conferir": [
           {
             "id": "data_aplicacao",
@@ -22274,10 +22297,97 @@
               "article": "art. 1º, I a IV",
               "url": "https://www.planalto.gov.br/ccivil_03/_ato2004-2006/2004/lei/l11033.htm",
               "quote": "I - 22,5% ... em aplicações com prazo de até 180 (cento e oitenta) dias; II - 20% ... de 181 (cento e oitenta e um) dias até 360 ... III - 17,5% ... de 361 ... até 720 ... IV - 15% (quinze por cento), em aplicações com prazo acima de 720 (setecentos e vinte) dias."
-            }
+            },
+            "method": "aproximacao",
+            "approximation": true,
+            "approximation_text": "aproximação X / (1 - alíquota): uma alíquota para o prazo inteiro, sem IOF, sem cupons, sem amortizações e sem a data de cada fluxo"
           }
         ],
         "iof": null,
+        "regime": {
+          "mode": "vigente",
+          "instrument": "lca",
+          "event": "redemption",
+          "event_date": "2026-09-30",
+          "hypothesis": false,
+          "results": [
+            {
+              "tax": "ir",
+              "status": "resolvido",
+              "event": "redemption",
+              "event_date": "2026-09-30",
+              "regime": "lca_ir_isencao_pf",
+              "version": 1,
+              "valid_from": "2006",
+              "valid_to": null,
+              "rules_file": "src/portfolio/rules/tax/lca.yaml",
+              "rules_version": 3,
+              "base": "remuneracao",
+              "rate_pct": 0.0,
+              "exempt": true,
+              "cap": null,
+              "transition": null,
+              "transition_rule_source": null,
+              "article": "Lei 11.033/2004, art. 3º, IV (redação da Lei 11.311/2006)",
+              "rule_source": {
+                "rules_file": "src/portfolio/rules/tax/lca.yaml",
+                "source_id": "l11033_art3_iv",
+                "act": "Lei 11.033/2004",
+                "article": "art. 3º, IV (redação da Lei 11.311/2006)",
+                "url": "https://www.planalto.gov.br/ccivil_03/_ato2004-2006/2004/lei/l11033.htm",
+                "quote": "a remuneração produzida por Certificado de Depósito Agropecuário - CDA, Warrant Agropecuário - WA, Certificado de Direitos Creditórios do Agronegócio - CDCA, Letra de Crédito do Agronegócio - LCA e Certificado de Recebíveis do Agronegócio - CRA"
+              },
+              "checked": [
+                "perfil fiscal pf em pf"
+              ],
+              "missing": [],
+              "hypothesis": false,
+              "scenario": null,
+              "reason": "isento: regime lca_ir_isencao_pf v1 em vigor em 2026-09-30; perfil fiscal pf em pf"
+            },
+            {
+              "tax": "iof",
+              "status": "condicional",
+              "event": "redemption",
+              "event_date": "2026-09-30",
+              "regime": "lca_iof_aliquota_zero",
+              "version": 1,
+              "valid_from": "2011-05-25",
+              "valid_to": null,
+              "rules_file": "src/portfolio/rules/tax/lca.yaml",
+              "rules_version": 3,
+              "base": "valor_resgate_cessao_repactuacao",
+              "rate_pct": null,
+              "exempt": null,
+              "cap": null,
+              "transition": "efeitos para as aplicações contratadas a partir de 2011-05-25; aplicação anterior: sem regime registrado",
+              "transition_rule_source": {
+                "rules_file": "src/portfolio/rules/tax/lca.yaml",
+                "source_id": "d7487_art2",
+                "act": "Decreto 7.487/2011",
+                "article": "art. 2º",
+                "url": "https://www.planalto.gov.br/ccivil_03/_Ato2011-2014/2011/Decreto/D7487.htm",
+                "quote": "Este Decreto entra em vigor na data de sua publicação, produzindo efeitos em relação às alterações introduzidas no art. 32 do Decreto no 6.306, de 2007, para as aplicações contratadas a partir do primeiro dia útil subsequente à data da publicação deste ato. ... Este texto não substitui o publicado no DOU de 24.5.2011"
+              },
+              "article": "Decreto 6.306/2007 (texto compilado), art. 32, § 2º, V (redação do Decreto 7.487/2011)",
+              "rule_source": {
+                "rules_file": "src/portfolio/rules/tax/lca.yaml",
+                "source_id": "d6306c_art32_p2_v",
+                "act": "Decreto 6.306/2007 (texto compilado)",
+                "article": "art. 32, § 2º, V (redação do Decreto 7.487/2011)",
+                "url": "https://www.planalto.gov.br/ccivil_03/_ato2007-2010/2007/decreto/d6306compilado.htm",
+                "quote": "Ficam sujeitas à alíquota zero as operações, sem prejuízo do disposto no inciso III do § 1º: ... V - com Certificado de Direitos Creditórios do Agronegócio - CDCA, com Letra de Crédito do Agronegócio - LCA, e com Certificado de Recebíveis do Agronegócio - CRA, criados pelo art. 23 da Lei no 11.076, de 30 de dezembro de 2004"
+              },
+              "checked": [],
+              "missing": [
+                "acquisition_date"
+              ],
+              "hypothesis": false,
+              "scenario": null,
+              "reason": "falta data de aquisição para decidir o regime lca_iof_aliquota_zero v1"
+            }
+          ]
+        },
         "a_conferir": [],
         "sources": [
           {
@@ -22419,10 +22529,97 @@
               "article": "art. 1º, I a IV",
               "url": "https://www.planalto.gov.br/ccivil_03/_ato2004-2006/2004/lei/l11033.htm",
               "quote": "I - 22,5% ... em aplicações com prazo de até 180 (cento e oitenta) dias; II - 20% ... de 181 (cento e oitenta e um) dias até 360 ... III - 17,5% ... de 361 ... até 720 ... IV - 15% (quinze por cento), em aplicações com prazo acima de 720 (setecentos e vinte) dias."
-            }
+            },
+            "method": "aproximacao",
+            "approximation": true,
+            "approximation_text": "aproximação X / (1 - alíquota): uma alíquota para o prazo inteiro, sem IOF, sem cupons, sem amortizações e sem a data de cada fluxo"
           }
         ],
         "iof": null,
+        "regime": {
+          "mode": "vigente",
+          "instrument": "cra",
+          "event": "redemption",
+          "event_date": "2026-09-30",
+          "hypothesis": false,
+          "results": [
+            {
+              "tax": "ir",
+              "status": "resolvido",
+              "event": "redemption",
+              "event_date": "2026-09-30",
+              "regime": "cra_ir_isencao_pf",
+              "version": 1,
+              "valid_from": "2006",
+              "valid_to": null,
+              "rules_file": "src/portfolio/rules/tax/cra.yaml",
+              "rules_version": 2,
+              "base": "remuneracao",
+              "rate_pct": 0.0,
+              "exempt": true,
+              "cap": null,
+              "transition": null,
+              "transition_rule_source": null,
+              "article": "Lei 11.033/2004, art. 3º, IV (redação da Lei 11.311/2006)",
+              "rule_source": {
+                "rules_file": "src/portfolio/rules/tax/cra.yaml",
+                "source_id": "l11033_art3_iv",
+                "act": "Lei 11.033/2004",
+                "article": "art. 3º, IV (redação da Lei 11.311/2006)",
+                "url": "https://www.planalto.gov.br/ccivil_03/_ato2004-2006/2004/lei/l11033.htm",
+                "quote": "a remuneração produzida por Certificado de Depósito Agropecuário - CDA, Warrant Agropecuário - WA, Certificado de Direitos Creditórios do Agronegócio - CDCA, Letra de Crédito do Agronegócio - LCA e Certificado de Recebíveis do Agronegócio - CRA"
+              },
+              "checked": [
+                "perfil fiscal pf em pf"
+              ],
+              "missing": [],
+              "hypothesis": false,
+              "scenario": null,
+              "reason": "isento: regime cra_ir_isencao_pf v1 em vigor em 2026-09-30; perfil fiscal pf em pf"
+            },
+            {
+              "tax": "iof",
+              "status": "condicional",
+              "event": "redemption",
+              "event_date": "2026-09-30",
+              "regime": "cra_iof_aliquota_zero",
+              "version": 1,
+              "valid_from": "2011-05-25",
+              "valid_to": null,
+              "rules_file": "src/portfolio/rules/tax/cra.yaml",
+              "rules_version": 2,
+              "base": "valor_resgate_cessao_repactuacao",
+              "rate_pct": null,
+              "exempt": null,
+              "cap": null,
+              "transition": "efeitos para as aplicações contratadas a partir de 2011-05-25; aplicação anterior: sem regime registrado",
+              "transition_rule_source": {
+                "rules_file": "src/portfolio/rules/tax/cra.yaml",
+                "source_id": "d7487_art2",
+                "act": "Decreto 7.487/2011",
+                "article": "art. 2º",
+                "url": "https://www.planalto.gov.br/ccivil_03/_Ato2011-2014/2011/Decreto/D7487.htm",
+                "quote": "Este Decreto entra em vigor na data de sua publicação, produzindo efeitos em relação às alterações introduzidas no art. 32 do Decreto no 6.306, de 2007, para as aplicações contratadas a partir do primeiro dia útil subsequente à data da publicação deste ato. ... Este texto não substitui o publicado no DOU de 24.5.2011"
+              },
+              "article": "Decreto 6.306/2007 (texto compilado), art. 32, § 2º, V (redação do Decreto 7.487/2011)",
+              "rule_source": {
+                "rules_file": "src/portfolio/rules/tax/cra.yaml",
+                "source_id": "d6306c_art32_p2_v",
+                "act": "Decreto 6.306/2007 (texto compilado)",
+                "article": "art. 32, § 2º, V (redação do Decreto 7.487/2011)",
+                "url": "https://www.planalto.gov.br/ccivil_03/_ato2007-2010/2007/decreto/d6306compilado.htm",
+                "quote": "Ficam sujeitas à alíquota zero as operações, sem prejuízo do disposto no inciso III do § 1º: ... V - com Certificado de Direitos Creditórios do Agronegócio - CDCA, com Letra de Crédito do Agronegócio - LCA, e com Certificado de Recebíveis do Agronegócio - CRA, criados pelo art. 23 da Lei no 11.076, de 30 de dezembro de 2004"
+              },
+              "checked": [],
+              "missing": [
+                "acquisition_date"
+              ],
+              "hypothesis": false,
+              "scenario": null,
+              "reason": "falta data de aquisição para decidir o regime cra_iof_aliquota_zero v1"
+            }
+          ]
+        },
         "a_conferir": [],
         "sources": [
           {
@@ -22548,6 +22745,7 @@
         "pension": null,
         "optimization": [],
         "iof": null,
+        "regime": null,
         "a_conferir": [
           {
             "id": "data_aplicacao",

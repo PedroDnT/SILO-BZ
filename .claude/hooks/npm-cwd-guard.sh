@@ -7,17 +7,79 @@
 set -u
 command -v python3 >/dev/null 2>&1 || exit 0
 exec python3 -c '
-import json, os, re, shlex, sys
+import json, os, re, shlex, shutil, subprocess, sys
 
 p = json.load(sys.stdin)
 cmd = (p.get("tool_input") or {}).get("command") or ""
-if not re.search(r"\bnpm\s+(i|install|ci)\b", cmd):
+if "npm" not in cmd:
     sys.exit(0)
 home = os.path.expanduser("~")
 cwd = p.get("cwd") or os.getcwd()
+parser_path = os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), "npm-install-args.cjs")
+install_commands = {"i", "install", "ci"}
+prefix_options = {"--prefix", "-C"}
+value_options = prefix_options | {
+    "--cache", "--globalconfig", "--location", "--loglevel", "--registry",
+    "--tag", "--userconfig", "--workspace", "-w",
+}
 
 def resolve(base, d):
     return os.path.normpath(os.path.join(base, os.path.expanduser(d)))
+
+def read_npm_options(words, cwd):
+    npm_path = shutil.which("npm")
+    if npm_path is None:
+        return None
+    try:
+        parsed = subprocess.run(
+            ["node", parser_path, npm_path],
+            cwd=cwd,
+            input=json.dumps(words),
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=5,
+        )
+        return json.loads(parsed.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+def read_shell_options(words):
+    # The Bash hook can run before a Node version manager initializes, or
+    # find a launcher in place of the npm CLI. Keep the local install guard
+    # usable in those cases, including the documented prefix options.
+    options = {}
+    args = iter(words)
+    for arg in args:
+        if arg == "--":
+            options.setdefault("command", next(args, None))
+            break
+        key, equals, value = arg.partition("=")
+        if key in value_options:
+            value = value if equals else next(args, None)
+            if key in prefix_options:
+                options["prefix"] = value
+            elif key == "--location":
+                options["location"] = value
+        elif key in ("-g", "--global", "--no-global"):
+            options["globalInstall"] = key != "--no-global" and value != "false"
+        elif not arg.startswith("-") and "command" not in options:
+            if arg not in install_commands:
+                return {}
+            options["command"] = arg
+    if options.get("location") == "global":
+        options["globalInstall"] = True
+    return options
+
+def install_directory(words, cwd):
+    if not install_commands.intersection(words):
+        return None
+    options = read_npm_options(words, cwd)
+    if options is None:
+        options = read_shell_options(words)
+    if options.get("command") not in install_commands or options.get("globalInstall"):
+        return None
+    return resolve(cwd, options["prefix"]) if options.get("prefix") else cwd
 
 # Walk the command segment by segment, tracking cd.
 for seg in re.split(r"&&|\|\||;|\n", cmd):
@@ -30,16 +92,11 @@ for seg in re.split(r"&&|\|\||;|\n", cmd):
     if w[0] == "cd":
         cwd = resolve(cwd, w[1] if len(w) > 1 else "~")
         continue
-    if w[0] != "npm" or len(w) < 2 or w[1] not in ("i", "install", "ci"):
+    if w[0] != "npm":
         continue
-    if "-g" in w or "--global" in w:
+    target = install_directory(w[1:], cwd)
+    if target is None:
         continue
-    target = cwd
-    for i, a in enumerate(w):
-        if a in ("--prefix", "-C") and i + 1 < len(w):
-            target = resolve(cwd, w[i + 1])
-        elif a.startswith("--prefix="):
-            target = resolve(cwd, a.split("=", 1)[1])
     if target == home:
         why = "it would run in $HOME"
     elif not os.path.isfile(os.path.join(target, "package.json")):
@@ -51,4 +108,4 @@ for seg in re.split(r"&&|\|\||;|\n", cmd):
           "first and confirm that is the intended target (AGENTS.md, Environment).",
           file=sys.stderr)
     sys.exit(2)
-'
+' "${BASH_SOURCE[0]}"

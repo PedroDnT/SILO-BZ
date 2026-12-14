@@ -151,9 +151,9 @@ def test_number_word(n, word):
 
 
 def test_openapi_intro_counts_match_the_declaration():
-    """gen_openapi.py writes the counts into openapi.json's description by
-    hand; they must say what the catalog declares."""
-    intro = gen_openapi._INFO_DESCRIPTION
+    """gen_openapi.py writes the counts into openapi.json's description;
+    they must say what the catalog declares."""
+    intro = gen_openapi.info_description()
     n_all = len(PAGE["all"])
     n_paged = len(PAGE["functions"]["paged"])
     n_clamp = sum(1 for e in PUBLIC.values() if e.tier_clamps)

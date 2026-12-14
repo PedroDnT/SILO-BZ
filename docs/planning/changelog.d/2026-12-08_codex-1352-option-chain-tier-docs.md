@@ -1,0 +1,1 @@
+| 2026-12-08 | `codex/1352-option-chain-tier-docs` | **Document the option-chain tier refusals (#1352).** OpenAPI and the endpoint manifest now share the same SQL predicate. The generated descriptions explain the `22023` refusal and how to request a fixed number of rows with `p_limit`. |

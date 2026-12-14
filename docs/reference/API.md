@@ -34,7 +34,9 @@ additional `/v1` routes. Discover them through `POST /rest/v1/rpc/catalog`.
   every stored version. Its grain is a filed account line and filed period;
   `period_start`/`period_end` distinguish quarterly from year-to-date rows.
   Filing metadata appears only on an exact header-key match. Values are already
-  scaled at ingest and remain in the filed currency. It refuses above 1,000 rows.
+  scaled at ingest and remain in the filed currency; the per-share lines (account
+  `3.99` and under) are in currency per share, as published, whatever
+  `filed_scale` says (#1115). It refuses above 1,000 rows.
 - `fii_property_history(p_cnpj, p_from, p_to)` returns CVM property-register
   source rows for one exact fund CNPJ and reference-date window. CVM provides no
   stable property id, so `row_hash` identifies a source row, not a durable
@@ -316,6 +318,21 @@ listed companies file with CVM IPE. It reads `cia_event` through the internal vi
 - Executed check: `tests/sql/rj_listed_documents_behaviour.sql` in CI's
   `sql-compile` job.
 
+### Special Situations (catalog v97)
+
+The v2 screens expose [forced sellers](/api-docs/v2/operations/screens/forced_sellers),
+[peer mark dispersion](/api-docs/v2/operations/screens/mark_dispersion) and
+[carve-out observations](/api-docs/v2/operations/screens/carveout_radar).
+The returned dates and keys identify the filed positions, flow windows or
+documents used. An explicit mark threshold requires the peer median basis.
+The par trigger reports that a comparable reference is unavailable.
+
+`api.rj_cases` returns archived notices with exact CNJ numbers and certidões.
+`api.signal_legal_fiscal_pulse` reports separate scopes for retained legal
+notices and fiscal observations. A case without a verified defendant link
+has unavailable fiscal identity. [Archive operation](/api-docs/v2/operations/events/rj_cases)
+· [Legal and fiscal operation](/api-docs/v2/operations/events/legal_fiscal_pulse)
+
 ### Cash dividends of a ticker (catalog v85)
 
 `api.dividends(p_ticker, p_from, p_to)` (`40_api_dividends.sql`, #1157) serves one
@@ -362,6 +379,17 @@ through time, as filed with CVM. v2: `/v2/statements?kind=shares&id=PETR4` and
   and PETR4 return the same rows. `p_id` resolves as `api.financials` resolves it.
 - `p_from` / `p_to` bound the reference date; NULL is unbounded. Raise-only above
   one page. Executed check: `tests/sql/share_counts_behaviour.sql`.
+- Units (v94, #1284): the ITR / DFP counts carry no unit and are filed in shares
+  or in thousands of shares, varying by filing. `unit_evidence` is the one inferred
+  field: `shares` when `shares_total` is 0.5–2× the same-year FRE Capital
+  Integralizado total, `thousands` when 0.0005–0.002×, and only when net income ÷
+  filed basic EPS does not contradict it (EPS only vetoes); otherwise NULL.
+  `unit_basis` names the evidence (`fre_match`, `fre_match;eps_agrees`). Both are
+  NULL on `cvm_fre` rows and do not change with `p_from` / `p_to`. The counts are
+  never rescaled.
+- `free_float.holders_corporate` is BIGINT (v95, #1292; migration 93). Some 2010
+  FRE rows file a legal-entity shareholder count above the INT ceiling; it is
+  served as filed, never clamped.
 
 ### Debt issues of a listed company (catalog v88)
 
@@ -388,6 +416,69 @@ through time, as filed with CVM. v2: `/v2/statements?kind=shares&id=PETR4` and
   `api.financials` resolves it; an id that resolves to nothing returns no rows.
 - `p_from` / `p_to` bound the reference date; NULL is unbounded. Raise-only above
   one page. Executed check: `tests/sql/debt_issues_behaviour.sql`.
+
+### FI fund investor profile (catalog v92)
+
+`api.fund_investors(p_cnpj, p_from, p_to)` (`47_api_fund_investors.sql`, #1090)
+serves one FI fund's monthly investor profile, CVM's PERFIL_MENSAL
+(`cvm_fi_perfil`), from 2019-01, oldest first. v2:
+`/v2/funds?kind=investors&id=<cnpj>` (operation `/v2/funds/investors`).
+
+- One row per stored `(cnpj, period)`, the table's natural key. `period` is the
+  source `DT_COMPTC`, the month's last day, not a filing date. A fund that CVM
+  published under two dates of one month is served twice, as stored.
+- For each of CVM's 16 investor types (`pf_pb`, `pf_varejo`,
+  `pj_nao_financ_pb`, `pj_nao_financ_varejo`, `banco`, `corretora_distrib`,
+  `pj_financ`, `invnr`, `eapc`, `efpc`, `rpps`, `segur`, `capitaliz`,
+  `fi_clube`, `distrib`, `outro`): `holders_<type>` is the number of
+  quotaholders of that type (`NR_COTST_*`), and `pl_pct_<type>` is that type's
+  share of the fund's PL in percent as filed (`PR_PL_COTST_*`, 0 to 100 in the
+  rows measured on 2026-12-01), never rescaled. A headcount and a share of money
+  answer different questions.
+- `largest_holder_pl_pct` is `PR_PATRIM_LIQ_MAIOR_COTST`, the largest single
+  quotaholder's share of PL, percent as filed. Measured 2026-12-01 on 3,000 rows
+  of 2025-06-30: 0 in 97%, including funds with hundreds of thousands of retail
+  holders, and 100 in 1%. A 0 is served as filed and is not evidence of
+  dispersion.
+- Nothing is derived: no type is merged into another, no total or retail split
+  is computed, shares are not normalised to 100, and no investor is identified.
+  NULL means the source left the field blank; it is never zero.
+- Months ingested before migration 14 keep the values only in the residual
+  `raw` JSONB, so each value is the typed column first, then the raw value if it
+  validates (1 to 15 digits for a count; digits with one `.` or `,` decimal
+  part for a percentage). Anything else is NULL. Every month sampled on
+  2026-12-01 was already typed.
+- FI only (not FIDC, FII, FIP or FIAGRO). Not point-in-time: the newest file
+  ingested for each month.
+- `p_cnpj` is required (punctuation stripped); `p_from` / `p_to` bound `period`,
+  NULL is unbounded. Raise-only above one page; one fund holds about 12 rows a
+  year. Executed check: `tests/sql/fund_investors_behaviour.sql`.
+
+### Fund performance and the scorecard (catalog v96)
+
+`api.fund_performance(p_cnpj)` and `api.fund_scorecard(p_category)`
+(`49_api_fund_performance.sql`, #1286) read the newest complete run of the
+monthly fund performance job (`fund_perf_*`, migration 95). v2:
+`/v2/funds?kind=performance&id=<cnpj>` and `/v2/funds?kind=scorecard`
+(optional `category`).
+
+- One run only: the newest `fund_perf_run` row with `status = 'complete'`, by
+  `end_month`, then `computed_at`. Every row carries `run_end_month` and
+  `method_version`. With no complete run, both return no rows.
+- All returns are fractions (0.12 = 12%), compound annual, net of all fees.
+- `fund_performance`: one row per horizon (1, 3, 5, 10, 15 years) with a full
+  window. `ret_ann`, `bench_ann` (category benchmark), `excess_ann`, and `rank`
+  (1 = best) among `n_ranked` strategies of the category, precomputed by the
+  job. Clone classes share one `strategy_id`. The alpha columns repeat on each
+  row: C4+IML for Ações, MM4 for Multimercado, NULL elsewhere or under 36
+  months. `alpha_ann` is 12 x the monthly alpha. Raw factor values are not
+  served. A class outside the universe returns no rows.
+- `fund_scorecard`: one row per category, horizon, `benchmark_kind` (`category`
+  or `declared`) and `fee_basis` (`net` or `gross_mgmt_fee`).
+  `pct_underperform` counts a fund that died as not beating the benchmark.
+  `p_category` ignores accents and case; NULL returns every category.
+- Raise-only above one page (a class has at most 5 rows, the scorecard at most
+  100). Executed check: `tests/sql/fund_performance_behaviour.sql`.
 
 ### The research universe (catalog v43)
 
@@ -1215,7 +1306,7 @@ cannot be paged" — that stopped being true two catalog versions ago. **`panel`
 page with a `p_after` cursor**; the others
 (`option_history`, `termo_history`, `financials`, `company_financials`,
 `anbima_classes`, `inflation`, `inflation_items`, `fidc_tranches`, `fidc_aging`,
-`fund_documents`, `fund_restatements`, `fund_restatement_diff`,
+`fund_investors`, `fund_performance`, `fund_scorecard`, `fund_documents`, `fund_restatements`, `fund_restatement_diff`,
 `company_events`, `macro_series`, `ptax`, `future_curve`, `future_series`,
 `curve`, `curve_history`, `research_universe`, `portfolio_resolve`, `portfolio_fees`,
 `portfolio_lookthrough`, `portfolio_movement`, `portfolio_instruments`, `portfolio_fund_terms`,
@@ -1275,6 +1366,14 @@ The local adapter equivalent is
 `GET /v1/credit/TEST01/history?from=2026-10-02&to=2026-10-08&as_of=2026-10-09T05:00:00-03:00`.
 The SDK uses `silo.rpc("credit_market_history", p_code=..., p_from=...,
 p_to=..., p_as_of=...)`; the remote tool has the same RPC name and parameters.
+
+For publication status by B3 session, call
+`POST /rest/v1/rpc/credit_market_session_status` with `p_from`, `p_to` and
+optional `p_as_of`. The SDK and MCP use the same RPC name. A delivered
+session without debenture rows is `not_published_by_source`. A later audited
+capture with debenture rows returns `published`. Stored debenture rows also
+prove publication for legacy captures. The endpoint returns status and capture
+provenance and raises `22023` above 1,000 sessions.
 
 ### Transformation and interpretation
 
@@ -1371,7 +1470,7 @@ fails while a route in that section is missing here, so a new endpoint ships
 with its line. The prose above covers a subset in depth; the catalog's own
 entry is the description of record.
 
-Functions (77), called with `POST`:
+Functions (86), called with `POST`:
 
 ```
 POST /rest/v1/rpc/anbima_classes
@@ -1383,6 +1482,7 @@ POST /rest/v1/rpc/company_financials
 POST /rest/v1/rpc/coverage
 POST /rest/v1/rpc/credit_implied_rate
 POST /rest/v1/rpc/credit_market_history
+POST /rest/v1/rpc/credit_market_session_status
 POST /rest/v1/rpc/curve
 POST /rest/v1/rpc/curve_history
 POST /rest/v1/rpc/debt_issues
@@ -1400,13 +1500,17 @@ POST /rest/v1/rpc/free_float
 POST /rest/v1/rpc/fund_debentures
 POST /rest/v1/rpc/fund_documents
 POST /rest/v1/rpc/fund_holdings
+POST /rest/v1/rpc/fund_investors
 POST /rest/v1/rpc/fund_nav
+POST /rest/v1/rpc/fund_performance
 POST /rest/v1/rpc/fund_profile
 POST /rest/v1/rpc/fund_restatement_diff
 POST /rest/v1/rpc/fund_restatements
+POST /rest/v1/rpc/fund_scorecard
 POST /rest/v1/rpc/future_curve
 POST /rest/v1/rpc/future_nth_series
 POST /rest/v1/rpc/future_series
+POST /rest/v1/rpc/get_fidc_subordination_tracker
 POST /rest/v1/rpc/income_statements
 POST /rest/v1/rpc/index_history
 POST /rest/v1/rpc/inflation
@@ -1435,6 +1539,7 @@ POST /rest/v1/rpc/quote_latest
 POST /rest/v1/rpc/rate_hit
 POST /rest/v1/rpc/research_universe
 POST /rest/v1/rpc/risk_decompose
+POST /rest/v1/rpc/rj_cases
 POST /rest/v1/rpc/rj_listed_documents
 POST /rest/v1/rpc/screen_captive_vehicles
 POST /rest/v1/rpc/screen_delinquency_drivers
@@ -1448,6 +1553,10 @@ POST /rest/v1/rpc/screen_silent_filers
 POST /rest/v1/rpc/screen_zombie_growth
 POST /rest/v1/rpc/search_funds
 POST /rest/v1/rpc/share_counts
+POST /rest/v1/rpc/signal_carveout_events
+POST /rest/v1/rpc/signal_forced_sellers
+POST /rest/v1/rpc/signal_legal_fiscal_pulse
+POST /rest/v1/rpc/signal_mark_dispersion
 POST /rest/v1/rpc/termo_history
 POST /rest/v1/rpc/trade_consolidated_history
 POST /rest/v1/rpc/treasury_direct

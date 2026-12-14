@@ -174,6 +174,16 @@ def test_refusing_functions_say_they_refuse(spec):
     )
 
 
+@pytest.mark.parametrize("name", ["option_chain", "option_exercises"])
+def test_option_chain_cap_is_documented_as_refusing(spec, name):
+    assert manifest()[name].tier_refuses
+    description = spec["paths"][f"/rpc/{name}"]["post"]["description"]
+    assert "**Tier ceiling.**" in description
+    tier_ceiling = description.split("**Tier ceiling.**", 1)[1]
+    assert "REFUSES with SQLSTATE `22023`" in tier_ceiling
+    assert "CLAMPED" not in tier_ceiling
+
+
 def test_paged_functions_expose_the_cursor(spec):
     missing = []
     for name in sorted(PAGED_FUNCTIONS):

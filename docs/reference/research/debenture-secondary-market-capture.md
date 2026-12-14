@@ -52,7 +52,10 @@ depth, revision frequency and original publication times remain unverified.
 
 | Object | Grain | Meaning |
 | --- | --- | --- |
-| `b3_credit_capture` | One retrieval, keyed by its ingest-log `capture_id`/`run_id` | Requested dates, response arrival time `observed_at`, decoded CSV, UTF-8 payload hash, source URL, session census and `captured`/`incomplete`/`complete` status |
+| `b3_credit_capture` | One retrieval, keyed by its ingest-log `capture_id`/`run_id` | Requested dates, response arrival time `observed_at`, UTF-8 payload hash of the whole file, source URL, session census and `captured`/`incomplete`/`complete` status. `raw_csv` holds the decoded CSV inline only for captures stored before migration 102; later ones set `raw_pieces` instead |
+| `b3_credit_raw_piece` | One distinct piece of raw bytes, keyed by its SHA-256 (`uq_b3_credit_raw_piece`) | A run of lines of one trade date, or the header lines. A CHECK ties the key to the bytes |
+| `b3_credit_capture_piece` | Capture × ordinal (`uq_b3_credit_capture_piece`) | The ordered pieces that rebuild one capture's file, each with its trade date (NULL for the header) |
+| `b3_credit_capture_full` (view) | One row per capture | The capture with `raw_csv` always holding the full file: inline, or rebuilt from its pieces. Every reader of the raw file reads it here |
 | `fact_credit_market` | Capture × original instrument code × trade date × settlement date × classification × metric | Long DEB observations, with optional original ISIN/issuer name and a complete source-row hash |
 
 Metrics: `quantity` (units), `trade_count` (trades), `volume_brl` (BRL),
@@ -60,8 +63,8 @@ Metrics: `quantity` (units), `trade_count` (trades), `volume_brl` (BRL),
 and `oscillation_pct` (percent). A blank source value remains NULL. Prices must
 be positive when present; quantities/counts/volume non-negative; count integral.
 Every position passes `DataValidator`; invalid rows are dropped and counted.
-Both tables remain private, with RLS enabled and client grants revoked.
-Migration 74 and `schema.sql` carry the same definition. There is no new API
+All four objects remain private, with RLS enabled and client grants revoked.
+Migrations 74, 101 and 102 and `schema.sql` carry the same definitions. There is no new API
 endpoint, catalog entry or raw-data redistribution.
 
 The parser discovers columns by labels and supports reordered/quoted CSV fields.
@@ -95,11 +98,32 @@ audit even if a later batch fails.
 
 Replaying rows within the same capture is idempotent. A later HTTP retrieval is
 a new vintage, including when the values are unchanged. This intentionally
-preserves both revision history and a return from version A to B to A. Storage
-therefore grows with each retrieval; raw CSV and historical snapshots currently
-have no pruning policy. The recent one-day raw export alone is about 20.7 MB;
-weekly overlapping captures can repeat that payload. Measure representative
-multi-day payloads and a storage budget before bootstrap or daily enablement.
+preserves both revision history and a return from version A to B to A.
+
+The raw file is stored once per trade date, not once per retrieval (#1364). The
+daily window moves forward one day per run, so a whole-file hash changes every
+day while most of its sessions do not. Each retrieval is cut into consecutive
+pieces: the header lines, then one run of lines per trade date. A piece is
+stored once, keyed by the SHA-256 of its UTF-8 bytes; a capture keeps its
+whole-file `payload_sha256` and lists its pieces in order. A session B3 leaves
+unchanged is stored once across every capture that includes it; a session B3
+changes gets a new hash and a new piece, so the revision stays as evidence. The
+cut is lossless: the pieces joined in order are the exact response, checked
+before any write. Pieces and the manifest are written before the capture row,
+so a capture exists only once its file can be rebuilt; `b3_credit_capture_full`
+also rebuilds a file only when its manifest holds every piece (else `raw_csv`
+is NULL, never a partial file). Pieces are cut by CSV record, so a quoted field
+spanning lines stays with its record. A
+session's last line without a final newline hashes differently from the same
+line followed by another session, so at most one extra copy of that session is
+kept. Lines whose trade date does not parse form undated pieces; a file without
+the expected header is one undated piece.
+
+Captures stored before migration 102 keep their inline `raw_csv` and read the
+same way through the view. Moving them to pieces is a one-time rewrite of
+stored rows that needs the owner's approval; it is not part of the migration.
+Facts in `fact_credit_market` are still stored per capture (its UNIQUE key
+includes `capture_id`); that table has no pruning policy.
 
 `observed_at` is SILO's response-arrival time, not B3's original publication
 timestamp. A newly downloaded historical file cannot be used as information
@@ -134,10 +158,14 @@ WHERE f.instrument_code = :code
 ORDER BY f.trade_date, f.settlement_date, f.trade_classification, f.metric;
 ```
 
-No eligible capture means unknown at that cutoff. A complete capture with no
-DEB rows means no DEB observations in that export. This query does not forward-fill
-either state. It keeps the last complete capture if a newer retrieval failed;
-callers must inspect the capture/audit history for freshness and failed updates.
+A complete capture records delivered dates without DEB rows in
+`debenture_gap_dates`. Historical captures and incomplete captures leave this
+field NULL. `api.credit_market_session_status` returns `not_published_by_source`
+for a confirmed gap in the latest audited capture and `published` when the
+selected capture has DEB rows for that session, including stored observations
+from legacy captures. A corrected export clears the
+gap when its audit completes. A failed retrieval preserves the last successfully
+audited capture. The observations query returns stored debenture rows only.
 
 ## Operator entrypoints
 
@@ -147,8 +175,8 @@ Verify one completed session without DB credentials or writes:
 python -m src.pipeline.b3_credit_pipeline --start 2026-10-05 --end 2026-10-05 --dry-run
 ```
 
-This reports source/debenture/drop counts, delivered dates and the payload hash;
-it does not reconcile a DB calendar and is not a completeness certificate.
+This reports source/debenture/drop counts, delivered dates, debenture gap dates
+and the payload hash. Calendar reconciliation happens during persisted ingestion.
 For a single persisted range, omit `--dry-run` after migration rollout is approved.
 The single-range entrypoint accepts at most 31 calendar days and refuses today's
 or future sessions. Dates are computed in America/Sao_Paulo; timestamps are stored
@@ -179,11 +207,12 @@ this network recovery. The no-DB dry run still makes one export attempt.
 Measured continuity/storage and the remaining calendar/latency limits are in
 the [validation report](debenture-secondary-market-validation.md).
 
-`B3_CREDIT_ENABLED=1 python -m src.pipeline.run_b3_events` opts the daily B3 step
-into the trailing seven completed calendar days, before the corporate-event
-sweep. The same code path is used by watchdog recovery. The switch is off by
-default pending coverage/storage checks and approved rollout; no production
-environment or workflow dispatch was changed. A credit
+`python -m src.pipeline.run_b3_events` captures the trailing seven completed
+calendar days in the daily B3 step, before the corporate-event sweep. The same
+code path is used by watchdog recovery. It runs every night since #1116 (it reads
+B3 data only), with no flag. `B3_CREDIT_ENABLED` no
+longer gates this capture: it gates only the implied-rate schedule
+(`credit_implied.yml`), which reads ANBIMA tables. A credit
 failure stays red while other B3 sources still run.
 
 Local verification uses offline parser/pipeline/orchestration tests and

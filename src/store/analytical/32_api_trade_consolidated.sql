@@ -131,6 +131,7 @@ COMMENT ON FUNCTION api.trade_consolidated_history(TEXT, DATE, DATE, TEXT) IS
 
 REVOKE ALL ON FUNCTION api.trade_consolidated_history(TEXT, DATE, DATE, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.trade_consolidated_history(TEXT, DATE, DATE, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.trade_consolidated_history(TEXT, DATE, DATE, TEXT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.trade_consolidated_history(TEXT, DATE, DATE, TEXT) TO silo_api;
 
 COMMIT;

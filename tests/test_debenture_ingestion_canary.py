@@ -115,7 +115,32 @@ def test_incomplete_or_late_persisted_capture_is_not_verified(damage):
 class Warehouse:
     """Mock the external SQL/upsert boundary, retaining actual ingestor writes."""
     def __init__(self):
-        self.tables = {'b3_credit_capture': {}, 'fact_credit_market': {}, 'cvm_ingest_log': {}}
+        self.tables = {'b3_credit_capture': {}, 'fact_credit_observation': {},
+                       'b3_credit_capture_row': {}, 'cvm_ingest_log': {},
+                       'b3_credit_raw_piece': {}, 'b3_credit_capture_piece': {}}
+
+    def full_facts(self):
+        """What fact_credit_market_full returns: each linked fact with its capture,
+        row_sha256 as hex (the tables hold its 32 bytes, #1431)."""
+        return [{**fact, 'capture_id': link['capture_id'], 'row_sha256': fact['row_sha256'].hex()}
+                for link in self.tables['b3_credit_capture_row'].values()
+                for fact in self.tables['fact_credit_observation'].values()
+                if (fact['trade_date'], fact['row_sha256'])
+                == (link['trade_date'], link['row_sha256'])]
+
+    def full_captures(self):
+        """What b3_credit_capture_full returns: raw_csv rebuilt from its pieces."""
+        out = []
+        for capture in self.tables['b3_credit_capture'].values():
+            manifest = sorted((m for m in self.tables['b3_credit_capture_piece'].values()
+                               if m['capture_id'] == capture['capture_id']),
+                              key=lambda m: m['ordinal'])
+            raw = capture.get('raw_csv')
+            if raw is None and len(manifest) == capture['raw_pieces']:
+                raw = ''.join(self.tables['b3_credit_raw_piece'][(m['piece_sha256'],)]['body']
+                              for m in manifest)
+            out.append({**capture, 'raw_csv': raw})
+        return out
 
     def upsert(self, conn, table, records, conflict_columns):
         for record in records:
@@ -139,6 +164,12 @@ class Warehouse:
                 elif 'delivered_dates @>' in query:
                     self.result = [(r['capture_id'],) for r in
                         warehouse.tables['b3_credit_capture'].values() if r['status'] == 'complete']
+                elif 'public.fact_credit_market_full' in query:
+                    rows = json.loads(json.dumps(warehouse.full_facts(), default=str))
+                    self.result = [(r,) for r in rows]
+                elif 'public.b3_credit_capture_full' in query:
+                    rows = json.loads(json.dumps(warehouse.full_captures(), default=str))
+                    self.result = [(r,) for r in rows]
                 else:
                     table = next(t for t in warehouse.tables if f'public.{t}' in query)
                     rows = list(warehouse.tables[table].values())
@@ -194,7 +225,8 @@ async def test_source_budget_failure_has_error_audit_and_no_facts(tmp_path, exec
     with pytest.raises(ValueError, match='fact budget'):
         await C.run(request, tmp_path/'canary', execute=True,
             approved_plan_sha256=request['plan_sha256'], conn=warehouse, fetcher=fetcher)
-    assert warehouse.tables['fact_credit_market'] == {}
+    assert warehouse.tables['fact_credit_observation'] == {}
+    assert warehouse.tables['b3_credit_capture_row'] == {}
     assert len(warehouse.tables['cvm_ingest_log']) == 1
     assert next(iter(warehouse.tables['cvm_ingest_log'].values()))['status'] == 'error'
     assert (tmp_path/'canary'/'source.csv').exists()

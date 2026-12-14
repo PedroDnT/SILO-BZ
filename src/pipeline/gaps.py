@@ -57,11 +57,17 @@ FI_MONTHLY_TABLES: Dict[str, Tuple[str, str, Optional[int]]] = {
     "cda_acoes":     ("cvm_fi_cda_acoes", "period",    2023),
     "cda_cotas":     ("cvm_fi_cda_cotas", "period",    2023),
     "cda_debentures": ("cvm_fi_cda_debentures", "period", 2023),
+    # Month-end rows 2005-2018 from the yearly HIST archives (migration 94); a
+    # month repair cannot fetch a HIST year, so missing_fi_months refuses it.
+    "inf_diario_month_end": ("cvm_fi_month_end_hist", "competencia", None),
 }
 
 # Doc types with no monthly file: a gap scan by month would report every month
 # in which no fund happened to file as missing and then schedule nothing.
 SNAPSHOT_DOC_TYPES = frozenset({"extrato"})
+
+# Doc types read only from yearly HIST archives: a month repair cannot fetch one.
+HIST_ONLY_DOC_TYPES = frozenset({"inf_diario_month_end"})
 
 # CVM publishes a competency month one to two months late. Probing months that
 # cannot exist yet would report permanent phantom gaps, so the scan stops here.
@@ -147,6 +153,12 @@ def missing_fi_months(
         raise ValueError(
             f"{doc_type!r} has no monthly files (a snapshot and yearly files of "
             "versions), so --repair-gaps does not apply: backfill the year instead"
+        )
+
+    if doc_type in HIST_ONLY_DOC_TYPES:
+        raise ValueError(
+            f"{doc_type!r} is read only from yearly HIST archives, which a month "
+            "repair cannot fetch: backfill the year without --repair-gaps"
         )
 
     table, date_col, monthly_from = FI_MONTHLY_TABLES[doc_type]

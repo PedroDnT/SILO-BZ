@@ -49,10 +49,10 @@ Where each dataset lands, at what grain and what is ingested but not yet served:
 
 Fetch (`src/fetchers/`, HTTP only), parse (`src/parsers/`, validated rows), store (`src/store/pg_client.py`, upsert on the natural key), orchestrated by `src/pipeline/`. Everything runs in GitHub Actions against Supabase; there is no server to keep up. Times are UTC-3, with UTC in parentheses.
 
-- **03:00 UTC-3 (06:00 UTC), `daily_ingest.yml`:** schema and migrations, `run_daily`, `ANALYZE`, analytical rebuild, dashboard deploy hook, then four parallel jobs (B3 events, rates and market data, ETF snapshot, FNET register; #868). If a source fails the run goes red, but the last three steps still run; only a failed schema apply or analytical apply holds them back. A failed CVM probe skips only the CVM sources, and the run still goes red (#866).
-- **When the daily run completes, `health.yml` and `watchdog.yml`** (fallback crons 07:30 and 07:40 UTC-3, 10:30 and 10:40 UTC): health reads the audit log and the tables and fails loudly when they disagree; the watchdog re-runs stale slices, and FNET and FNET diffs each on its own flag.
+- **03:00 UTC-3 (06:00 UTC), `daily_ingest.yml`:** schema and migrations, `run_daily`, `ANALYZE`, analytical rebuild, dashboard deploy hook, then independent jobs for market data, the ETF snapshot, the FNET register and the private five-session indicative price archive. If a source fails the run goes red, but the last three steps still run; only a failed schema apply or analytical apply holds them back. A failed CVM probe skips only the CVM sources, and the run still goes red (#866).
+- **When the daily run completes, `health.yml` and `watchdog.yml`** (fallback crons 07:30 and 07:40 UTC-3, 10:30 and 10:40 UTC): health reads the audit log and the tables and fails loudly when they disagree; the watchdog re-runs stale slices, and FNET, FNET diffs and RJ each on its own flag (RJ by running `rj_collect.yml`'s steps as its own last job).
 - **05:00 UTC-3 (08:00 UTC), `publish_check.yml`:** confirms the public URL serves the new build.
-- **On demand only since #877, `rj_collect.yml`** (no schedule; nothing reads its tables): judicial-recovery cases from administrator sites and the DJEN court notices (DJEN goes through the `djen-relay` Edge Function and needs the `DJEN_RELAY_TOKEN` secret).
+- **08:07 UTC-3 (11:07 UTC), `rj_collect.yml`:** judicial-recovery document links and watched DJEN notices. DJEN requires `DJEN_RELAY_TOKEN` or `BR_PROXY_URL`. Missing access is logged as a skipped slice.
 - **On demand, `backfill.yml`:** one entity and year range at a time.
 
 The system in four short pages, in `docs/architecture/`:
@@ -85,12 +85,15 @@ Sign-in (GitHub OAuth, [`/signin.html`](https://silo-bz-deloslabs.vercel.app/sig
 | Workflow           | When                                     | What                                                                                                                                                                                                                                                                                                                                             |
 | ------------------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `test.yml`         | every PR and push                        | the offline pytest suite; on dispatch, a read-only `api.*` smoke against production                                                                                                                                                                                                                                                              |
-| `daily_ingest.yml` | 03:00 UTC-3 (06:00 UTC), and on dispatch | `daily` is the scheduled run, ANALYZE and analytical refresh included; `analytics-only` is just those two; `b3-backfill` loads yearly COTAHIST zips; `b3-cash-dividends` loads B3's cash-distribution history; `b3-trade-consolidated` loads the fixed income ETF prints; `b3-credit` loads one owner-approved slice of B3 OTC debentures, 7 days at most (`credit_start`, `credit_end`); `b3-corporate-events-full` sweeps every issuer's corporate events once; `balancete-summary` builds the balancete summary from stored months; `cda-fund-name` moves the CDA fund name out of `raw`; `cda-vacuum-full` rewrites the CDA tables with VACUUM FULL. The workflow's `mode` options are the full list. `rebuild_dashboard=true` also fires the deploy hook after a manual run |
-| `watchdog.yml`     | after daily run; 07:40 UTC-3 (10:40 UTC) | self-healing re-run of stale slices; FNET, FNET diffs, RJ                                                                                                                                                                                                                                                                                        |
+| `daily_ingest.yml` | 03:00 UTC-3 (06:00 UTC), and on dispatch | `daily` is the scheduled run, ANALYZE and analytical refresh included; `analytics-only` is just those two; `b3-backfill` loads yearly COTAHIST zips; `b3-cash-dividends` loads B3's cash-distribution history; `b3-trade-consolidated` loads the fixed income ETF prints; `b3-credit` loads one owner-approved slice of B3 OTC debentures, 7 days at most (`credit_start`, `credit_end`); `b3-corporate-events-full` sweeps every issuer's corporate events once; `balancete-summary` builds the balancete summary from stored months; `cda-fund-name` moves the CDA fund name out of `raw`; `cda-vacuum-full` rewrites the CDA tables with VACUUM FULL. `credit-raw-pieces` is a dry run of the one-time move of old B3 credit raw files to pieces, `credit-raw-pieces-apply` runs it, and `credit-raw-vacuum-full` then rewrites `b3_credit_capture` with VACUUM FULL. The workflow's `mode` options are the full list. `rebuild_dashboard=true` also fires the deploy hook after a manual run |
+| `watchdog.yml`     | after daily run; 07:40 UTC-3 (10:40 UTC) | self-healing re-run of stale slices; FNET, FNET diffs and RJ each on its own flag (RJ by running `rj_collect.yml`'s steps as its own last job)                                                                                                                                                                                                   |
 | `health.yml`       | after daily run; 07:30 UTC-3 (10:30 UTC) | the health gates; a red run is the alarm                                                                                                                                                                                                                                                                                                         |
 | `backfill.yml`     | on dispatch                              | historical fills, one entity at a time; `fi_doc_type` repairs one FI source; `fnet_start` / `fnet_end` / `fnet_sweep` make an FNET-only dispatch                                                                                                                                                                                                 |
-| `anbima_capture.yml` | Saturdays 09:00 UTC-3 (12:00 UTC) + dispatch | weekly: every priced debenture and CRI/CRA, all pages; on dispatch: one ANBIMA capture (`asset` debentures or cri_cra; `codes`, blank for every priced code; `pages`) into the private tables; applies the schema first |
+| `anbima_capture.yml` | Configured for Saturdays 09:00 UTC-3 (12:00 UTC) and dispatch. Manually disabled. | All pages for every priced debenture and CRI/CRA on schedule. On dispatch: one private capture (`asset` debentures or cri_cra, `codes` blank for every priced code, `pages`). Applies the schema first. |
 | `credit_implied.yml` | 06:00 UTC-3 (09:00 UTC) when `B3_CREDIT_ENABLED=1`, and dispatch | `date_from`, `date_to`, optional `codes` (the schedule prices the last 10 days): calculated yield of each B3 DEB trade PU into the private `b3_credit_implied_rate` (`credit/implied_rate` in `cvm_ingest_log`); applies the schema first |
+| `indicative_gap.yml` | on dispatch | one-off (#1386): `asset` debentures or cri_cra, `codes` blank for every priced code. Reads each bond page's 6-month chart and stores only the PU of the sessions missing from the private 5-session indicative tables (debentures 2026-10-27 to 2026-11-30, CRI/CRA 2026-10-22 to 2026-11-30), rounded to 1 decimal and with no rate, into a private table of its own (migration 105). Applies the schema first. Run it by 2027-04-21, while the chart still covers the gap. |
+| `credit_legacy_convert.yml` | on dispatch | one-off: `mode` `dry-run` (1 batch, rolled back), `full` (every batch, stops at 330 min, rerun to continue) or `vacuum` (VACUUM FULL once no legacy row is left) of `scripts/convert_credit_legacy.py`, which moves the legacy `fact_credit_market` rows to the once-per-row layout (#1395); in the ingest writer group |
+| `fund_performance.yml` | day 10 of each month, 09:00 UTC-3 (12:00 UTC), and dispatch | optional `end` (YYYY-MM, default two months back) and `sims`: the fund scorecard and factor alpha from SILO's own tables into the private `fund_perf_*` tables, one `run_id` per run (`fund_perf/results` in `cvm_ingest_log`); applies the schema first |
 | `research_snapshot.yml` | Sundays 12:17 UTC-3 (15:17 UTC) when `SNAPSHOT_ENABLED=1`; on dispatch | read-only export of the research datasets to Parquet plus `manifest.json`, one consistent state; a 14-day workflow artifact, and R2 `snapshots/<id>/` once `R2_BUCKET` is set (#984) |
 
 CI, agents, deploy and one-off checks:
@@ -129,6 +132,27 @@ Failed fetches raise and write `cvm_ingest_log`; they are not auto-retried. Re-r
 
 ## Working on the code
 
+### Special Situations source runs
+
+Generate a certificate-debtor watchlist without connecting to Postgres.
+
+```bash
+python -m src.pipeline.ingest_credit_entities --asset cri --as-of 2026-09-30 --watchlist > debtor_roots.txt
+```
+
+Validate one official archive before an authorized ingest. Choose `fgts`, `sida`
+or `divida`. A fiscal comparison uses adjacent snapshots for the same root and
+includes the source release evidence.
+
+```bash
+python -m src.pipeline.ingest_pgfn --year 2026 --quarter 3 --system fgts --watchlist debtor_roots.txt --dry-run
+python -m src.pipeline.ingest_qsa --snapshot 2026-11 --watchlist debtor_roots.txt --shards 0 --dry-run
+```
+
+Remove `--shards` to read all ten shareholder files. A QSA edge records the
+filed shareholder relationship and preserves both corporate identifiers.
+The source supplies neither ownership percentages nor proof of control.
+
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt   # the ingest's requirements.txt plus what only the tests import
@@ -157,4 +181,4 @@ Open work, known defects and pending operator actions are in [docs/planning/OPEN
 Build-out history is in [docs/planning/CHANGELOG.md](docs/planning/CHANGELOG.md).
 The serving roadmap is [docs/planning/SERVING.md](docs/planning/SERVING.md).
 
-The v2 operation reference provides explicit routes such as `/macro/series?series=CDI`. The Python SDK adds `silo.v2` results with local pandas/Polars conversion and explicit bounded pagination; existing SDK methods and resource routes remain compatible.
+The v2 operation reference provides explicit routes such as `/macro/series?series=CDI`. The Python SDK adds `silo.v2` results with local pandas/Polars conversion and explicit bounded pagination. The existing SDK methods keep their signatures; a function call goes through the v2 gateway, and its tier limits, whenever a v2 operation answers it unchanged, and the rest stay on v1 (`sdk/README.md`, #1398).

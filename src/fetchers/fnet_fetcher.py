@@ -96,6 +96,14 @@ class FnetFetchError(RuntimeError):
     """FNET did not answer usefully after the retries, or broke its contract."""
 
 
+class FnetDocumentUnavailable(FnetFetchError):
+    """Every attempt to download one document got HTTP 200 with HTML or no body."""
+
+    def __init__(self, fnet_id: int, message: str) -> None:
+        super().__init__(message)
+        self.fnet_id = fnet_id
+
+
 def _fmt(d: date) -> str:
     return d.strftime("%d/%m/%Y")
 
@@ -262,8 +270,10 @@ class FnetFetcher:
         label = f"download id={fnet_id}"
         url = f"{self.base_url}/downloadDocumento"
         attempts = max(1, self.max_retries)
+        unavailable_attempts = 0
 
         async def attempt(n: int) -> Tuple[bytes, Optional[str], Optional[str]]:
+            nonlocal unavailable_attempts
             await self._pace()
             try:
                 resp = await client.get(url, params={"id": int(fnet_id)}, headers={"Accept": "*/*"})
@@ -277,16 +287,23 @@ class FnetFetcher:
             if resp.status_code != 200:
                 raise FnetFetchError(f"{label} returned HTTP {resp.status_code}: {resp.text[:300]}")
             if not resp.content or "html" in (ctype or "").lower():
+                unavailable_attempts += 1
                 logger.warning("FNET %s empty or HTML body attempt=%d/%d", label, n, attempts)
-                raise Retry(FnetFetchError(
-                    f"{label} returned {len(resp.content)} bytes of {ctype!r}: {resp.content[:120]!r}"))
+                reason = "empty body" if not resp.content else "HTML body"
+                raise Retry(FnetFetchError(f"{label} returned HTTP 200 with {reason}"))
             return resp.content, ctype, _filename(resp.headers.get("content-disposition"))
+
+        def exhausted(last: Optional[BaseException], n: int) -> FnetFetchError:
+            message = f"FNET {label} failed after {n} attempts: {last!r}"
+            if unavailable_attempts == n:
+                return FnetDocumentUnavailable(fnet_id, message)
+            return FnetFetchError(message)
 
         return await retry_async(
             attempt,
             attempts=attempts,
             backoff=linear(self.retry_delay),
-            exhausted=lambda last, n: FnetFetchError(f"FNET {label} failed after {n} attempts: {last!r}"),
+            exhausted=exhausted,
         )
 
 
@@ -339,6 +356,18 @@ def _parse_reference(raw: Optional[str]) -> Optional[date]:
     return None
 
 
+def _register_integer(value: Any, maximum: int) -> int | None:
+    """Accept only a positive filed integer representable by its landing column."""
+    if type(value) is int:
+        return value if 0 < value <= maximum else None
+    if isinstance(value, str):
+        digits = value.strip().lstrip("0")
+        if re.fullmatch(r"[0-9]+", digits) and len(digits) <= len(str(maximum)):
+            number = int(digits)
+            return number if 0 < number <= maximum else None
+    return None
+
+
 def parse_documents(raw_rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], int]:
     """FNET rows → (fnet_document rows, dropped count).
 
@@ -349,14 +378,10 @@ def parse_documents(raw_rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]
     out: List[Dict[str, Any]] = []
     dropped = 0
     for r in raw_rows:
-        try:
-            fnet_id = int(r.get("id"))
-            versao = int(r.get("versao"))
-        except (TypeError, ValueError):
-            dropped += 1
-            continue
+        fnet_id = _register_integer(r.get("id"), 2**63 - 1)
+        versao = _register_integer(r.get("versao"), 2**31 - 1)
         delivered = _parse_delivery(_clean(r.get("dataEntrega")))
-        if fnet_id <= 0 or versao < 1 or delivered is None:
+        if fnet_id is None or versao is None or delivered is None:
             dropped += 1
             continue
         ref_raw = _clean(r.get("dataReferencia"))

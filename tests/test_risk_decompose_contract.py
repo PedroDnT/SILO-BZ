@@ -9,10 +9,10 @@ tests/sql/risk_decompose_behaviour.sql, which CI's sql-compile job runs.
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 
+from scripts.contract_util import read_json_block
 from serve.catalog import CATALOG_VERSION, catalog_payload
 from serve.endpoint_manifest import manifest
 
@@ -99,10 +99,8 @@ def test_catalog_publishes_it():
 
 
 def test_v2_kind_maps_to_the_sql_arguments():
-    text = (ROOT / "supabase/functions/silo-api/registry.ts").read_text(encoding="utf-8")
-    raw = text.split("// BEGIN REGISTRY", 1)[1].split("= ", 1)[1]
-    raw = raw.split("// END REGISTRY", 1)[0].rstrip().rstrip(";")
-    prices = next(r for r in json.loads(raw)["resources"] if r["name"] == "prices")
+    registry = read_json_block(ROOT / "supabase/functions/silo-api/registry.ts", "REGISTRY")
+    prices = next(r for r in registry["resources"] if r["name"] == "prices")
     plan = prices["kinds"]["risk"]
     assert plan["endpoint"] == "risk_decompose"
     assert plan["args"] == {"id": "p_ticker", "from": "p_from", "to": "p_to", "sector": "p_sector"}

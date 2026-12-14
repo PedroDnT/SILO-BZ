@@ -499,6 +499,7 @@ class TestCVMIngestorOrchestration:
         ingestor = CVMIngestor.__new__(CVMIngestor)
         ingestor.ingest_fund_registry = AsyncMock(return_value=0)
         ingestor.ingest_fund_registry_cvm175 = AsyncMock(return_value=0)
+        ingestor.ingest_fi_cad_hist = AsyncMock(return_value=0)
         ingestor.ingest_etf_registry = AsyncMock(return_value=0)
         ingestor._refresh_etf_metrics = MagicMock()
         ingestor.ingest_fi_diario = AsyncMock(return_value=1)
@@ -879,7 +880,7 @@ def _mocked_daily_ingestor():
 
     ing = CVMIngestor.__new__(CVMIngestor)
     for name in (
-        "ingest_fund_registry", "ingest_fund_registry_cvm175", "ingest_etf_registry",
+        "ingest_fund_registry", "ingest_fund_registry_cvm175", "ingest_fi_cad_hist", "ingest_etf_registry",
         "ingest_fi_diario", "ingest_fi_cda", "ingest_fi_perfil",
         "ingest_fi_cda_acoes", "ingest_fi_cda_cotas", "ingest_fi_cda_debentures",
         "ingest_fi_lamina", "ingest_fi_balancete", "ingest_fi_extrato",

@@ -1,0 +1,1 @@
+| 2026-12-09 | codex/1363-credit-source-gap | Record sessions where B3 delivered a ConsolidatedRecords export without debentures (#1363). The companion credit status API reports source gaps and later audited corrections. Existing credit history still returns stored observations. |

@@ -1,0 +1,76 @@
+---
+title: "/v2/screens"
+description: "Which funds look odd? Forensic screens: signals, not verdicts."
+keywords: ["screens", "resource", "API", "MCP"]
+---
+
+Which funds look odd? Forensic screens: signals, not verdicts.
+
+`GET /v2/screens` serves 14 kinds; the default is `list`.
+Every parameter, kind and default: `GET /v2/screens?help=all`.
+
+## What it returns
+
+| Kind | Returns | Operation page |
+| --- | --- | --- |
+| `list` (default) | The screens, one line each, with the family each reads and its SQL defaults (from api.catalog().screens). | [Available screens](/api-docs/v2/operations/screens/list) |
+| `captive_vehicles` | FIIs whose NAV peaked above min_aum while the quotaholder count never reached max_investors. | [Captive vehicles](/api-docs/v2/operations/screens/captive_vehicles) |
+| `delinquency_drivers` | FIDC delinquency, first vs last observation in BRL and in points of NAV, the move classified (driver). No window before 2025-01. | [Delinquency drivers](/api-docs/v2/operations/screens/delinquency_drivers) |
+| `dormant_funds` | FI classes that filed every month of the window with zero subscriptions and zero redemptions (empty_shell, parked_capital). | [Dormant funds](/api-docs/v2/operations/screens/dormant_funds) |
+| `dormant_trend` | dormant_funds counted at every month-end: funds filing, empty shells, parked capital and its NAV. | [Dormant trend](/api-docs/v2/operations/screens/dormant_trend) |
+| `evergreen_aging` | FIDCs whose receivables overdue more than 1080 days stay a large, nearly constant share of delinquency. | [Evergreen aging](/api-docs/v2/operations/screens/evergreen_aging) |
+| `late_filers` | FIIs and FIDCs whose monthly informe reached FNET at least min_days_late days after the cited deadline, in at least min_late months. | [Late filers](/api-docs/v2/operations/screens/late_filers) |
+| `overdue_securit` | CRI, CRA and other series past their filed maturity whose newest filing still reports a non-terminal status. | [Overdue securit](/api-docs/v2/operations/screens/overdue_securit) |
+| `restatements` | Funds whose FNET re-filings (versao > 1) in the window reach min_restatements and min_rate_pct of their documents. | [Restatements](/api-docs/v2/operations/screens/restatements) |
+| `silent_filers` | Funds CVM still lists as active whose last periodic informe is min_silent_months to max_silent_months behind their family. | [Silent filers](/api-docs/v2/operations/screens/silent_filers) |
+| `zombie_growth` | FIDCs with delinquency above min_delinq_pct of NAV while NAV stays above min_aum, in one aging month. | [Zombie growth](/api-docs/v2/operations/screens/zombie_growth) |
+| `forced_sellers` | At least 30% of identifiable same-period fund-held units sit in classes with net outflow above the threshold. | [Credit holdings in outflowing fund classes](/api-docs/v2/operations/screens/forced_sellers) |
+| `mark_dispersion` | Filed market value per unit for at least three holders of an exact ISIN in the same month. Thresholds apply only on the explicit peer_median basis. | [Cross-fund filed credit marks](/api-docs/v2/operations/screens/mark_dispersion) |
+| `carveout_radar` | Same-source observations from fund filings, repeat filings, FIDC delinquency changes, and securitization series status. | [Special Situations filing radar](/api-docs/v2/operations/screens/carveout_radar) |
+
+## Main parameters
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `kind` | list | list returns each screen and its defaults. Choose another kind to run its registered SQL function. |
+
+## Tier limits
+
+| Limit | Anonymous | Signed in | Pro |
+| --- | --- | --- | --- |
+| Rows per page (`limit` maximum) | 10 | 100 | 1,000 |
+| Rows per call, across pages | 50 | 1,000 | no limit |
+| Served at all | no | yes | yes |
+| Requests per minute | 10 | 30 | 300 |
+
+A call over a limit is refused or reports `meta.tier_cap_reached`; it is never cut silently. See [authentication](/api-docs/v2/authentication) for the tiers.
+
+## Example call
+
+```bash
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/screens/list?limit=1' \
+  --header "Authorization: Bearer $SILO_TOKEN"
+```
+
+The same resource in its generic form: `GET /v2/screens`.
+
+## Example response
+
+Successful response from a Pro request on 2026-11-13. This excerpt omits fields and pagination links.
+
+```json
+{
+  "data": [
+    {
+      "kind": "late_filers",
+      "summary": "FIIs and FIDCs whose monthly informe reached FNET at least min_days_late days after the cited deadline, in at least min_late months.",
+      "family": "fii, fidc (FNET)",
+      "endpoint": "api.screen_late_filers",
+      "call": "/v2/screens?kind=late_filers"
+    }
+  ],
+  "meta": {
+    "tier": "pro"
+  }
+}
+```

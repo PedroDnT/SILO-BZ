@@ -540,7 +540,7 @@ def load(client, start: date, end: date) -> Tuple[List[date], pd.DataFrame, Dict
     series: Dict[str, pd.DataFrame] = {}
     for name, code in _SGS.items():
         series[name] = _query(client, "SELECT reference_date, value FROM bacen_sgs "
-                              "WHERE series_code = %s AND reference_date BETWEEN %s AND %s",
+                              "WHERE ativo AND series_code = %s AND reference_date BETWEEN %s AND %s",
                               (code, lo, end), ["obs_date", "value"])
     def mkt(series_id: str) -> pd.DataFrame:
         return _query(client, "SELECT observation_date, value FROM mkt_series "

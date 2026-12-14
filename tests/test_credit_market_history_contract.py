@@ -16,6 +16,14 @@ def test_credit_is_capped_without_a_date_cursor():
     assert payload["postgrest"]["credit_market_history"] == "POST /rest/v1/rpc/credit_market_history"
 
 
+def test_credit_session_status_has_a_bounded_public_contract():
+    endpoint = manifest()["credit_market_session_status"]
+    assert endpoint.granted and endpoint.raise_only
+    assert endpoint.params == ("p_from", "p_to", "p_as_of")
+    path = catalog_payload()["postgrest"]["credit_market_session_status"]
+    assert path == "POST /rest/v1/rpc/credit_market_session_status"
+
+
 def test_executed_sql_acceptance_is_wired_into_ci():
     workflow = (ROOT / ".github/workflows/test.yml").read_text()
     assert "-f tests/sql/credit_market_history_behaviour.sql" in workflow

@@ -2,6 +2,7 @@
 
 Only complete captures are eligible for a research read. Partial writes and
 clamped date ranges remain visible as incomplete; no date/price is filled.
+Delivered dates with no debenture rows are recorded as publication gaps.
 Daily use is opt-in until the source export and deployment have been verified.
 """
 
@@ -24,8 +25,17 @@ from src.store.pg_client import _get_upsert_chunk_size, get_pg_client, upsert_ro
 
 logger = logging.getLogger(__name__)
 CAPTURE_TABLE = "b3_credit_capture"
-FACT_TABLE = "fact_credit_market"
-FACT_KEY = "capture_id,instrument_code,trade_date,settlement_date,trade_classification,metric"
+# Raw bytes are stored once per trade-date piece, keyed by its SHA-256 (#1364);
+# each capture lists the pieces that rebuild its exact file, in order.
+PIECE_TABLE = "b3_credit_raw_piece"
+MANIFEST_TABLE = "b3_credit_capture_piece"
+# Facts are stored once per source row, keyed by the natural key plus the
+# row's SHA-256 (#1388); each capture links to the rows it held, so a session
+# repeated in later captures is stored once and a revised row is a new fact.
+FACT_TABLE = "fact_credit_observation"
+FACT_KEY = "instrument_code,trade_date,settlement_date,trade_classification,metric,row_sha256"
+LINK_TABLE = "b3_credit_capture_row"
+LINK_KEY = "capture_id,trade_date,row_sha256"
 MAX_RANGE_DAYS = 31
 
 
@@ -77,18 +87,38 @@ class B3CreditIngestor:
                 ) from exc
             # Knowledge time is when this response arrived, NEVER the trade date.
             observed_at = datetime.now(timezone.utc)
+            payload_sha256 = P.sha256_text(text)
+            split = P.split_by_trade_date(text)
+            pieces = [
+                {"piece_sha256": P.sha256_text(body),
+                 "byte_length": len(body.encode("utf-8")), "body": body}
+                for _, body in split
+            ]
+            manifest = [
+                {"capture_id": capture_id, "ordinal": i,
+                 "piece_sha256": piece["piece_sha256"], "trade_date": day}
+                for i, ((day, _), piece) in enumerate(zip(split, pieces))
+            ]
             capture = {
                 "capture_id": capture_id, "source": P.SOURCE,
                 "requested_from": start, "requested_to": end,
                 "observed_at": observed_at,
                 "source_url": f"{self.fetcher.base_url}/bdi/table/export/csv?lang=pt-br",
-                "payload_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
-                "raw_csv": text, "status": "captured",
+                "payload_sha256": payload_sha256,
+                "raw_csv": None, "raw_pieces": len(pieces), "status": "captured",
                 "expected_dates": [d.isoformat() for d in expected],
                 "delivered_dates": [], "missing_dates": [d.isoformat() for d in expected],
+                "debenture_gap_dates": None,
                 "source_rows": 0, "debenture_rows": 0, "dropped_rows": 0,
             }
             # Persist evidence before parsing: a layout change is recoverable.
+            # Pieces first (an unchanged one is already stored, so the upsert
+            # writes nothing), then the ordered manifest, then the capture: a
+            # capture row exists only once its whole file can be rebuilt.
+            await asyncio.to_thread(upsert_rows, self.conn, PIECE_TABLE, pieces,
+                                    conflict_columns="piece_sha256")
+            await asyncio.to_thread(upsert_rows, self.conn, MANIFEST_TABLE, manifest,
+                                    conflict_columns="capture_id,ordinal")
             await asyncio.to_thread(upsert_rows, self.conn, CAPTURE_TABLE, [capture],
                                     conflict_columns="capture_id")
             parsed = P.parse(text, start, end)
@@ -101,7 +131,15 @@ class B3CreditIngestor:
                 source_rows=parsed.source_rows, debenture_rows=len(parsed.rows),
                 dropped_rows=parsed.dropped_rows,
             )
-            records = P.facts(parsed, capture_id)
+            # The tables store the digest as its 32 raw bytes (#1431); the
+            # parser and every reader keep the hex form.
+            records = [{**r, "row_sha256": bytes.fromhex(r["row_sha256"])}
+                       for r in P.facts(parsed)]
+            links = [
+                {"capture_id": capture_id, "trade_date": row["trade_date"],
+                 "row_sha256": bytes.fromhex(row["row_sha256"])}
+                for row in parsed.rows
+            ]
             n = 0
             try:
                 # One pg_client statement per batch: if a later batch fails,
@@ -112,7 +150,20 @@ class B3CreditIngestor:
                         upsert_rows, self.conn, FACT_TABLE, records[offset:offset + batch_size],
                         conflict_columns=FACT_KEY,
                     )
-                capture["status"] = "incomplete" if missing or parsed.dropped_rows else "complete"
+                # Links after facts: a linked row always resolves. n stays the
+                # fact count, nine per debenture row, which the audit checks.
+                for offset in range(0, len(links), batch_size):
+                    await asyncio.to_thread(
+                        upsert_rows, self.conn, LINK_TABLE, links[offset:offset + batch_size],
+                        conflict_columns=LINK_KEY,
+                    )
+                if missing or parsed.dropped_rows:
+                    capture["status"] = "incomplete"
+                else:
+                    capture.update(
+                        status="complete",
+                        debenture_gap_dates=[d.isoformat() for d in parsed.debenture_gap_dates],
+                    )
                 await asyncio.to_thread(upsert_rows, self.conn, CAPTURE_TABLE, [capture],
                                         conflict_columns="capture_id")
             except Exception as exc:
@@ -191,6 +242,9 @@ async def main(args: argparse.Namespace) -> None:
             "source": P.SOURCE, "source_rows": parsed.source_rows,
             "debenture_rows": len(parsed.rows), "dropped_rows": parsed.dropped_rows,
             "delivered_dates": [d.isoformat() for d in parsed.delivered_dates],
+            "debenture_gap_dates": (
+                [d.isoformat() for d in parsed.debenture_gap_dates] if not parsed.dropped_rows else None
+            ),
             "payload_sha256": hashlib.sha256(text.encode()).hexdigest(),
             "calendar_reconciled": False,
         }))

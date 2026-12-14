@@ -239,17 +239,24 @@ def _schedule(bond: Bond):
     The agenda's percentages are shares of the VNA just before each event ("vna"), as on
     CLAG13 (33.3333, 50, 100), or shares of the original principal ("original"), as on KLBNA2
     (33.33, 33.33, then 33.34 at maturity). The maturity row says which: 100 is the whole
-    remainder; otherwise the shares must add up to 100. Anything else is refused.
+    remainder; otherwise the shares must add up to 100. Anything else is refused, and so is
+    an amortisation or maturity that repeats on one date (``event_repeated``, #1415): which
+    of the two holds is not for the solver to pick. Interest rows on one date merge.
     """
-    juros, amort, venc, venc_pct = [], {}, None, None
+    juros, amort, venc, venc_pct, venc_dates = [], {}, None, None, set()
     for e in bond.events:
         if e.evento == "Pagamento de juros":
             juros.append(e.data_evento)
         elif e.evento == "Amortizacao":
             if e.percentual_taxa_pct is None or not 0 < e.percentual_taxa_pct <= 100:
                 raise Unsupported("amortisation_pct", f"{e.data_evento}")
-            amort[e.data_evento] = amort.get(e.data_evento, 0.0) + e.percentual_taxa_pct / 100.0
+            if e.data_evento in amort:
+                raise Unsupported("event_repeated", f"{e.evento} {e.data_evento}")
+            amort[e.data_evento] = e.percentual_taxa_pct / 100.0
         elif e.evento.startswith("Vencimento"):
+            if e.data_evento in venc_dates:
+                raise Unsupported("event_repeated", f"{e.evento} {e.data_evento}")
+            venc_dates.add(e.data_evento)
             venc, venc_pct = e.data_evento, e.percentual_taxa_pct
         else:
             raise Unsupported("event_type", e.evento)

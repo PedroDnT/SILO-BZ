@@ -22,6 +22,8 @@
 -- federal bond.
 -- =============================================================================
 
+BEGIN;
+
 CREATE OR REPLACE FUNCTION api.treasury_direct(
     p_title    TEXT DEFAULT NULL,  -- a title type as published (Tesouro IPCA+, ...); NULL = every type
     p_maturity DATE DEFAULT NULL,  -- one maturity; NULL = every maturity
@@ -103,7 +105,10 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.treasury_direct(TEXT, DATE, DATE, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.treasury_direct(TEXT, DATE, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.treasury_direct(TEXT, DATE, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.treasury_direct(TEXT, DATE, DATE, DATE) TO silo_api;
 
 COMMENT ON FUNCTION api.treasury_direct(TEXT, DATE, DATE, DATE) IS
     'Tesouro Direto posted rates and prices per title (Tesouro Nacional open data, ODbL 1.0: credit Tesouro Nacional; every row carries source and licence). Newest base date first, then title and maturity. With no argument: every title on the newest base date held, which is the sovereign curve the retail platform posts. p_title is a title type as published (Tesouro Selic, Tesouro Prefixado, Tesouro IPCA+, Tesouro IPCA+ com Juros Semestrais, ...; case is ignored; an unknown type raises 22023 with the list); p_maturity one maturity; p_from..p_to a window of base dates (p_from alone: from p_from to the newest). NOTHING IS DERIVED: buy_rate_pct and sell_rate_pct are the morning quotes in % a year as published, and can be negative; buy_pu and sell_pu settle the next business day, base_pu is the same-day mark. These are QUOTES, NOT TRADES. A NULL price is a side the title was not on sale on. Refuses above 1000 rows (22023): about 60 titles a day, so narrow the window or name a title.';
+
+COMMIT;

@@ -12,6 +12,7 @@
 # Failure handling (addresses PR review — no masked failures):
 #   - Each file runs with ON_ERROR_STOP=1 so psql returns a real exit code.
 #   - pg_cron being unavailable (08_cron_schedules) is tolerated with a warning.
+#   - An unvalidated gateway role stops the apply before any API file grants it access.
 #   - ANY other failure is reported in full and makes this script exit non-zero,
 #     so a bad view/function/grant can never be silently skipped.
 # =============================================================================
@@ -91,6 +92,9 @@ for f in src/store/analytical/[0-9][0-9]_*.sql; do
     failed+=("$base")
     echo "  FAIL $base  ($took)"
     sed 's/^/         /' <<<"$out" | tail -6
+    if [ "$base" = "00_api_gateway_role.sql" ]; then
+      break
+    fi
   fi
 done
 
@@ -109,6 +113,13 @@ echo "Applied: $applied   Warnings: ${#warned[@]}   Failures: ${#failed[@]}"
 if [ ${#failed[@]} -gt 0 ]; then
   echo "Analytical layer apply FAILED for: ${failed[*]}" >&2
   echo "(If these are 'smoke check ... no rows' errors, ingest data first, then re-run.)" >&2
+  exit 1
+fi
+# All reader definitions must be in place before active rows can gain history.
+if ! out=$("$PSQL" "$POSTGRES_URL" -v ON_ERROR_STOP=1 -q \
+    -f src/store/analytical/enable_sgs_versioning.sql 2>&1); then
+  echo "SGS versioning activation FAILED" >&2
+  sed 's/^/         /' <<<"$out" | tail -6 >&2
   exit 1
 fi
 echo "Analytical layer applied successfully."

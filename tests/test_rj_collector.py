@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import csv
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.parse import urlsplit
@@ -17,11 +17,11 @@ import httpx
 import pytest
 
 from src.fetchers.rj import client as rj_client
-from src.fetchers.rj.client import FetchError, PoliteClient, RobotsDisallowed
+from src.fetchers.rj.client import FetchError, PoliteClient, RobotsDisallowed, SiteUnreachable
 from src.fetchers.rj.parse import case_blocks, case_links, classify_tipo, cnj_numbers, parse_case_page
 from src.fetchers.rj.sites import KNOWN_DEAD, SITES
 from src.pipeline import ingest_log, ingest_rj
-from src.pipeline.ingest_rj import EmptySiteError, RJIngestor, harvest_site
+from src.pipeline.ingest_rj import EmptySiteError, RJIngestor, SiteDownTooLongError, harvest_site
 
 ROOT = Path(__file__).resolve().parents[1]
 FIX = ROOT / "tests" / "fixtures" / "rj"
@@ -103,7 +103,6 @@ EXPECTED = {
     "wfsp.com.br": (145, "00141171420128260248", 4),
     "ajcabezon.com.br": (4, "40015071620268260260", 1),
     "safirajud.com.br": (11, "10097931720248110003", 4),
-    "ativosajce.com.br": (25, "41537157720268260100", 10),
     "innovareadministradora.com.br": (47, "50942334920248240023", 3),
     "guerreiroadmjudicial.com.br": (24, "50455104920258210022", 12),
     # Inline batch A, read 2026-10-13: (blocks in the fixture, first block's number, its documents).
@@ -431,6 +430,38 @@ def test_inline_site_reads_each_block_as_a_case():
     assert by_case["10008323520258240359"] == {("https://aj.example/files/qgc-b.pdf", "qgc")}
 
 
+def test_atlas_inline_articles_keep_judicial_recovery_and_its_documents():
+    site = next(s for s in SITES if s.domain == "atlaspartnersaj.com.br")
+    page = """
+    <article class="ap-proc">
+      <h2><button><span class="ap-proc__nat">Recuperação Judicial</span>
+        <span class="ap-proc__name">Devedor Exemplo</span></button></h2>
+      <dl><dt>Processo</dt><dd>5024740-14.2026.8.24.0023</dd></dl>
+      <div><a href="/wp-content/uploads/plano.pdf">Plano de Recuperação Judicial</a></div>
+    </article>
+    <article class="ap-proc">
+      <h2><button><span class="ap-proc__nat">Falência</span>
+        <span class="ap-proc__name">Outra Empresa</span></button></h2>
+      <dl><dt>Processo</dt><dd>1000832-35.2025.8.24.0359</dd></dl>
+      <div><a href="/wp-content/uploads/edital.pdf">Edital</a></div>
+    </article>
+    """
+
+    class Inline:
+        def get(self, url):
+            assert url == site.list_urls[0]
+            return rj_client.Page(url, 200, page)
+
+    harvest = harvest_site(site, Inline(), SEEN)
+    assert harvest.case_pages == 1
+    assert [(case["numero_processo"], case["devedor_nome"]) for case in harvest.cases] == [
+        ("50247401420268240023", "Devedor Exemplo")
+    ]
+    assert [(doc["url"], doc["tipo"]) for doc in harvest.documents] == [
+        ("https://atlaspartnersaj.com.br/wp-content/uploads/plano.pdf", "plano")
+    ]
+
+
 def test_a_list_page_failure_raises():
     site = SITES[0]
 
@@ -443,12 +474,16 @@ def test_a_list_page_failure_raises():
 
 
 class _Ingestor(RJIngestor):
-    def __init__(self, stored, client):
+    def __init__(self, stored, client, last_ok=None):
         self._pg, self._head_budget, self._stored, self._client = object(), 10, stored, client
         self._client_factory = lambda: client
+        self._last_ok_at = last_ok
 
     def _stored_cases(self, source):
         return self._stored
+
+    def _last_ok(self, source):
+        return self._last_ok_at
 
     def _unchecked_documents(self, source, limit):
         return []
@@ -489,8 +524,159 @@ def test_robots_follows_rfc_9309_on_errors():
         return routes
 
     assert _client(routes_for(403)).get("https://s3.example/doc.pdf").text == "ok"
-    with pytest.raises(RobotsDisallowed):
+    with pytest.raises(SiteUnreachable) as e:
         _client(routes_for(503)).get("https://aj.example/processos")
+    assert e.value.reason == "robots.txt HTTP 503"
+
+
+# ---------------------------------------------------------------------------
+# A site that is down is skipped, not an error (#1376)
+# ---------------------------------------------------------------------------
+_DOWN_SITE_URL = "https://aj.example/processos"
+
+
+def _down_site():
+    from src.fetchers.rj.sites import Site
+
+    return Site(domain="aj.example", aj_name="AJ Exemplo", list_urls=(_DOWN_SITE_URL,),
+                case_pattern=r"/caso/", doc_pattern=r"\.pdf$", platform="test")
+
+
+def _refused(req):
+    raise httpx.ConnectError("[Errno 111] Connection refused", request=req)
+
+
+def _timed_out(req):
+    raise httpx.ReadTimeout("timed out", request=req)
+
+
+def _robots_500(req):
+    return httpx.Response(500)
+
+
+def _list_page_times_out(req):
+    if req.url.path == "/robots.txt":
+        return httpx.Response(404)
+    raise httpx.ReadTimeout("timed out", request=req)
+
+
+def _list_page_502(req):
+    return httpx.Response(404) if req.url.path == "/robots.txt" else httpx.Response(502)
+
+
+def _collect_one(routes, last_ok):
+    """Run collect() on one site served by ``routes``; returns (audit rows, raised exception or None)."""
+    logged = []
+
+    def fake_finish(client, run_id, entity, doc_type, *, status, rows, error, **_):
+        logged.append((status, rows, error))
+
+    ing = _Ingestor(stored=5, client=_client(routes), last_ok=last_ok)
+    raised = None
+    with patch.object(ingest_log, "start", lambda *a, **k: None), \
+            patch.object(ingest_log, "finish", fake_finish), \
+            patch.object(ingest_rj, "upsert_rows", side_effect=AssertionError("must not write")):
+        try:
+            asyncio.run(ing.collect([_down_site()]))
+        except RuntimeError as e:
+            raised = e
+    return logged, raised
+
+
+@pytest.mark.parametrize("routes, reason", [
+    (_robots_500, "site unreachable: robots.txt HTTP 500"),
+    (_refused, "site unreachable: robots.txt (ConnectError: [Errno 111] Connection refused)"),
+    (_timed_out, "site unreachable: robots.txt (ReadTimeout: timed out)"),
+    (_list_page_502, f"site unreachable: {_DOWN_SITE_URL}: HTTP 502"),
+    (_list_page_times_out, f"site unreachable: {_DOWN_SITE_URL}: HTTP None (ReadTimeout: timed out)"),
+])
+def test_a_site_that_is_down_is_skipped_and_the_run_does_not_fail(routes, reason):
+    logged, raised = _collect_one(routes, last_ok=datetime.now(timezone.utc) - timedelta(days=1))
+    assert raised is None
+    assert logged == [("skipped", 0, reason)]
+
+
+def test_an_unreachable_robots_txt_gets_no_other_request():
+    seen = []
+
+    def routes(req):
+        seen.append(req.url.path)
+        return httpx.Response(500)
+
+    c = _client(routes)
+    for url in (_DOWN_SITE_URL, "https://aj.example/caso/1"):
+        with pytest.raises(SiteUnreachable):
+            c.get(url)
+    assert c.status("https://aj.example/doc.pdf") is None
+    assert seen == ["/robots.txt"]  # asked once, and the answer is kept
+
+
+def test_a_robots_txt_that_bars_the_list_page_is_still_an_error():
+    def routes(req):
+        if req.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nDisallow: /processos\n")
+        raise AssertionError(f"a disallowed page must not be fetched: {req.url}")
+
+    logged, raised = _collect_one(routes, last_ok=datetime.now(timezone.utc) - timedelta(days=1))
+    assert raised is not None and "1 of 1 RJ sites failed" in str(raised)
+    assert [(status, rows) for status, rows, _ in logged] == [("error", 0)]
+    assert logged[0][2].startswith("RobotsDisallowed:")
+    assert ingest_rj.unreachable_reason(RobotsDisallowed(_DOWN_SITE_URL)) is None
+
+
+def test_a_list_page_redirect_loop_is_still_an_error():
+    def routes(req):
+        if req.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(302, headers={"location": _DOWN_SITE_URL})
+
+    logged, raised = _collect_one(routes, last_ok=datetime.now(timezone.utc) - timedelta(days=1))
+    assert raised is not None
+    assert [status for status, _, _ in logged] == ["error"]
+    assert "TooManyRedirects" in logged[0][2]
+
+
+@pytest.mark.parametrize("cause, down", [
+    (httpx.ConnectError("refused"), True),
+    (httpx.ReadTimeout("timed out"), True),
+    (httpx.RemoteProtocolError("dropped"), True),
+    (httpx.UnsupportedProtocol("ftp://aj.example/processos"), False),
+    (httpx.TooManyRedirects("loop"), False),
+    (httpx.ProxyError("proxy"), False),
+])
+def test_only_a_site_that_gives_no_answer_counts_as_down(cause, down):
+    err = FetchError(_DOWN_SITE_URL, None, f"({type(cause).__name__}: {cause})")
+    err.__cause__ = cause
+    assert err.unanswered is down
+    assert (ingest_rj.unreachable_reason(err) is not None) is down
+
+
+def test_a_4xx_list_page_is_still_an_error():
+    def routes(req):
+        return httpx.Response(404) if req.url.path == "/robots.txt" else httpx.Response(410)
+
+    logged, raised = _collect_one(routes, last_ok=datetime.now(timezone.utc) - timedelta(days=1))
+    assert raised is not None
+    assert [status for status, _, _ in logged] == ["error"]
+    assert logged[0][2].startswith("FetchError:") and "HTTP 410" in logged[0][2]
+
+
+@pytest.mark.parametrize("last_ok", [
+    datetime.now(timezone.utc) - timedelta(days=ingest_rj.UNREACHABLE_GRACE_DAYS, hours=1),
+    None,
+])
+def test_a_site_down_past_the_grace_period_is_an_error(last_ok):
+    logged, raised = _collect_one(_robots_500, last_ok=last_ok)
+    assert raised is not None and "1 of 1 RJ sites failed" in str(raised)
+    assert [status for status, _, _ in logged] == ["error"]
+    assert logged[0][2].startswith("SiteDownTooLongError:")
+    assert "robots.txt HTTP 500" in logged[0][2]
+
+
+def test_a_site_down_inside_the_grace_period_is_skipped():
+    last_ok = datetime.now(timezone.utc) - timedelta(days=ingest_rj.UNREACHABLE_GRACE_DAYS - 1)
+    logged, raised = _collect_one(_robots_500, last_ok=last_ok)
+    assert raised is None and [status for status, _, _ in logged] == ["skipped"]
 
 
 # ---------------------------------------------------------------------------
@@ -626,18 +812,21 @@ def test_inline_batch_a_selects_only_recuperacao_blocks():
 
 
 # ---------------------------------------------------------------------------
-# Known-dead sites and dropped connections (#943)
+# Known-dead sites and dropped connections (#943, #1334)
 # ---------------------------------------------------------------------------
 def test_known_dead_sites_are_inventoried_and_not_collected():
     with open(ROOT / "src/fetchers/rj/aj_sites.csv", encoding="utf-8", newline="") as fh:
         inventory = {r["domain"] for r in csv.DictReader(fh)}
     assert KNOWN_DEAD and set(KNOWN_DEAD) <= inventory
     assert not set(KNOWN_DEAD) & {s.domain for s in SITES}
-    assert all("#943" in reason for reason in KNOWN_DEAD.values())
+    assert all(reason for reason in KNOWN_DEAD.values())
 
 
 def test_a_known_dead_site_logs_skipped_with_its_reason_and_is_not_a_failure():
     logged = []
+    domain = "ativosajce.com.br"
+    reason = KNOWN_DEAD[domain]
+    assert "#1334" in reason and "access screen" in reason
 
     def fake_finish(client, run_id, entity, doc_type, *, status, rows, error, **_):
         logged.append((entity, doc_type, status, rows, error))
@@ -650,12 +839,13 @@ def test_a_known_dead_site_logs_skipped_with_its_reason_and_is_not_a_failure():
     with patch.object(ingest_log, "start", lambda *a, **k: None), \
             patch.object(ingest_log, "finish", fake_finish), \
             patch.object(ingest_rj, "upsert_rows", side_effect=AssertionError("must not write")):
-        out = asyncio.run(ing.collect([], {"dead.example": "known dead: HTTP 403 (#943)"}))
-    assert out == {"dead.example": 0}
-    assert logged == [("rj", "aj_site:dead.example", "skipped", 0, "known dead: HTTP 403 (#943)")]
+        out = asyncio.run(ing.collect([], {domain: reason}))
+    assert out == {domain: 0}
+    assert logged == [("rj", "aj_site:ativosajce.com.br", "skipped", 0, reason)]
 
 
-def test_main_logs_a_known_dead_site_named_with_site_instead_of_rejecting_it():
+@pytest.mark.parametrize("domain", KNOWN_DEAD)
+def test_main_logs_a_known_dead_site_named_with_site_instead_of_rejecting_it(domain):
     seen = {}
 
     class Fake:
@@ -663,7 +853,6 @@ def test_main_logs_a_known_dead_site_named_with_site_instead_of_rejecting_it():
             seen["sites"], seen["dead"] = list(sites), dict(dead)
             return {}
 
-    domain = next(iter(KNOWN_DEAD))
     with patch.object(ingest_rj, "RJIngestor", Fake):
         assert ingest_rj.main(["--site", domain]) == 0
     assert seen == {"sites": [], "dead": {domain: KNOWN_DEAD[domain]}}
@@ -782,3 +971,30 @@ def test_a_503_then_a_drop_stops_after_two_attempts():
     with pytest.raises(FetchError) as e:
         c.get("https://aj.example/processo/1")
     assert e.value.status is None and calls["page"] == 2
+
+
+def test_last_ok_reads_the_newest_ok_row_of_the_site():
+    calls = []
+
+    class Cur:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def execute(self, sql, params):
+            calls.append((sql, params))
+
+        def fetchone(self):
+            return (SEEN,)
+
+    class Pg:
+        def cursor(self):
+            return Cur()
+
+    ing = RJIngestor(pg=Pg())
+    assert ing._last_ok("aj_site:aj.example") == SEEN
+    sql, params = calls[0]
+    assert "cvm_ingest_log" in sql and "status = 'ok'" in sql and "max(finished_at)" in sql
+    assert params == ("rj", "aj_site:aj.example")

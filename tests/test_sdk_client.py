@@ -16,6 +16,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdk"))
 
+from tests.sdk_v2_shim import legacy  # noqa: E402
 from silo_client import (  # noqa: E402
     DEFAULT_ANON_KEY,
     DEFAULT_URL,
@@ -46,9 +47,10 @@ CATALOG = {
 
 def make_client(handler):
     return SiloClient(
-        url="https://example.supabase.co",
+        url=DEFAULT_URL,
         key="test-key",
-        transport=httpx.MockTransport(handler),
+        # The SDK's v2 calls answered by the v1 handler (tests/sdk_v2_shim.py, #1398).
+        transport=httpx.MockTransport(legacy(handler)),
     )
 
 
@@ -143,8 +145,8 @@ def test_a_token_moves_the_caller_to_the_authenticated_tier():
     """
     seen, responder = _header_probe()
     c = SiloClient(
-        url="https://example.supabase.co", key="test-key", token="jwt-abc",
-        transport=httpx.MockTransport(catalog_then(responder)),
+        url=DEFAULT_URL, key="test-key", token="jwt-abc",
+        transport=httpx.MockTransport(legacy(catalog_then(responder))),
     )
     assert c.tier == "authenticated"
     c.coverage()
@@ -156,8 +158,8 @@ def test_the_token_can_come_from_the_environment(monkeypatch):
     monkeypatch.setenv("SILO_TOKEN", "env-jwt")
     seen, responder = _header_probe()
     c = SiloClient(
-        url="https://example.supabase.co", key="test-key",
-        transport=httpx.MockTransport(catalog_then(responder)),
+        url=DEFAULT_URL, key="test-key",
+        transport=httpx.MockTransport(legacy(catalog_then(responder))),
     )
     c.coverage()
     assert seen.get("authorization") == "Bearer env-jwt"

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from src.portfolio import statement_pdf as sp
+from src.portfolio import pdf_reader
 from src.portfolio import statement_pdf_extrato as ex
 from src.portfolio.consolidate import consolidate
 from src.portfolio.engine import dumps, run_engine
@@ -227,11 +227,49 @@ def test_masking_name_account_cpf_address_certificate(caplog):
 
 
 def test_address_is_scrubbed_wherever_it_repeats():
-    scrub, _ = ex._cover_scrubber(extrato_pages()[0])
+    masker, _ = ex._cover_scrubber(extrato_pages()[0])
     for part in ADDRESS_PARTS[:2]:
-        assert part not in scrub(f"xx {part} yy")
-    assert "[ENDERECO]" in scrub("RUA DAS PALMEIRAS SINTETICAS")
-    assert "Masker" not in repr(scrub) and HOLDER_NAME not in repr(scrub)
+        assert part not in masker.scrub(f"xx {part} yy")
+    assert "[ENDERECO]" in masker.scrub("RUA DAS PALMEIRAS SINTETICAS")
+    no_originals(repr(masker))
+
+
+def test_address_masking_ignores_accents_in_both_directions():
+    import unicodedata
+
+    from src.portfolio.mask import Masker
+
+    # unaccented cover, accented line (#1353), precomposed or combining
+    plain = Masker(address_parts=["RUA DAS PALMEIRAS SINTETICAS"])
+    for line in ("Rua das Palmeiras Sintéticas", unicodedata.normalize("NFD", "RUA DAS PALMEIRAS SINTÉTICAS")):
+        assert plain.scrub(f"plano {line} 2") == "plano [ENDERECO] 2"
+    # accented cover, unaccented line
+    accented = Masker(address_parts=["AVENIDA SÃO JOÃO"])
+    assert accented.scrub("avenida sao  joao 9") == "[ENDERECO] 9"
+    assert accented.scrub("Avenida São João") == "[ENDERECO]"
+    # ordinal marks, common in street names, mask both as printed and spelled out
+    ordinal = Masker(address_parts=["RUA 1º DE MAIO", "3ª TRAVESSA"])
+    assert ordinal.scrub("x RUA 1º DE MAIO y") == "x [ENDERECO] y"
+    assert ordinal.scrub("3a travessa") == "[ENDERECO]"
+    # a different word is left alone
+    assert plain.scrub("RUA DAS PALMEIRAS REAIS") == "RUA DAS PALMEIRAS REAIS"
+
+
+def test_name_masking_ignores_accents_in_both_directions():
+    import unicodedata
+
+    from src.portfolio.mask import Masker
+
+    # unaccented holder field, accented line (#1361), precomposed or combining
+    plain = Masker("JOAO DA CONCEICAO SINTETICO")
+    for line in ("João da Conceição Sintético", unicodedata.normalize("NFD", "JOÃO DA CONCEIÇÃO SINTÉTICO")):
+        assert plain.scrub(f"titular {line} ok") == "titular [TITULAR] ok"
+    # accented holder field, unaccented line, and the literal spelling still masks
+    accented = Masker("JOÃO DA CONCEIÇÃO SINTÉTICO")
+    assert accented.scrub("joao da  conceicao sintetico 9") == "[TITULAR] 9"
+    assert accented.scrub("João da Conceição Sintético") == "[TITULAR]"
+    # a different name is left alone
+    assert plain.scrub("JOAO DA SILVA") == "JOAO DA SILVA"
 
 
 # ---------------------------------------------------------------------------
@@ -242,7 +280,8 @@ def test_address_is_scrubbed_wherever_it_repeats():
 def test_format_detection_by_content(monkeypatch):
     assert is_extrato(extrato_pages()) and not is_extrato(variant_a_pages())
     pages = {b"%PDF-extrato": extrato_pages(), b"%PDF-perf": variant_a_pages()}
-    monkeypatch.setattr(sp, "extract_pages", lambda data: (pages[data], "poppler"))
+    monkeypatch.setattr(pdf_reader, "extract_pages", lambda data: (pages[data], "poppler"))
+    assert read_any_pdf_bytes is pdf_reader.read_any_pdf_bytes
     st, _, layout = read_any_pdf_bytes(b"%PDF-extrato")
     assert layout == "extrato" and st.sum_of_lines == grand_total()
     st2, _, layout2 = read_any_pdf_bytes(b"%PDF-perf")
@@ -283,7 +322,7 @@ def test_real_pdf_through_poppler_matches_the_text_parse(align):
 def test_real_pdf_through_pypdf_fallback(align, monkeypatch):
     pytest.importorskip("pypdf")
     pdf = build_pdf(extrato_pages(align))
-    monkeypatch.setattr(sp.shutil, "which", lambda name: None)
+    monkeypatch.setattr(pdf_reader.shutil, "which", lambda name: None)
     st, diag, layout = read_any_pdf_bytes(pdf)
     ref, _ = parse_extrato_pages(extrato_pages(align))
     assert layout == "extrato" and diag.extractor == "pypdf"
@@ -318,7 +357,7 @@ def test_runner_prints_only_aggregates_for_both_layouts(tmp_path, capsys, monkey
         f.write_bytes(data)
         files.append(str(f))
         pages[data] = pg
-    monkeypatch.setattr(sp, "extract_pages", lambda data: (pages[data], "poppler"))
+    monkeypatch.setattr(pdf_reader, "extract_pages", lambda data: (pages[data], "poppler"))
     rc = main([*files, "--consolidate"])
     out = capsys.readouterr().out
     assert rc == 0, out
@@ -336,7 +375,7 @@ def test_runner_reports_a_failed_read_by_shape_only(tmp_path, capsys, monkeypatc
     f = tmp_path / "x.pdf"
     f.write_bytes(b"%PDF-x")
     bad = edit(extrato_pages(), 4, "30.188,27", "30.288,27")
-    monkeypatch.setattr(sp, "extract_pages", lambda data: (bad, "poppler"))
+    monkeypatch.setattr(pdf_reader, "extract_pages", lambda data: (bad, "poppler"))
     assert main([str(f), "--consolidate"]) == 2
     out = capsys.readouterr().out
     assert "ERRO" in out and "verificação [FALHOU] folhas x subtotal Renda fixa CRA (diferença R$ 100,00)" in out
@@ -364,7 +403,7 @@ def server_app(monkeypatch):
     monkeypatch.setenv(server.TOKEN_ENV, TOKEN)
     monkeypatch.setenv("SILO_LLM_PROVIDER", "fake")
     pages = {b"%PDF-1 conta A": extrato_pages("top"), b"%PDF-1 conta B": second_account(), b"%PDF-1 perf": variant_a_pages()}
-    monkeypatch.setattr(sp, "extract_pages", lambda data: (pages[data], "poppler"))
+    monkeypatch.setattr(pdf_reader, "extract_pages", lambda data: (pages[data], "poppler"))
 
     def fake_pdf(html_text, out_path):
         Path(out_path).write_bytes(b"%PDF-1.7\n% stub\n")

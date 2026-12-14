@@ -33,7 +33,7 @@ monthly as (
     date_trunc('month', reference_date)::date as period,
     value
   from bacen_sgs
-  where series_code in (433, 13522, 7478, 4466, 11426, 11427, 16121, 16122, 4449, 11428, 21379)
+  where ativo and series_code in (433, 13522, 7478, 4466, 11426, 11427, 16121, 16122, 4449, 11428, 21379)
     and reference_date >= (date_trunc('month', current_date) - interval '36 months')::date
     and reference_date <  date_trunc('month', current_date)::date
   order by series_code, date_trunc('month', reference_date), reference_date desc

@@ -328,8 +328,18 @@ does), doc_type `diff`. It carries the documents downloaded, the pairs
 compared, the rows upserted, the rows dropped with their reason, and the
 lineage columns from migration 44.
 
-- A failed download raises after its retries, and the run logs `error` for
-  what it did not finish.
+- Daily ingest and watchdog runs defer a pair when every download attempt
+  for either document returns HTTP 200 with an HTML page or an empty body.
+  The audit note (`error_msg`) records the pair, the failed document ID and
+  the reason. The pair stays queued for the next run, with no terminal status.
+  Pairs that share an unavailable document share its download attempt budget.
+- A routine run that defers pairs without judging any records `error` and
+  exits normally, keeping the watchdog's retry active. When a routine run
+  judges a pair and has only deferrals otherwise, it records `ok` with the note.
+- A run with three consecutive failures stops and logs `error`. Each unavailable
+  document counts once in a consecutive streak, even when several pairs use it.
+  Other fetch failures, storage failures and unavailable downloads in explicit
+  backfill windows also raise and log `error`.
 - A document that is not XML is not an error. It is a body row with
   `parse_status = 'not_xml'` and a pair row with `status = 'body_not_xml'`.
   It is never dropped silently.

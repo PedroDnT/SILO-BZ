@@ -12,7 +12,8 @@ The first non-empty candidate (case-insensitive) wins. `residual_raw` is the
 original row minus every consumed source key, so `raw` only ever holds fields
 we have not modeled yet.
 
-coerce_type values: text, cnpj, cd_cvm, int, numeric, pct, date, bool
+coerce_type values: text, verbatim_text, cnpj, cd_cvm, int, numeric, pct,
+date, iso_date, bool
 """
 from __future__ import annotations
 
@@ -20,14 +21,16 @@ import hashlib as _hashlib
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime
-from typing import Any, Iterable, Mapping, Optional, Sequence
+from datetime import date, datetime
+from functools import lru_cache
+from typing import Any, Iterable, Iterator, Mapping, Optional, Sequence, TypeVar
 
 from src import cnpj as cnpj_text
+from src.parsers.streaming import RAGGED_ROW
 
 logger = logging.getLogger(__name__)
 
-CoerceType = str  # one of: text, cnpj, int, numeric, pct, date, bool
+CoerceType = str
 
 _NULLISH = {"", "NULL", "NA", "N/A", "-", "NAO INFORMADO", "NÃO INFORMADO"}
 
@@ -37,11 +40,23 @@ def _norm(key: str) -> str:
     return key.strip().lower().replace(" ", "")
 
 
+@lru_cache(maxsize=1024)
+def _parse_date(value: str) -> date | None:
+    """Rows in the same filing often share reporting dates."""
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%Y%m%d", "%d/%m/%y"):
+        try:
+            return datetime.strptime(value, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
 def coerce(value: Any, type_: CoerceType) -> Any:
     """Coerce a raw CSV string to the target Python type, or None on failure.
 
     Supported types:
         text    — strip whitespace; empty/nullish -> None
+        verbatim_text — strip outer whitespace; preserve literal nullish tokens
         cnpj    — strip non-digits, zero-pad to 14 chars
         cd_cvm  — strip non-digits and leading zeros to a canonical CVM code
                   (ITR/DFP pad CD_CVM to 6 digits, e.g. "001023"; CAD/IPE ship
@@ -51,11 +66,14 @@ def coerce(value: Any, type_: CoerceType) -> Any:
         pct     — same as numeric (CVM ships raw fractions or percentages;
                   callers normalise downstream if needed)
         date    — try ISO then BR then YYYYMMDD then 2-digit-year BR
+        iso_date — accept only a valid YYYY-MM-DD date
         bool    — S/SIM/TRUE/1/Y/YES -> True; everything else -> False
     """
     if value is None:
         return None
     s = str(value).strip()
+    if type_ == "verbatim_text":
+        return s or None
     if s.upper() in _NULLISH:
         return None
 
@@ -88,12 +106,14 @@ def coerce(value: Any, type_: CoerceType) -> Any:
             return None
 
     if type_ == "date":
-        for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%Y%m%d", "%d/%m/%y"):
-            try:
-                return datetime.strptime(s, fmt).date()
-            except ValueError:
-                continue
-        return None
+        return _parse_date(s)
+
+    if type_ == "iso_date":
+        try:
+            parsed = date.fromisoformat(s)
+        except ValueError:
+            return None
+        return parsed if parsed.isoformat() == s else None
 
     if type_ == "bool":
         return s.upper() in {"S", "SIM", "TRUE", "1", "Y", "YES"}
@@ -101,39 +121,60 @@ def coerce(value: Any, type_: CoerceType) -> Any:
     raise ValueError(f"unknown coerce type: {type_!r}")
 
 
-def apply_map(
-    row: Mapping[str, Any],
-    field_map: Mapping[str, tuple[Sequence[str], CoerceType]],
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Apply FIELD_MAP to a CSV row dict.
+FieldMap = Mapping[str, tuple[Sequence[str], CoerceType]]
+SourceRow = TypeVar("SourceRow", bound=Mapping[str, Any])
+ColumnPlan = list[tuple[str, CoerceType, tuple[str, ...]]]
 
-    Returns (typed_columns, residual_raw).
-        typed_columns  — {db_col: coerced_value} for each mapped field.
-                         Value is None when no candidate was found in the row.
-        residual_raw   — {csv_key: raw_value} for all CSV keys NOT consumed
-                         by any candidate list (the residual for the `raw`
-                         JSONB column).
-    """
-    # Build a case-insensitive index once per row
-    index = {_norm(k): k for k in row.keys()}
-    typed: dict[str, Any] = {}
-    consumed: set[str] = set()
 
-    for col, (candidates, type_) in field_map.items():
-        chosen_key = None
-        for cand in candidates:
-            real = index.get(_norm(cand))
-            if real is not None and str(row.get(real, "")).strip() not in ("", "NULL", "NA"):
-                chosen_key = real
+def _resolve_columns(header: Iterable[str], field_map: FieldMap) -> ColumnPlan:
+    index = {_norm(key): key for key in header}
+    columns = []
+    for column, (candidates, type_) in field_map.items():
+        names = map(_norm, candidates)
+        keys = tuple(index[name] for name in names if name in index)
+        columns.append((column, type_, keys))
+    return columns
+
+
+def _map_cells(row: Mapping[str, Any], columns: ColumnPlan) -> tuple[dict, dict]:
+    typed = {}
+    consumed = set()
+    for column, type_, candidates in columns:
+        typed[column] = None
+        for key in candidates:
+            value = row[key]
+            if type_ == "verbatim_text":
+                present = value is not None and bool(str(value).strip())
+            else:
+                present = str(value).strip() not in ("", "NULL", "NA")
+            if present:
+                typed[column] = coerce(value, type_)
+                consumed.add(key)
                 break
-        if chosen_key is None:
-            typed[col] = None
-        else:
-            typed[col] = coerce(row.get(chosen_key), type_)
-            consumed.add(chosen_key)
-
-    residual = {k: v for k, v in row.items() if k not in consumed}
+    residual = {
+        k: v for k, v in row.items()
+        if k not in consumed and not (k == RAGGED_ROW and isinstance(v, bool))
+    }
     return typed, residual
+
+
+def apply_map(row: Mapping[str, Any], field_map: FieldMap) -> tuple[dict, dict]:
+    """Return typed columns and the source cells left over after alias selection."""
+    return _map_cells(row, _resolve_columns(row, field_map))
+
+
+def map_rows(
+    rows: Iterable[SourceRow], field_map: FieldMap,
+) -> Iterator[tuple[SourceRow, dict[str, Any], dict[str, Any]]]:
+    """Yield each source row, typed columns and residual. Resolve aliases once per header."""
+    previous_header = None
+    for row in rows:
+        header = tuple(row)
+        if header != previous_header:
+            columns = _resolve_columns(header, field_map)
+            previous_header = header
+        typed, residual = _map_cells(row, columns)
+        yield row, typed, residual
 
 
 # ---------------------------------------------------------------------------
@@ -194,6 +235,8 @@ def assert_map_matches(
     dataset: str,
     required: Sequence[str] = (),
     warn_below: float = 0.5,
+    strict_headers: bool = False,
+    reject_empty: bool = False,
 ) -> MapCoverage:
     """Fail fast when a FIELD_MAP has drifted away from the source header.
 
@@ -206,9 +249,13 @@ def assert_map_matches(
     list candidates for multiple tab/format variants and are sparse by design, so
     a hard threshold there would break working ingests.
 
-    An empty `rows` is not drift (a genuinely empty slice) and returns silently.
+    With `strict_headers`, declared headers must match their exact spelling
+    and may occur only once across case/space variants. Set `reject_empty`
+    for a member that must always contain rows.
     """
     if not rows:
+        if reject_empty:
+            raise ValueError(f"{dataset}: the member has no rows")
         return MapCoverage(frozenset(), frozenset())
 
     # CSV batches are rectangular, but union a few rows in case a source ships
@@ -216,6 +263,22 @@ def assert_map_matches(
     header: set[str] = set()
     for row in rows[:10]:
         header.update(row.keys())
+
+    if strict_headers:
+        expected: dict[str, set[str]] = {}
+        spellings: dict[str, set[str]] = {}
+        for candidates, _ in field_map.values():
+            for candidate in candidates:
+                expected.setdefault(_norm(candidate), set()).add(candidate)
+        for column in header:
+            spellings.setdefault(_norm(column), set()).add(column)
+        odd: set[str] = set()
+        for key, allowed in expected.items():
+            found = spellings.get(key, set())
+            if len(found) > 1 or found - allowed:
+                odd.update(allowed)
+        if odd:
+            raise ValueError(f"{dataset}: header spells column(s) {sorted(odd)} differently or twice")
 
     cov = map_coverage(header, field_map)
 

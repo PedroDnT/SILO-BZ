@@ -1,0 +1,74 @@
+---
+title: "/v2/derivatives"
+description: "Options, termo and futures: chains, histories, exercises, the DI1 settlement."
+keywords: ["derivatives", "resource", "API", "MCP"]
+---
+
+Options, termo and futures: chains, histories, exercises, the DI1 settlement.
+
+`GET /v2/derivatives` serves 8 kinds; the default is `chain`.
+Every parameter, kind and default: `GET /v2/derivatives?help=all`.
+
+## What it returns
+
+| Kind | Returns | Operation page |
+| --- | --- | --- |
+| `chain` (default) | api.option_chain: calls and puts of one prefix on one session, by expiry, strike, side. One call holds the chain, served in pages; a chain above the SQL tier ceiling (200 anonymous, 1,000 signed in) is refused: narrow with a longer id (one expiry month, e.g. PETRL), date or expiry_from. | [Option chain](/api-docs/v2/operations/derivatives/chain) |
+| `history` | api.option_history: one option code's daily quotes, oldest first. Refuses above 1000 rows: narrow from/to. | [Option price history](/api-docs/v2/operations/derivatives/history) |
+| `exercises` | api.option_exercises: exercise prints for a prefix, oldest first. Paged by date windows; a window above the SQL tier ceiling (500 anonymous, 1,000 signed in) is halved. | [Option exercises](/api-docs/v2/operations/derivatives/exercises) |
+| `termo` | api.termo_history: one termo code's daily quotes, oldest first. Refuses above 1000 rows: narrow from/to. | [Termo contracts](/api-docs/v2/operations/derivatives/termo) |
+| `futures` | api.future_series: one DI1, DOL or WDO contract through time, oldest first. Refuses above 1000 rows. | [Futures history](/api-docs/v2/operations/derivatives/futures) |
+| `futures_nth` | api.future_nth_series: the Nth nearest contract of a root (id: DI1, DOL or WDO) through time, oldest first. Each row is that contract's published row with its ticker, so the roll shows in the ticker column; nothing is adjusted or spliced, and the price jumps at each roll. Refuses above 1000 rows. | [Nth futures contract history](/api-docs/v2/operations/derivatives/futures_nth) |
+| `futures_curve` | api.future_curve: every contract of a root (id, default DI1) on one session, nearest first. | [Futures curve](/api-docs/v2/operations/derivatives/futures_curve) |
+| `di_settlement` | api.di_settlement (a GET view): DI1 settlement rate, previous rate, open interest per session and contract, newest first. With no id, every contract, paged with order + limit + offset. | [DI settlement rates](/api-docs/v2/operations/derivatives/di_settlement) |
+
+## Main parameters
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `id` | none | By kind: chain, exercises take an option prefix, at least 3 characters (PETR); history takes one option code (codneg); termo takes one termo code (codneg); futures takes one outright futures contract (DI1F27, DOLF27); futures_nth takes a futures root, DI1, DOL or WDO (with rank: 2 = the 2nd contract); futures_curve takes a futures root, DI1, DOL or WDO (none: DI1); di_settlement takes one DI1 contract (none: every contract). Required for kinds chain, history, exercises, termo, futures, futures_nth. |
+| `kind` | chain | chain: one session's option chain for a prefix. history: one option's daily quotes. exercises: option exercise events for a prefix. termo: one forward (termo) code's quotes. futures: one futures contract's daily settlement. futures_nth: the Nth nearest contract of a root through time (rank 2 = the 2nd contract), each row with its ticker, nothing adjusted. futures_curve: every contract of a root on one session. di_settlement: DI1 settlement rates per session and contract. |
+| `date` | the latest session held (chain: the newest option session; futures_curve: the root's newest session) | kind chain and futures_curve: the B3 session, YYYY-MM-DD. A date with no session returns no rows. |
+
+With no `from`, a windowed kind reads the 12 months up to `to`.
+
+## Tier limits
+
+| Limit | Anonymous | Signed in | Pro |
+| --- | --- | --- | --- |
+| Rows per page (`limit` maximum) | 10 | 100 | 1,000 |
+| Rows per call, across pages | 50 | 1,000 | no limit |
+| Widest `from`..`to` on `history`, `exercises`, `termo`, `futures`, `futures_nth`, `di_settlement` | 3 months | 24 months | no limit |
+| Requests per minute | 10 | 30 | 300 |
+
+A call over a limit is refused or reports `meta.tier_cap_reached`; it is never cut silently. See [authentication](/api-docs/v2/authentication) for the tiers.
+
+## Example call
+
+```bash
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/derivatives/chain?prefix=PETR&limit=1' \
+  --header "Authorization: Bearer $SILO_TOKEN"
+```
+
+The same resource in its generic form: `GET /v2/derivatives?id=PETRL&kind=chain`.
+
+## Example response
+
+Successful response from a Pro request on 2026-11-13. This excerpt omits fields and pagination links.
+
+```json
+{
+  "data": [
+    {
+      "codneg": "PETRW386W2",
+      "side": "put",
+      "strike": 38.61,
+      "expiry": "2026-11-13",
+      "trade_date": "2026-11-12"
+    }
+  ],
+  "meta": {
+    "tier": "pro"
+  }
+}
+```

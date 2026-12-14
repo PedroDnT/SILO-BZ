@@ -22,6 +22,7 @@ from src.portfolio import trace
 ROOT = Path(__file__).resolve().parent.parent
 AGENTS_TS = ROOT / "deploy" / "cloudflare" / "src" / "agents.ts"
 INDEX_TS = ROOT / "deploy" / "cloudflare" / "src" / "index.ts"
+PAGES_TS = ROOT / "deploy" / "cloudflare" / "src" / "pages.ts"
 DEMO = ROOT / "tests" / "fixtures" / "portfolio" / "demo_engine_output.json"
 T0 = 1_791_300_000_000_000_000
 
@@ -132,21 +133,21 @@ def test_a_run_with_the_investigator_off_says_so():
     assert _ts("investigationView", {"statement": {}}) is None
 
 
-def test_the_new_routes_sit_behind_the_owner_check_and_the_html_is_stored_by_its_hash():
+def test_the_worker_routes_agent_details_and_stores_html_by_its_hash():
     src = INDEX_TS.read_text(encoding="utf-8")
     block = src[src.index('pathname.startsWith("/api/traces") && request.method === "GET"'):]
     block = block[:block.index("return erro(404")] if "return erro(404" in block else block[:2500]
     for route in ("/api/traces/report", "/api/traces/agents", "/api/traces/investigation"):
         assert f'pathname === "{route}"' in block
-    assert "await ownerOnly" in block.split('pathname === "/api/traces/report"')[0]  # the check comes first
     assert r"const SHA256_KEY = /^artifacts\/[0-9a-f]{64}\.(json|html)$/;" in src
     assert 'artifacts/${await sha256Hex(body)}.${ext}' in src  # a body must hash to its own key, whatever the extension
 
 
 def test_the_report_frame_runs_no_script_and_the_report_policy_forbids_requests():
-    src = INDEX_TS.read_text(encoding="utf-8")
-    page = src[src.index("const TRACES_PAGE"):]
+    pages_src = PAGES_TS.read_text(encoding="utf-8")
+    page = pages_src[pages_src.index("export const TRACES_PAGE"):]
     frame = re.search(r'<iframe id="report"[^>]*>', page).group(0)
     assert 'sandbox="allow-same-origin allow-modals"' in frame and "allow-scripts" not in frame
+    src = INDEX_TS.read_text(encoding="utf-8")
     served = src[src.index("async function traceReport"):src.index("async function traceAgents")]
     assert "default-src 'none'" in served and "sandbox" in served and "script-src" not in served

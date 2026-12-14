@@ -1,0 +1,787 @@
+{
+"periodo": 6,
+"pus": [
+{
+"data": "2026-06-11",
+"eventos": [],
+"valor_pu_historico": "1.332260",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-06-12",
+"eventos": [],
+"valor_pu_historico": "1.332971",
+"valor_pu_indicativo": "0.3"
+},
+{
+"data": "2026-06-15",
+"eventos": [],
+"valor_pu_historico": "1.333683",
+"valor_pu_indicativo": "0.3"
+},
+{
+"data": "2026-06-16",
+"eventos": [],
+"valor_pu_historico": "1.334395",
+"valor_pu_indicativo": "0.3"
+},
+{
+"data": "2026-06-17",
+"eventos": [],
+"valor_pu_historico": "1.335108",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-06-18",
+"eventos": [],
+"valor_pu_historico": "1.335821",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-06-19",
+"eventos": [],
+"valor_pu_historico": "1.336522",
+"valor_pu_indicativo": "0.3"
+},
+{
+"data": "2026-06-22",
+"eventos": [],
+"valor_pu_historico": "1.337225",
+"valor_pu_indicativo": "0.3"
+},
+{
+"data": "2026-06-23",
+"eventos": [],
+"valor_pu_historico": "1.337927",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-06-24",
+"eventos": [],
+"valor_pu_historico": "1.338630",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-06-25",
+"eventos": [],
+"valor_pu_historico": "1.339333",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-06-26",
+"eventos": [],
+"valor_pu_historico": "1.340037",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-06-29",
+"eventos": [],
+"valor_pu_historico": "1.340741",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-06-30",
+"eventos": [],
+"valor_pu_historico": "1.341445",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-07-01",
+"eventos": [],
+"valor_pu_historico": "1.342150",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-07-02",
+"eventos": [],
+"valor_pu_historico": "1.342855",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-07-03",
+"eventos": [],
+"valor_pu_historico": "1.343560",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-07-06",
+"eventos": [],
+"valor_pu_historico": "1.344266",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-07-07",
+"eventos": [],
+"valor_pu_historico": "1.344972",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-07-08",
+"eventos": [],
+"valor_pu_historico": "1.345678",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-07-09",
+"eventos": [],
+"valor_pu_historico": "1.346385",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-07-10",
+"eventos": [],
+"valor_pu_historico": "1.347093",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-07-13",
+"eventos": [],
+"valor_pu_historico": "1.347800",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-07-14",
+"eventos": [],
+"valor_pu_historico": "1.348508",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-07-15",
+"eventos": [],
+"valor_pu_historico": "1.349217",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-07-16",
+"eventos": [],
+"valor_pu_historico": "1.349925",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-07-17",
+"eventos": [],
+"valor_pu_historico": "1.350635",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-07-20",
+"eventos": [],
+"valor_pu_historico": "1.351344",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-07-21",
+"eventos": [],
+"valor_pu_historico": "1.352054",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-07-22",
+"eventos": [],
+"valor_pu_historico": "1.352764",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-07-23",
+"eventos": [],
+"valor_pu_historico": "1.353475",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-07-24",
+"eventos": [],
+"valor_pu_historico": "1.354186",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-07-27",
+"eventos": [],
+"valor_pu_historico": "1.354897",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-07-28",
+"eventos": [],
+"valor_pu_historico": "1.355609",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-07-29",
+"eventos": [],
+"valor_pu_historico": "1.356321",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-07-30",
+"eventos": [],
+"valor_pu_historico": "1.357034",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-07-31",
+"eventos": [],
+"valor_pu_historico": "1.357746",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-08-03",
+"eventos": [],
+"valor_pu_historico": "1.358460",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-08-04",
+"eventos": [],
+"valor_pu_historico": "1.359173",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-08-05",
+"eventos": [],
+"valor_pu_historico": "1.359887",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-08-06",
+"eventos": [],
+"valor_pu_historico": "1.360602",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-08-07",
+"eventos": [],
+"valor_pu_historico": "1.361304",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-08-10",
+"eventos": [],
+"valor_pu_historico": "1.362008",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-08-11",
+"eventos": [],
+"valor_pu_historico": "1.362711",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-08-12",
+"eventos": [],
+"valor_pu_historico": "1.363415",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-08-13",
+"eventos": [],
+"valor_pu_historico": "1.364120",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-08-14",
+"eventos": [],
+"valor_pu_historico": "1.364824",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-08-17",
+"eventos": [],
+"valor_pu_historico": "1.365529",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-08-18",
+"eventos": [],
+"valor_pu_historico": "1.366235",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-08-19",
+"eventos": [],
+"valor_pu_historico": "1.366941",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-08-20",
+"eventos": [],
+"valor_pu_historico": "1.367647",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-08-21",
+"eventos": [],
+"valor_pu_historico": "1.368353",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-08-24",
+"eventos": [],
+"valor_pu_historico": "1.369060",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-08-25",
+"eventos": [],
+"valor_pu_historico": "1.369767",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-08-26",
+"eventos": [],
+"valor_pu_historico": "1.370475",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-08-27",
+"eventos": [],
+"valor_pu_historico": "1.371183",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-08-28",
+"eventos": [],
+"valor_pu_historico": "1.371891",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-08-31",
+"eventos": [],
+"valor_pu_historico": "1.372600",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-09-01",
+"eventos": [],
+"valor_pu_historico": "1.373309",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-09-02",
+"eventos": [],
+"valor_pu_historico": "1.374019",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-09-03",
+"eventos": [],
+"valor_pu_historico": "1.374729",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-09-04",
+"eventos": [],
+"valor_pu_historico": "1.375439",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-09-08",
+"eventos": [],
+"valor_pu_historico": "1.376149",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-09-09",
+"eventos": [],
+"valor_pu_historico": "1.376860",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-09-10",
+"eventos": [],
+"valor_pu_historico": "1.377571",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-09-11",
+"eventos": [],
+"valor_pu_historico": "1.378283",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-09-14",
+"eventos": [],
+"valor_pu_historico": "1.378995",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-09-15",
+"eventos": [],
+"valor_pu_historico": "1.379708",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-09-16",
+"eventos": [],
+"valor_pu_historico": "1.380420",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-09-17",
+"eventos": [],
+"valor_pu_historico": "1.381133",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-09-18",
+"eventos": [],
+"valor_pu_historico": "1.381835",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-09-21",
+"eventos": [],
+"valor_pu_historico": "1.382537",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-09-22",
+"eventos": [],
+"valor_pu_historico": "1.383239",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-09-23",
+"eventos": [],
+"valor_pu_historico": "1.383941",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-09-24",
+"eventos": [],
+"valor_pu_historico": "1.384644",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-09-25",
+"eventos": [],
+"valor_pu_historico": "1.385347",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-09-28",
+"eventos": [],
+"valor_pu_historico": "1.386051",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-09-29",
+"eventos": [],
+"valor_pu_historico": "1.386755",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-09-30",
+"eventos": [],
+"valor_pu_historico": "1.387459",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-10-01",
+"eventos": [],
+"valor_pu_historico": "1.388164",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-10-02",
+"eventos": [],
+"valor_pu_historico": "1.388869",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-10-05",
+"eventos": [],
+"valor_pu_historico": "1.389574",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-10-06",
+"eventos": [],
+"valor_pu_historico": "1.390280",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-10-07",
+"eventos": [],
+"valor_pu_historico": "1.390986",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-10-08",
+"eventos": [],
+"valor_pu_historico": "1.391693",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-10-09",
+"eventos": [],
+"valor_pu_historico": "1.392399",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-10-13",
+"eventos": [],
+"valor_pu_historico": "1.393107",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-10-14",
+"eventos": [],
+"valor_pu_historico": "1.393814",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-10-15",
+"eventos": [],
+"valor_pu_historico": "1.394522",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-10-16",
+"eventos": [],
+"valor_pu_historico": "1.395230",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-10-19",
+"eventos": [],
+"valor_pu_historico": "1.395939",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-10-20",
+"eventos": [],
+"valor_pu_historico": "1.396648",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-10-21",
+"eventos": [],
+"valor_pu_historico": "1.397357",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-10-22",
+"eventos": [],
+"valor_pu_historico": "1.398067",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-10-23",
+"eventos": [],
+"valor_pu_historico": "1.398777",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-10-26",
+"eventos": [],
+"valor_pu_historico": "1.399487",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-10-27",
+"eventos": [],
+"valor_pu_historico": "1.400198",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-10-28",
+"eventos": [],
+"valor_pu_historico": "1.400909",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-10-29",
+"eventos": [],
+"valor_pu_historico": "1.401621",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-10-30",
+"eventos": [],
+"valor_pu_historico": "1.402333",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-11-03",
+"eventos": [],
+"valor_pu_historico": "1.403045",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-11-04",
+"eventos": [],
+"valor_pu_historico": "1.403757",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-11-05",
+"eventos": [],
+"valor_pu_historico": "1.404470",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-11-06",
+"eventos": [],
+"valor_pu_historico": "1.405184",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-11-09",
+"eventos": [],
+"valor_pu_historico": "1.405897",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-11-10",
+"eventos": [],
+"valor_pu_historico": "1.406611",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-11-11",
+"eventos": [],
+"valor_pu_historico": "1.407326",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-11-12",
+"eventos": [],
+"valor_pu_historico": "1.408040",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-11-13",
+"eventos": [],
+"valor_pu_historico": "1.408756",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-11-16",
+"eventos": [],
+"valor_pu_historico": "1.409471",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-11-17",
+"eventos": [],
+"valor_pu_historico": "1.410187",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-11-18",
+"eventos": [],
+"valor_pu_historico": "1.410903",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-11-19",
+"eventos": [],
+"valor_pu_historico": "1.411620",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-11-23",
+"eventos": [],
+"valor_pu_historico": "1.412337",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-11-24",
+"eventos": [],
+"valor_pu_historico": "1.413054",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-11-25",
+"eventos": [],
+"valor_pu_historico": "1.413772",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-11-26",
+"eventos": [],
+"valor_pu_historico": "1.414490",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-11-27",
+"eventos": [],
+"valor_pu_historico": "1.415208",
+"valor_pu_indicativo": "0.4"
+},
+{
+"data": "2026-11-30",
+"eventos": [],
+"valor_pu_historico": "1.415927",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-12-01",
+"eventos": [],
+"valor_pu_historico": "1.416646",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-12-02",
+"eventos": [],
+"valor_pu_historico": "1.417365",
+"valor_pu_indicativo": "0.393319"
+},
+{
+"data": "2026-12-03",
+"eventos": [],
+"valor_pu_historico": "1.418085",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-12-04",
+"eventos": [],
+"valor_pu_historico": "1.418805",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-12-07",
+"eventos": [],
+"valor_pu_historico": "1.419526",
+"valor_pu_indicativo": "0.393918"
+},
+{
+"data": "2026-12-08",
+"eventos": [],
+"valor_pu_historico": "1.420247",
+"valor_pu_indicativo": "0.394119"
+},
+{
+"data": "2026-12-09",
+"eventos": [],
+"valor_pu_historico": "1.420968",
+"valor_pu_indicativo": "0.394319"
+},
+{
+"data": "2026-12-10",
+"eventos": [],
+"valor_pu_historico": "1.421690",
+"valor_pu_indicativo": null
+},
+{
+"data": "2026-12-11",
+"eventos": [],
+"valor_pu_historico": "1.422412",
+"valor_pu_indicativo": "0.394719"
+}
+],
+"datas_filtradas": {
+"data_inicio": "2026-06-11",
+"data_fim": "2026-12-11"
+},
+"periodos_disponiveis": [
+0,
+6,
+12,
+24
+],
+"datas_disponiveis": {
+"data_inicio": "2024-08-06",
+"data_fim": "2026-12-11"
+}
+}

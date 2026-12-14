@@ -24,10 +24,10 @@ For IPE (single CSV inside yearly ZIP) also use CVMFetcher.fetch():
 
 Design notes
 ------------
-- Reuses CVMFetcher internals (_download, _parse_csv) to get retry, DNS rotation,
-  and on-disk caching for free.
+- Reuses CVMFetcher's retry, DNS rotation, and on-disk caching and streams
+  each CSV member through the shared parser.
 - Does NOT store to the database — callers own the upsert logic.
-- Encoding: latin-1 (same as all other CVM CSV files).
+- Encoding: inherited from CVMFetcher.
 - Separator: ";" (same as all other CVM CSV files).
 """
 
@@ -37,6 +37,8 @@ import re
 import zipfile
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterator, List, Optional
+
+from src.parsers.streaming import iter_csv_stream
 
 from .cvm_config import config, dataset_config
 from .cvm_fetcher import CVMFetcher
@@ -240,8 +242,14 @@ class CIAFetcher:
                     logger.debug(f"CIA skip filtered member: {member_name} (grupo={grupo!r})")
                     continue
 
-                csv_text = zf.read(member_name).decode(self._fetcher.encoding)
-                rows = self._fetcher._parse_csv(csv_text)
+                with zf.open(member_name) as member_stream:
+                    rows = list(
+                        iter_csv_stream(
+                            member_stream,
+                            encoding=self._fetcher.encoding,
+                            separator=self._fetcher.separator,
+                        )
+                    )
                 logger.debug(f"CIA member: {member_name} grupo={grupo!r} escopo={escopo!r} rows={len(rows)}")
 
                 yield CIAMember(

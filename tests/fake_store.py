@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from copy import deepcopy
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from src.store.pg_client import _conflict_keys, _strip_raw_duplicates
@@ -121,6 +122,29 @@ class FakeStore:
                 index[key] = len(existing)
                 existing.append(row)
         return len(incoming)
+
+    def upsert_sgs_versions(self, rows: List[Dict[str, Any]]) -> int:
+        observations = {
+            (row["series_code"], row["reference_date"]): row for row in rows
+        }
+        table = self.tables.setdefault("bacen_sgs", [])
+        current = {
+            (row["series_code"], row["reference_date"]): row
+            for row in table if row["ativo"]
+        }
+        written = 0
+        for key, row in observations.items():
+            value = row["value"]
+            if value is not None:
+                value = Decimal(str(value)).quantize(Decimal("0.00000001"), rounding=ROUND_HALF_UP)
+            previous = current.get(key)
+            if previous is not None:
+                if previous["value"] == value:
+                    continue
+                previous["ativo"] = False
+            table.append({**row, "value": value, "ativo": True})
+            written += 1
+        return written
 
     def copy_upsert_rows(
         self,
