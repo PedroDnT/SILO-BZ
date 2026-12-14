@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<DadosEconomicoFinanceiros>
+	<DadosGerais>
+		<NomeFundo>PATRIA D FEEDER FII</NomeFundo>
+		<CNPJFundo>35689670000141</CNPJFundo>
+		<NomeAdministrador>BTG Pactual Serviços Financeiros S.A. DTVM</NomeAdministrador>
+		<CNPJAdministrador>59281253000123</CNPJAdministrador>
+		<ResponsavelInformacao>(redacted)</ResponsavelInformacao>
+		<TelefoneContato>(redacted)</TelefoneContato>
+		<DataInformacao>2026-11-13</DataInformacao>
+		<Ano>2026</Ano>
+	</DadosGerais>
+	<InformeRendimentos>
+		<Provento>
+			<CodISIN>BRRCFFCTF006</CodISIN>
+			<CodNegociacao>RCFF11</CodNegociacao>
+			<Rendimento>
+				<AtoSocietarioAprovacao/>
+				<DataBase>2026-11-13</DataBase>
+				<ValorProvento>0.1526</ValorProvento>
+				<DataPagamento>2026-11-23</DataPagamento>
+				<PeriodoReferencia>Outubro-2026</PeriodoReferencia>
+				<RendimentoIsentoIR>Sim</RendimentoIsentoIR>
+			</Rendimento>
+		</Provento>
+	</InformeRendimentos>
+</DadosEconomicoFinanceiros>

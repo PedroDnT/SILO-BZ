@@ -368,7 +368,7 @@ def test_refresh_etf_does_not_run_when_schema_apply_failed():
 # The FNET crawl is paced at 1 req/s against an undocumented endpoint, so it
 # is opt-in, runs alone, and must never change what an ordinary dispatch does.
 
-_FNET_ON = "inputs.fnet_start != '' || inputs.fnet_sweep == true"
+_FNET_ON = "inputs.fnet_start != '' || inputs.fnet_sweep == true || inputs.fnet_distribution == true"
 
 
 def _backfill_wf() -> dict:

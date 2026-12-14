@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<DadosEconomicoFinanceiros>
+	<DadosGerais>
+		<NomeFundo>SUNO MULT FII</NomeFundo>
+		<CNPJFundo>52227760000130</CNPJFundo>
+		<NomeAdministrador>BTG Pactual Serviços Financeiros S.A. DTVM</NomeAdministrador>
+		<CNPJAdministrador>59281253000123</CNPJAdministrador>
+		<ResponsavelInformacao>(redacted)</ResponsavelInformacao>
+		<TelefoneContato>(redacted)</TelefoneContato>
+		<DataInformacao>2026-11-13</DataInformacao>
+		<Ano>2026</Ano>
+	</DadosGerais>
+	<InformeRendimentos>
+		<Provento>
+			<CodISIN>BRSNMECTF000</CodISIN>
+			<CodNegociacao>SNME11</CodNegociacao>
+			<Rendimento>
+				<AtoSocietarioAprovacao/>
+				<DataBase>2026-11-13</DataBase>
+				<ValorProvento>0.1</ValorProvento>
+				<DataPagamento>2026-11-25</DataPagamento>
+				<PeriodoReferencia>Outubro-2026</PeriodoReferencia>
+				<RendimentoIsentoIR>Sim</RendimentoIsentoIR>
+			</Rendimento>
+		</Provento>
+		<Provento>
+			<CodISIN>BRSNMER03M13</CodISIN>
+			<CodNegociacao>SNME13</CodNegociacao>
+			<Rendimento>
+				<AtoSocietarioAprovacao/>
+				<DataBase>2026-11-13</DataBase>
+				<ValorProvento>0.1</ValorProvento>
+				<DataPagamento>2026-11-25</DataPagamento>
+				<PeriodoReferencia>Outubro-2026</PeriodoReferencia>
+				<RendimentoIsentoIR>Sim</RendimentoIsentoIR>
+			</Rendimento>
+		</Provento>
+	</InformeRendimentos>
+</DadosEconomicoFinanceiros>

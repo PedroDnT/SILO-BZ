@@ -105,6 +105,7 @@ OTHER_DAILY_JOBS = {
     **{job: "post-hook job whose steps the watchdog twins by name (#868)." for job in POST_HOOK_JOBS},
     "fnet-diff": "twinned by the watchdog's own fnet-diff job (#870); compared below.",
     "anbima-indicative": "the next five-session capture recovers missed days within the window.",
+    "fnet-distribution": "the next daily run's 7-day window re-takes a missed notice (#1433).",
     "notify-failure": "files the daily-failure tracking issue; a red watchdog run shows on its own.",
 }
 

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<DadosEconomicoFinanceiros>
+	<DadosGerais>
+		<NomeFundo>MORE CRED IMOB FII</NomeFundo>
+		<CNPJFundo>51192125000100</CNPJFundo>
+		<NomeAdministrador>BTG Pactual Serviços Financeiros S.A. DTVM</NomeAdministrador>
+		<CNPJAdministrador>59281253000123</CNPJAdministrador>
+		<ResponsavelInformacao>(redacted)</ResponsavelInformacao>
+		<TelefoneContato>(redacted)</TelefoneContato>
+		<DataInformacao>2026-11-13</DataInformacao>
+		<Ano>2026</Ano>
+	</DadosGerais>
+	<InformeRendimentos>
+		<Provento>
+			<CodISIN>BR0G12CTF009</CodISIN>
+			<CodNegociacao>5140623FII</CodNegociacao>
+			<Rendimento>
+				<AtoSocietarioAprovacao/>
+				<DataBase>2026-11-13</DataBase>
+				<ValorProvento>0.1</ValorProvento>
+				<DataPagamento>2026-11-16</DataPagamento>
+				<PeriodoReferencia>Outubro-2026</PeriodoReferencia>
+				<RendimentoIsentoIR>Sim</RendimentoIsentoIR>
+			</Rendimento>
+		</Provento>
+		<Provento>
+			<CodISIN>BR0G12CTF009</CodISIN>
+			<CodNegociacao>5140624FII</CodNegociacao>
+			<Rendimento>
+				<AtoSocietarioAprovacao/>
+				<DataBase>2026-11-13</DataBase>
+				<ValorProvento>0.1</ValorProvento>
+				<DataPagamento>2026-11-16</DataPagamento>
+				<PeriodoReferencia>Outubro-2026</PeriodoReferencia>
+				<RendimentoIsentoIR>Sim</RendimentoIsentoIR>
+			</Rendimento>
+		</Provento>
+		<Provento>
+			<CodISIN>BR0G12CTF009</CodISIN>
+			<CodNegociacao>5140625FII</CodNegociacao>
+			<Rendimento>
+				<AtoSocietarioAprovacao/>
+				<DataBase>2026-11-13</DataBase>
+				<ValorProvento>0.1</ValorProvento>
+				<DataPagamento>2026-11-16</DataPagamento>
+				<PeriodoReferencia>Outubro-2026</PeriodoReferencia>
+				<RendimentoIsentoIR>Sim</RendimentoIsentoIR>
+			</Rendimento>
+		</Provento>
+	</InformeRendimentos>
+</DadosEconomicoFinanceiros>

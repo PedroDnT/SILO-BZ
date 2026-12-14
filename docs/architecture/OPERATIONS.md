@@ -7,12 +7,12 @@ Times UTC-3; UTC in ( ).
                              ├─ apply schema + migrations
                              ├─ run_daily: CVM → BACEN → IBGE → ANBIMA → B3 → BDI
                              │       source failed → exit 1/red; next three still run
-                             ├─ ANALYZE               skipped only if the schema apply failed
+                             ├─ ANALYZE               skipped only if schema apply failed
                              ├─ apply_analytical.sh   refresh matviews/api; smoke guards
-                             └─ Vercel deploy hook    dashboard build, 17-45 min; needs the apply green
-               after ingest: B3 events · rates · ETF · FNET → fnet-diff · private indicative prices
+                             └─ Vercel deploy hook    dashboard build 17-45 min; needs apply green
+               after ingest: B3 events · rates · ETF · FNET → diff → notices · private indicative prices
 after daily    health         read-only: errors, stuck, freshness, B3 sessions, disk, anon
-after daily    watchdog       stale/unhealed? re-run run_daily, B3 events, market, ETF;
+after daily    watchdog       stale/unhealed? rerun run_daily, B3 events, market, ETF;
                               FNET, fnet-diff, RJ (own job) on own flags; fallback crons 07:30/07:40 (10:30/10:40)
 05:00 (08:00)  publish_check  public URL stale? promote; ERRORed → red
 after a run    publish_check  green daily run, or red with hook done: wait ≤45 min, promote (no-op, item 8)

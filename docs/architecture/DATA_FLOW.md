@@ -33,7 +33,7 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
   otherwise. Deep history: `backfill.yml`, `market_backfill.yml`,
   `daily_ingest` modes `b3-backfill`, `b3-trade-consolidated` (kept from
   2025-06-10), `b3-credit`, `b3-corporate-events-full`.
-- A re-read CDA month replaces each filed fund's rows, so a dropped or re-filed position goes (`rows_deleted`); absent funds keep theirs.
+- A re-read CDA month replaces each filed fund's rows (`rows_deleted`); absent funds keep theirs.
 - B3 BDI (lending, investor flow): a ratchet, no backfill ([SYSTEM](SYSTEM.md)).
 - OTC DEB (74, 102-3): raw, facts once by hash, knowledge time; gaps fail it.
 - ANBIMA debentures, CRI/CRA (80, 82): terms, agenda, 5-session rates; gap
@@ -41,6 +41,7 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
   offerings (81): backfill. B3 DEB implied rates (83): calculated, private. FRE
   and escritura (IPE) rate/indexer (88, 91): model-read, gated, private.
 - Fund performance (95): monthly, calculated, `fund_perf_*`; a run counts once `complete`.
+- FNET notices (107): raw, all versions.
 
 ## Analytical
 
