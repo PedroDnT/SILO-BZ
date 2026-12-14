@@ -1,0 +1,37 @@
+{
+  "env": { "CLAUDE_CODE_DISABLE_SHIP": "1" },
+  "permissions": {
+    "allow": [
+      "Read",
+      "Grep",
+      "Glob",
+      "Edit",
+      "Write",
+      "Bash(.venv/bin/python -m pytest *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git switch -c agent/recon-*)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git push -u origin agent/recon-*)",
+      "Bash(gh pr list *)",
+      "Bash(gh pr view *)",
+      "Bash(gh pr diff *)",
+      "Bash(gh pr create --draft *)"
+    ],
+    "ask": ["Bash(supabase *)", "Bash(psql *)"],
+    "deny": [
+      "Read(./.env*)",
+      "Read(~/.config/silo-recon/**)",
+      "Bash(vercel *)",
+      "Bash(gh pr merge *)",
+      "Bash(gh pr ready *)",
+      "Bash(gh workflow *)",
+      "Bash(gh api *)",
+      "Bash(git push * main*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)"
+    ]
+  }
+}
