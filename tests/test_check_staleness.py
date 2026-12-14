@@ -277,6 +277,8 @@ def test_side_sources_name_what_the_pipelines_log():
     assert cs.SIDE_SOURCES["fnet"][0] == "fnet"
     assert set(cs.SIDE_SOURCES["fnet"][1]) == {"register", "fund_link"}
     assert cs.SIDE_SOURCES["fnet_diff"][:2] == ("fnet", ("diff",))
+    # #1445: the distribution notices were in no side source and out of MAIN_SCOPE.
+    assert cs.SIDE_SOURCES["fnet_distribution"] == ("fnet", ("distribution",), "distribution")
     # #1382: rj_collect.yml runs daily, so RJ is a side source again, every doc_type.
     assert cs.SIDE_SOURCES["rj"] == ("rj", None, None)
     assert not hasattr(cs, "RETIRED_ENTITIES")
@@ -329,7 +331,8 @@ def test_side_sources_fresh_write_false_flags(monkeypatch, tmp_path, capsys):
     with p:
         assert cs.main() == cs.EXIT_FRESH
     assert out.read_text().splitlines() == [
-        "heal_fnet=false", "heal_fnet_diff=false", "heal_rj=false",
+        "heal_fnet=false", "heal_fnet_diff=false", "heal_fnet_distribution=false",
+        "heal_rj=false",
     ]
 
 
@@ -368,7 +371,8 @@ def test_stale_rj_is_reported_and_leaves_the_daily_verdict_alone(monkeypatch, tm
     assert "[staleness] rj: HEAL (last ok 50h ago)" in printed
     assert "[staleness] fnet: fresh" in printed
     assert out.read_text().splitlines() == [
-        "heal_fnet=false", "heal_fnet_diff=false", "heal_rj=true",
+        "heal_fnet=false", "heal_fnet_diff=false", "heal_fnet_distribution=false",
+        "heal_rj=true",
     ]
 
     rj_age["rj"] = None
@@ -388,7 +392,8 @@ def test_side_errors_flag_only_their_source(monkeypatch):
     monkeypatch.setattr(cs, "stuck_running_slices", lambda *a, **k: 0)
     monkeypatch.setattr(cs, "side_success_age_hours", lambda *a: 1.0)
     verdicts = cs.side_source_verdicts(object())
-    assert verdicts == {"fnet": "", "fnet_diff": "2 unhealed error slice(s)", "rj": ""}
+    assert verdicts == {"fnet": "", "fnet_diff": "2 unhealed error slice(s)",
+                        "fnet_distribution": "", "rj": ""}
     assert cs.MAIN_SCOPE not in seen
 
 
@@ -413,7 +418,8 @@ def test_a_site_that_stays_down_flags_rj_from_its_error_row(monkeypatch):
     monkeypatch.setattr(cs, "stuck_running_slices", lambda *a, **k: 0)
     monkeypatch.setattr(cs, "side_success_age_hours", lambda *a: 1.0)
     verdicts = cs.side_source_verdicts(object())
-    assert verdicts == {"fnet": "", "fnet_diff": "", "rj": "1 unhealed error slice(s)"}
+    assert verdicts == {"fnet": "", "fnet_diff": "", "fnet_distribution": "",
+                        "rj": "1 unhealed error slice(s)"}
 
 
 def test_every_heal_flag_is_read_by_the_watchdog():
@@ -423,4 +429,30 @@ def test_every_heal_flag_is_read_by_the_watchdog():
         Path(__file__).resolve().parents[1] / ".github/workflows/watchdog.yml"
     ).read_text(encoding="utf-8")
     for name in cs.SIDE_SOURCES:
+        if name in cs.NO_RECOVERY_STEP:
+            continue
         assert f"outputs.heal_{name} == 'true'" in text, f"heal_{name} gates nothing"
+
+
+def test_only_fnet_distribution_is_reported_without_a_recovery_step():
+    """#1445: its watchdog recovery step is an open choice; nothing else may skip one."""
+    from pathlib import Path
+    text = (
+        Path(__file__).resolve().parents[1] / ".github/workflows/watchdog.yml"
+    ).read_text(encoding="utf-8")
+    assert cs.NO_RECOVERY_STEP == {"fnet_distribution"}
+    assert cs.NO_RECOVERY_STEP <= set(cs.SIDE_SOURCES)
+    assert "heal_fnet_distribution" not in text, "a recovery step exists: drop it from NO_RECOVERY_STEP"
+
+
+def test_a_distribution_error_flags_only_fnet_distribution(monkeypatch):
+    dist = cs._scope(entity="fnet", doc_types=("distribution",))
+    monkeypatch.setattr(
+        cs, "unhealed_error_slices",
+        lambda conn, hours=0, scope=cs.MAIN_SCOPE: 1 if scope == dist else 0,
+    )
+    monkeypatch.setattr(cs, "stuck_running_slices", lambda *a, **k: 0)
+    monkeypatch.setattr(cs, "side_success_age_hours", lambda *a: 1.0)
+    verdicts = cs.side_source_verdicts(object())
+    assert verdicts["fnet_distribution"] == "1 unhealed error slice(s)"
+    assert {k for k, v in verdicts.items() if v} == {"fnet_distribution"}
