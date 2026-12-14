@@ -431,6 +431,57 @@ async def test_a_link_that_arrives_later_and_contradicts_the_body_removes_its_ev
     assert any(s.startswith("DELETE FROM fnet_distribution ") for s, _ in pg.sql)
 
 
+def test_the_queue_sql_requeues_a_mismatch_once_its_declared_cnpj_is_linked():
+    """#1445: a declared_mismatch body is checked again when a later link matches it."""
+    sql = pipe._QUEUE_SQL
+    branch = sql[sql.index("OR (b.parse_status = 'declared_mismatch'"):]
+    assert "l.filter_name = 'cnpjFundo'" in branch and "l.filter_value = b.declared_cnpj" in branch
+    assert "NOT EXISTS" not in branch, "re-queued only when a link names the declared CNPJ"
+    assert sql.index("OR (b.parse_status = 'declared_mismatch'") > sql.index("%(stop)s"), (
+        "any delivery day, like the ok -> mismatch branch")
+
+
+async def test_a_mismatch_whose_declared_cnpj_is_linked_later_lands_its_events():
+    """#1445: a body stored as declared_mismatch lands its events once its CNPJ is linked."""
+    declared = _parsed(1381583).declared_cnpj
+    assert _parsed(1381583, ["11111111000191"]).parse_status == "declared_mismatch"
+    queue = [{"fnet_id": 1381583, "stored_version": fdp.PARSER_VERSION,
+              "linked_cnpjs": ["11111111000191", declared]}]
+    stored = {1381583: (_raw(1381583), "text/xml", "x.xml")}
+    ing, pg, fetcher, captured, up = _ingestor(queue, stored=stored)
+    with up:
+        await ing.run(date(2027, 1, 1), date(2027, 1, 7))
+    assert fetcher.calls == [], "re-parsed from the stored body, no download"
+    (body,) = captured[pipe.BODY_TABLE]
+    assert body["parse_status"] == "ok" and body["declared_cnpj"] == declared
+    assert {e["fnet_id"] for e in captured[pipe.EVENT_TABLE]} == {1381583}
+    assert len(captured[pipe.EVENT_TABLE]) == body["n_events"] > 0
+
+
+def test_the_daily_window_is_seven_delivery_days_today_included():
+    """#1445: the default window was end - 7 days inclusive, 8 days."""
+    start, end = pipe.daily_window(date(2026, 12, 14))
+    assert (start, end) == (date(2026, 12, 8), date(2026, 12, 14))
+    assert (end - start).days + 1 == pipe.DEFAULT_LOOKBACK_DAYS == 7
+
+
+async def test_the_cli_default_window_spans_seven_days(monkeypatch):
+    seen = {}
+
+    class _Ing:
+        def __init__(self, **kw):
+            pass
+
+        async def update(self, start, end):
+            seen["window"] = (start, end)
+            return 0
+
+    monkeypatch.setattr(pipe, "FnetDistributionIngestor", _Ing)
+    await pipe._main(["--to", "2026-12-14"])
+    start, end = seen["window"]
+    assert (start, end) == (date(2026, 12, 8), date(2026, 12, 14))
+
+
 # ---------------------------------------------------------------------------
 # Schema: the migration and schema.sql agree
 # ---------------------------------------------------------------------------

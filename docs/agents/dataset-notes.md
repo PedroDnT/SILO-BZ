@@ -261,8 +261,11 @@ Read the current version through `effective_events`' rule: chain key
 `(cnpj, isin, tipo_documento, reference_raw)`, highest `versao`, greatest fnet_id on a tie,
 CC dropped, never `status = 'AC'`. No notice means no row, never a zero; FIDC notices and
 subscription receipts land too and stay out of total return. A parser bump re-parses the
-stored bodies without a download. Daily: the last 7 delivery days (audit `fnet` /
-`distribution`); history: `backfill.yml` `fnet_distribution` over `fnet_start..fnet_end`.
+stored bodies without a download, and so does a change of fund link: an `ok` body whose
+`cnpjFundo` link names another CNPJ becomes `declared_mismatch`, and a `declared_mismatch`
+body whose declared CNPJ is linked later lands its events (#1445). Daily: the last 7
+delivery days, today included (audit `fnet` / `distribution`; staleness reports it as
+`heal_fnet_distribution`, with no watchdog recovery step); history: `backfill.yml` `fnet_distribution` over `fnet_start..fnet_end`.
 
 **Lineage.** `cvm_ingest_log` carries `git_sha` (from `GITHUB_SHA`, NULL when unset —
 never guessed) and `parser_version` (`PARSER_VERSION` in `src/pipeline/ingest_log.py`;

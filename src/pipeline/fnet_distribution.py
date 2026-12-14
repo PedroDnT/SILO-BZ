@@ -14,7 +14,9 @@ first.
 * A document stored at an older parser version is re-parsed from the stored
   body: no download. So is a landed document, of any delivery day, whose
   ``cnpjFundo`` link arrived later and names another CNPJ: it becomes
-  ``declared_mismatch`` and its events go.
+  ``declared_mismatch`` and its events go. The other way too: a
+  ``declared_mismatch`` body whose register now links the CNPJ it declares is
+  re-parsed and lands its events (#1445).
 * Each document's events are rewritten whole, in one transaction with its
   body row: a failed write leaves the stored events and body as they were,
   and the document stays in the queue.
@@ -28,7 +30,8 @@ first.
   ``FnetDistributionIncomplete`` naming every failure (an ``error`` audit row).
   Three failures in a row stop the run early.
 
-The daily run looks back ``DEFAULT_LOOKBACK_DAYS`` delivery days. History is
+The daily run takes the last ``DEFAULT_LOOKBACK_DAYS`` delivery days, today
+included (``daily_window``). History is
 ``backfill.yml`` with ``fnet_distribution`` over ``fnet_start..fnet_end``.
 
 One ``cvm_ingest_log`` row per run, entity ``fnet``, doc_type
@@ -91,6 +94,13 @@ WHERE d.tipo_documento = %(tipo_documento)s
                        WHERE l.fnet_id = d.fnet_id AND l.filter_name = 'cnpjFundo')
            AND NOT EXISTS (SELECT 1 FROM fnet_document_filter l
                            WHERE l.fnet_id = d.fnet_id AND l.filter_name = 'cnpjFundo'
+                             AND l.filter_value = b.declared_cnpj))
+       -- Any delivery day: a body stored as declared_mismatch whose register
+       -- now links the CNPJ it declares (#1445). Re-parsed from the stored
+       -- body, it lands its events.
+       OR (b.parse_status = 'declared_mismatch'
+           AND EXISTS (SELECT 1 FROM fnet_document_filter l
+                       WHERE l.fnet_id = d.fnet_id AND l.filter_name = 'cnpjFundo'
                              AND l.filter_value = b.declared_cnpj)))
 ORDER BY d.delivered_at DESC, d.fnet_id DESC
 """
@@ -282,11 +292,19 @@ def _env_number(name: str, default: float, cast: Callable[[str], Any]) -> Any:
     return value
 
 
+def daily_window(end: date, days: int = DEFAULT_LOOKBACK_DAYS) -> tuple[date, date]:
+    """The inclusive delivery window of ``days`` days that ends on ``end``.
+
+    ``daily_window(date(2026, 12, 14))`` is 2026-12-08..2026-12-14: 7 days.
+    """
+    return end - timedelta(days=days - 1), end
+
+
 def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="python -m src.pipeline.fnet_distribution",
                                 description="FNET distribution notices (Rendimentos e Amortizações).")
     p.add_argument("--from", dest="start", type=date.fromisoformat,
-                   help=f"first delivery day (default: {DEFAULT_LOOKBACK_DAYS} days before --to)")
+                   help=f"first delivery day (default: the last {DEFAULT_LOOKBACK_DAYS} days through --to)")
     p.add_argument("--to", dest="end", type=date.fromisoformat, help="last delivery day (default today)")
     p.add_argument("--max-docs", type=int, help="documents to land this run; 0 = no cap")
     p.add_argument("--budget-minutes", type=float, help="stop taking new documents after this long")
@@ -297,7 +315,7 @@ async def _main(argv: Optional[Sequence[str]] = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     args = _parse_args(argv)
     end = args.end or date.today()
-    start = args.start or end - timedelta(days=DEFAULT_LOOKBACK_DAYS)
+    start = args.start or daily_window(end)[0]
     if start > end:
         raise SystemExit(f"--from {start} is after --to {end}")
     max_docs = args.max_docs if args.max_docs is not None else _env_number(
