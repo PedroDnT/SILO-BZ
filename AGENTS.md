@@ -204,6 +204,11 @@ three agree. A new or changed signature also regenerates the SDK's
 `sdk/silo_client/contract.json` (`scripts/gen_sdk_contract.py`), which `SiloClient.rpc()`
 checks calls against; `tests/test_sdk_rpc.py` fails while it is stale.
 
+A change to an API surface ships as **one pull request** (owner's rule): SQL, catalog,
+`openapi.json`, MCP contract, SDK, tests and docs together. A catalog change bumps
+`CATALOG_VERSION` in `serve/catalog.py` and reruns `python scripts/gen_catalog_sql.py`.
+Run the full suite (`pytest tests/ -v`) before you open the PR.
+
 ## Commands
 
 ```bash
