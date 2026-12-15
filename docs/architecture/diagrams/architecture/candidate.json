@@ -1,0 +1,365 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "SILO-BZ Runtime Architecture",
+    "output": "docs/architecture/diagrams/architecture/silo-bz.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/PedroDnT/SILO-BZ.git",
+      "revision": "cace87bfbcfa7394ae22a0f0b25a22d6c908d5fa",
+      "link_mode": "local-only"
+    }
+  },
+  "components": [
+    {
+      "id": "sources",
+      "type": "external",
+      "label": "Public data sources",
+      "sublabel": "Financial and market data",
+      "pos": [
+        30,
+        150
+      ],
+      "size": [
+        192,
+        70
+      ],
+      "sources": [
+        {
+          "path": "docs/architecture/SYSTEM.md",
+          "line": 6,
+          "end_line": 10
+        }
+      ]
+    },
+    {
+      "id": "ingest",
+      "type": "backend",
+      "label": "Scheduled ingest",
+      "sublabel": "GitHub Actions · Python",
+      "pos": [
+        340,
+        150
+      ],
+      "size": [
+        192,
+        70
+      ],
+      "sources": [
+        {
+          "path": ".github/workflows/daily_ingest.yml",
+          "line": 152,
+          "end_line": 163
+        },
+        {
+          "path": "docs/architecture/SYSTEM.md",
+          "line": 24,
+          "end_line": 27
+        }
+      ]
+    },
+    {
+      "id": "landing",
+      "type": "database",
+      "label": "Landing tables",
+      "sublabel": "Supabase Postgres · public",
+      "pos": [
+        650,
+        150
+      ],
+      "size": [
+        192,
+        70
+      ],
+      "sources": [
+        {
+          "path": "src/store/pg_client.py",
+          "line": 464,
+          "end_line": 478
+        },
+        {
+          "path": "docs/architecture/SYSTEM.md",
+          "line": 11,
+          "end_line": 14
+        }
+      ]
+    },
+    {
+      "id": "models",
+      "type": "database",
+      "label": "Analytical models",
+      "sublabel": "Views and materialized views",
+      "pos": [
+        960,
+        150
+      ],
+      "size": [
+        192,
+        70
+      ],
+      "sources": [
+        {
+          "path": ".github/workflows/daily_ingest.yml",
+          "line": 349,
+          "end_line": 355
+        },
+        {
+          "path": "docs/architecture/SYSTEM.md",
+          "line": 39,
+          "end_line": 42
+        }
+      ]
+    },
+    {
+      "id": "api",
+      "type": "database",
+      "label": "Read API schema",
+      "sublabel": "Views and SQL functions",
+      "pos": [
+        1270,
+        150
+      ],
+      "size": [
+        192,
+        70
+      ],
+      "sources": [
+        {
+          "path": "docs/architecture/SYSTEM.md",
+          "line": 11,
+          "end_line": 19
+        }
+      ]
+    },
+    {
+      "id": "edge",
+      "type": "backend",
+      "label": "REST and MCP",
+      "sublabel": "Supabase Edge Functions",
+      "pos": [
+        1270,
+        350
+      ],
+      "size": [
+        192,
+        70
+      ],
+      "sources": [
+        {
+          "path": "docs/architecture/SYSTEM.md",
+          "line": 15,
+          "end_line": 19
+        }
+      ]
+    },
+    {
+      "id": "dashboard",
+      "type": "frontend",
+      "label": "Public dashboard",
+      "sublabel": "Vercel build",
+      "pos": [
+        960,
+        350
+      ],
+      "size": [
+        192,
+        70
+      ],
+      "sources": [
+        {
+          "path": "docs/architecture/SYSTEM.md",
+          "line": 15,
+          "end_line": 19
+        },
+        {
+          "path": "docs/architecture/SYSTEM.md",
+          "line": 34,
+          "end_line": 38
+        }
+      ]
+    },
+    {
+      "id": "research",
+      "type": "backend",
+      "label": "Research jobs",
+      "sublabel": "Read-only analytical SQL",
+      "pos": [
+        650,
+        350
+      ],
+      "size": [
+        192,
+        70
+      ],
+      "sources": [
+        {
+          "path": "docs/architecture/SYSTEM.md",
+          "line": 15,
+          "end_line": 19
+        },
+        {
+          "path": "docs/architecture/SYSTEM.md",
+          "line": 34,
+          "end_line": 38
+        }
+      ]
+    },
+    {
+      "id": "diagnosis",
+      "type": "backend",
+      "label": "Portfolio diagnosis",
+      "sublabel": "Cloudflare Worker + Container",
+      "pos": [
+        340,
+        350
+      ],
+      "size": [
+        192,
+        70
+      ],
+      "sources": [
+        {
+          "path": "docs/architecture/SYSTEM.md",
+          "line": 29,
+          "end_line": 30
+        },
+        {
+          "path": "docs/architecture/SYSTEM.md",
+          "line": 50,
+          "end_line": 51
+        }
+      ]
+    },
+    {
+      "id": "r2",
+      "type": "cloud",
+      "label": "Private trace storage",
+      "sublabel": "Cloudflare R2",
+      "pos": [
+        30,
+        350
+      ],
+      "size": [
+        192,
+        70
+      ],
+      "sources": [
+        {
+          "path": "docs/architecture/SYSTEM.md",
+          "line": 29,
+          "end_line": 30
+        },
+        {
+          "path": "docs/architecture/SYSTEM.md",
+          "line": 50,
+          "end_line": 51
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "SILO ingest compute",
+      "wraps": [
+        "ingest"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "Privileged Postgres data",
+      "wraps": [
+        "landing",
+        "models"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "Supabase read surface",
+      "wraps": [
+        "api",
+        "edge"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "Private diagnosis runtime",
+      "wraps": [
+        "r2",
+        "diagnosis"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "sources-to-ingest",
+      "from": "sources",
+      "to": "ingest",
+      "label": "Pulled files and feeds",
+      "variant": "emphasis"
+    },
+    {
+      "id": "ingest-to-landing",
+      "from": "ingest",
+      "to": "landing",
+      "label": "Validated upserts",
+      "variant": "emphasis"
+    },
+    {
+      "id": "landing-to-models",
+      "from": "landing",
+      "to": "models",
+      "label": "Landed rows",
+      "variant": "emphasis"
+    },
+    {
+      "id": "models-to-api",
+      "from": "models",
+      "to": "api",
+      "label": "Derived data",
+      "variant": "emphasis"
+    },
+    {
+      "id": "api-to-edge",
+      "from": "api",
+      "to": "edge",
+      "label": "Read results",
+      "variant": "emphasis"
+    }
+  ],
+  "cards": [
+    {
+      "title": "Primary path",
+      "dot": "cyan",
+      "items": [
+        "GitHub Actions pulls upstream data. The Python pipeline validates rows, upserts by natural key and records ingest outcomes.",
+        "The analytical apply refreshes materialized views. API views and functions expose read results to REST and MCP consumers."
+      ]
+    },
+    {
+      "title": "Database access",
+      "dot": "emerald",
+      "items": [
+        "The anon role can access the API surface. Landing tables are revoked from anon.",
+        "Dashboard builds and research jobs read public directly with privileged credentials. Other applications also own tables in public."
+      ]
+    },
+    {
+      "title": "Other consumers",
+      "dot": "amber",
+      "items": [
+        "The Python SDK and PostgREST expose API reads. Flask is a local read adapter.",
+        "Vercel builds the public dashboard from database data. Research jobs run read-only queries."
+      ]
+    },
+    {
+      "title": "Portfolio diagnosis",
+      "dot": "rose",
+      "items": [
+        "A Cloudflare Worker fronts the diagnosis container. Upload and saved-report access use separate tokens.",
+        "Masked traces go to private R2. User portfolios stay out of Supabase."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,214 @@
+{
+  "schema_version": 1,
+  "diagram_type": "tree",
+  "meta": {
+    "title": "SILO-BZ Capability Tree",
+    "subtitle": "Selected tracked directories grouped by capability.",
+    "output": "docs/architecture/diagrams/tree/silo-capabilities.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/PedroDnT/SILO-BZ.git",
+      "revision": "cace87bfbcfa7394ae22a0f0b25a22d6c908d5fa",
+      "link_mode": "local-only"
+    }
+  },
+  "layout": {
+    "direction": "right"
+  },
+  "nodes": [
+    {
+      "id": "silo",
+      "label": "SILO-BZ",
+      "sublabel": "Repository capabilities",
+      "sources": [
+        {
+          "path": "README.md"
+        }
+      ]
+    },
+    {
+      "id": "ingest",
+      "label": "Data ingestion",
+      "parent": "silo",
+      "sublabel": "Source to warehouse",
+      "sources": [
+        {
+          "path": "docs/architecture/SYSTEM.md",
+          "line": 22,
+          "end_line": 32
+        }
+      ]
+    },
+    {
+      "id": "runs",
+      "label": ".github/workflows",
+      "sublabel": "Schedules and recovery workflows",
+      "sources": [
+        {
+          "path": ".github/workflows"
+        }
+      ],
+      "parent": "ingest"
+    },
+    {
+      "id": "pipeline",
+      "label": "src/pipeline",
+      "sublabel": "Daily and backfill entry points",
+      "sources": [
+        {
+          "path": "src/pipeline"
+        }
+      ],
+      "parent": "ingest"
+    },
+    {
+      "id": "fetch",
+      "label": "src/fetchers",
+      "sublabel": "Source adapters and downloads",
+      "sources": [
+        {
+          "path": "src/fetchers"
+        }
+      ],
+      "parent": "ingest"
+    },
+    {
+      "id": "parse",
+      "label": "src/parsers",
+      "sublabel": "Field mapping and validation",
+      "sources": [
+        {
+          "path": "src/parsers"
+        }
+      ],
+      "parent": "ingest"
+    },
+    {
+      "id": "store",
+      "label": "Data warehouse",
+      "parent": "silo",
+      "sublabel": "Persistence and modeling",
+      "sources": [
+        {
+          "path": "docs/architecture/SYSTEM.md",
+          "line": 22,
+          "end_line": 32
+        }
+      ]
+    },
+    {
+      "id": "schema",
+      "label": "src/store/migrations",
+      "sublabel": "Append-only schema changes",
+      "sources": [
+        {
+          "path": "src/store/migrations"
+        }
+      ],
+      "parent": "store"
+    },
+    {
+      "id": "models",
+      "label": "src/store/analytical",
+      "sublabel": "Views, materialized views and SQL functions",
+      "sources": [
+        {
+          "path": "src/store/analytical"
+        }
+      ],
+      "parent": "store"
+    },
+    {
+      "id": "access",
+      "label": "Data access",
+      "parent": "silo",
+      "sublabel": "Read interfaces",
+      "sources": [
+        {
+          "path": "docs/architecture/SYSTEM.md",
+          "line": 22,
+          "end_line": 32
+        }
+      ]
+    },
+    {
+      "id": "edge",
+      "label": "supabase/functions",
+      "sublabel": "Hosted API, MCP and billing handlers",
+      "sources": [
+        {
+          "path": "supabase/functions"
+        }
+      ],
+      "parent": "access"
+    },
+    {
+      "id": "serve",
+      "label": "serve",
+      "sublabel": "Local Flask adapter and catalog",
+      "sources": [
+        {
+          "path": "serve"
+        }
+      ],
+      "parent": "access"
+    },
+    {
+      "id": "sdk",
+      "label": "sdk",
+      "sublabel": "Python client and contracts",
+      "sources": [
+        {
+          "path": "sdk"
+        }
+      ],
+      "parent": "access"
+    },
+    {
+      "id": "dashboard",
+      "label": "dashboard",
+      "sublabel": "Evidence dashboard and data queries",
+      "sources": [
+        {
+          "path": "dashboard"
+        }
+      ],
+      "parent": "access"
+    },
+    {
+      "id": "portfolio",
+      "label": "Portfolio diagnosis",
+      "parent": "silo",
+      "sublabel": "Engine and deployment",
+      "sources": [
+        {
+          "path": "docs/architecture/SYSTEM.md",
+          "line": 22,
+          "end_line": 32
+        }
+      ]
+    },
+    {
+      "id": "engine",
+      "label": "src/portfolio",
+      "sublabel": "Statement readers, engine and reports",
+      "sources": [
+        {
+          "path": "src/portfolio"
+        }
+      ],
+      "parent": "portfolio"
+    },
+    {
+      "id": "worker",
+      "label": "deploy/cloudflare",
+      "sublabel": "Worker and container deployment",
+      "sources": [
+        {
+          "path": "deploy/cloudflare"
+        }
+      ],
+      "parent": "portfolio"
+    }
+  ]
+}

@@ -1,0 +1,235 @@
+{
+  "schema_version": 1,
+  "diagram_type": "class",
+  "meta": {
+    "title": "SILO-BZ Payment Types",
+    "subtitle": "Module boxes group functions. The x402 interface describes the exported contract; Stripe subscriptions are a separate flow.",
+    "output": "docs/architecture/diagrams/class/silo-payments.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/PedroDnT/SILO-BZ.git",
+      "revision": "cace87bfbcfa7394ae22a0f0b25a22d6c908d5fa",
+      "link_mode": "local-only"
+    }
+  },
+  "layout": {
+    "mode": "grid"
+  },
+  "types": [
+    {
+      "id": "api",
+      "label": "silo-api",
+      "kind": "class",
+      "sublabel": "Edge handler module",
+      "row": 0,
+      "col": 0,
+      "sources": [
+        {
+          "path": "supabase/functions/silo-api/server.ts",
+          "line": 212,
+          "end_line": 251
+        },
+        {
+          "path": "supabase/functions/silo-api/server.ts",
+          "line": 266,
+          "end_line": 279
+        }
+      ],
+      "methods": [
+        {
+          "name": "makeHandler",
+          "parameters": "deps: ServerDeps",
+          "returns": "Request handler",
+          "visibility": "public"
+        }
+      ]
+    },
+    {
+      "id": "x402",
+      "label": "x402 gateway",
+      "kind": "class",
+      "sublabel": "TypeScript module",
+      "row": 0,
+      "col": 1,
+      "sources": [
+        {
+          "path": "supabase/functions/silo-api/x402.ts",
+          "line": 240,
+          "end_line": 284
+        }
+      ],
+      "methods": [
+        {
+          "name": "verifyPayment",
+          "parameters": "c: X402Config, fetchImpl: FetchLike, pay: PaymentPayload, url: string",
+          "returns": "Promise<void>",
+          "visibility": "public"
+        },
+        {
+          "name": "settlePayment",
+          "parameters": "c: X402Config, fetchImpl: FetchLike, pay: PaymentPayload, url: string",
+          "returns": "Promise<string>",
+          "visibility": "public"
+        },
+        {
+          "name": "facilitator",
+          "parameters": "c, fetchImpl, step, pay",
+          "returns": "Promise<Record<string, unknown>>",
+          "visibility": "private"
+        }
+      ]
+    },
+    {
+      "id": "contract",
+      "label": "x402 payment contract",
+      "kind": "interface",
+      "sublabel": "Diagram interface derived from exported functions",
+      "row": 0,
+      "col": 2,
+      "sources": [
+        {
+          "path": "supabase/functions/silo-api/x402.ts",
+          "line": 267,
+          "end_line": 284
+        }
+      ],
+      "methods": [
+        {
+          "name": "verifyPayment",
+          "parameters": "c: X402Config, fetchImpl: FetchLike, pay: PaymentPayload, url: string",
+          "returns": "Promise<void>",
+          "visibility": "public",
+          "abstract": true
+        },
+        {
+          "name": "settlePayment",
+          "parameters": "c: X402Config, fetchImpl: FetchLike, pay: PaymentPayload, url: string",
+          "returns": "Promise<string>",
+          "visibility": "public",
+          "abstract": true
+        }
+      ]
+    },
+    {
+      "id": "billing",
+      "label": "silo-billing",
+      "kind": "class",
+      "sublabel": "Subscription checkout and webhook module",
+      "row": 1,
+      "col": 0,
+      "sources": [
+        {
+          "path": "supabase/functions/silo-billing/server.ts",
+          "line": 94,
+          "end_line": 157
+        },
+        {
+          "path": "supabase/functions/silo-billing/server.ts",
+          "line": 161,
+          "end_line": 178
+        }
+      ],
+      "methods": [
+        {
+          "name": "makeHandler",
+          "parameters": "deps: Deps",
+          "returns": "Request handler",
+          "visibility": "public"
+        },
+        {
+          "name": "checkout",
+          "parameters": "req, env, fetchImpl",
+          "returns": "Promise<Response>",
+          "visibility": "private"
+        },
+        {
+          "name": "webhook",
+          "parameters": "req, env, fetchImpl, now",
+          "returns": "Promise<Response>",
+          "visibility": "private"
+        }
+      ]
+    },
+    {
+      "id": "stripe",
+      "label": "Stripe Checkout gateway",
+      "kind": "class",
+      "sublabel": "Module-local HTTP helper",
+      "row": 1,
+      "col": 1,
+      "sources": [
+        {
+          "path": "supabase/functions/silo-billing/server.ts",
+          "line": 80,
+          "end_line": 91
+        },
+        {
+          "path": "supabase/functions/silo-billing/server.ts",
+          "line": 103,
+          "end_line": 114
+        }
+      ],
+      "methods": [
+        {
+          "name": "stripe",
+          "parameters": "fetchImpl, key, path, form",
+          "returns": "Promise<Record<string, unknown>>",
+          "visibility": "private"
+        }
+      ]
+    },
+    {
+      "id": "tier",
+      "label": "Billing RPC",
+      "kind": "class",
+      "sublabel": "SQL entitlement update",
+      "row": 2,
+      "col": 0,
+      "sources": [
+        {
+          "path": "src/store/analytical/45_api_billing.sql",
+          "line": 42,
+          "end_line": 59
+        }
+      ],
+      "methods": [
+        {
+          "name": "billing_apply",
+          "parameters": "user, customer, subscription, status, event time, period end",
+          "returns": "jsonb",
+          "visibility": "public"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "api_x402",
+      "from": "api",
+      "to": "x402",
+      "kind": "dependency",
+      "label": "imports and calls"
+    },
+    {
+      "id": "x402_contract",
+      "from": "x402",
+      "to": "contract",
+      "kind": "realization",
+      "label": "implements"
+    },
+    {
+      "id": "billing_stripe",
+      "from": "billing",
+      "to": "stripe",
+      "kind": "dependency",
+      "label": "creates checkout"
+    },
+    {
+      "id": "billing_tier",
+      "from": "billing",
+      "to": "tier",
+      "kind": "dependency",
+      "label": "applies subscription event"
+    }
+  ]
+}
