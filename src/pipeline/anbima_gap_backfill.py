@@ -7,7 +7,8 @@ captured them, and the source no longer shows those sessions in its tables.
 The 6-month chart on each bond's price page still draws them, as a PU rounded
 to 1 decimal with no rate. By owner decision (2026-12-11) that rounded PU goes
 into its own table, ``anbima_indicative_gap_pu``, with its capture provenance
-and a precision note. This module never writes the two indicative tables and
+and a precision note per row, taken from the parser: a PU the chart sent with
+more than 1 decimal is rounded half-up by SILO and says so (#1447). This module never writes the two indicative tables and
 never computes a rate.
 
 One chart read per bond. The whole run is one ``cvm_ingest_log`` row
@@ -36,7 +37,7 @@ from typing import Callable, Iterable, Optional
 
 from src.fetchers.anbima_chart_fetcher import AnbimaChartFetcher
 from src.fetchers.anbima_debenture_fetcher import BASE_URL, CRI_CRA_BASE_URL
-from src.parsers.anbima_chart import PRECISION_NOTE, parse_chart
+from src.parsers.anbima_chart import parse_chart
 from src.parsers.anbima_debenture import AnbimaParseError
 from src.pipeline import ingest_log
 from src.pipeline.anbima_debenture_pipeline import parse_codes
@@ -148,7 +149,7 @@ class AnbimaGapBackfill:
         if not records:
             return "no_data", 0
         for r in records:
-            r.update(asset=self.asset, precision_note=PRECISION_NOTE, source_url=cap.url,
+            r.update(asset=self.asset, source_url=cap.url,
                      chart_url=cap.chart_url, payload_sha256=cap.sha256,
                      capture_id=capture_id, observed_at=cap.observed_at)
         n = await asyncio.to_thread(upsert_rows, self.conn, TABLE, records, KEY)
