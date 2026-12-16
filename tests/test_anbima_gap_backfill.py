@@ -19,7 +19,7 @@ import pytest
 
 from src.fetchers.anbima_chart_fetcher import ChartCapture, is_chart_response
 from src.fetchers.anbima_debenture_fetcher import AnbimaPageError
-from src.parsers.anbima_chart import PRECISION_NOTE, parse_chart
+from src.parsers.anbima_chart import PRECISION_NOTE, ROUNDED_NOTE, parse_chart
 from src.parsers.anbima_debenture import AnbimaParseError
 from src.pipeline import anbima_gap_backfill as G
 
@@ -69,7 +69,8 @@ def test_debenture_chart_parses_into_gap_rows_only():
     assert by_day[date(2026, 11, 30)] == Decimal("1036.1")
     # The neighbours already in the 5-session table are not re-written.
     assert date(2026, 10, 26) not in by_day and date(2026, 12, 1) not in by_day
-    assert set(rows[0]) == {"codigo", "data_referencia", "pu_indicativo_rounded_brl"}
+    assert set(rows[0]) == {"codigo", "data_referencia", "pu_indicativo_rounded_brl", "precision_note"}
+    assert {r["precision_note"] for r in rows} == {PRECISION_NOTE}
 
 
 def test_cri_chart_uses_the_longer_cri_cra_gap():
@@ -117,12 +118,60 @@ def test_a_chart_that_no_longer_covers_the_gap_fails():
         parse_chart(cap("AALM12", slid), DEB.start, DEB.end)
 
 
+def set_pu(value, session="2026-11-10"):
+    def edit(data):
+        gap_point(data, session)["valor_pu_indicativo"] = value
+    return edit
+
+
+def gap_row(rows, session=date(2026, 11, 10)):
+    return next(r for r in rows if r["data_referencia"] == session)
+
+
+@pytest.mark.parametrize("sent, stored", [
+    ("554.834111", Decimal("554.8")),
+    ("1036.12", Decimal("1036.1")),
+    ("1036.16", Decimal("1036.2")),
+    # .x5 ties go up, never to the even digit (half-even would give 1036.2).
+    ("1036.25", Decimal("1036.3")),
+    ("1036.05", Decimal("1036.1")),
+    ("999.95", Decimal("1000.0")),
+])
+def test_a_multi_decimal_pu_is_rounded_half_up_and_says_so(sent, stored):
+    rows = parse_chart(cap("AALM12", set_pu(sent)), DEB.start, DEB.end)
+    row = gap_row(rows)
+    assert row["pu_indicativo_rounded_brl"] == stored
+    assert row["precision_note"] == ROUNDED_NOTE
+    # The other sessions came with 1 decimal and keep the chart's note.
+    assert all(r["precision_note"] == PRECISION_NOTE for r in rows if r is not row)
+
+
+@pytest.mark.parametrize("sent", ["1036.1", "1036"])
+def test_a_one_decimal_pu_keeps_the_chart_note(sent):
+    row = gap_row(parse_chart(cap("AALM12", set_pu(sent)), DEB.start, DEB.end))
+    assert row["pu_indicativo_rounded_brl"] == Decimal(sent)
+    assert row["precision_note"] == PRECISION_NOTE
+
+
+def test_a_rounded_pu_reaches_the_table_with_its_own_note():
+    result, data, _ = run("debentures", {"AALM12": cap("AALM12", set_pu("554.834111"))}, ["AALM12"])
+    assert result == 23
+    rows = [r for _, rs, _ in data for r in rs]
+    row = gap_row(rows)
+    assert (row["pu_indicativo_rounded_brl"], row["precision_note"]) == (Decimal("554.8"), ROUNDED_NOTE)
+    assert sum(r["precision_note"] == PRECISION_NOTE for r in rows) == 22
+
+
 @pytest.mark.parametrize("edit, match", [
     (lambda d: d.pop("pus"), "no 'pus'"),
     (lambda d: d.update(periodo=12), "period"),
-    (lambda d: gap_point(d).update(valor_pu_indicativo="1036.12"), "1-decimal"),
     (lambda d: gap_point(d).update(valor_pu_indicativo="1.036,1"), "PU"),
     (lambda d: gap_point(d).update(valor_pu_indicativo="0.0"), "not positive"),
+    # A tiny PU that would round to 0.0 is refused, never stored as zero.
+    (lambda d: gap_point(d).update(valor_pu_indicativo="0.04"), "not positive"),
+    (lambda d: gap_point(d).update(valor_pu_indicativo="-554.834111"), "PU"),
+    (lambda d: gap_point(d).update(valor_pu_indicativo="554.83a"), "PU"),
+    (lambda d: gap_point(d).update(valor_pu_indicativo="5.5e2"), "PU"),
     (lambda d: gap_point(d).update(data="30/11/2026"), "yyyy-mm-dd"),
     (lambda d: d["pus"].append(dict(d["pus"][-1])), "repeats"),
     (lambda d: gap_point(d).pop("valor_pu_indicativo"), "no 'valor_pu_indicativo' field"),

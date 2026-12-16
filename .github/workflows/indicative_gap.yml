@@ -3,8 +3,9 @@ name: Indicative Gap Back-fill
 # One-shot (#1386): the indicative PU of the sessions missing from the
 # 5-session tables (debentures 2026-10-27 to 2026-11-30, CRI/CRA 2026-10-22 to
 # 2026-11-30), read from the 6-month chart of each bond's price page, into the
-# private anbima_indicative_gap_pu table. Rounded to 1 decimal, no rate; the
-# two indicative tables are never written. One cvm_ingest_log row
+# private anbima_indicative_gap_pu table. Rounded to 1 decimal, no rate (a PU
+# the chart sends with more decimals is rounded half-up by SILO, and its row's
+# precision_note says so, #1447); the two indicative tables are never written. One cvm_ingest_log row
 # (anbima/indicative_gap_<asset>); any failed bond turns the run red with the
 # rows that did land. The chart covers 6 months back, so run it by
 # 2027-04-21, or the parse refuses a chart that no longer covers the gap.
