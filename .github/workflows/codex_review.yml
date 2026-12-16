@@ -86,7 +86,7 @@ jobs:
           git show FETCH_HEAD:.github/codex/review.md > "$RUNNER_TEMP/review.md"
           sed -i "s/BASE_SHA/$BASE_SHA/; s/HEAD_SHA/$HEAD_SHA/" "$RUNNER_TEMP/review.md"
       - name: Run Codex read-only
-        uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1
+        uses: openai/codex-action@7c536bb5d85a1862fb9196883f1e73ac7f857114 # v1
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           codex-home: ${{ runner.temp }}/codex-home
