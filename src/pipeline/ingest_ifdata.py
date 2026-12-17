@@ -40,6 +40,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import uuid
 from datetime import date
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Set, Tuple
 
@@ -50,7 +51,7 @@ from src.parsers.bcb_ifdata import (  # noqa: E402
     INSTITUTION_KEY, VALUE_KEY, parse_cadastro, parse_valores,
 )
 from src.pipeline.ingest_log import Outcome, PartialIngestError, audited, describe  # noqa: E402
-from src.store.pg_client import get_pg_client, upsert_rows  # noqa: E402
+from src.store.pg_client import _get_upsert_chunk_size, get_pg_client, upsert_rows  # noqa: E402
 
 _pg_upsert_rows = upsert_rows
 
@@ -65,8 +66,6 @@ VALUE_CONFLICT = ",".join(VALUE_KEY)
 LOG_ENTITY = "bcb_ifdata"
 LOG_DOC_TYPE = "ifdata"
 TOTALS_KEY = "bcb_ifdata"
-#: Rows per audited upsert call (``CVM_UPSERT_CHUNK_SIZE`` overrides, as for pg_client).
-UPSERT_CHUNK = 5000
 #: date.weekday() of the weekly full refetch (0 = Monday).
 FULL_REFRESH_WEEKDAY = 0
 #: The last audit statuses after which daily may skip stored slices.
@@ -122,7 +121,8 @@ class IfDataIngestor:
         already stored the earlier chunks; counting per chunk keeps the error
         audit row's ``rows_upserted`` equal to what is stored.
         """
-        size = max(1, int(os.getenv("CVM_UPSERT_CHUNK_SIZE", str(UPSERT_CHUNK))))
+        # pg_client's own chunk size, so each call here is one committed chunk.
+        size = _get_upsert_chunk_size()
         for start in range(0, len(rows), size):
             landed[0] += self._upsert_one(table, rows[start:start + size], conflict_columns)
 
@@ -146,25 +146,39 @@ class IfDataIngestor:
             row = cur.fetchone()
             return bool(row and row[0] is not None)
 
-    def last_status(self, ano_mes: str) -> Optional[str]:
-        """The status of the newest audit row for ``ano_mes``, or None when there is none."""
+    def last_status(self, ano_mes: str, *, exclude_run: str = "") -> Optional[str]:
+        """The status of the newest audit row for ``ano_mes`` (not ``exclude_run``), or None."""
         with self._pg.cursor() as cur:
             cur.execute(
                 "SELECT status FROM cvm_ingest_log"
                 " WHERE entity = %s AND doc_type = %s AND period_year = %s AND period_month = %s"
+                " AND run_id <> %s"
                 " ORDER BY started_at DESC LIMIT 1",
-                (LOG_ENTITY, LOG_DOC_TYPE, int(ano_mes[:4]), int(ano_mes[4:])),
+                (LOG_ENTITY, LOG_DOC_TYPE, int(ano_mes[:4]), int(ano_mes[4:]), exclude_run),
             )
             row = cur.fetchone()
             return row[0] if row else None
 
-    async def ingest_quarter(self, ano_mes: str, *, force: bool = False) -> Outcome:
-        """Fetch, parse and upsert one quarter. ``force`` refetches every slice."""
+    async def ingest_quarter(
+        self, ano_mes: str, *, force: Optional[bool] = False, run_id: str = "",
+    ) -> Outcome:
+        """Fetch, parse and upsert one quarter. ``force`` refetches every slice.
+
+        ``force=None`` decides from the quarter's previous audit row (any run
+        but ``run_id``): every slice unless it ended ``ok`` or ``skipped``. It
+        is read here, inside the audited work, so a failed lookup is recorded
+        as this quarter's ``error`` row.
+        """
         fetcher.check_ano_mes(ano_mes)
         landed_rows = [0]  # committed rows, counted chunk by chunk
         dropped = 0
         published = False
         try:
+            if force is None:
+                status = self.last_status(ano_mes, exclude_run=run_id)
+                force = status not in CLEAN_STATUSES
+                if force:
+                    logger.info("IF.data %s: full refetch (last audit status %r)", ano_mes, status)
             landed = set() if force else self.landed_slices(ano_mes)
             have_register = False if force else self.institutions_landed(ano_mes)
 
@@ -215,16 +229,20 @@ class IfDataIngestor:
             return Outcome(0, "skipped", f"IF.data has not published {ano_mes}")
         return Outcome(total, "ok", note)
 
-    async def _run(self, plan: List[Tuple[str, bool]], *, label: str) -> Dict[str, int]:
+    async def _run(self, plan: List[Tuple[str, Optional[bool]]], *, label: str) -> Dict[str, int]:
         """Run each (ano_mes, force) under its own audit row; raise after all ran."""
         total = 0
         failures: List[Tuple[str, BaseException]] = []
         for ano_mes, force in plan:
+            run_id = str(uuid.uuid4())
             try:
                 total += await audited(
                     self._pg, LOG_ENTITY, LOG_DOC_TYPE,
-                    lambda am=ano_mes, fo=force: self.ingest_quarter(am, force=fo),
+                    lambda am=ano_mes, fo=force, rid=run_id: self.ingest_quarter(
+                        am, force=fo, run_id=rid,
+                    ),
                     period_year=int(ano_mes[:4]), period_month=int(ano_mes[4:]),
+                    run_id=run_id,
                 )
             except Exception as exc:  # recorded by audited; raised below
                 logger.error("IF.data %s %s failed: %s", label, ano_mes, describe(exc))
@@ -237,17 +255,10 @@ class IfDataIngestor:
     async def daily_update(self, today: Optional[date] = None) -> Dict[str, int]:
         """The last two closed quarters: new slices only, or all of them (see the module doc)."""
         today = today or date.today()
-        weekly = today.weekday() == FULL_REFRESH_WEEKDAY
-        plan = []
-        for ano_mes in fetcher.recent_quarters(today, 2):
-            status = None if weekly else self.last_status(ano_mes)
-            force = weekly or status not in CLEAN_STATUSES
-            if force:
-                logger.info(
-                    "IF.data daily %s: full refetch (%s)", ano_mes,
-                    "weekly" if weekly else f"last audit status {status!r}",
-                )
-            plan.append((ano_mes, force))
+        # Monday: every slice. Otherwise None: ingest_quarter decides from the
+        # quarter's previous audit row, inside its own audited work.
+        force: Optional[bool] = True if today.weekday() == FULL_REFRESH_WEEKDAY else None
+        plan = [(am, force) for am in fetcher.recent_quarters(today, 2)]
         return await self._run(plan, label="daily")
 
     async def backfill(

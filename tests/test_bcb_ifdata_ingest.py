@@ -56,9 +56,10 @@ class StoreBackedIngestor(IfDataIngestor):
     def institutions_landed(self, ano_mes):
         return any(r["ano_mes"] == ano_mes for r in self._pg.tables.get(ing.INSTITUTION_TABLE, []))
 
-    def last_status(self, ano_mes):
+    def last_status(self, ano_mes, *, exclude_run=""):
         rows = [r for r in _log(self._pg)
-                if (r["period_year"], r["period_month"]) == (int(ano_mes[:4]), int(ano_mes[4:]))]
+                if (r["period_year"], r["period_month"]) == (int(ano_mes[:4]), int(ano_mes[4:]))
+                and r["run_id"] != exclude_run]
         return rows[-1]["status"] if rows else None
 
 
@@ -203,10 +204,44 @@ async def test_monday_refetches_every_slice_of_stored_quarters():
 
 async def test_the_last_status_query_is_bounded_to_this_source_and_quarter():
     store = FakeStore(cursor_results=[("error",)])
-    assert IfDataIngestor(client=store).last_status(AM) == "error"
+    assert IfDataIngestor(client=store).last_status(AM, exclude_run="r1") == "error"
     sql, params = store.executed_queries[-1]
-    assert "FROM cvm_ingest_log" in sql and "LIMIT 1" in sql
-    assert params == ("bcb_ifdata", "ifdata", 2024, 6)
+    assert "FROM cvm_ingest_log" in sql and "LIMIT 1" in sql and "run_id <> %s" in sql
+    assert params == ("bcb_ifdata", "ifdata", 2024, 6, "r1")
+
+
+async def test_a_failed_status_lookup_is_recorded_as_the_quarters_error_row():
+    store = FakeStore()
+
+    class BrokenLookup(StoreBackedIngestor):
+        def last_status(self, ano_mes, *, exclude_run=""):
+            raise RuntimeError("connection reset")
+
+    from datetime import date
+
+    with pytest.raises(IfDataRunFailed) as info:
+        await BrokenLookup(client=store, fetch_cadastro=fake_cadastro,
+                           fetch_valores=fake_valores).daily_update(date(2024, 9, 15))
+    assert len(info.value.failures) == 2  # both quarters tried
+    assert [r["status"] for r in _log(store)] == ["error", "error"]
+
+
+async def test_a_json_answer_without_a_value_list_raises_never_reads_as_unpublished(fast_olinda):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"@odata.context": "x"})
+
+    with patch("src.fetchers.bacen_fetcher.httpx.AsyncClient", _client_factory(handler)):
+        with pytest.raises(BacenFetchError, match="no 'value' list"):
+            await f.fetch_valores(AM, 1, "1")
+
+
+async def test_the_upsert_chunks_follow_pg_clients_chunk_size(monkeypatch):
+    monkeypatch.delenv("CVM_UPSERT_CHUNK_SIZE", raising=False)
+    store = FakeStore()
+    rows = [{"cod_inst": f"{i:08d}", "ano_mes": AM} for i in range(1201)]
+    landed = [0]
+    IfDataIngestor(client=store)._upsert(ing.INSTITUTION_TABLE, rows, ing.INSTITUTION_CONFLICT, landed)
+    assert [len(c[1]) for c in store.calls] == [500, 500, 201] and landed == [1201]
 
 
 async def test_dropped_rows_are_counted_on_the_audit_row():

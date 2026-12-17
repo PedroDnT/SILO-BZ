@@ -25,7 +25,7 @@ Verified against the live service on 2026-12-17 (UTC-3):
   (``BCB_IFDATA_PACE_SECONDS``, default 1). An answer that is still bad after
   the last try raises ``BacenFetchError``.
 
-Every request goes through ``bacen_fetcher._olinda_get``: the same retry on
+Every request goes through ``bacen_fetcher._olinda_request``: the same retry on
 429/5xx and network errors, the same Olinda error envelope parsing, and a
 failed call raises ``BacenFetchError``; never an empty list for a failure.
 Calls are unpaged (``paginate=False``): the function imports return the whole
@@ -41,8 +41,12 @@ import os
 import re
 from datetime import date
 from typing import Any, Dict, List, Tuple
+from urllib.parse import quote, urlencode
 
-from .bacen_fetcher import BacenFetchError, _olinda_get
+import httpx
+
+from . import bacen_fetcher
+from .bacen_fetcher import BacenFetchError
 from .http import Retry, env_retry_config, linear, retry_async
 
 logger = logging.getLogger(__name__)
@@ -118,6 +122,32 @@ def _transient(exc: BacenFetchError) -> bool:
     """An HTML page instead of JSON, or HTTP 403: the answers seen to clear on a retry."""
     text = str(exc)
     return "response is not JSON" in text or "HTTP 403" in text
+
+
+async def _olinda_get(
+    service: str, resource: str, params: Dict[str, str], *, paginate: bool = False,
+) -> List[Dict[str, Any]]:
+    """One unpaged Olinda GET through the shared request (retry, error envelope).
+
+    Unlike ``bacen_fetcher._olinda_get``, a JSON body without a ``value`` list
+    raises: that is a malformed answer, and reading it as ``[]`` would record
+    the slice as "not published".
+    """
+    if paginate:
+        raise ValueError("IF.data calls are unpaged")
+    query = dict(params)
+    query["$format"] = "json"
+    url = f"{bacen_fetcher._OLINDA}/{service}/versao/v1/odata/{resource}"
+    full = f"{url}?{urlencode(query, quote_via=quote)}"
+    attempts, delay = bacen_fetcher._olinda_retry_config()
+    async with httpx.AsyncClient(timeout=300.0) as client:
+        payload = await bacen_fetcher._olinda_request(
+            client, url, full, attempts=attempts, delay=delay,
+        )
+    value = payload.get("value") if isinstance(payload, dict) else None
+    if not isinstance(value, list):
+        raise BacenFetchError(f"{url}: JSON answer has no 'value' list: {str(payload)[:200]}")
+    return value
 
 
 async def _get(resource: str, params: Dict[str, str]) -> List[Dict[str, Any]]:
