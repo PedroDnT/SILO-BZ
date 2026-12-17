@@ -121,9 +121,11 @@ def parse_vlmo_filings(raw_rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str, A
     source order. ``is_current`` marks the newest versao of each cnpj and
     month in the file.
     """
+    # Every mapped column must be in the header: a renamed or missing column
+    # would read as NULL on every row and overwrite stored values. A column
+    # that is present with an empty cell stays NULL.
     assert_map_matches(
-        raw_rows, _filing.FIELD_MAP, dataset="cia/vlmo",
-        required=("cnpj", "data_referencia", "versao"),
+        raw_rows, _filing.FIELD_MAP, dataset="cia/vlmo", required=tuple(_filing.FIELD_MAP),
     )
     drops = _Drops()
     by_key: Dict[tuple, Dict[str, Any]] = {}
@@ -215,9 +217,10 @@ _MOVEMENT_NUMBERS = ("quantidade", "preco_unitario", "volume")
 
 def parse_vlmo_movements(raw_rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], _Drops]:
     """Map and validate the movements, numbering each row within its filing."""
+    # Every mapped column must be in the header (see parse_vlmo_filings): a
+    # missing Quantidade would otherwise replace stored quantities with NULL.
     assert_map_matches(
-        raw_rows, _movement.FIELD_MAP, dataset="cia/vlmo_con",
-        required=("cnpj", "data_referencia", "versao"),
+        raw_rows, _movement.FIELD_MAP, dataset="cia/vlmo_con", required=tuple(_movement.FIELD_MAP),
     )
     drops = _Drops()
     ordinals: Counter = Counter()

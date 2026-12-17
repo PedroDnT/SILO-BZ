@@ -438,6 +438,8 @@ VLMO ZIP (2018 on). Values are stored as filed:
   whose every re-read row fails validation keeps its rows, and its slice fails
   with an `error` audit row naming the filing. Nothing is deleted on a bad read.
 - The filing upsert and the `is_current` refresh commit in one transaction.
+- Every mapped column must be in the CSV header, or the slice fails. A missing
+  or renamed column never reads as NULL. A present but empty cell is NULL.
 - The source repeats a few filing keys. The last row is kept, and
   `protocolos_entrega` lists every distinct protocol.
 - `is_current` marks the newest stored `versao` of each company and month. It is

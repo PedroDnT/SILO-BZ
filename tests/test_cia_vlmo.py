@@ -500,3 +500,46 @@ def test_stored_filings_lookup_is_one_bounded_select():
     assert sql.startswith("SELECT DISTINCT m.cnpj, m.data_referencia, m.versao FROM cvm_vlmo_movement")
     assert "unnest(%s::text[], %s::date[], %s::int[])" in sql
     assert ingest_vlmo.stored_vlmo_filings(object(), set()) == []
+
+
+# ---------------------------------------------------------------------------
+# Round-3 review: a missing or renamed column fails, never reads as NULL
+# ---------------------------------------------------------------------------
+
+def _without(rows, column, rename=None):
+    out = []
+    for r in rows:
+        r = dict(r)
+        v = r.pop(column)
+        if rename:
+            r[rename] = v
+        out.append(r)
+    return out
+
+
+@pytest.mark.parametrize("fm, rows_fn", [(filing_fm, _filings), (movement_fm, _movements)],
+                         ids=["filing", "movement"])
+def test_every_mapped_column_is_required(fm, rows_fn):
+    from src.parsers.mapping import FieldMapMismatch
+
+    parse = (ingest_vlmo.parse_vlmo_filings if fm is filing_fm
+             else ingest_vlmo.parse_vlmo_movements)
+    for col, (candidates, _t) in fm.FIELD_MAP.items():
+        with pytest.raises(FieldMapMismatch, match=col):
+            parse(_without(rows_fn(), candidates[0]))
+
+
+def test_a_renamed_quantidade_fails_and_stored_rows_stay(store):
+    from src.parsers.mapping import FieldMapMismatch
+
+    ingest_vlmo.ingest_vlmo_movement(object(), _movements())
+    before = copy.deepcopy(store.tables)
+    with pytest.raises(FieldMapMismatch, match="quantidade"):
+        ingest_vlmo.ingest_vlmo_movement(object(), _without(_movements(), "Quantidade", "Qtd"))
+    assert store.tables == before
+
+
+def test_a_present_empty_column_stays_null():
+    rows = [dict(r, Intermediario="") for r in _movements()]
+    records, _drops = ingest_vlmo.parse_vlmo_movements(rows)
+    assert records and all(r["intermediario"] is None for r in records)
