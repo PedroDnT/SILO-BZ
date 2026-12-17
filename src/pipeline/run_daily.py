@@ -6,6 +6,7 @@ Fetches:
   - BACEN: last ~30 days
   - IBGE: IPCA item tree with weights, previous + current month
   - Tesouro Direto: posted rates and prices, base dates of the last 30 days
+  - BCB IF.data: bank register + 16 reports, last 2 closed quarters (new slices only)
   - ANBIMA: latest monthly boletim, all classes (idempotent — upserts full history)
   - B3 COTAHIST: last 7 calendar days of daily quotation zips (404 → skipped)
 
@@ -29,6 +30,7 @@ from src.pipeline.anbima_pipeline import AnbimaIngestor
 from src.pipeline.b3_pipeline import B3Ingestor
 from src.pipeline.ibge_pipeline import IbgeIngestor
 from src.pipeline.tesouro_pipeline import TesouroIngestor
+from src.pipeline.ingest_ifdata import IfDataIngestor
 from src.pipeline import ingest_log
 
 logging.basicConfig(
@@ -159,6 +161,15 @@ async def main() -> None:
     except Exception as exc:
         logger.error("Tesouro Direto daily refresh failed: %s", exc, exc_info=True)
         failures.append(("tesouro", exc))
+
+    # BCB IF.data (#1456): the last two closed quarters. A (type, report)
+    # slice already stored is not fetched again; the rest are probed and an
+    # unpublished one answers empty, so a day with nothing new writes nothing.
+    try:
+        totals.update(await IfDataIngestor().daily_update())
+    except Exception as exc:
+        logger.error("BCB IF.data daily refresh failed: %s", exc, exc_info=True)
+        failures.append(("bcb_ifdata", exc))
 
     # FNET (the B3 Fundos.NET document register) is NOT run here. It is its
     # own step in daily_ingest.yml, after the analytical layer and the

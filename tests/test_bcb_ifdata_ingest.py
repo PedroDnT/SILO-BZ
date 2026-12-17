@@ -1,0 +1,320 @@
+"""F2.AC2 and F2.AC3: the IF.data ingest raises on a failed Olinda call and is idempotent.
+
+Offline: HTTP goes through httpx.MockTransport, the database is tests/fake_store.
+FakeStore applies the same conflict-key upsert as _PgClient, so a second run
+over the same pages is measured on the rows that would be stored.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+import pytest
+
+from src.fetchers import bcb_ifdata_fetcher as f
+from src.fetchers.bacen_fetcher import BacenFetchError
+from src.pipeline import ingest_ifdata as ing
+from src.pipeline.ingest_ifdata import IfDataIngestor, IfDataRunFailed
+from src.pipeline.ingest_log import PartialIngestError
+from tests.fake_store import FakeStore
+
+FIXTURES = Path(__file__).parent / "fixtures" / "bcb_ifdata"
+AM = "202406"
+
+
+def _page(name: str) -> list:
+    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))["value"]
+
+
+PAGES = {
+    (1, "1"): _page("valores_202406_t1_r1.json"),
+    (1, "2"): _page("valores_202406_t1_r2.json"),
+}
+CADASTRO = _page("cadastro_202406.json")
+
+
+async def fake_cadastro(ano_mes):
+    return list(CADASTRO) if ano_mes == AM else []
+
+
+async def fake_valores(ano_mes, tipo, relatorio):
+    return list(PAGES.get((tipo, relatorio), [])) if ano_mes == AM else []
+
+
+class StoreBackedIngestor(IfDataIngestor):
+    """Answers the "already stored?" queries from the fake store's tables."""
+
+    def landed_slices(self, ano_mes):
+        return {
+            (r["tipo_instituicao"], r["relatorio"])
+            for r in self._pg.tables.get(ing.VALUE_TABLE, []) if r["ano_mes"] == ano_mes
+        }
+
+    def institutions_landed(self, ano_mes):
+        return any(r["ano_mes"] == ano_mes for r in self._pg.tables.get(ing.INSTITUTION_TABLE, []))
+
+
+def _log(store):
+    return [r for r in store.tables.get("cvm_ingest_log", []) if r.get("entity") == "bcb_ifdata"]
+
+
+def _ingestor(store, **kw):
+    kw.setdefault("fetch_cadastro", fake_cadastro)
+    kw.setdefault("fetch_valores", fake_valores)
+    return StoreBackedIngestor(client=store, **kw)
+
+
+# --- AC3: ON CONFLICT on the named constraint, second run changes no row count ---
+
+def test_upserts_name_the_columns_of_the_named_constraints():
+    sql = (Path(__file__).parents[1] / "src/store/migrations/104_bcb_ifdata.sql").read_text()
+    assert "CONSTRAINT uq_bcb_ifdata_value UNIQUE NULLS NOT DISTINCT\n        (cod_inst, ano_mes, tipo_instituicao, relatorio, conta, grupo)" in sql
+    assert "CONSTRAINT uq_bcb_ifdata_institution UNIQUE (cod_inst, ano_mes)" in sql
+    assert ing.VALUE_CONFLICT == "cod_inst,ano_mes,tipo_instituicao,relatorio,conta,grupo"
+    assert ing.INSTITUTION_CONFLICT == "cod_inst,ano_mes"
+
+
+def test_the_pg_upsert_is_on_conflict_do_update_on_those_columns():
+    from src.store.pg_client import _prepare_upsert
+
+    rows = [{"cod_inst": "01604998", "ano_mes": AM, "tipo_instituicao": 1, "relatorio": "1",
+             "conta": "78182", "grupo": None, "saldo": 1}]
+    _, _, sql = _prepare_upsert("bcb_ifdata_value", rows, ing.VALUE_CONFLICT)
+    assert f"ON CONFLICT ({ing.VALUE_CONFLICT}) DO UPDATE SET" in sql
+    assert "IS DISTINCT FROM" in sql  # an unchanged row is not rewritten
+
+
+async def test_backfill_twice_changes_no_row_count():
+    store = FakeStore()
+    await _ingestor(store).backfill(start=AM, end=AM)
+    n_values = len(store.tables[ing.VALUE_TABLE])
+    n_inst = len(store.tables[ing.INSTITUTION_TABLE])
+    assert n_values == len(PAGES[(1, "1")]) + len(PAGES[(1, "2")]) == 78
+    assert n_inst == 3
+
+    await _ingestor(store).backfill(start=AM, end=AM)
+    assert len(store.tables[ing.VALUE_TABLE]) == n_values
+    assert len(store.tables[ing.INSTITUTION_TABLE]) == n_inst
+    for table, rows, conflict in store.calls:
+        if table == ing.VALUE_TABLE:
+            assert conflict == ing.VALUE_CONFLICT
+        elif table == ing.INSTITUTION_TABLE:
+            assert conflict == ing.INSTITUTION_CONFLICT
+    log = _log(store)
+    assert [r["status"] for r in log] == ["ok", "ok"]
+    assert all(r["period_year"] == 2024 and r["period_month"] == 6 for r in log)
+
+
+async def test_daily_second_run_fetches_nothing_and_writes_nothing():
+    from datetime import date
+
+    store = FakeStore()
+    calls = []
+
+    async def counting_valores(ano_mes, tipo, relatorio):
+        calls.append((ano_mes, tipo, relatorio))
+        return await fake_valores(ano_mes, tipo, relatorio)
+
+    today = date(2024, 9, 15)  # last closed quarters: 202403, 202406
+    first = await _ingestor(store, fetch_valores=counting_valores).daily_update(today)
+    assert first == {"bcb_ifdata": 78 + 3}
+    n_first = len(calls)
+    assert n_first == 2 * len(f.TIPOS) * len(f.RELATORIOS)
+    before = {t: len(r) for t, r in store.tables.items() if t != "cvm_ingest_log"}
+
+    calls.clear()
+    second = await _ingestor(store, fetch_valores=counting_valores).daily_update(today)
+    assert second == {"bcb_ifdata": 0}
+    assert (AM, 1, "1") not in calls and (AM, 1, "2") not in calls
+    assert {t: len(r) for t, r in store.tables.items() if t != "cvm_ingest_log"} == before
+
+    by_period = {}
+    for r in _log(store):
+        by_period.setdefault((r["period_year"], r["period_month"]), []).append(r)
+    # 202403 is not published in the fixtures: skipped, never an empty ok.
+    assert [r["status"] for r in by_period[(2024, 3)]] == ["skipped", "skipped"]
+    second_202406 = by_period[(2024, 6)][-1]
+    assert second_202406["status"] == "ok" and second_202406["rows_upserted"] == 0
+    assert "nothing new" in second_202406["error_msg"]
+
+
+async def test_dropped_rows_are_counted_on_the_audit_row():
+    store = FakeStore()
+    bad = dict(PAGES[(1, "1")][0], CodInst="bad")  # synthetic
+
+    async def valores(ano_mes, tipo, relatorio):
+        rows = await fake_valores(ano_mes, tipo, relatorio)
+        return rows + [bad] if (tipo, relatorio) == (1, "1") else rows
+
+    await _ingestor(store, fetch_valores=valores).backfill(start=AM, end=AM)
+    row = _log(store)[-1]
+    assert row["status"] == "ok"
+    assert row["error_msg"] == "1 row(s) failed validation and were dropped"
+
+
+# --- AC2: a failed Olinda call raises, writes an error audit row, lands no fallback ---
+
+def _client_factory(handler):
+    transport = httpx.MockTransport(handler)
+    orig = httpx.AsyncClient
+
+    def factory(*args, **kwargs):
+        kwargs["transport"] = transport
+        return orig(*args, **kwargs)
+
+    return factory
+
+
+@pytest.fixture
+def fast_olinda(monkeypatch):
+    monkeypatch.setenv("BACEN_OLINDA_MAX_RETRIES", "2")
+    monkeypatch.setenv("BACEN_OLINDA_RETRY_DELAY", "0")
+    monkeypatch.setenv("BCB_IFDATA_MAX_RETRIES", "2")
+    monkeypatch.setenv("BCB_IFDATA_RETRY_DELAY", "0")
+    monkeypatch.setenv("BCB_IFDATA_PACE_SECONDS", "0")
+
+
+async def test_failed_olinda_call_raises_and_writes_an_error_row(fast_olinda):
+    hits = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hits.append(str(request.url))
+        return httpx.Response(503, text="<html>503 Service Temporarily Unavailable</html>")
+
+    store = FakeStore()
+    with patch("src.fetchers.bacen_fetcher.httpx.AsyncClient", _client_factory(handler)):
+        with pytest.raises(IfDataRunFailed) as info:
+            await StoreBackedIngestor(client=store).backfill(start=AM, end=AM)
+
+    (am, exc), = info.value.failures
+    assert am == AM and isinstance(exc, BacenFetchError)
+    assert len(hits) == 2  # the shared Olinda retry ran, then raised
+    assert "IfDataCadastro" in hits[0] and "%40AnoMes=202406" in hits[0]
+    assert ing.VALUE_TABLE not in store.tables and ing.INSTITUTION_TABLE not in store.tables
+    (row,) = _log(store)
+    assert row["status"] == "error"
+    assert row["rows_upserted"] == 0
+    assert "BacenFetchError" in row["error_msg"]
+
+
+_HTML_200 = '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"></head><body>BCB</body></html>'
+
+
+async def test_an_html_page_with_200_is_retried_then_lands(fast_olinda):
+    answers = [httpx.Response(200, text=_HTML_200),
+               httpx.Response(200, json={"value": CADASTRO})]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return answers.pop(0)
+
+    with patch("src.fetchers.bacen_fetcher.httpx.AsyncClient", _client_factory(handler)):
+        assert await f.fetch_cadastro(AM) == CADASTRO
+    assert answers == []
+
+
+@pytest.mark.parametrize("response", [
+    httpx.Response(403, text="Forbidden"), httpx.Response(200, text=_HTML_200),
+])
+async def test_a_transient_answer_that_persists_raises(fast_olinda, response):
+    hits = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hits.append(1)
+        return response
+
+    with patch("src.fetchers.bacen_fetcher.httpx.AsyncClient", _client_factory(handler)):
+        with pytest.raises(BacenFetchError, match="failed after 2 attempts"):
+            await f.fetch_valores(AM, 1, "1")
+    assert len(hits) == 2
+
+
+async def test_an_olinda_error_envelope_is_not_retried(fast_olinda):
+    hits = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hits.append(1)
+        return httpx.Response(400, text='/*{"codigo":400,"mensagem":"Parametro invalido"}*/')
+
+    with patch("src.fetchers.bacen_fetcher.httpx.AsyncClient", _client_factory(handler)):
+        with pytest.raises(BacenFetchError, match="Parametro invalido"):
+            await f.fetch_valores(AM, 1, "1")
+    assert len(hits) == 1
+
+
+async def test_a_failure_after_rows_landed_records_them_and_still_raises():
+    store = FakeStore()
+
+    async def failing(ano_mes, tipo, relatorio):
+        if (tipo, relatorio) == (1, "2"):
+            raise BacenFetchError("olinda: HTTP 503")
+        return await fake_valores(ano_mes, tipo, relatorio)
+
+    with pytest.raises(IfDataRunFailed) as info:
+        await _ingestor(store, fetch_valores=failing).backfill(start=AM, end=AM)
+    (_, exc), = info.value.failures
+    assert isinstance(exc, PartialIngestError)
+    assert isinstance(exc.__cause__, BacenFetchError)
+    row = _log(store)[-1]
+    assert row["status"] == "error"
+    assert row["rows_upserted"] == 3 + len(PAGES[(1, "1")])
+    assert not any(r["relatorio"] == "2" for r in store.tables[ing.VALUE_TABLE])
+
+
+async def test_one_failed_quarter_does_not_skip_the_next():
+    store = FakeStore()
+
+    async def cadastro(ano_mes):
+        if ano_mes == "202403":
+            raise BacenFetchError("olinda: HTTP 503")
+        return await fake_cadastro(ano_mes)
+
+    with pytest.raises(IfDataRunFailed):
+        await _ingestor(store, fetch_cadastro=cadastro).backfill(start="202403", end=AM)
+    statuses = {(r["period_month"]): r["status"] for r in _log(store)}
+    assert statuses == {3: "error", 6: "ok"}
+    assert len(store.tables[ing.VALUE_TABLE]) == 78
+
+
+async def test_a_contract_violation_raises_and_lands_nothing():
+    store = FakeStore()
+
+    async def valores(ano_mes, tipo, relatorio):
+        rows = await fake_valores(ano_mes, tipo, relatorio)
+        return [dict(r, AnoMes="202403") for r in rows]  # synthetic
+
+    with pytest.raises(IfDataRunFailed):
+        await _ingestor(store, fetch_valores=valores).backfill(start=AM, end=AM)
+    assert ing.VALUE_TABLE not in store.tables
+
+
+# --- wiring: run_backfill --ifdata-only runs alone ---
+
+async def test_run_backfill_ifdata_only_runs_the_ifdata_backfill_alone(monkeypatch):
+    import sys
+    from unittest.mock import AsyncMock, MagicMock
+
+    import src.pipeline.run_backfill as rb
+
+    monkeypatch.setattr(sys, "argv", ["run_backfill", "--ifdata-only", "--ifdata-start", "202403", "--ifdata-end", AM])
+    args = rb.parse_args()
+    ingestor = MagicMock()
+    ingestor.backfill = AsyncMock(return_value={"bcb_ifdata": 5})
+    cvm = MagicMock()
+    with patch("src.pipeline.ingest_ifdata.IfDataIngestor", return_value=ingestor), \
+            patch.object(rb, "CVMIngestor", cvm), patch.object(rb, "BacenIngestor", cvm):
+        await rb.main(args)
+    ingestor.backfill.assert_awaited_once_with(start="202403", end=AM)
+    cvm.assert_not_called()
+
+
+def test_run_backfill_ifdata_defaults_to_2014q1(monkeypatch):
+    import sys
+
+    import src.pipeline.run_backfill as rb
+
+    monkeypatch.setattr(sys, "argv", ["run_backfill", "--ifdata-only"])
+    args = rb.parse_args()
+    assert args.ifdata_start == f.FIRST_ANO_MES == "201403" and args.ifdata_end is None
