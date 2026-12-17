@@ -50,6 +50,13 @@ OPENAPI = ROOT / "openapi.json"
 PROBE = {"p_ticker": "PETR4", "p_from": "2026-06-01", "p_to": "2026-06-30"}
 
 
+# Properties that supabase/functions/silo-mcp/tools.ts adds to a tool's input
+# schema on top of the contract. They must be present live; the rest of the
+# schema must equal the contract.
+MCP_ONLY_PROPERTIES: dict[str, set[str]] = {
+    "get_fidc_subordination_tracker": {"run_screens"},
+}
+
 def _post(url: str, body: Any, headers: dict[str, str]) -> tuple[int, str, dict[str, str]]:
     req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
                                  headers={"content-type": "application/json", **headers})
@@ -131,9 +138,20 @@ def main(argv: list[str] | None = None) -> int:
           f"missing {sorted(set(expected_tools) - set(live_by_name))}, extra {sorted(set(live_by_name) - set(expected_tools))}")
 
     # 3. Arguments and defaults: the served input schema IS the contract's.
+    # tools.ts adds MCP_ONLY_PROPERTIES on top of the contract; every other
+    # property must be the contract's exactly (#1430 added run_screens).
     contract = build(json.loads(OPENAPI.read_text(encoding="utf-8")))
+
+    def _without_mcp_only(name: str, schema: dict) -> dict:
+        extra = MCP_ONLY_PROPERTIES.get(name, set())
+        props = schema.get("properties") or {}
+        if not extra or set(props) & extra != extra:
+            return schema
+        return {**schema, "properties": {k: v for k, v in props.items() if k not in extra}}
+
     drift = [n for n in expected_tools
-             if n in live_by_name and live_by_name[n].get("inputSchema") != contract[n]["inputSchema"]]
+             if n in live_by_name
+             and _without_mcp_only(n, live_by_name[n].get("inputSchema") or {}) != contract[n]["inputSchema"]]
     check(not drift, f"MCP input schemas equal the contract (drifted: {drift})")
 
     # 4. Results: the same call over REST and through the MCP.
