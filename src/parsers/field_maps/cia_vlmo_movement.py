@@ -4,7 +4,7 @@ Source CSV: vlmo_cia_aberta_con_{YYYY}.csv (one member of the yearly VLMO
             ZIP, latin-1, ; delimited). 2018 onward.
 URL:        {base}/CIA_ABERTA/DOC/VLMO/DADOS/vlmo_cia_aberta_{YYYY}.zip
 Target:     cvm_vlmo_movement  (UNIQUE on cnpj, data_referencia, versao,
-            ordinal — migration 105)
+            ordinal — migration 109)
 
 Header (identical in the 2018 and 2025 archives, checked 2026-12-17):
     CNPJ_Companhia;Nome_Companhia;Data_Referencia;Versao;Tipo_Empresa;

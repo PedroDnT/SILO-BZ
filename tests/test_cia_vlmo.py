@@ -344,7 +344,7 @@ def test_free_text_with_a_cpf_is_withheld_and_the_row_kept():
 
 def test_no_personal_column_in_maps_or_ddl():
     cols = list(filing_fm.FIELD_MAP) + list(movement_fm.FIELD_MAP)
-    ddl = Path("src/store/migrations/105_cvm_vlmo.sql").read_text(encoding="utf-8")
+    ddl = Path("src/store/migrations/109_cvm_vlmo.sql").read_text(encoding="utf-8")
     for word in ("cpf", "nascimento", "birth"):
         assert not any(word in c for c in cols)
         assert not re.search(rf"^\s+\w*{word}\w*\s", ddl, re.I | re.M)
@@ -373,7 +373,7 @@ def test_member_selection_is_exact():
 
 
 def test_migration_and_schema_agree():
-    mig = Path("src/store/migrations/105_cvm_vlmo.sql").read_text(encoding="utf-8")
+    mig = Path("src/store/migrations/109_cvm_vlmo.sql").read_text(encoding="utf-8")
     schema = Path("src/store/schema.sql").read_text(encoding="utf-8")
     for sql in (mig, schema):
         assert "CREATE TABLE IF NOT EXISTS cvm_vlmo_filing" in sql

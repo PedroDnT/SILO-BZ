@@ -4532,7 +4532,7 @@ END
 $grants$;
 
 -- ---------------------------------------------------------------------------
--- CVM VLMO insider positions and trades (#1457, migration 105). Filing index
+-- CVM VLMO insider positions and trades (#1457, migration 109). Filing index
 -- and consolidated movements of CIA_ABERTA/DOC/VLMO, 2018 on, as filed.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS cvm_vlmo_filing (

@@ -2,7 +2,7 @@
 -- board and fiscal council members and related people of listed companies,
 -- from CIA_ABERTA/DOC/VLMO (2018 on). Two landing tables, values as filed.
 -- Self-contained: it references nothing another migration creates, because
--- migrations apply in lexical order (105_* runs between 09_* and 10_*).
+-- migrations apply in lexical order (109_* runs between 09_* and 10_*).
 BEGIN;
 CREATE TABLE IF NOT EXISTS cvm_vlmo_filing (
     cnpj                  TEXT    NOT NULL CHECK (cnpj ~ '^[0-9]{14}$'),
