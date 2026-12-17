@@ -435,7 +435,8 @@ VLMO ZIP (2018 on). Values are stored as filed:
   its filing `(cnpj, data_referencia, versao)` in source order, counted before any
   dropped row. Exact repeats are real trades and are kept. A re-read filing is
   replaced whole, so a shorter filing keeps no stale ordinal. A stored filing
-  whose every re-read row fails validation keeps its rows, and its slice fails
+  whose every re-read row fails validation, or that has no row at all in the
+  re-read year file, keeps its rows, and its slice fails
   with an `error` audit row naming the filing. Nothing is deleted on a bad read.
 - The filing upsert and the `is_current` refresh commit in one transaction.
 - Every mapped column must be in the CSV header, or the slice fails. A missing

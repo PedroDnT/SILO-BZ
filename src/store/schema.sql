@@ -4580,6 +4580,8 @@ CREATE TABLE IF NOT EXISTS cvm_vlmo_movement (
     fetched_at                      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_cvm_vlmo_movement UNIQUE (cnpj, data_referencia, versao, ordinal)
 );
+CREATE INDEX IF NOT EXISTS idx_cvm_vlmo_movement_ref
+    ON cvm_vlmo_movement (data_referencia, cnpj, versao);
 COMMENT ON TABLE cvm_vlmo_movement IS
     'CVM VLMO consolidated movements (vlmo_cia_aberta_con_<year>.csv, 2018 on): positions and trades of controllers, directors, board, fiscal council and related people, consolidated by group, every filing version, as filed (quantidade can be negative). The file has no row id: ordinal is the 1-based position of the row within its filing (cnpj, data_referencia, versao) in source order, counted before any dropped row. A re-read filing is replaced whole. Join to cvm_vlmo_filing on (cnpj, data_referencia, versao). Landing table, no client grant.';
 

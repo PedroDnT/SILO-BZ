@@ -49,12 +49,16 @@ _CPF_RE = re.compile(r"(?<!\d)(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})(?!\d)")
 class _Drops(Counter):
     """Dropped rows by reason, plus withheld free-text cells.
 
-    ``emptied`` holds the valid filing keys whose every source row was dropped.
+    ``emptied`` holds the valid filing keys whose every source row was dropped,
+    ``kept`` the filing keys with at least one kept row, and ``years`` the
+    reference years of the valid filing keys in the file.
     """
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.emptied: set = set()
+        self.kept: set = set()
+        self.years: set = set()
 
 
 def _iso_date(value: Optional[str]) -> Tuple[bool, Optional[date]]:
@@ -263,27 +267,32 @@ def parse_vlmo_movements(raw_rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str,
         records.append(typed)
         kept_keys.add(filing_key)
     drops.emptied = valid_keys - kept_keys
+    drops.kept = kept_keys
+    drops.years = {k[1].year for k in valid_keys}
     return records, drops
 
 
+# The filings with stored movements in the file's reference years (every
+# version of a month is in that year's file). Bounded by year, on
+# idx_cvm_vlmo_movement_ref.
 _STORED_FILINGS_SQL = """
 SELECT DISTINCT m.cnpj, m.data_referencia, m.versao
   FROM cvm_vlmo_movement AS m
-  JOIN unnest(%s::text[], %s::date[], %s::int[]) AS k(cnpj, data_referencia, versao)
-    ON m.cnpj = k.cnpj AND m.data_referencia = k.data_referencia AND m.versao = k.versao
+ WHERE m.data_referencia >= make_date(%s, 1, 1)
+   AND m.data_referencia <  make_date(%s + 1, 1, 1)
 """
 
 
-def stored_vlmo_filings(conn: Any, keys: set) -> List[tuple]:
-    """Which of these filing keys already have stored movements (read only)."""
-    if not keys:
+def stored_vlmo_filings(conn: Any, years: set) -> List[tuple]:
+    """The filing keys with stored movements in these reference years (read only)."""
+    if not years:
         return []
-    ordered = sorted(keys)
+    out: set = set()
     with conn.cursor() as cur:
-        cur.execute(_STORED_FILINGS_SQL, (
-            [k[0] for k in ordered], [k[1] for k in ordered], [k[2] for k in ordered],
-        ))
-        return sorted(tuple(r) for r in cur.fetchall())
+        for year in sorted(years):
+            cur.execute(_STORED_FILINGS_SQL, (year, year))
+            out.update(tuple(r) for r in cur.fetchall())
+    return sorted(out)
 
 
 def ingest_vlmo_movement(
@@ -296,13 +305,16 @@ def ingest_vlmo_movement(
     """
     records, drops = parse_vlmo_movements(raw_rows)
     _log("cia/vlmo_con", len(raw_rows), len(records), drops)
-    # A filing whose every row now fails validation is not in ``records``, so
-    # the replace below cannot touch it: its stored movements would stay and
-    # read as current. They are never deleted on a bad read (a broken file must
-    # not erase data); the slice fails instead, after the good filings land,
-    # so the stale filing shows as an 'error' audit row until the source or
-    # the parser is fixed.
-    stale = stored_vlmo_filings(conn, drops.emptied)
+    # A stored filing that this read leaves without a single kept row is not
+    # in ``records``, so the replace below cannot touch it and its stored
+    # movements would stay and read as current. Two ways to get there: every
+    # row of the filing now fails validation, or the filing has no row at all
+    # in this year's movement file (still listed in the filing CSV, or not).
+    # They are never deleted on a bad read (a broken file must not erase data);
+    # the slice fails instead, after the good filings land, so the stale
+    # filing shows as an 'error' audit row until the source or the parser is
+    # fixed.
+    stale = sorted(set(stored_vlmo_filings(conn, drops.years)) - drops.kept)
     n = 0
     if records:
         n = replace_scoped_rows(
@@ -315,11 +327,13 @@ def ingest_vlmo_movement(
             stats=stats,
         )
     if stale:
+        emptied = sum(1 for k in stale if k in drops.emptied)
         shown = ", ".join(f"{c} {d.isoformat()} v{v}" for c, d, v in stale[:5])
         raise PartialIngestError(
             f"cia/vlmo_con: {len(stale)} stored filing(s) now have no valid movement row "
-            f"({shown}{', ...' if len(stale) > 5 else ''}); their stored movements were "
-            f"kept, not deleted, and may be stale. Check the dropped-row counts.",
+            f"({emptied} with every row invalid, {len(stale) - emptied} absent from the "
+            f"file: {shown}{', ...' if len(stale) > 5 else ''}); their stored movements "
+            f"were kept, not deleted, and may be stale. Check the dropped-row counts.",
             rows=n,
         )
     return n

@@ -101,9 +101,9 @@ class _Store:
         assert cur == "cur", "the filing upsert must run on the transaction's cursor"
         return self.upsert(None, table, records, conflict_columns)
 
-    def stored_filings(self, conn, keys):
+    def stored_filings(self, conn, years):
         t = self.tables.get("cvm_vlmo_movement", {})
-        return sorted({k[:3] for k in t if k[:3] in keys})
+        return sorted({k[:3] for k in t if k[1].year in years})
 
     def refresh_current(self, cur, records):
         assert cur == "cur", "the is_current refresh must run on the transaction's cursor"
@@ -495,11 +495,45 @@ def test_a_never_stored_filing_with_no_valid_row_is_only_counted(store):
     assert not any(k[:3] == (COPEL, date(2025, 4, 1), 2) for k in store.tables["cvm_vlmo_movement"])
 
 
-def test_stored_filings_lookup_is_one_bounded_select():
+def test_stored_filings_lookup_is_bounded_by_year():
     sql = " ".join(ingest_vlmo._STORED_FILINGS_SQL.split())
     assert sql.startswith("SELECT DISTINCT m.cnpj, m.data_referencia, m.versao FROM cvm_vlmo_movement")
-    assert "unnest(%s::text[], %s::date[], %s::int[])" in sql
+    assert "m.data_referencia >= make_date(%s, 1, 1)" in sql
+    assert "m.data_referencia < make_date(%s + 1, 1, 1)" in sql
     assert ingest_vlmo.stored_vlmo_filings(object(), set()) == []
+    for f in ("src/store/migrations/109_cvm_vlmo.sql", "src/store/schema.sql"):
+        assert "ON cvm_vlmo_movement (data_referencia, cnpj, versao)" in Path(f).read_text(encoding="utf-8")
+
+
+def test_a_stored_filing_absent_from_the_movement_file_fails_the_slice(store):
+    """Codex round 4: the filing is still in the index CSV, but the movement
+    file has no row of it at all, so it is not even 'emptied'."""
+    from src.pipeline.ingest_log import PartialIngestError
+
+    ingest_vlmo.ingest_vlmo_filing(object(), _filings())
+    ingest_vlmo.ingest_vlmo_movement(object(), _movements())
+    stored = copy.deepcopy(store.tables["cvm_vlmo_movement"])
+    without = [r for r in _movements()
+               if not (r["CNPJ_Companhia"] == "04.370.282/0001-70" and r["Versao"] == "2")]
+    _records, drops = ingest_vlmo.parse_vlmo_movements(without)
+    assert (COPEL, date(2025, 4, 1), 2) not in drops.emptied
+    with pytest.raises(PartialIngestError) as exc:
+        ingest_vlmo.ingest_vlmo_movement(object(), without)
+    msg = str(exc.value)
+    assert "04370282000170 2025-04-01 v2" in msg and "1 absent from the file" in msg
+    assert exc.value.rows == 11
+    # Nothing was deleted: the stale filing is a failure, not a silent ok.
+    assert store.tables["cvm_vlmo_movement"] == stored
+    # Still listed in the filing CSV: this is the case the review named.
+    assert (COPEL, date(2025, 4, 1), 2) in store.tables["cvm_vlmo_filing"]
+
+
+def test_another_years_stored_filings_are_not_checked(store):
+    ingest_vlmo.ingest_vlmo_movement(object(), _movements())
+    old = dict(next(iter(store.tables["cvm_vlmo_movement"].values())),
+               data_referencia=date(2024, 4, 1))
+    store.tables["cvm_vlmo_movement"][(COPEL, date(2024, 4, 1), 1, 1)] = old
+    assert ingest_vlmo.ingest_vlmo_movement(object(), _movements()) == 13
 
 
 # ---------------------------------------------------------------------------
