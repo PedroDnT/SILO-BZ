@@ -65,6 +65,8 @@ VALUE_CONFLICT = ",".join(VALUE_KEY)
 LOG_ENTITY = "bcb_ifdata"
 LOG_DOC_TYPE = "ifdata"
 TOTALS_KEY = "bcb_ifdata"
+#: Rows per audited upsert call (``CVM_UPSERT_CHUNK_SIZE`` overrides, as for pg_client).
+UPSERT_CHUNK = 5000
 #: date.weekday() of the weekly full refetch (0 = Monday).
 FULL_REFRESH_WEEKDAY = 0
 #: The last audit statuses after which daily may skip stored slices.
@@ -104,12 +106,25 @@ class IfDataIngestor:
         self._fetch_cadastro = fetch_cadastro or fetcher.fetch_cadastro
         self._fetch_valores = fetch_valores or fetcher.fetch_valores
 
-    def _upsert(self, table: str, rows: List[Dict[str, Any]], conflict_columns: str) -> int:
+    def _upsert_one(self, table: str, rows: List[Dict[str, Any]], conflict_columns: str) -> int:
         if upsert_rows is _pg_upsert_rows and callable(
             getattr(type(self._pg), "upsert_rows", None)
         ):
             return self._pg.upsert_rows(table, rows, conflict_columns=conflict_columns)
         return upsert_rows(self._pg, table, rows, conflict_columns=conflict_columns)
+
+    def _upsert(
+        self, table: str, rows: List[Dict[str, Any]], conflict_columns: str, landed: List[int],
+    ) -> None:
+        """Upsert in chunks, adding each committed chunk to ``landed[0]`` as it lands.
+
+        Chunks commit one by one, so a failure part way through a slice has
+        already stored the earlier chunks; counting per chunk keeps the error
+        audit row's ``rows_upserted`` equal to what is stored.
+        """
+        size = max(1, int(os.getenv("CVM_UPSERT_CHUNK_SIZE", str(UPSERT_CHUNK))))
+        for start in range(0, len(rows), size):
+            landed[0] += self._upsert_one(table, rows[start:start + size], conflict_columns)
 
     def landed_slices(self, ano_mes: str) -> Set[Tuple[int, str]]:
         """The (tipo_instituicao, relatorio) slices with rows stored for ``ano_mes``."""
@@ -146,7 +161,8 @@ class IfDataIngestor:
     async def ingest_quarter(self, ano_mes: str, *, force: bool = False) -> Outcome:
         """Fetch, parse and upsert one quarter. ``force`` refetches every slice."""
         fetcher.check_ano_mes(ano_mes)
-        total = dropped = 0
+        landed_rows = [0]  # committed rows, counted chunk by chunk
+        dropped = 0
         published = False
         try:
             landed = set() if force else self.landed_slices(ano_mes)
@@ -158,7 +174,7 @@ class IfDataIngestor:
                 rows, n_bad = parse_cadastro(records, ano_mes=ano_mes)
                 dropped += n_bad
                 if rows:
-                    total += self._upsert(INSTITUTION_TABLE, rows, INSTITUTION_CONFLICT)
+                    self._upsert(INSTITUTION_TABLE, rows, INSTITUTION_CONFLICT, landed_rows)
 
             for tipo in fetcher.TIPOS:
                 for relatorio in fetcher.RELATORIOS:
@@ -178,17 +194,19 @@ class IfDataIngestor:
                             ano_mes, tipo, relatorio, n_bad,
                         )
                     if rows:
-                        total += self._upsert(VALUE_TABLE, rows, VALUE_CONFLICT)
+                        self._upsert(VALUE_TABLE, rows, VALUE_CONFLICT, landed_rows)
                         logger.info(
                             "IF.data %s tipo=%d relatorio=%s: %d rows",
                             ano_mes, tipo, relatorio, len(rows),
                         )
         except Exception as exc:
-            if total:
+            if landed_rows[0]:
                 raise PartialIngestError(
-                    f"IF.data {ano_mes}: {describe(exc)} after {total} rows", rows=total,
+                    f"IF.data {ano_mes}: {describe(exc)} after {landed_rows[0]} rows",
+                    rows=landed_rows[0],
                 ) from exc
             raise
+        total = landed_rows[0]
 
         note = f"{dropped} row(s) failed validation and were dropped" if dropped else None
         if not published:

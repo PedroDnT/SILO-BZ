@@ -87,6 +87,27 @@ def _int_or_none(value: Any) -> Tuple[bool, Optional[int]]:
     return False, None
 
 
+_VALUE_FIELDS = ("TipoInstituicao", "CodInst", "AnoMes", "NumeroRelatorio", "Conta", "Grupo", "Saldo")
+_CADASTRO_FIELDS = ("CodInst", "Data", "CnpjInstituicaoLider", "DataInicioAtividade", "Tc")
+
+
+def _check_fields(rec: Dict[str, Any], fields: Tuple[str, ...], where: str) -> None:
+    """A field the page does not carry is a contract change, never a NULL.
+
+    ``rec.get("Saldo")`` is None both for a published null and for a renamed or
+    dropped field; only the first may be stored, or a refresh would overwrite
+    every stored balance with NULL.
+    """
+    missing = [f for f in fields if f not in rec]
+    if missing:
+        raise IfDataContractError(f"{where}: field(s) {missing} missing from the page")
+
+
+def _yyyymm(value: Optional[int]) -> bool:
+    """None, or a YYYYMM integer with a month 01-12."""
+    return value is None or (value > 0 and 1 <= value % 100 <= 12 and 1000 <= value // 100 <= 9999)
+
+
 def _check_unique(rows: Iterable[Dict[str, Any]], key: Tuple[str, ...], where: str) -> None:
     seen = set()
     for row in rows:
@@ -108,6 +129,7 @@ def parse_valores(
     rows: List[Dict[str, Any]] = []
     dropped = 0
     for rec in records:
+        _check_fields(rec, _VALUE_FIELDS, where)
         if (
             _text(rec.get("AnoMes")) != ano_mes
             or rec.get("TipoInstituicao") != tipo
@@ -150,6 +172,7 @@ def parse_cadastro(
     rows: List[Dict[str, Any]] = []
     dropped = 0
     for rec in records:
+        _check_fields(rec, _CADASTRO_FIELDS, where)
         if _text(rec.get("Data")) != ano_mes:
             raise IfDataContractError(f"{where}: row for Data={rec.get('Data')!r}")
         cod_inst = _text(rec.get("CodInst"))
@@ -161,6 +184,7 @@ def parse_cadastro(
             or not _COD_INST.match(cod_inst)
             or (cnpj_lider is not None and not (_DIGITS.match(cnpj_lider) and len(cnpj_lider) == 8))
             or not ok_inicio
+            or not _yyyymm(inicio)
             or not ok_tc
         ):
             dropped += 1

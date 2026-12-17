@@ -162,3 +162,31 @@ async def test_fetch_valores_sends_the_encoded_alias_parameters(monkeypatch):
     assert seen["resource"].startswith("IfDataValores(AnoMes=@AnoMes,")
     assert seen["params"] == {"@AnoMes": "202406", "@TipoInstituicao": "1", "@Relatorio": "'2'"}
     assert seen["paginate"] is False
+
+
+@pytest.mark.parametrize("field", ["Saldo", "Conta", "Grupo", "CodInst"])
+def test_a_field_missing_from_the_page_raises_never_reads_as_null(field):
+    rec = dict(_r1()[0])  # synthetic: the source renamed or dropped a field
+    del rec[field]
+    with pytest.raises(IfDataContractError, match="missing"):
+        parse_valores([rec], ano_mes="202406", tipo=1, relatorio="1")
+
+
+def test_a_register_field_missing_from_the_page_raises():
+    rec = dict(_page("cadastro_202406.json")[0])  # synthetic
+    del rec["CnpjInstituicaoLider"]
+    with pytest.raises(IfDataContractError, match="missing"):
+        parse_cadastro([rec], ano_mes="202406")
+
+
+@pytest.mark.parametrize("value", [202413, 202400, 0, -194602, "2024-06"])
+def test_an_activity_start_that_is_not_yyyymm_drops_the_row(value):
+    rec = dict(_page("cadastro_202406.json")[0], DataInicioAtividade=value)  # synthetic
+    rows, dropped = parse_cadastro([rec], ano_mes="202406")
+    assert rows == [] and dropped == 1
+
+
+def test_a_null_activity_start_stays_null():
+    rec = dict(_page("cadastro_202406.json")[0], DataInicioAtividade=None)  # synthetic
+    rows, dropped = parse_cadastro([rec], ano_mes="202406")
+    assert dropped == 0 and rows[0]["data_inicio_atividade"] is None

@@ -386,3 +386,25 @@ def test_run_backfill_ifdata_defaults_to_2014q1(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["run_backfill", "--ifdata-only"])
     args = rb.parse_args()
     assert args.ifdata_start == f.FIRST_ANO_MES == "201403" and args.ifdata_end is None
+
+
+async def test_a_chunk_that_fails_mid_slice_leaves_the_committed_chunks_counted(monkeypatch):
+    monkeypatch.setenv("CVM_UPSERT_CHUNK_SIZE", "10")
+
+    class FailsOnThirdValueChunk(FakeStore):
+        n = 0
+
+        def upsert_rows(self, table, rows, conflict_columns=None, **kw):
+            if table == ing.VALUE_TABLE:
+                FailsOnThirdValueChunk.n += 1
+                if FailsOnThirdValueChunk.n == 3:
+                    raise RuntimeError("server closed the connection")
+            return super().upsert_rows(table, rows, conflict_columns, **kw)
+
+    store = FailsOnThirdValueChunk()
+    with pytest.raises(IfDataRunFailed):
+        await _ingestor(store).backfill(start=AM, end=AM)
+    stored = len(store.tables[ing.VALUE_TABLE]) + len(store.tables[ing.INSTITUTION_TABLE])
+    assert stored == 20 + 3
+    row = _log(store)[-1]
+    assert row["status"] == "error" and row["rows_upserted"] == stored
