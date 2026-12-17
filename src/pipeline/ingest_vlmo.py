@@ -34,7 +34,8 @@ from src.parsers.field_maps import cia_vlmo_filing as _filing
 from src.parsers.field_maps import cia_vlmo_movement as _movement
 from src.parsers.mapping import assert_map_matches, map_rows
 from src.parsers.validation import parse_versao, validate_cnpj
-from src.store.pg_client import replace_scoped_rows, upsert_rows
+from src.pipeline.ingest_log import PartialIngestError
+from src.store.pg_client import execute_upsert, replace_scoped_rows, transaction
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +47,14 @@ _CPF_RE = re.compile(r"(?<!\d)(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})(?!\d)")
 
 
 class _Drops(Counter):
-    """Dropped rows by reason, plus withheld free-text cells."""
+    """Dropped rows by reason, plus withheld free-text cells.
+
+    ``emptied`` holds the valid filing keys whose every source row was dropped.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.emptied: set = set()
 
 
 def _iso_date(value: Optional[str]) -> Tuple[bool, Optional[date]]:
@@ -165,24 +173,33 @@ UPDATE cvm_vlmo_filing AS f
 """
 
 
-def refresh_vlmo_current(conn: Any, records: List[Dict[str, Any]]) -> int:
-    """Re-derive is_current from the stored versions of the months in ``records``."""
+def refresh_vlmo_current(cur: Any, records: List[Dict[str, Any]]) -> int:
+    """Re-derive is_current from the stored versions of the months in ``records``.
+
+    Runs on ``cur``, inside the caller's transaction.
+    """
     pairs = sorted({(r["cnpj"], r["data_referencia"]) for r in records})
     if not pairs:
         return 0
-    with conn.cursor() as cur:
-        cur.execute(_REFRESH_CURRENT_SQL, ([p[0] for p in pairs], [p[1] for p in pairs]))
-        return cur.rowcount or 0
+    cur.execute(_REFRESH_CURRENT_SQL, ([p[0] for p in pairs], [p[1] for p in pairs]))
+    return cur.rowcount if isinstance(cur.rowcount, int) and cur.rowcount > 0 else 0
 
 
 def ingest_vlmo_filing(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
-    """Upsert one year of VLMO filings into cvm_vlmo_filing, then settle is_current."""
+    """Upsert one year of VLMO filings and settle is_current, in ONE transaction.
+
+    The upsert and the is_current refresh run on one pooled connection between
+    one BEGIN and one COMMIT (pg_client.transaction): if the refresh fails, the
+    upsert rolls back with it, so no read ever sees the new rows with stale
+    flags. A failure raises, and the slice's audit row is 'error'.
+    """
     records, drops = parse_vlmo_filings(raw_rows)
     _log("cia/vlmo", len(raw_rows), len(records), drops)
     if not records:
         return 0
-    n = upsert_rows(conn, _filing.TABLE, records, conflict_columns=",".join(_filing.CONFLICT))
-    flipped = refresh_vlmo_current(conn, records)
+    with transaction(conn) as cur:
+        n = execute_upsert(cur, _filing.TABLE, records, ",".join(_filing.CONFLICT))
+        flipped = refresh_vlmo_current(cur, records)
     if flipped:
         logger.warning("cia/vlmo: is_current reset on %d stored row(s) by versions the file no longer holds",
                        flipped)
@@ -205,6 +222,8 @@ def parse_vlmo_movements(raw_rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str,
     drops = _Drops()
     ordinals: Counter = Counter()
     records: List[Dict[str, Any]] = []
+    valid_keys: set = set()
+    kept_keys: set = set()
     for row, typed, _residual in map_rows(raw_rows, _movement.FIELD_MAP):
         # Counted before any check, so a dropped row keeps its place and never
         # shifts the rows after it. The filing key is the one stored (CNPJ
@@ -219,6 +238,8 @@ def parse_vlmo_movements(raw_rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str,
         ordinals[ordinal_key] += 1
         if not _key_ok(typed, drops):
             continue
+        filing_key = (typed["cnpj"], typed["data_referencia"], typed["versao"])
+        valid_keys.add(filing_key)
         ok, moved = _iso_date(typed.get("data_movimentacao"))
         if not ok:
             drops["invalid_data_movimentacao"] += 1
@@ -237,7 +258,29 @@ def parse_vlmo_movements(raw_rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str,
         _withhold_cpf(typed, "descricao_movimentacao", drops)
         typed["ordinal"] = ordinals[ordinal_key]
         records.append(typed)
+        kept_keys.add(filing_key)
+    drops.emptied = valid_keys - kept_keys
     return records, drops
+
+
+_STORED_FILINGS_SQL = """
+SELECT DISTINCT m.cnpj, m.data_referencia, m.versao
+  FROM cvm_vlmo_movement AS m
+  JOIN unnest(%s::text[], %s::date[], %s::int[]) AS k(cnpj, data_referencia, versao)
+    ON m.cnpj = k.cnpj AND m.data_referencia = k.data_referencia AND m.versao = k.versao
+"""
+
+
+def stored_vlmo_filings(conn: Any, keys: set) -> List[tuple]:
+    """Which of these filing keys already have stored movements (read only)."""
+    if not keys:
+        return []
+    ordered = sorted(keys)
+    with conn.cursor() as cur:
+        cur.execute(_STORED_FILINGS_SQL, (
+            [k[0] for k in ordered], [k[1] for k in ordered], [k[2] for k in ordered],
+        ))
+        return sorted(tuple(r) for r in cur.fetchall())
 
 
 def ingest_vlmo_movement(
@@ -250,14 +293,30 @@ def ingest_vlmo_movement(
     """
     records, drops = parse_vlmo_movements(raw_rows)
     _log("cia/vlmo_con", len(raw_rows), len(records), drops)
-    if not records:
-        return 0
-    return replace_scoped_rows(
-        conn,
-        _movement.TABLE,
-        records,
-        conflict_columns=",".join(_movement.CONFLICT),
-        nulls_distinct=True,
-        scope_columns=("cnpj", "data_referencia", "versao"),
-        stats=stats,
-    )
+    # A filing whose every row now fails validation is not in ``records``, so
+    # the replace below cannot touch it: its stored movements would stay and
+    # read as current. They are never deleted on a bad read (a broken file must
+    # not erase data); the slice fails instead, after the good filings land,
+    # so the stale filing shows as an 'error' audit row until the source or
+    # the parser is fixed.
+    stale = stored_vlmo_filings(conn, drops.emptied)
+    n = 0
+    if records:
+        n = replace_scoped_rows(
+            conn,
+            _movement.TABLE,
+            records,
+            conflict_columns=",".join(_movement.CONFLICT),
+            nulls_distinct=True,
+            scope_columns=("cnpj", "data_referencia", "versao"),
+            stats=stats,
+        )
+    if stale:
+        shown = ", ".join(f"{c} {d.isoformat()} v{v}" for c, d, v in stale[:5])
+        raise PartialIngestError(
+            f"cia/vlmo_con: {len(stale)} stored filing(s) now have no valid movement row "
+            f"({shown}{', ...' if len(stale) > 5 else ''}); their stored movements were "
+            f"kept, not deleted, and may be stale. Check the dropped-row counts.",
+            rows=n,
+        )
+    return n

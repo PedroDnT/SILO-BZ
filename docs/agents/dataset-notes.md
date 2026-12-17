@@ -434,7 +434,10 @@ VLMO ZIP (2018 on). Values are stored as filed:
 - The movement file has no row id. `ordinal` is the row's 1-based position within
   its filing `(cnpj, data_referencia, versao)` in source order, counted before any
   dropped row. Exact repeats are real trades and are kept. A re-read filing is
-  replaced whole, so a shorter filing keeps no stale ordinal.
+  replaced whole, so a shorter filing keeps no stale ordinal. A stored filing
+  whose every re-read row fails validation keeps its rows, and its slice fails
+  with an `error` audit row naming the filing. Nothing is deleted on a bad read.
+- The filing upsert and the `is_current` refresh commit in one transaction.
 - The source repeats a few filing keys. The last row is kept, and
   `protocolos_entrega` lists every distinct protocol.
 - `is_current` marks the newest stored `versao` of each company and month. It is

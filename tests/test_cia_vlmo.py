@@ -16,6 +16,8 @@ and movement (a made-up CPF-shaped number in free text), the bad check digit
 
 from __future__ import annotations
 
+import contextlib
+import copy
 import re
 from datetime import date
 from decimal import Decimal
@@ -82,7 +84,29 @@ class _Store:
         return len(records)
 
 
-    def refresh_current(self, conn, records):
+    @contextlib.contextmanager
+    def transaction(self, conn):
+        """BEGIN ... COMMIT on one cursor: any error restores the tables as they were."""
+        snapshot = copy.deepcopy(self.tables)
+        self.calls.append(("begin",))
+        try:
+            yield "cur"
+        except BaseException:
+            self.tables = snapshot
+            self.calls.append(("rollback",))
+            raise
+        self.calls.append(("commit",))
+
+    def execute_upsert(self, cur, table, records, conflict_columns):
+        assert cur == "cur", "the filing upsert must run on the transaction's cursor"
+        return self.upsert(None, table, records, conflict_columns)
+
+    def stored_filings(self, conn, keys):
+        t = self.tables.get("cvm_vlmo_movement", {})
+        return sorted({k[:3] for k in t if k[:3] in keys})
+
+    def refresh_current(self, cur, records):
+        assert cur == "cur", "the is_current refresh must run on the transaction's cursor"
         """What _REFRESH_CURRENT_SQL does, over the stored filings."""
         t = self.tables.get("cvm_vlmo_filing", {})
         pairs = {(r["cnpj"], r["data_referencia"]) for r in records}
@@ -103,9 +127,11 @@ class _Store:
 @pytest.fixture
 def store(monkeypatch):
     s = _Store()
-    monkeypatch.setattr(ingest_vlmo, "upsert_rows", s.upsert)
+    monkeypatch.setattr(ingest_vlmo, "transaction", s.transaction)
+    monkeypatch.setattr(ingest_vlmo, "execute_upsert", s.execute_upsert)
     monkeypatch.setattr(ingest_vlmo, "replace_scoped_rows", s.replace)
     monkeypatch.setattr(ingest_vlmo, "refresh_vlmo_current", s.refresh_current)
+    monkeypatch.setattr(ingest_vlmo, "stored_vlmo_filings", s.stored_filings)
     return s
 
 
@@ -244,18 +270,10 @@ def test_refresh_sql_settles_current_from_the_stored_versions():
         def execute(self, sql, params):
             self.params = params
 
-    class _Conn:
-        def __init__(self):
-            self.cur = _Cur()
-
-        def cursor(self):
-            import contextlib
-            return contextlib.nullcontext(self.cur)
-
-    conn = _Conn()
+    cur = _Cur()
     records, _ = ingest_vlmo.parse_vlmo_filings(_filings())
-    assert ingest_vlmo.refresh_vlmo_current(conn, records) == 2
-    cnpjs, dates = conn.cur.params
+    assert ingest_vlmo.refresh_vlmo_current(cur, records) == 2
+    cnpjs, dates = cur.params
     assert sorted(zip(cnpjs, dates)) == sorted({(r["cnpj"], r["data_referencia"]) for r in records})
 
 
@@ -409,3 +427,76 @@ def test_tasks_start_in_2018():
         ("cvm_vlmo_filing", "cia_aberta/vlmo 2019"),
         ("cvm_vlmo_movement", "cia_aberta/vlmo_con 2019"),
     ]
+
+
+# ---------------------------------------------------------------------------
+# Round-2 review: one transaction, and no silently stale filing
+# ---------------------------------------------------------------------------
+
+def test_filing_upsert_and_refresh_share_one_transaction(store):
+    ingest_vlmo.ingest_vlmo_filing(object(), _filings())
+    assert store.calls[0] == ("begin",)
+    assert store.calls[-1] == ("commit",)
+
+
+def test_a_failed_refresh_rolls_the_upsert_back(store, monkeypatch):
+    ingest_vlmo.ingest_vlmo_filing(object(), _filings())
+    before = copy.deepcopy(store.tables)
+
+    def boom(cur, records):
+        raise RuntimeError("refresh failed")
+
+    monkeypatch.setattr(ingest_vlmo, "refresh_vlmo_current", boom)
+    v3 = dict(next(r for r in _filings() if r["CNPJ_Companhia"] == "04.370.282/0001-70"
+                   and r["Versao"] == "2"))
+    v3.update(Versao="3")
+    with pytest.raises(RuntimeError, match="refresh failed"):
+        ingest_vlmo.ingest_vlmo_filing(object(), _filings() + [v3])
+    # v3 never landed, and no flag changed: exactly one current version.
+    assert store.tables == before
+    assert store.calls[-1] == ("rollback",)
+
+
+def _copel_v2_all_bad(rows):
+    return [dict(r, Data_Movimentacao="2025-13-01")
+            if r["CNPJ_Companhia"] == "04.370.282/0001-70" and r["Versao"] == "2" else r
+            for r in rows]
+
+
+def test_emptied_filing_is_reported_by_the_parser():
+    _records, drops = ingest_vlmo.parse_vlmo_movements(_copel_v2_all_bad(_movements()))
+    assert drops.emptied == {(COPEL, date(2025, 4, 1), 2)}
+    _records, drops = ingest_vlmo.parse_vlmo_movements(_movements())
+    assert drops.emptied == set()
+
+
+def test_a_stored_filing_with_no_valid_row_fails_the_slice_and_keeps_its_rows(store):
+    from src.pipeline.ingest_log import PartialIngestError
+
+    ingest_vlmo.ingest_vlmo_movement(object(), _movements())
+    t = store.tables["cvm_vlmo_movement"]
+    stored_copel = {k: dict(v) for k, v in t.items() if k[:3] == (COPEL, date(2025, 4, 1), 2)}
+    assert len(stored_copel) == 2
+
+    with pytest.raises(PartialIngestError) as exc:
+        ingest_vlmo.ingest_vlmo_movement(object(), _copel_v2_all_bad(_movements()))
+    assert "04370282000170 2025-04-01 v2" in str(exc.value)
+    assert "kept, not deleted" in str(exc.value)
+    # The good filings still landed and are counted on the error row.
+    assert exc.value.rows == 11
+    # Nothing stored was erased: the stale filing is visible as a failure instead.
+    t = store.tables["cvm_vlmo_movement"]
+    assert {k: v for k, v in t.items() if k[:3] == (COPEL, date(2025, 4, 1), 2)} == stored_copel
+
+
+def test_a_never_stored_filing_with_no_valid_row_is_only_counted(store):
+    n = ingest_vlmo.ingest_vlmo_movement(object(), _copel_v2_all_bad(_movements()))
+    assert n == 11
+    assert not any(k[:3] == (COPEL, date(2025, 4, 1), 2) for k in store.tables["cvm_vlmo_movement"])
+
+
+def test_stored_filings_lookup_is_one_bounded_select():
+    sql = " ".join(ingest_vlmo._STORED_FILINGS_SQL.split())
+    assert sql.startswith("SELECT DISTINCT m.cnpj, m.data_referencia, m.versao FROM cvm_vlmo_movement")
+    assert "unnest(%s::text[], %s::date[], %s::int[])" in sql
+    assert ingest_vlmo.stored_vlmo_filings(object(), set()) == []
