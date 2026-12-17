@@ -52,9 +52,12 @@ from src.parsers.bcb_ifdata import (  # noqa: E402
     ACCOUNT_KEY, INSTITUTION_KEY, VALUE_KEY, parse_cadastro, parse_valores,
 )
 from src.pipeline.ingest_log import Outcome, PartialIngestError, audited, describe  # noqa: E402
-from src.store.pg_client import _get_upsert_chunk_size, get_pg_client, upsert_rows  # noqa: E402
+from src.store.pg_client import (  # noqa: E402
+    _get_upsert_chunk_size, get_pg_client, replace_scoped_rows, upsert_rows,
+)
 
 _pg_upsert_rows = upsert_rows
+_pg_replace_scoped_rows = replace_scoped_rows
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +69,8 @@ ACCOUNT_TABLE = "bcb_ifdata_account"
 INSTITUTION_CONFLICT = ",".join(INSTITUTION_KEY)
 VALUE_CONFLICT = ",".join(VALUE_KEY)
 ACCOUNT_CONFLICT = ",".join(ACCOUNT_KEY)
+#: A refetched page replaces what it carries per institution and slice.
+VALUE_SCOPE = ("ano_mes", "tipo_instituicao", "relatorio", "cod_inst")
 LOG_ENTITY = "bcb_ifdata"
 LOG_DOC_TYPE = "ifdata"
 TOTALS_KEY = "bcb_ifdata"
@@ -128,6 +133,40 @@ class IfDataIngestor:
         size = _get_upsert_chunk_size()
         for start in range(0, len(rows), size):
             landed[0] += self._upsert_one(table, rows[start:start + size], conflict_columns)
+
+    def _replace_values(self, rows: List[Dict[str, Any]], landed: List[int]) -> None:
+        """Make each institution of the slice hold exactly the rows the page gives it.
+
+        A revision can drop a balance or move it to another ``grupo``; an upsert
+        alone would keep the old row beside the new one. Scope = one
+        institution in one slice (``VALUE_SCOPE``): its stored rows whose key
+        is not on the page are deleted, and the page's rows upserted, in one
+        transaction (``pg_client.replace_scoped_rows``). An institution absent
+        from the page is not touched, and this is only reached with a page
+        that fetched and parsed and has valid rows, so a failure deletes
+        nothing. Scopes are packed whole into batches of at most one chunk, so
+        each call is one transaction, counted as it commits.
+        """
+        size = _get_upsert_chunk_size()
+        scopes: Dict[Tuple, List[Dict[str, Any]]] = {}
+        for row in rows:
+            scopes.setdefault(tuple(row[c] for c in VALUE_SCOPE), []).append(row)
+        batch: List[Dict[str, Any]] = []
+        for scope_rows in scopes.values():
+            if batch and len(batch) + len(scope_rows) > size:
+                landed[0] += self._replace_one(batch)
+                batch = []
+            batch.extend(scope_rows)
+        if batch:
+            landed[0] += self._replace_one(batch)
+
+    def _replace_one(self, rows: List[Dict[str, Any]]) -> int:
+        kw = dict(conflict_columns=VALUE_CONFLICT, nulls_distinct=False, scope_columns=VALUE_SCOPE)
+        if replace_scoped_rows is _pg_replace_scoped_rows and callable(
+            getattr(type(self._pg), "replace_scoped_rows", None)
+        ):
+            return self._pg.replace_scoped_rows(VALUE_TABLE, rows, **kw)
+        return replace_scoped_rows(self._pg, VALUE_TABLE, rows, **kw)
 
     def landed_slices(self, ano_mes: str) -> Set[Tuple[int, str]]:
         """The (tipo_instituicao, relatorio) slices with rows stored for ``ano_mes``."""
@@ -213,7 +252,7 @@ class IfDataIngestor:
                     if rows:
                         # Labels first: a stored value always has its account row.
                         self._upsert(ACCOUNT_TABLE, accounts, ACCOUNT_CONFLICT, landed_rows)
-                        self._upsert(VALUE_TABLE, rows, VALUE_CONFLICT, landed_rows)
+                        self._replace_values(rows, landed_rows)
                         logger.info(
                             "IF.data %s tipo=%d relatorio=%s: %d rows",
                             ano_mes, tipo, relatorio, len(rows),

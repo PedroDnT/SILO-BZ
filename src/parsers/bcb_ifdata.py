@@ -60,23 +60,29 @@ def _text(value: Any) -> Optional[str]:
 
 
 def _saldo(value: Any) -> Tuple[bool, Optional[Decimal]]:
-    """(ok, Decimal | None). None stays None; a non-number is not ok."""
+    """(ok, Decimal | None). None stays None; a non-number is not ok.
+
+    Every non-null value goes through ``DataValidator``'s numeric check
+    (AGENTS.md rule 4). A JSON number is first written in plain decimal
+    notation (``format(Decimal, "f")``), because the validator rejects the
+    exponent form ``str()`` gives a very small or very large float.
+    """
     if value is None:
         return True, None
     if isinstance(value, bool):
         return False, None
-    if isinstance(value, (int, float)):
-        if isinstance(value, float) and not math.isfinite(value):
-            return False, None
-        # str() of a float is its shortest repr, so 585686400.36 stays exact.
-        return True, Decimal(str(value))
-    ok, _ = _validator.validate_field("saldo", value, "numeric")
-    if not ok:
+    if isinstance(value, float) and not math.isfinite(value):
         return False, None
     try:
-        return True, Decimal(str(value).strip())
+        # str() of a float is its shortest repr, so 585686400.36 stays exact.
+        dec = Decimal(str(value).strip())
     except InvalidOperation:
         return False, None
+    if not dec.is_finite():
+        return False, None
+    text = value.strip() if isinstance(value, str) else format(dec, "f")
+    ok, _ = _validator.validate_field("saldo", text, "numeric")
+    return (True, dec) if ok else (False, None)
 
 
 def _int_or_none(value: Any) -> Tuple[bool, Optional[int]]:
@@ -215,8 +221,17 @@ def parse_cadastro(
         cnpj_lider = _text(rec.get("CnpjInstituicaoLider"))
         ok_inicio, inicio = _int_or_none(rec.get("DataInicioAtividade"))
         ok_tc, tc = _int_or_none(rec.get("Tc"))
+        # DataValidator (AGENTS.md rule 4): the code is required, the integer
+        # fields numeric. The lead CNPJ is an 8-digit root, not a 14-digit CNPJ,
+        # so the validator's CNPJ check does not apply; it is checked below.
+        valid_fields = (
+            _validator.validate_field("cod_inst", cod_inst)[0]
+            and (inicio is None or _validator.validate_field("data_inicio_atividade", str(inicio), "numeric")[0])
+            and (tc is None or _validator.validate_field("tc", str(tc), "numeric")[0])
+        )
         if (
-            cod_inst is None
+            not valid_fields
+            or cod_inst is None
             or not _COD_INST.match(cod_inst)
             or (cnpj_lider is not None and not (_DIGITS.match(cnpj_lider) and len(cnpj_lider) == 8))
             or not ok_inicio

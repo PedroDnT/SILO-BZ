@@ -239,3 +239,31 @@ def test_a_null_activity_start_stays_null():
     rec = dict(_page("cadastro_202406.json")[0], DataInicioAtividade=None)  # synthetic
     rows, dropped = parse_cadastro([rec], ano_mes="202406")
     assert dropped == 0 and rows[0]["data_inicio_atividade"] is None
+
+
+@pytest.mark.parametrize("value,expected", [
+    (1e-07, Decimal("1E-7")), (1.5e20, Decimal("1.5E+20")), (-3, Decimal("-3")),
+])
+def test_json_numbers_in_exponent_form_pass_the_validator(value, expected):
+    rec = dict(_r1()[0], Saldo=value)  # synthetic
+    rows, _, dropped = parse_valores([rec], ano_mes="202406", tipo=1, relatorio="1")
+    assert dropped == 0 and rows[0]["saldo"] == expected
+
+
+def test_the_validator_sees_every_saldo(monkeypatch):
+    import src.parsers.bcb_ifdata as mod
+
+    seen = []
+    real = mod._validator.validate_field
+
+    def spy(name, value, kind=None):
+        seen.append((name, value, kind))
+        return real(name, value, kind)
+
+    monkeypatch.setattr(mod._validator, "validate_field", spy)
+    rows, _, _ = parse_valores(_r1(), ano_mes="202406", tipo=1, relatorio="1")
+    assert sum(1 for n, _, k in seen if n == "saldo" and k == "numeric") == sum(
+        1 for r in rows if r["saldo"] is not None)
+    seen.clear()
+    parse_cadastro(_page("cadastro_202406.json"), ano_mes="202406")
+    assert {n for n, _, _ in seen} >= {"cod_inst", "data_inicio_atividade", "tc"}

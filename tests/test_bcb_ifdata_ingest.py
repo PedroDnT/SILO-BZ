@@ -432,23 +432,72 @@ def test_run_backfill_ifdata_defaults_to_2014q1(monkeypatch):
     assert args.ifdata_start == f.FIRST_ANO_MES == "201403" and args.ifdata_end is None
 
 
-async def test_a_chunk_that_fails_mid_slice_leaves_the_committed_chunks_counted(monkeypatch):
+async def test_a_batch_that_fails_mid_slice_leaves_the_committed_batches_counted(monkeypatch):
     monkeypatch.setenv("CVM_UPSERT_CHUNK_SIZE", "10")
 
-    class FailsOnThirdValueChunk(FakeStore):
+    class FailsOnThirdValueBatch(FakeStore):
         n = 0
+        sizes = []
 
-        def upsert_rows(self, table, rows, conflict_columns=None, **kw):
-            if table == ing.VALUE_TABLE:
-                FailsOnThirdValueChunk.n += 1
-                if FailsOnThirdValueChunk.n == 3:
-                    raise RuntimeError("server closed the connection")
-            return super().upsert_rows(table, rows, conflict_columns, **kw)
+        def replace_scoped_rows(self, table, rows, conflict_columns, **kw):
+            FailsOnThirdValueBatch.sizes.append(len(rows))
+            FailsOnThirdValueBatch.n += 1
+            if FailsOnThirdValueBatch.n == 3:
+                raise RuntimeError("server closed the connection")
+            return super().replace_scoped_rows(table, rows, conflict_columns, **kw)
 
-    store = FailsOnThirdValueChunk()
+    store = FailsOnThirdValueBatch()
     with pytest.raises(IfDataRunFailed):
         await _ingestor(store).backfill(start=AM, end=AM)
+    # Report 1 has 9 rows per institution: one whole institution per batch of <= 10.
+    assert FailsOnThirdValueBatch.sizes == [9, 9, 9]
     stored = sum(len(store.tables[t]) for t in (ing.VALUE_TABLE, ing.INSTITUTION_TABLE, ing.ACCOUNT_TABLE))
-    assert stored == 20 + 3 + 9  # two value chunks, the register, report 1's labels
+    assert stored == 18 + 3 + 9  # two value batches, the register, report 1's labels
     row = _log(store)[-1]
     assert row["status"] == "error" and row["rows_upserted"] == stored
+
+
+async def test_a_revised_page_replaces_each_institutions_rows_and_drops_stale_ones():
+    store = FakeStore()
+    await _ingestor(store).backfill(start=AM, end=AM)
+    r1 = PAGES[(1, "1")]
+    inst = "01604998"
+    # Revision (synthetic): the institution drops account 78182 and moves 78183
+    # under a group. Another institution vanishes from the page entirely.
+    revised = []
+    for rec in r1:
+        if rec["CodInst"] == inst and rec["Conta"] == "78182":
+            continue
+        if rec["CodInst"] == inst and rec["Conta"] == "78183":
+            rec = dict(rec, Grupo="Novo grupo")
+        if rec["CodInst"] == "10013534":
+            continue
+        revised.append(rec)
+    revised_rows = [r for r in revised]
+
+    async def valores(ano_mes, tipo, relatorio):
+        if (tipo, relatorio) == (1, "1"):
+            return list(revised_rows)
+        return await fake_valores(ano_mes, tipo, relatorio)
+
+    await _ingestor(store, fetch_valores=valores).backfill(start=AM, end=AM)
+    stored = [r for r in store.tables[ing.VALUE_TABLE] if r["relatorio"] == "1"]
+    mine = {(r["conta"], r["grupo"]) for r in stored if r["cod_inst"] == inst}
+    assert ("78182", None) not in mine          # removed balance is gone
+    assert ("78183", None) not in mine          # moved balance is not double-counted
+    assert ("78183", "Novo grupo") in mine
+    # The institution absent from the page keeps every stored row.
+    assert len([r for r in stored if r["cod_inst"] == "10013534"]) == 9
+
+
+async def test_a_page_with_no_valid_rows_deletes_nothing():
+    store = FakeStore()
+    await _ingestor(store).backfill(start=AM, end=AM)
+    before = len(store.tables[ing.VALUE_TABLE])
+
+    async def valores(ano_mes, tipo, relatorio):
+        rows = await fake_valores(ano_mes, tipo, relatorio)
+        return [dict(r, CodInst="bad") for r in rows]  # synthetic: every row invalid
+
+    await _ingestor(store, fetch_valores=valores).backfill(start=AM, end=AM)
+    assert len(store.tables[ing.VALUE_TABLE]) == before
