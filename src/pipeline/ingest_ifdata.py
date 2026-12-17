@@ -1,4 +1,5 @@
-"""BCB IF.data ingest: quarterly bank data into ``bcb_ifdata_institution`` and ``bcb_ifdata_value``.
+"""BCB IF.data ingest: quarterly bank data into ``bcb_ifdata_institution``,
+``bcb_ifdata_value`` (keys and values) and ``bcb_ifdata_account`` (column labels).
 
 Fetch is src/fetchers/bcb_ifdata_fetcher.py, parse src/parsers/bcb_ifdata.py.
 One ``cvm_ingest_log`` row per quarter (entity ``bcb_ifdata``, doc_type
@@ -48,7 +49,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from src.fetchers import bcb_ifdata_fetcher as fetcher  # noqa: E402
 from src.parsers.bcb_ifdata import (  # noqa: E402
-    INSTITUTION_KEY, VALUE_KEY, parse_cadastro, parse_valores,
+    ACCOUNT_KEY, INSTITUTION_KEY, VALUE_KEY, parse_cadastro, parse_valores,
 )
 from src.pipeline.ingest_log import Outcome, PartialIngestError, audited, describe  # noqa: E402
 from src.store.pg_client import _get_upsert_chunk_size, get_pg_client, upsert_rows  # noqa: E402
@@ -59,10 +60,12 @@ logger = logging.getLogger(__name__)
 
 INSTITUTION_TABLE = "bcb_ifdata_institution"
 VALUE_TABLE = "bcb_ifdata_value"
-# The columns of the named constraints uq_bcb_ifdata_institution and
-# uq_bcb_ifdata_value (migration 108); ON CONFLICT infers the constraint from them.
+ACCOUNT_TABLE = "bcb_ifdata_account"
+# The columns of the named constraints uq_bcb_ifdata_institution,
+# uq_bcb_ifdata_value and uq_bcb_ifdata_account (migration 108); ON CONFLICT infers the constraint from them.
 INSTITUTION_CONFLICT = ",".join(INSTITUTION_KEY)
 VALUE_CONFLICT = ",".join(VALUE_KEY)
+ACCOUNT_CONFLICT = ",".join(ACCOUNT_KEY)
 LOG_ENTITY = "bcb_ifdata"
 LOG_DOC_TYPE = "ifdata"
 TOTALS_KEY = "bcb_ifdata"
@@ -198,7 +201,7 @@ class IfDataIngestor:
                     if not records:
                         continue  # not published (or never published for this type)
                     published = True
-                    rows, n_bad = parse_valores(
+                    rows, accounts, n_bad = parse_valores(
                         records, ano_mes=ano_mes, tipo=tipo, relatorio=relatorio,
                     )
                     dropped += n_bad
@@ -208,6 +211,8 @@ class IfDataIngestor:
                             ano_mes, tipo, relatorio, n_bad,
                         )
                     if rows:
+                        # Labels first: a stored value always has its account row.
+                        self._upsert(ACCOUNT_TABLE, accounts, ACCOUNT_CONFLICT, landed_rows)
                         self._upsert(VALUE_TABLE, rows, VALUE_CONFLICT, landed_rows)
                         logger.info(
                             "IF.data %s tipo=%d relatorio=%s: %d rows",

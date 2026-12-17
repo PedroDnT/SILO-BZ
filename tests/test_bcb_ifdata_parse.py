@@ -19,7 +19,7 @@ import pytest
 
 from src.fetchers import bcb_ifdata_fetcher as f
 from src.parsers.bcb_ifdata import (
-    IfDataContractError, VALUE_KEY, parse_cadastro, parse_valores,
+    ACCOUNT_KEY, ACCOUNT_LABELS, IfDataContractError, VALUE_KEY, parse_cadastro, parse_valores,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures" / "bcb_ifdata"
@@ -39,38 +39,87 @@ def _r2():
 
 def test_recorded_report_maps_every_row_with_its_natural_key():
     records = _r1()
-    rows, dropped = parse_valores(records, ano_mes="202406", tipo=1, relatorio="1")
+    rows, accounts, dropped = parse_valores(records, ano_mes="202406", tipo=1, relatorio="1")
     assert dropped == 0
     assert len(rows) == len(records) == 27
     first = next(r for r in rows if r["cod_inst"] == "01604998" and r["conta"] == "78182")
-    assert set(first) >= set(VALUE_KEY)
+    assert set(first) == set(VALUE_KEY) | {"saldo"}  # keys and the value only
     assert first["ano_mes"] == "202406"
     assert first["tipo_instituicao"] == 1
     assert first["relatorio"] == "1"
-    assert first["nome_coluna"] == "Ativo Total"
     assert isinstance(first["saldo"], Decimal)
 
 
+def test_labels_go_to_one_account_row_per_column():
+    records = _r1()
+    rows, accounts, _ = parse_valores(records, ano_mes="202406", tipo=1, relatorio="1")
+    assert len(accounts) == len({(r["conta"], r["grupo"]) for r in rows}) == 9
+    ativo = next(a for a in accounts if a["conta"] == "78182")
+    assert set(ativo) == set(ACCOUNT_KEY) | set(ACCOUNT_LABELS)
+    assert ativo["nome_coluna"] == "Ativo Total"
+    assert ativo["nome_relatorio"] == "Resumo"
+    assert ativo["descricao_coluna"] == "[10000007] + [20000004]"
+
+
+def test_report_2_twins_get_two_account_rows():
+    _, accounts, _ = parse_valores(_r2(), ano_mes="202406", tipo=1, relatorio="2")
+    twins = [a for a in accounts if a["conta"] == "78196"]
+    assert sorted((a["grupo"] or "") for a in twins) == ["", "Arrendamento Mercantil"]
+
+
+def test_one_account_with_two_labels_in_a_slice_raises():
+    records = _r1()
+    other = next(r for r in records if r["CodInst"] != records[0]["CodInst"] and r["Conta"] == records[0]["Conta"])
+    bad = dict(other, NomeColuna="Outro nome")  # synthetic
+    with pytest.raises(IfDataContractError, match="two labels"):
+        parse_valores([records[0], bad], ano_mes="202406", tipo=1, relatorio="1")
+
+
+@pytest.mark.parametrize("field", ["NomeRelatorio", "NomeColuna", "DescricaoColuna"])
+def test_a_missing_label_field_raises(field):
+    rec = dict(_r1()[0])  # synthetic
+    del rec[field]
+    with pytest.raises(IfDataContractError, match="missing"):
+        parse_valores([rec], ano_mes="202406", tipo=1, relatorio="1")
+
+
+@pytest.mark.parametrize("field", [
+    "NomeInstituicao", "Tcb", "Td", "SegmentoTb", "Atividade", "Uf", "Municipio", "Sr",
+    "CodConglomeradoFinanceiro", "CodConglomeradoPrudencial", "Situacao",
+])
+def test_a_missing_descriptive_register_field_raises(field):
+    rec = dict(_page("cadastro_202406.json")[0])  # synthetic: a renamed or dropped field
+    del rec[field]
+    with pytest.raises(IfDataContractError, match="missing"):
+        parse_cadastro([rec], ano_mes="202406")
+
+
+def test_a_descriptive_field_present_with_null_stays_null():
+    rec = dict(_page("cadastro_202406.json")[0], NomeInstituicao=None)  # synthetic
+    rows, dropped = parse_cadastro([rec], ano_mes="202406")
+    assert dropped == 0 and rows[0]["nome_instituicao"] is None
+
+
 def test_saldo_keeps_cents_exactly_and_ints_as_published():
-    rows, _ = parse_valores(_r1(), ano_mes="202406", tipo=1, relatorio="1")
+    rows, _, _ = parse_valores(_r1(), ano_mes="202406", tipo=1, relatorio="1")
     by_key = {(r["cod_inst"], r["conta"]): r["saldo"] for r in rows}
     assert by_key[("01604998", "78183")] == Decimal("879861496")
 
 
 def test_null_saldo_stays_null_never_zero():
-    rows, dropped = parse_valores(_r1(), ano_mes="202406", tipo=1, relatorio="1")
+    rows, _, dropped = parse_valores(_r1(), ano_mes="202406", tipo=1, relatorio="1")
     nulls = [r for r in rows if r["cod_inst"] == "10013534"]
     assert dropped == 0
     assert nulls and all(r["saldo"] is None for r in nulls)
 
 
 def test_conglomerate_codes_are_kept_as_published():
-    rows, _ = parse_valores(_r1(), ano_mes="202406", tipo=1, relatorio="1")
+    rows, _, _ = parse_valores(_r1(), ano_mes="202406", tipo=1, relatorio="1")
     assert "C0084789" in {r["cod_inst"] for r in rows}
 
 
 def test_report_2_repeats_an_account_under_two_groups_and_both_rows_survive():
-    rows, dropped = parse_valores(_r2(), ano_mes="202406", tipo=1, relatorio="2")
+    rows, _, dropped = parse_valores(_r2(), ano_mes="202406", tipo=1, relatorio="2")
     assert dropped == 0
     twins = [r for r in rows if r["cod_inst"] == "01604998" and r["conta"] == "78196"]
     assert sorted((r["grupo"] or "") for r in twins) == ["", "Arrendamento Mercantil"]
@@ -89,14 +138,14 @@ def test_invalid_rows_are_dropped_and_counted():
         dict(records[0], Saldo=True, CodInst="99999997"),
         dict(records[0], Saldo=float("nan"), CodInst="99999996"),
     ]
-    rows, dropped = parse_valores(records + bad, ano_mes="202406", tipo=1, relatorio="1")
+    rows, _, dropped = parse_valores(records + bad, ano_mes="202406", tipo=1, relatorio="1")
     assert dropped == len(bad)
     assert len(rows) == good
 
 
 def test_numeric_text_saldo_is_accepted():
     rec = dict(_r1()[0], Saldo="-1234.56")  # synthetic
-    rows, dropped = parse_valores([rec], ano_mes="202406", tipo=1, relatorio="1")
+    rows, _, dropped = parse_valores([rec], ano_mes="202406", tipo=1, relatorio="1")
     assert dropped == 0 and rows[0]["saldo"] == Decimal("-1234.56")
 
 

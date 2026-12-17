@@ -34,6 +34,7 @@ PAGES = {
     (1, "2"): _page("valores_202406_t1_r2.json"),
 }
 CADASTRO = _page("cadastro_202406.json")
+ACCOUNTS = 9 + 17  # report 1 and report 2 columns in the fixtures
 
 
 async def fake_cadastro(ano_mes):
@@ -77,9 +78,11 @@ def _ingestor(store, **kw):
 
 def test_upserts_name_the_columns_of_the_named_constraints():
     sql = (Path(__file__).parents[1] / "src/store/migrations/108_bcb_ifdata.sql").read_text()
-    assert "CONSTRAINT uq_bcb_ifdata_value UNIQUE NULLS NOT DISTINCT\n        (cod_inst, ano_mes, tipo_instituicao, relatorio, conta, grupo)" in sql
+    assert "CONSTRAINT uq_bcb_ifdata_value UNIQUE NULLS NOT DISTINCT\n        (ano_mes, tipo_instituicao, relatorio, cod_inst, conta, grupo)" in sql
+    assert "CONSTRAINT uq_bcb_ifdata_account UNIQUE NULLS NOT DISTINCT\n        (ano_mes, tipo_instituicao, relatorio, conta, grupo)" in sql
+    assert ing.ACCOUNT_CONFLICT == "ano_mes,tipo_instituicao,relatorio,conta,grupo"
     assert "CONSTRAINT uq_bcb_ifdata_institution UNIQUE (cod_inst, ano_mes)" in sql
-    assert ing.VALUE_CONFLICT == "cod_inst,ano_mes,tipo_instituicao,relatorio,conta,grupo"
+    assert ing.VALUE_CONFLICT == "ano_mes,tipo_instituicao,relatorio,cod_inst,conta,grupo"
     assert ing.INSTITUTION_CONFLICT == "cod_inst,ano_mes"
 
 
@@ -98,17 +101,23 @@ async def test_backfill_twice_changes_no_row_count():
     await _ingestor(store).backfill(start=AM, end=AM)
     n_values = len(store.tables[ing.VALUE_TABLE])
     n_inst = len(store.tables[ing.INSTITUTION_TABLE])
+    n_acc = len(store.tables[ing.ACCOUNT_TABLE])
     assert n_values == len(PAGES[(1, "1")]) + len(PAGES[(1, "2")]) == 78
     assert n_inst == 3
+    assert n_acc == ACCOUNTS == 9 + 17
 
     await _ingestor(store).backfill(start=AM, end=AM)
     assert len(store.tables[ing.VALUE_TABLE]) == n_values
     assert len(store.tables[ing.INSTITUTION_TABLE]) == n_inst
+    assert len(store.tables[ing.ACCOUNT_TABLE]) == n_acc
+    assert all("nome_coluna" not in r for r in store.tables[ing.VALUE_TABLE])
     for table, rows, conflict in store.calls:
         if table == ing.VALUE_TABLE:
             assert conflict == ing.VALUE_CONFLICT
         elif table == ing.INSTITUTION_TABLE:
             assert conflict == ing.INSTITUTION_CONFLICT
+        elif table == ing.ACCOUNT_TABLE:
+            assert conflict == ing.ACCOUNT_CONFLICT
     log = _log(store)
     assert [r["status"] for r in log] == ["ok", "ok"]
     assert all(r["period_year"] == 2024 and r["period_month"] == 6 for r in log)
@@ -126,7 +135,7 @@ async def test_daily_second_run_fetches_nothing_and_writes_nothing():
 
     today = date(2024, 9, 15)  # last closed quarters: 202403, 202406
     first = await _ingestor(store, fetch_valores=counting_valores).daily_update(today)
-    assert first == {"bcb_ifdata": 78 + 3}
+    assert first == {"bcb_ifdata": 78 + 3 + ACCOUNTS}
     n_first = len(calls)
     assert n_first == 2 * len(f.TIPOS) * len(f.RELATORIOS)
     before = {t: len(r) for t, r in store.tables.items() if t != "cvm_ingest_log"}
@@ -180,7 +189,7 @@ async def test_daily_refetches_every_slice_after_a_failed_run():
 def parse_half():
     from src.parsers.bcb_ifdata import parse_valores
 
-    rows, _ = parse_valores(PAGES[(1, "2")], ano_mes=AM, tipo=1, relatorio="2")
+    rows, _, _ = parse_valores(PAGES[(1, "2")], ano_mes=AM, tipo=1, relatorio="2")
     return rows[: len(rows) // 2]
 
 
@@ -362,7 +371,7 @@ async def test_a_failure_after_rows_landed_records_them_and_still_raises():
     assert isinstance(exc.__cause__, BacenFetchError)
     row = _log(store)[-1]
     assert row["status"] == "error"
-    assert row["rows_upserted"] == 3 + len(PAGES[(1, "1")])
+    assert row["rows_upserted"] == 3 + 9 + len(PAGES[(1, "1")])  # register, r1 labels, r1 values
     assert not any(r["relatorio"] == "2" for r in store.tables[ing.VALUE_TABLE])
 
 
@@ -439,7 +448,7 @@ async def test_a_chunk_that_fails_mid_slice_leaves_the_committed_chunks_counted(
     store = FailsOnThirdValueChunk()
     with pytest.raises(IfDataRunFailed):
         await _ingestor(store).backfill(start=AM, end=AM)
-    stored = len(store.tables[ing.VALUE_TABLE]) + len(store.tables[ing.INSTITUTION_TABLE])
-    assert stored == 20 + 3
+    stored = sum(len(store.tables[t]) for t in (ing.VALUE_TABLE, ing.INSTITUTION_TABLE, ing.ACCOUNT_TABLE))
+    assert stored == 20 + 3 + 9  # two value chunks, the register, report 1's labels
     row = _log(store)[-1]
     assert row["status"] == "error" and row["rows_upserted"] == stored

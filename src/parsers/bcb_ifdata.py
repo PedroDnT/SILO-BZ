@@ -9,8 +9,9 @@ Two kinds of failure, treated differently:
 
 * A row that fails validation (no institution code, no ``Conta``, a ``Saldo``
   that is not a number) is dropped and counted; the caller logs the count.
-* A page that contradicts the request (a row for another quarter, type or
-  report) or repeats a natural key raises ``IfDataContractError``: that is a
+* A page that lacks a published field, contradicts the request (a row for
+  another quarter, type or report), gives one account two labels or repeats a
+  natural key raises ``IfDataContractError``: that is a
   change on the source's side, and ``upsert_rows`` would otherwise keep one of
   the duplicates silently.
 
@@ -38,8 +39,12 @@ _validator = DataValidator()
 _COD_INST = re.compile(r"^[A-Z0-9]{8}$")
 _DIGITS = re.compile(r"^[0-9]+$")
 
-VALUE_KEY = ("cod_inst", "ano_mes", "tipo_instituicao", "relatorio", "conta", "grupo")
+# Key order follows the constraint (migration 108): leading with the slice lets
+# the one unique index also answer "which slices of a quarter are stored".
+VALUE_KEY = ("ano_mes", "tipo_instituicao", "relatorio", "cod_inst", "conta", "grupo")
+ACCOUNT_KEY = ("ano_mes", "tipo_instituicao", "relatorio", "conta", "grupo")
 INSTITUTION_KEY = ("cod_inst", "ano_mes")
+ACCOUNT_LABELS = ("nome_relatorio", "nome_coluna", "descricao_coluna")
 
 
 class IfDataContractError(ValueError):
@@ -87,8 +92,18 @@ def _int_or_none(value: Any) -> Tuple[bool, Optional[int]]:
     return False, None
 
 
-_VALUE_FIELDS = ("TipoInstituicao", "CodInst", "AnoMes", "NumeroRelatorio", "Conta", "Grupo", "Saldo")
-_CADASTRO_FIELDS = ("CodInst", "Data", "CnpjInstituicaoLider", "DataInicioAtividade", "Tc")
+# Every field the pages carry (the $metadata of 2026-12-17). All are required:
+# a renamed or dropped field must raise, never read as a published NULL that a
+# refresh would write over a stored value. A field present with null is NULL.
+_VALUE_FIELDS = (
+    "TipoInstituicao", "CodInst", "AnoMes", "NomeRelatorio", "NumeroRelatorio",
+    "Grupo", "Conta", "NomeColuna", "DescricaoColuna", "Saldo",
+)
+_CADASTRO_FIELDS = (
+    "CodInst", "Data", "NomeInstituicao", "DataInicioAtividade", "Tcb", "Td", "Tc",
+    "SegmentoTb", "Atividade", "Uf", "Municipio", "Sr", "CodConglomeradoFinanceiro",
+    "CodConglomeradoPrudencial", "CnpjInstituicaoLider", "Situacao",
+)
 
 
 def _check_fields(rec: Dict[str, Any], fields: Tuple[str, ...], where: str) -> None:
@@ -123,10 +138,17 @@ def parse_valores(
     ano_mes: str,
     tipo: int,
     relatorio: str,
-) -> Tuple[List[Dict[str, Any]], int]:
-    """Map one ``IfDataValores`` page to long rows. Returns ``(rows, dropped)``."""
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], int]:
+    """Map one ``IfDataValores`` page. Returns ``(values, accounts, dropped)``.
+
+    ``values`` are the long-fact rows: keys and ``saldo`` only. ``accounts``
+    holds the report column's labels once per (conta, grupo) of the slice;
+    they are the same on every institution's row (measured on every slice of
+    2024Q2), and a slice where one account carries two labels raises.
+    """
     where = f"IF.data {ano_mes} tipo={tipo} relatorio={relatorio}"
     rows: List[Dict[str, Any]] = []
+    accounts: Dict[Tuple[str, Optional[str]], Dict[str, Any]] = {}
     dropped = 0
     for rec in records:
         _check_fields(rec, _VALUE_FIELDS, where)
@@ -146,20 +168,34 @@ def parse_valores(
         if not ok or cod_inst is None or not _COD_INST.match(cod_inst) or conta is None:
             dropped += 1
             continue
-        rows.append({
-            "cod_inst": cod_inst,
+        grupo = _text(rec.get("Grupo"))
+        account = {
             "ano_mes": ano_mes,
             "tipo_instituicao": tipo,
             "relatorio": relatorio,
             "conta": conta,
-            "grupo": _text(rec.get("Grupo")),
+            "grupo": grupo,
             "nome_relatorio": _text(rec.get("NomeRelatorio")),
             "nome_coluna": _text(rec.get("NomeColuna")),
             "descricao_coluna": _text(rec.get("DescricaoColuna")),
+        }
+        seen = accounts.setdefault((conta, grupo), account)
+        if seen != account:
+            raise IfDataContractError(
+                f"{where}: conta={conta!r} grupo={grupo!r} carries two labels: "
+                f"{[seen[k] for k in ACCOUNT_LABELS]} and {[account[k] for k in ACCOUNT_LABELS]}"
+            )
+        rows.append({
+            "ano_mes": ano_mes,
+            "tipo_instituicao": tipo,
+            "relatorio": relatorio,
+            "cod_inst": cod_inst,
+            "conta": conta,
+            "grupo": grupo,
             "saldo": saldo,
         })
     _check_unique(rows, VALUE_KEY, where)
-    return rows, dropped
+    return rows, list(accounts.values()), dropped
 
 
 def parse_cadastro(

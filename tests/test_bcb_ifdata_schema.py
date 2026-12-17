@@ -1,4 +1,4 @@
-"""F2.AC4: migration 108 (the spec's 104 was taken) and schema.sql define the same two IF.data tables."""
+"""F2.AC4: migration 108 (the spec's 104 was taken) and schema.sql define the same three IF.data tables."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "src/store/migrations/108_bcb_ifdata.sql"
 SCHEMA = ROOT / "src/store/schema.sql"
-TABLES = ("bcb_ifdata_institution", "bcb_ifdata_value")
+TABLES = ("bcb_ifdata_institution", "bcb_ifdata_value", "bcb_ifdata_account")
 
 
 def _strip_comments(sql: str) -> str:
@@ -50,7 +50,11 @@ def test_each_table_has_its_named_unique_constraint_and_rls():
     assert "CONSTRAINT uq_bcb_ifdata_institution UNIQUE (cod_inst, ano_mes)" in sql
     assert re.search(
         r"CONSTRAINT uq_bcb_ifdata_value UNIQUE NULLS NOT DISTINCT\s+"
-        r"\(cod_inst, ano_mes, tipo_instituicao, relatorio, conta, grupo\)", sql,
+        r"\(ano_mes, tipo_instituicao, relatorio, cod_inst, conta, grupo\)", sql,
+    )
+    assert re.search(
+        r"CONSTRAINT uq_bcb_ifdata_account UNIQUE NULLS NOT DISTINCT\s+"
+        r"\(ano_mes, tipo_instituicao, relatorio, conta, grupo\)", sql,
     )
     for table in TABLES:
         assert f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;" in sql
@@ -72,3 +76,10 @@ def test_the_migration_is_the_only_108_bcb_file_and_applies_in_lexical_order():
     # apply_schema.py and the CI action both apply in lexical order; this file
     # only creates its own tables, so its position does not matter.
     assert "REFERENCES" not in _strip_comments(MIGRATION.read_text())
+
+
+def test_the_fact_holds_keys_and_the_value_only():
+    table = _create_table(MIGRATION.read_text(), "bcb_ifdata_value")
+    for label in ("nome_relatorio", "nome_coluna", "descricao_coluna", "BIGSERIAL"):
+        assert label not in table
+    assert "saldo NUMERIC" in table
