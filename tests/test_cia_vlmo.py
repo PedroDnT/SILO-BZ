@@ -82,11 +82,30 @@ class _Store:
         return len(records)
 
 
+    def refresh_current(self, conn, records):
+        """What _REFRESH_CURRENT_SQL does, over the stored filings."""
+        t = self.tables.get("cvm_vlmo_filing", {})
+        pairs = {(r["cnpj"], r["data_referencia"]) for r in records}
+        newest: dict[tuple, int] = {}
+        for row in t.values():
+            pair = (row["cnpj"], row["data_referencia"])
+            if pair in pairs:
+                newest[pair] = max(row["versao"], newest.get(pair, 0))
+        flipped = 0
+        for row in t.values():
+            pair = (row["cnpj"], row["data_referencia"])
+            if pair in newest and row["is_current"] != (row["versao"] == newest[pair]):
+                row["is_current"] = row["versao"] == newest[pair]
+                flipped += 1
+        return flipped
+
+
 @pytest.fixture
 def store(monkeypatch):
     s = _Store()
     monkeypatch.setattr(ingest_vlmo, "upsert_rows", s.upsert)
     monkeypatch.setattr(ingest_vlmo, "replace_scoped_rows", s.replace)
+    monkeypatch.setattr(ingest_vlmo, "refresh_vlmo_current", s.refresh_current)
     return s
 
 
@@ -199,6 +218,55 @@ def test_a_later_version_turns_the_stored_current_one_off(store):
     ingest_vlmo.ingest_vlmo_filing(object(), _filings() + [v3])
     t = store.tables["cvm_vlmo_filing"]
     assert [t[(COPEL, date(2025, 4, 1), v)]["is_current"] for v in (1, 2, 3)] == [False, False, True]
+
+
+def test_a_stored_version_the_file_no_longer_holds_stays_the_only_current(store):
+    v3 = dict(next(r for r in _filings() if r["CNPJ_Companhia"] == "04.370.282/0001-70"
+                   and r["Versao"] == "2"))
+    v3.update(Versao="3", Protocolo_Entrega="024740IPE010420250326680070-99")
+    ingest_vlmo.ingest_vlmo_filing(object(), _filings() + [v3])
+    # A later read without v3: the file alone would mark v2 current.
+    ingest_vlmo.ingest_vlmo_filing(object(), _filings())
+    t = store.tables["cvm_vlmo_filing"]
+    flags = [t[(COPEL, date(2025, 4, 1), v)]["is_current"] for v in (1, 2, 3)]
+    assert flags == [False, False, True]
+
+
+def test_refresh_sql_settles_current_from_the_stored_versions():
+    sql = " ".join(ingest_vlmo._REFRESH_CURRENT_SQL.split())
+    assert "max(s.versao) AS newest FROM cvm_vlmo_filing AS s" in sql
+    assert "SET is_current = (f.versao = m.newest)" in sql
+    assert "unnest(%s::text[], %s::date[])" in sql
+
+    class _Cur:
+        rowcount = 2
+
+        def execute(self, sql, params):
+            self.params = params
+
+    class _Conn:
+        def __init__(self):
+            self.cur = _Cur()
+
+        def cursor(self):
+            import contextlib
+            return contextlib.nullcontext(self.cur)
+
+    conn = _Conn()
+    records, _ = ingest_vlmo.parse_vlmo_filings(_filings())
+    assert ingest_vlmo.refresh_vlmo_current(conn, records) == 2
+    cnpjs, dates = conn.cur.params
+    assert sorted(zip(cnpjs, dates)) == sorted({(r["cnpj"], r["data_referencia"]) for r in records})
+
+
+def test_versao_spelled_differently_is_one_filing():
+    rows = _movements()
+    copel_v2 = [i for i, r in enumerate(rows)
+                if r["CNPJ_Companhia"] == "04.370.282/0001-70" and r["Versao"] == "2"]
+    rows[copel_v2[1]] = dict(rows[copel_v2[1]], Versao="02", CNPJ_Companhia="04370282000170")
+    records, _drops = ingest_vlmo.parse_vlmo_movements(rows)
+    ordinals = [r["ordinal"] for r in records if r["cnpj"] == COPEL and r["versao"] == 2]
+    assert ordinals == [1, 2]
 
 
 def test_a_shrunk_filing_keeps_no_stale_ordinal(store):

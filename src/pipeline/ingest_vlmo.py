@@ -40,7 +40,6 @@ logger = logging.getLogger(__name__)
 
 FIRST_YEAR = 2018
 
-_FILING_KEY_SOURCE = ("CNPJ_Companhia", "Data_Referencia", "Versao")
 _NUMBER_RE = re.compile(r"^-?\d+(\.\d+)?$")
 # 000.000.000-00, or 11 digits standing alone. Free text only; never a column.
 _CPF_RE = re.compile(r"(?<!\d)(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})(?!\d)")
@@ -149,13 +148,45 @@ def parse_vlmo_filings(raw_rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str, A
     return records, drops
 
 
+# After the upsert, is_current is set again from what is STORED for each
+# company and month the file carries: a version stored by an earlier read that
+# this file no longer holds (or now fails validation) still counts, so exactly
+# one version of each month is current.
+_REFRESH_CURRENT_SQL = """
+UPDATE cvm_vlmo_filing AS f
+   SET is_current = (f.versao = m.newest)
+  FROM (SELECT s.cnpj, s.data_referencia, max(s.versao) AS newest
+          FROM cvm_vlmo_filing AS s
+          JOIN unnest(%s::text[], %s::date[]) AS k(cnpj, data_referencia)
+            ON s.cnpj = k.cnpj AND s.data_referencia = k.data_referencia
+         GROUP BY s.cnpj, s.data_referencia) AS m
+ WHERE f.cnpj = m.cnpj AND f.data_referencia = m.data_referencia
+   AND f.is_current IS DISTINCT FROM (f.versao = m.newest)
+"""
+
+
+def refresh_vlmo_current(conn: Any, records: List[Dict[str, Any]]) -> int:
+    """Re-derive is_current from the stored versions of the months in ``records``."""
+    pairs = sorted({(r["cnpj"], r["data_referencia"]) for r in records})
+    if not pairs:
+        return 0
+    with conn.cursor() as cur:
+        cur.execute(_REFRESH_CURRENT_SQL, ([p[0] for p in pairs], [p[1] for p in pairs]))
+        return cur.rowcount or 0
+
+
 def ingest_vlmo_filing(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
-    """Upsert one year of VLMO filings into cvm_vlmo_filing."""
+    """Upsert one year of VLMO filings into cvm_vlmo_filing, then settle is_current."""
     records, drops = parse_vlmo_filings(raw_rows)
     _log("cia/vlmo", len(raw_rows), len(records), drops)
     if not records:
         return 0
-    return upsert_rows(conn, _filing.TABLE, records, conflict_columns=",".join(_filing.CONFLICT))
+    n = upsert_rows(conn, _filing.TABLE, records, conflict_columns=",".join(_filing.CONFLICT))
+    flipped = refresh_vlmo_current(conn, records)
+    if flipped:
+        logger.warning("cia/vlmo: is_current reset on %d stored row(s) by versions the file no longer holds",
+                       flipped)
+    return n
 
 
 # ---------------------------------------------------------------------------
@@ -175,10 +206,17 @@ def parse_vlmo_movements(raw_rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str,
     ordinals: Counter = Counter()
     records: List[Dict[str, Any]] = []
     for row, typed, _residual in map_rows(raw_rows, _movement.FIELD_MAP):
-        # Counted on the source cells, before any check, so a dropped row
-        # keeps its place and never shifts the rows after it.
-        source_key = tuple((row.get(c) or "").strip() for c in _FILING_KEY_SOURCE)
-        ordinals[source_key] += 1
+        # Counted before any check, so a dropped row keeps its place and never
+        # shifts the rows after it. The filing key is the one stored (CNPJ
+        # digits, parsed date and versao, so "1" and "01" are one filing);
+        # a cell that does not parse counts under its source text.
+        ok_v, versao = parse_versao(typed.get("versao"))
+        ordinal_key = (
+            typed.get("cnpj") or "",
+            typed.get("data_referencia") or (row.get("Data_Referencia") or "").strip(),
+            versao if ok_v and versao is not None else (row.get("Versao") or "").strip(),
+        )
+        ordinals[ordinal_key] += 1
         if not _key_ok(typed, drops):
             continue
         ok, moved = _iso_date(typed.get("data_movimentacao"))
@@ -197,7 +235,7 @@ def parse_vlmo_movements(raw_rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str,
             drops[f"invalid_{bad}"] += 1
             continue
         _withhold_cpf(typed, "descricao_movimentacao", drops)
-        typed["ordinal"] = ordinals[source_key]
+        typed["ordinal"] = ordinals[ordinal_key]
         records.append(typed)
     return records, drops
 

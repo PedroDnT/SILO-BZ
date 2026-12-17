@@ -437,8 +437,10 @@ VLMO ZIP (2018 on). Values are stored as filed:
   replaced whole, so a shorter filing keeps no stale ordinal.
 - The source repeats a few filing keys. The last row is kept, and
   `protocolos_entrega` lists every distinct protocol.
-- `is_current` marks the newest `versao` of each company and month. Every version
-  of a month is in that year's file. Older versions stay. Restatements arrive for
+- `is_current` marks the newest stored `versao` of each company and month. It is
+  set again from the table after each upsert, so a version that a later file no
+  longer holds still counts. Every version of a month is in that year's file.
+  Older versions stay. Restatements arrive for
   years: the daily run reads the current and the previous year, so an older
   month's new version lands only with a backfill.
 - `quantidade` can be negative (lent or sold options). Balance rows have no date,

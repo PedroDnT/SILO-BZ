@@ -21,9 +21,10 @@ Notes
   Protocolo_Entrega / Link_Download. The ingest keeps one row per key (the
   last in source order, which is what the upsert itself would keep) and
   stores every distinct protocol of the key in ``protocolos_entrega``.
-* Every version of a reference month sits in the file of that month's year,
-  so ``is_current`` (newest versao of its cnpj and month) is computed over
-  the whole file.
+* Every version of a reference month sits in the file of that month's year.
+  ``is_current`` (newest versao of its cnpj and month) is set from the file,
+  then settled from every stored version of the months the file carries
+  (ingest_vlmo.refresh_vlmo_current), so exactly one version is current.
 * Motivo_Reapresentacao is free text and can name a person. It never holds
   a CPF or a birth date as a column; a cell that carries a CPF-shaped number
   is stored as NULL and counted (ingest_vlmo).
