@@ -1,4 +1,4 @@
-"""F2.AC4: migration 104 and schema.sql define the same two IF.data tables."""
+"""F2.AC4: migration 108 (the spec's 104 was taken) and schema.sql define the same two IF.data tables."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = ROOT / "src/store/migrations/104_bcb_ifdata.sql"
+MIGRATION = ROOT / "src/store/migrations/108_bcb_ifdata.sql"
 SCHEMA = ROOT / "src/store/schema.sql"
 TABLES = ("bcb_ifdata_institution", "bcb_ifdata_value")
 
@@ -66,9 +66,9 @@ def test_the_cnpj_column_holds_an_8_digit_root_never_a_padded_cnpj():
     assert "cnpj_instituicao_lider TEXT CHECK (cnpj_instituicao_lider ~ '^[0-9]{8}$')" in table
 
 
-def test_the_migration_is_the_only_104_bcb_file_and_applies_in_lexical_order():
+def test_the_migration_is_the_only_108_bcb_file_and_applies_in_lexical_order():
     names = sorted(p.name for p in (ROOT / "src/store/migrations").glob("*.sql"))
-    assert names.count("104_bcb_ifdata.sql") == 1
+    assert names.count("108_bcb_ifdata.sql") == 1
     # apply_schema.py and the CI action both apply in lexical order; this file
     # only creates its own tables, so its position does not matter.
     assert "REFERENCES" not in _strip_comments(MIGRATION.read_text())

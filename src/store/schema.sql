@@ -4531,7 +4531,7 @@ BEGIN
 END
 $grants$;
 
--- BCB IF.data quarterly bank data (migration 104, #1456).
+-- BCB IF.data quarterly bank data (migration 108, #1456).
 -- bcb_ifdata_institution — IfDataCadastro(AnoMes): the institution register.
 --   Grain: (cod_inst, ano_mes). cod_inst is the 8-character code as published.
 --   ano_mes is the quarter-end YYYYMM as published (text, never a date).

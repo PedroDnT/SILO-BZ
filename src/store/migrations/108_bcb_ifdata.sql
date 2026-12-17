@@ -1,11 +1,11 @@
--- 104_bcb_ifdata.sql — BCB IF.data quarterly bank data (#1456, spec docs/waves/specs/F2.md).
+-- 108_bcb_ifdata.sql — BCB IF.data quarterly bank data (#1456, spec docs/waves/specs/F2.md).
 --
 -- Two tables, mirrored verbatim into schema.sql (which stays canonical).
 -- Idempotent (IF NOT EXISTS + named UNIQUE constraints), self-contained (no
 -- dependency on any other migration) and psql-clean: CI applies with
 -- -v ON_ERROR_STOP=1. Migrations apply in LEXICAL file order, so this file
--- runs right after 104_anbima_not_published_event_rate_key.sql, between 09_ and
--- 10_; nothing here depends on where it lands. The fetch is
+-- runs right after 107_fnet_distribution.sql, between 09_ and 10_;
+-- nothing here depends on where it lands. The fetch is
 -- src/fetchers/bcb_ifdata_fetcher.py, the parse src/parsers/bcb_ifdata.py, the
 -- ingest src/pipeline/ingest_ifdata.py (audit entity 'bcb_ifdata', doc_type
 -- 'ifdata', one row per quarter).

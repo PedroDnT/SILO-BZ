@@ -6,7 +6,8 @@ Fetches:
   - BACEN: last ~30 days
   - IBGE: IPCA item tree with weights, previous + current month
   - Tesouro Direto: posted rates and prices, base dates of the last 30 days
-  - BCB IF.data: bank register + 16 reports, last 2 closed quarters (new slices only)
+  - BCB IF.data: bank register + 16 reports, last 2 closed quarters (new slices;
+    every slice on Mondays and after a failed run)
   - ANBIMA: latest monthly boletim, all classes (idempotent — upserts full history)
   - B3 COTAHIST: last 7 calendar days of daily quotation zips (404 → skipped)
 
@@ -163,8 +164,9 @@ async def main() -> None:
         failures.append(("tesouro", exc))
 
     # BCB IF.data (#1456): the last two closed quarters. A (type, report)
-    # slice already stored is not fetched again; the rest are probed and an
-    # unpublished one answers empty, so a day with nothing new writes nothing.
+    # slice already stored is not fetched again (except on Mondays and after a
+    # failed run); an unpublished one answers empty. A day with nothing new
+    # writes nothing.
     try:
         totals.update(await IfDataIngestor().daily_update())
     except Exception as exc:

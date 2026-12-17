@@ -19,9 +19,17 @@ publishes a quarter in pieces (the register first, then report by report) and
 offers no row count, so the unit of "already have it" is one (institution
 type, report) slice: a slice with any row stored for the quarter is not
 fetched again, a slice that answers empty is not published yet. Once every
-published slice is stored the run fetches nothing. A source revision of a
-stored slice is therefore not picked up daily; the backfill (``force``)
-refetches every slice and the upsert rewrites only rows that changed.
+published slice is stored the run writes nothing.
+
+Two cases refetch every slice of a quarter (``force``), because "any row
+stored" cannot tell a whole slice from a cut one:
+
+* the quarter's latest audit row is not ``ok`` or ``skipped`` (or there is
+  none). Upsert chunks commit one by one, so a run that failed mid-slice left
+  part of it stored; skipping that slice the next day would write an ``ok``
+  row over a truncated slice.
+* Monday (``FULL_REFRESH_WEEKDAY``): picks up source revisions and late filers
+  in stored slices. The upsert rewrites only rows that changed.
 
 Backfill mode (``backfill``) loads every quarter from 2014Q1 (or ``start``),
 opt-in through ``run_backfill --ifdata-only``.
@@ -51,12 +59,16 @@ logger = logging.getLogger(__name__)
 INSTITUTION_TABLE = "bcb_ifdata_institution"
 VALUE_TABLE = "bcb_ifdata_value"
 # The columns of the named constraints uq_bcb_ifdata_institution and
-# uq_bcb_ifdata_value (migration 104); ON CONFLICT infers the constraint from them.
+# uq_bcb_ifdata_value (migration 108); ON CONFLICT infers the constraint from them.
 INSTITUTION_CONFLICT = ",".join(INSTITUTION_KEY)
 VALUE_CONFLICT = ",".join(VALUE_KEY)
 LOG_ENTITY = "bcb_ifdata"
 LOG_DOC_TYPE = "ifdata"
 TOTALS_KEY = "bcb_ifdata"
+#: date.weekday() of the weekly full refetch (0 = Monday).
+FULL_REFRESH_WEEKDAY = 0
+#: The last audit statuses after which daily may skip stored slices.
+CLEAN_STATUSES = ("ok", "skipped")
 
 FetchCadastro = Callable[[str], Awaitable[List[Dict[str, Any]]]]
 FetchValores = Callable[[str, int, str], Awaitable[List[Dict[str, Any]]]]
@@ -119,6 +131,18 @@ class IfDataIngestor:
             row = cur.fetchone()
             return bool(row and row[0] is not None)
 
+    def last_status(self, ano_mes: str) -> Optional[str]:
+        """The status of the newest audit row for ``ano_mes``, or None when there is none."""
+        with self._pg.cursor() as cur:
+            cur.execute(
+                "SELECT status FROM cvm_ingest_log"
+                " WHERE entity = %s AND doc_type = %s AND period_year = %s AND period_month = %s"
+                " ORDER BY started_at DESC LIMIT 1",
+                (LOG_ENTITY, LOG_DOC_TYPE, int(ano_mes[:4]), int(ano_mes[4:])),
+            )
+            row = cur.fetchone()
+            return row[0] if row else None
+
     async def ingest_quarter(self, ano_mes: str, *, force: bool = False) -> Outcome:
         """Fetch, parse and upsert one quarter. ``force`` refetches every slice."""
         fetcher.check_ano_mes(ano_mes)
@@ -173,28 +197,40 @@ class IfDataIngestor:
             return Outcome(0, "skipped", f"IF.data has not published {ano_mes}")
         return Outcome(total, "ok", note)
 
-    async def _run(self, quarters: List[str], *, force: bool, label: str) -> Dict[str, int]:
+    async def _run(self, plan: List[Tuple[str, bool]], *, label: str) -> Dict[str, int]:
+        """Run each (ano_mes, force) under its own audit row; raise after all ran."""
         total = 0
         failures: List[Tuple[str, BaseException]] = []
-        for ano_mes in quarters:
+        for ano_mes, force in plan:
             try:
                 total += await audited(
                     self._pg, LOG_ENTITY, LOG_DOC_TYPE,
-                    lambda am=ano_mes: self.ingest_quarter(am, force=force),
+                    lambda am=ano_mes, fo=force: self.ingest_quarter(am, force=fo),
                     period_year=int(ano_mes[:4]), period_month=int(ano_mes[4:]),
                 )
             except Exception as exc:  # recorded by audited; raised below
                 logger.error("IF.data %s %s failed: %s", label, ano_mes, describe(exc))
                 failures.append((ano_mes, exc))
-        logger.info("IF.data %s done: %d rows over %d quarter(s)", label, total, len(quarters))
+        logger.info("IF.data %s done: %d rows over %d quarter(s)", label, total, len(plan))
         if failures:
             raise IfDataRunFailed(failures, total)
         return {TOTALS_KEY: total}
 
     async def daily_update(self, today: Optional[date] = None) -> Dict[str, int]:
-        """The last two closed quarters; fetches only slices not stored yet."""
-        quarters = fetcher.recent_quarters(today or date.today(), 2)
-        return await self._run(quarters, force=False, label="daily")
+        """The last two closed quarters: new slices only, or all of them (see the module doc)."""
+        today = today or date.today()
+        weekly = today.weekday() == FULL_REFRESH_WEEKDAY
+        plan = []
+        for ano_mes in fetcher.recent_quarters(today, 2):
+            status = None if weekly else self.last_status(ano_mes)
+            force = weekly or status not in CLEAN_STATUSES
+            if force:
+                logger.info(
+                    "IF.data daily %s: full refetch (%s)", ano_mes,
+                    "weekly" if weekly else f"last audit status {status!r}",
+                )
+            plan.append((ano_mes, force))
+        return await self._run(plan, label="daily")
 
     async def backfill(
         self,
@@ -204,4 +240,5 @@ class IfDataIngestor:
     ) -> Dict[str, int]:
         """Every quarter from ``start`` to ``end`` (default: the last closed quarter), refetched."""
         last = end or fetcher.recent_quarters(today or date.today(), 1)[-1]
-        return await self._run(fetcher.quarters_between(start, last), force=True, label="backfill")
+        plan = [(am, True) for am in fetcher.quarters_between(start, last)]
+        return await self._run(plan, label="backfill")

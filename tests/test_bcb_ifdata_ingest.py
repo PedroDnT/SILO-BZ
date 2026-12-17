@@ -56,6 +56,11 @@ class StoreBackedIngestor(IfDataIngestor):
     def institutions_landed(self, ano_mes):
         return any(r["ano_mes"] == ano_mes for r in self._pg.tables.get(ing.INSTITUTION_TABLE, []))
 
+    def last_status(self, ano_mes):
+        rows = [r for r in _log(self._pg)
+                if (r["period_year"], r["period_month"]) == (int(ano_mes[:4]), int(ano_mes[4:]))]
+        return rows[-1]["status"] if rows else None
+
 
 def _log(store):
     return [r for r in store.tables.get("cvm_ingest_log", []) if r.get("entity") == "bcb_ifdata"]
@@ -70,7 +75,7 @@ def _ingestor(store, **kw):
 # --- AC3: ON CONFLICT on the named constraint, second run changes no row count ---
 
 def test_upserts_name_the_columns_of_the_named_constraints():
-    sql = (Path(__file__).parents[1] / "src/store/migrations/104_bcb_ifdata.sql").read_text()
+    sql = (Path(__file__).parents[1] / "src/store/migrations/108_bcb_ifdata.sql").read_text()
     assert "CONSTRAINT uq_bcb_ifdata_value UNIQUE NULLS NOT DISTINCT\n        (cod_inst, ano_mes, tipo_instituicao, relatorio, conta, grupo)" in sql
     assert "CONSTRAINT uq_bcb_ifdata_institution UNIQUE (cod_inst, ano_mes)" in sql
     assert ing.VALUE_CONFLICT == "cod_inst,ano_mes,tipo_instituicao,relatorio,conta,grupo"
@@ -139,6 +144,69 @@ async def test_daily_second_run_fetches_nothing_and_writes_nothing():
     second_202406 = by_period[(2024, 6)][-1]
     assert second_202406["status"] == "ok" and second_202406["rows_upserted"] == 0
     assert "nothing new" in second_202406["error_msg"]
+
+
+async def test_daily_refetches_every_slice_after_a_failed_run():
+    """Chunks commit one by one, so a failed slice may be partly stored: never skip it."""
+    from datetime import date
+
+    store = FakeStore()
+    today = date(2024, 9, 15)  # a Sunday
+    fail = {"on": True}
+    calls = []
+
+    async def flaky(ano_mes, tipo, relatorio):
+        calls.append((ano_mes, tipo, relatorio))
+        if fail["on"] and (ano_mes, tipo, relatorio) == (AM, 1, "2"):
+            # Half of report 2 is stored, then the call dies (synthetic).
+            store.upsert_rows(ing.VALUE_TABLE, parse_half(), conflict_columns=ing.VALUE_CONFLICT)
+            raise BacenFetchError("olinda: HTTP 503")
+        return await fake_valores(ano_mes, tipo, relatorio)
+
+    with pytest.raises(IfDataRunFailed):
+        await _ingestor(store, fetch_valores=flaky).daily_update(today)
+    assert StoreBackedIngestor(client=store).last_status(AM) == "error"
+    partial = len(store.tables[ing.VALUE_TABLE])
+
+    fail["on"] = False
+    calls.clear()
+    await _ingestor(store, fetch_valores=flaky).daily_update(today)
+    assert (AM, 1, "2") in calls and (AM, 1, "1") in calls  # forced, not skipped
+    assert len(store.tables[ing.VALUE_TABLE]) == 78 > partial
+    assert _log(store)[-1]["status"] == "ok"
+
+
+def parse_half():
+    from src.parsers.bcb_ifdata import parse_valores
+
+    rows, _ = parse_valores(PAGES[(1, "2")], ano_mes=AM, tipo=1, relatorio="2")
+    return rows[: len(rows) // 2]
+
+
+async def test_monday_refetches_every_slice_of_stored_quarters():
+    from datetime import date
+
+    store = FakeStore()
+    sunday, monday = date(2024, 9, 15), date(2024, 9, 16)
+    await _ingestor(store).daily_update(sunday)
+    calls = []
+
+    async def counting(ano_mes, tipo, relatorio):
+        calls.append((ano_mes, tipo, relatorio))
+        return await fake_valores(ano_mes, tipo, relatorio)
+
+    await _ingestor(store, fetch_valores=counting).daily_update(monday)
+    assert (AM, 1, "1") in calls and (AM, 1, "2") in calls
+    assert len(calls) == 2 * len(f.TIPOS) * len(f.RELATORIOS)
+    assert len(store.tables[ing.VALUE_TABLE]) == 78
+
+
+async def test_the_last_status_query_is_bounded_to_this_source_and_quarter():
+    store = FakeStore(cursor_results=[("error",)])
+    assert IfDataIngestor(client=store).last_status(AM) == "error"
+    sql, params = store.executed_queries[-1]
+    assert "FROM cvm_ingest_log" in sql and "LIMIT 1" in sql
+    assert params == ("bcb_ifdata", "ifdata", 2024, 6)
 
 
 async def test_dropped_rows_are_counted_on_the_audit_row():
