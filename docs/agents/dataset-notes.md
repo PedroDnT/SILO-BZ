@@ -438,7 +438,9 @@ VLMO ZIP (2018 on). Values are stored as filed:
 - The source repeats a few filing keys. The last row is kept, and
   `protocolos_entrega` lists every distinct protocol.
 - `is_current` marks the newest `versao` of each company and month. Every version
-  of a month is in that year's file. Older versions stay.
+  of a month is in that year's file. Older versions stay. Restatements arrive for
+  years: the daily run reads the current and the previous year, so an older
+  month's new version lands only with a backfill.
 - `quantidade` can be negative (lent or sold options). Balance rows have no date,
   price or volume. These are NULL, not zero.
 - There is no CPF or birth-date column. Two free-text columns,

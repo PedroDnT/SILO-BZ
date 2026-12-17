@@ -66,6 +66,7 @@ class _Store:
 
     def replace(self, conn, table, records, conflict_columns, *, nulls_distinct, scope_columns, stats=None):
         keys = conflict_columns.split(",")
+        before = len(self.tables.get(table, {}))
         self.calls.append(("replace", table, conflict_columns, tuple(scope_columns), nulls_distinct))
         t = self.tables.setdefault(table, {})
         scopes = {tuple(r[c] for c in scope_columns) for r in records}
@@ -74,6 +75,8 @@ class _Store:
             scope = tuple(t[key][c] for c in scope_columns)
             if scope in scopes and key not in new_keys:
                 del t[key]
+        if stats is not None:
+            stats["rows_deleted"] = stats.get("rows_deleted", 0) + before - (len(t))
         for r in records:
             t[tuple(r[k] for k in keys)] = dict(r)
         return len(records)
@@ -203,7 +206,9 @@ def test_a_shrunk_filing_keeps_no_stale_ordinal(store):
     shorter = [r for r in _movements()
                if not (r["CNPJ_Companhia"] == "04.370.282/0001-70" and r["Versao"] == "2"
                        and r["Tipo_Movimentacao"] == "Outras Entradas")]
-    ingest_vlmo.ingest_vlmo_movement(object(), shorter)
+    stats = {"rows_deleted": 0}
+    ingest_vlmo.ingest_vlmo_movement(object(), shorter, stats)
+    assert stats["rows_deleted"] == 1
     t = store.tables["cvm_vlmo_movement"]
     assert (COPEL, date(2025, 4, 1), 2, 1) in t
     assert (COPEL, date(2025, 4, 1), 2, 2) not in t
@@ -320,7 +325,7 @@ def test_wired_into_daily_and_backfill():
     assert {"cvm_vlmo_filing", "cvm_vlmo_movement"} <= set(_ALL_TABLES)
     src = Path("src/pipeline/cvm_pipeline.py").read_text(encoding="utf-8")
     assert "self._cia_vlmo_tasks(years)" in src, "backfill must schedule VLMO"
-    assert "self._cia_vlmo_tasks(yearly_years)" in src, "daily_update must schedule VLMO"
+    assert "self._cia_vlmo_tasks([year - 1, year])" in src, "daily_update must schedule VLMO"
 
 
 def test_tasks_start_in_2018():

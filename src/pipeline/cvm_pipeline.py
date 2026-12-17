@@ -1910,14 +1910,20 @@ class CVMIngestor:
 
     async def ingest_cia_vlmo(self, doc_type: str, year: int) -> int:
         """Ingest one year of a VLMO member: vlmo (filings) or vlmo_con (movements)."""
-        loaders = {"vlmo": ingest_vlmo_filing, "vlmo_con": ingest_vlmo_movement}
-        loader = loaders[doc_type]
+        if doc_type not in ("vlmo", "vlmo_con"):
+            raise ValueError(f"unsupported VLMO doc_type: {doc_type!r}")
+        # Movements replace each re-read filing whole: the rows that removed go
+        # in the slice's rows_deleted. Filings are upserted only (NULL there).
+        stats: Optional[Dict[str, int]] = {"rows_deleted": 0} if doc_type == "vlmo_con" else None
 
         async def work():
             raw_rows = await self._fetch_all_pages("cia_aberta", doc_type, year, None)
-            n = await self._store(loader, self._supabase, raw_rows)
+            if stats is None:
+                n = await self._store(ingest_vlmo_filing, self._supabase, raw_rows)
+            else:
+                n = await self._store(ingest_vlmo_movement, self._supabase, raw_rows, stats)
             return n, len(raw_rows)
-        return await self._audited("cia_aberta", doc_type, year, None, work)
+        return await self._audited("cia_aberta", doc_type, year, None, work, stats=stats)
 
     def _cia_vlmo_tasks(self, years: List[int]) -> List[IngestTask]:
         """The VLMO filing and movement slices for these years (2018 on)."""
@@ -2778,9 +2784,12 @@ class CVMIngestor:
                 f"cia_aberta/fre_outro_valor_mobiliario {year}",
                 self.ingest_cia_fre_ovm(year),
             ))
-            # VLMO (#1457): the current year, plus the previous one in Q1: the
-            # December filing, due in January, lands in last year's ZIP.
-            tasks += self._cia_vlmo_tasks(yearly_years)
+            # VLMO (#1457): the current year and the previous one, always. A
+            # month's filing and every later version of it land in the ZIP of
+            # the month's year, and restatements keep coming long after Q1
+            # (2024 ZIP: 130 filings delivered after March 2025). Older years
+            # are re-read by a backfill.
+            tasks += self._cia_vlmo_tasks([year - 1, year])
             # The current year: a full read on the weekly full-read day (the
             # first run after CVM regenerates the ZIPs), otherwise only the
             # documents SILO does not hold (#961). No `today` keeps the full read.

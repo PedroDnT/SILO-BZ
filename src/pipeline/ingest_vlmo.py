@@ -202,8 +202,14 @@ def parse_vlmo_movements(raw_rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str,
     return records, drops
 
 
-def ingest_vlmo_movement(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
-    """Replace, filing by filing, one year of VLMO movements in cvm_vlmo_movement."""
+def ingest_vlmo_movement(
+    conn: Any, raw_rows: List[Dict[str, Any]], stats: Optional[Dict[str, int]] = None,
+) -> int:
+    """Replace, filing by filing, one year of VLMO movements in cvm_vlmo_movement.
+
+    ``stats["rows_deleted"]`` counts the stored rows the replace removed; the
+    slice's audit row reports it.
+    """
     records, drops = parse_vlmo_movements(raw_rows)
     _log("cia/vlmo_con", len(raw_rows), len(records), drops)
     if not records:
@@ -215,4 +221,5 @@ def ingest_vlmo_movement(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
         conflict_columns=",".join(_movement.CONFLICT),
         nulls_distinct=True,
         scope_columns=("cnpj", "data_referencia", "versao"),
+        stats=stats,
     )

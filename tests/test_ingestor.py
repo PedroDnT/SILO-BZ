@@ -80,8 +80,9 @@ def test_daily_annual_plan_keeps_fip_and_cia_slices_separate_from_execution():
         assert {"cia_aberta/itr_composicao_capital 2026", "cia_aberta/dfp_composicao_capital 2026",
                 "cia_aberta/fre_capital_social 2026", "cia_aberta/fre_distribuicao_capital 2026"} <= descriptions
         # #1457: the VLMO filing index and movements.
-        assert {"cia_aberta/vlmo 2026", "cia_aberta/vlmo_con 2026"} <= descriptions
-        assert len(tasks) == len(FIP_PERIODIC_CONFIGS) + 13
+        assert {"cia_aberta/vlmo 2026", "cia_aberta/vlmo_con 2026",
+                "cia_aberta/vlmo 2025", "cia_aberta/vlmo_con 2025"} <= descriptions
+        assert len(tasks) == len(FIP_PERIODIC_CONFIGS) + 15
     finally:
         for task in tasks:
             task.operation.close()
