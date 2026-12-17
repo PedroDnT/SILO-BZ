@@ -49,7 +49,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from src.fetchers import bcb_ifdata_fetcher as fetcher  # noqa: E402
 from src.parsers.bcb_ifdata import (  # noqa: E402
-    ACCOUNT_KEY, INSTITUTION_KEY, VALUE_KEY, parse_cadastro, parse_valores,
+    ACCOUNT_KEY, INSTITUTION_KEY, UNATTRIBUTED, VALUE_KEY, parse_cadastro, parse_valores,
 )
 from src.pipeline.ingest_log import Outcome, PartialIngestError, audited, describe  # noqa: E402
 from src.store.pg_client import (  # noqa: E402
@@ -134,7 +134,9 @@ class IfDataIngestor:
         for start in range(0, len(rows), size):
             landed[0] += self._upsert_one(table, rows[start:start + size], conflict_columns)
 
-    def _replace_values(self, rows: List[Dict[str, Any]], landed: List[int]) -> None:
+    def _replace_values(
+        self, rows: List[Dict[str, Any]], landed: List[int], rejected: Set[str] = frozenset(),
+    ) -> None:
         """Make each institution of the slice hold exactly the rows the page gives it.
 
         A revision can drop a balance or move it to another ``grupo``; an upsert
@@ -144,9 +146,25 @@ class IfDataIngestor:
         transaction (``pg_client.replace_scoped_rows``). An institution absent
         from the page is not touched, and this is only reached with a page
         that fetched and parsed and has valid rows, so a failure deletes
-        nothing. Scopes are packed whole into batches of at most one chunk, so
+        nothing. An institution with any rejected row on the page is only
+        upserted (``rejected``): its stored row for that key stays. Scopes are packed whole into batches of at most one chunk, so
         each call is one transaction, counted as it commits.
         """
+        # A scope with a rejected row is upserted only, never replaced: its
+        # stored row for the rejected key must not be deleted. A rejected row
+        # with no usable code could belong to any institution, so then no
+        # scope of the slice is replaced.
+        if UNATTRIBUTED in rejected:
+            keep, rows = rows, []
+        else:
+            keep = [r for r in rows if r["cod_inst"] in rejected]
+            rows = [r for r in rows if r["cod_inst"] not in rejected]
+        if keep:
+            logger.warning(
+                "IF.data %s: %d row(s) of institution(s) with rejected rows upserted without replace",
+                VALUE_TABLE, len(keep),
+            )
+            self._upsert(VALUE_TABLE, keep, VALUE_CONFLICT, landed)
         size = _get_upsert_chunk_size()
         scopes: Dict[Tuple, List[Dict[str, Any]]] = {}
         for row in rows:
@@ -240,8 +258,10 @@ class IfDataIngestor:
                     if not records:
                         continue  # not published (or never published for this type)
                     published = True
+                    rejected: Set[str] = set()
                     rows, accounts, n_bad = parse_valores(
                         records, ano_mes=ano_mes, tipo=tipo, relatorio=relatorio,
+                        rejected=rejected,
                     )
                     dropped += n_bad
                     if n_bad:
@@ -252,7 +272,7 @@ class IfDataIngestor:
                     if rows:
                         # Labels first: a stored value always has its account row.
                         self._upsert(ACCOUNT_TABLE, accounts, ACCOUNT_CONFLICT, landed_rows)
-                        self._replace_values(rows, landed_rows)
+                        self._replace_values(rows, landed_rows, rejected)
                         logger.info(
                             "IF.data %s tipo=%d relatorio=%s: %d rows",
                             ano_mes, tipo, relatorio, len(rows),

@@ -45,6 +45,8 @@ VALUE_KEY = ("ano_mes", "tipo_instituicao", "relatorio", "cod_inst", "conta", "g
 ACCOUNT_KEY = ("ano_mes", "tipo_instituicao", "relatorio", "conta", "grupo")
 INSTITUTION_KEY = ("cod_inst", "ano_mes")
 ACCOUNT_LABELS = ("nome_relatorio", "nome_coluna", "descricao_coluna")
+#: Marks a dropped row whose institution code is unusable (see parse_valores).
+UNATTRIBUTED = "*"
 
 
 class IfDataContractError(ValueError):
@@ -144,8 +146,13 @@ def parse_valores(
     ano_mes: str,
     tipo: int,
     relatorio: str,
+    rejected: Optional[set] = None,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], int]:
     """Map one ``IfDataValores`` page. Returns ``(values, accounts, dropped)``.
+
+    ``rejected``, when given, collects the ``cod_inst`` of every dropped row,
+    or ``UNATTRIBUTED`` for a dropped row whose code is itself invalid, so the
+    caller never replaces a scope whose new rows were not all accepted.
 
     ``values`` are the long-fact rows: keys and ``saldo`` only. ``accounts``
     holds the report column's labels once per (conta, grupo) of the slice;
@@ -173,6 +180,9 @@ def parse_valores(
         ok, saldo = _saldo(rec.get("Saldo"))
         if not ok or cod_inst is None or not _COD_INST.match(cod_inst) or conta is None:
             dropped += 1
+            if rejected is not None:
+                good_code = cod_inst is not None and _COD_INST.match(cod_inst)
+                rejected.add(cod_inst if good_code else UNATTRIBUTED)
             continue
         grupo = _text(rec.get("Grupo"))
         account = {

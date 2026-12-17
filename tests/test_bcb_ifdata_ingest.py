@@ -8,6 +8,7 @@ over the same pages is measured on the rows that would be stored.
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
@@ -501,3 +502,48 @@ async def test_a_page_with_no_valid_rows_deletes_nothing():
 
     await _ingestor(store, fetch_valores=valores).backfill(start=AM, end=AM)
     assert len(store.tables[ing.VALUE_TABLE]) == before
+
+
+async def test_one_valid_and_one_rejected_balance_of_an_institution_keeps_the_stored_row():
+    store = FakeStore()
+    await _ingestor(store).backfill(start=AM, end=AM)
+    inst = "01604998"
+    key = lambda r: (r["cod_inst"], r["relatorio"], r["conta"], r["grupo"])
+    stored_78183 = next(r for r in store.tables[ing.VALUE_TABLE] if key(r) == (inst, "1", "78183", None))
+
+    async def valores(ano_mes, tipo, relatorio):
+        rows = await fake_valores(ano_mes, tipo, relatorio)
+        if (tipo, relatorio) != (1, "1"):
+            return rows
+        out = []
+        for r in rows:
+            if r["CodInst"] == inst and r["Conta"] == "78183":
+                r = dict(r, Saldo="not a number")  # synthetic: the new version is rejected
+            elif r["CodInst"] == inst and r["Conta"] == "78182":
+                r = dict(r, Saldo=1.0)  # synthetic: a valid revision
+            out.append(r)
+        return out
+
+    await _ingestor(store, fetch_valores=valores).backfill(start=AM, end=AM)
+    now = {key(r): r for r in store.tables[ing.VALUE_TABLE]}
+    assert now[(inst, "1", "78183", None)]["saldo"] == stored_78183["saldo"]  # kept, not deleted
+    assert now[(inst, "1", "78182", None)]["saldo"] == Decimal("1.0")      # valid row upserted
+    assert len(store.tables[ing.VALUE_TABLE]) == 78
+    assert _log(store)[-1]["error_msg"] == "1 row(s) failed validation and were dropped"
+
+
+async def test_a_rejected_row_with_no_usable_code_replaces_no_scope_of_the_slice():
+    store = FakeStore()
+    await _ingestor(store).backfill(start=AM, end=AM)
+
+    async def valores(ano_mes, tipo, relatorio):
+        rows = await fake_valores(ano_mes, tipo, relatorio)
+        if (tipo, relatorio) != (1, "1"):
+            return rows
+        # synthetic: one institution's 78182 vanishes, and a row with a bad code appears
+        rows = [r for r in rows if not (r["CodInst"] == "01604998" and r["Conta"] == "78182")]
+        return rows + [dict(rows[0], CodInst="??")]
+
+    await _ingestor(store, fetch_valores=valores).backfill(start=AM, end=AM)
+    assert any(r["cod_inst"] == "01604998" and r["conta"] == "78182" and r["relatorio"] == "1"
+               for r in store.tables[ing.VALUE_TABLE])
