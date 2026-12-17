@@ -425,3 +425,22 @@ table, read from the escritura PDFs filed on IPE (`cia_event`, category
 - `prompt_version` is the FRE version plus `-escritura.N`. The suffix advances when
   window selection or escritura-specific gates change a reading. A new version
   can read a filing again and preserves earlier versions.
+
+## VLMO insider positions and trades (#1457)
+
+`cvm_vlmo_filing` and `cvm_vlmo_movement` come from the two members of the yearly
+VLMO ZIP (2018 on). Values are stored as filed:
+
+- The movement file has no row id. `ordinal` is the row's 1-based position within
+  its filing `(cnpj, data_referencia, versao)` in source order, counted before any
+  dropped row. Exact repeats are real trades and are kept. A re-read filing is
+  replaced whole, so a shorter filing keeps no stale ordinal.
+- The source repeats a few filing keys. The last row is kept, and
+  `protocolos_entrega` lists every distinct protocol.
+- `is_current` marks the newest `versao` of each company and month. Every version
+  of a month is in that year's file. Older versions stay.
+- `quantidade` can be negative (lent or sold options). Balance rows have no date,
+  price or volume. These are NULL, not zero.
+- There is no CPF or birth-date column. Two free-text columns,
+  `motivo_reapresentacao` and `descricao_movimentacao`, can name a person. A
+  cell that holds a CPF-shaped number is stored as NULL, and the count is logged.

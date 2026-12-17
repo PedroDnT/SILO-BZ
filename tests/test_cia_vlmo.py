@@ -1,0 +1,338 @@
+"""CVM VLMO insider positions and trades (#1457, F3).
+
+Offline: the fixtures in tests/fixtures/cia_vlmo follow the 2025 archive
+(vlmo_cia_aberta_2025.zip, header checked 2026-12-17), stored as UTF-8. They
+are parsed by the fetcher's own CSV reader and the pipeline's own parse path.
+No network, no database: the writes go to an in-memory store that applies
+the same key semantics as ON CONFLICT DO UPDATE and replace_scoped_rows.
+
+Rows copied from the source: Banco do Brasil 2025-02 v1, COPEL GeT 2025-04 v1
+and v2, AXIA 2025-01 v1 (the priced trade) and the two negative Equatorial
+Goiás balances. Test-only rows, not source data: the repeated COPEL v2 key
+with another protocol, the repeated Banco do Brasil trade, the AXIA v2 filing
+and movement (a made-up CPF-shaped number in free text), the bad check digit
+00.000.000/0001-92, the dates 2025-02-30 / 2025-02-31 and the quantity 1.234,5.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from src.fetchers.cvm_fetcher import CVMFetcher
+from src.parsers.field_maps import cia_vlmo_filing as filing_fm
+from src.parsers.field_maps import cia_vlmo_movement as movement_fm
+from src.pipeline import ingest_vlmo
+
+FIXTURES = Path(__file__).parent / "fixtures" / "cia_vlmo"
+BB = "00000000000191"
+COPEL = "04370282000170"
+AXIA = "00001180000126"
+EQTL = "01543032000104"
+
+
+def _rows(name: str):
+    fetcher = CVMFetcher.__new__(CVMFetcher)
+    fetcher.separator = ";"
+    return fetcher._parse_csv((FIXTURES / name).read_text(encoding="utf-8"))
+
+
+def _filings():
+    return _rows("vlmo_cia_aberta_2025.csv")
+
+
+def _movements():
+    return _rows("vlmo_cia_aberta_con_2025.csv")
+
+
+class _Store:
+    """Rows by conflict key, written the way the database would write them."""
+
+    def __init__(self):
+        self.tables: dict[str, dict[tuple, dict]] = {}
+        self.calls: list[tuple] = []
+
+    def upsert(self, conn, table, records, conflict_columns):
+        keys = conflict_columns.split(",")
+        self.calls.append(("upsert", table, conflict_columns))
+        t = self.tables.setdefault(table, {})
+        for r in records:
+            t[tuple(r[k] for k in keys)] = dict(r)
+        return len(records)
+
+    def replace(self, conn, table, records, conflict_columns, *, nulls_distinct, scope_columns, stats=None):
+        keys = conflict_columns.split(",")
+        self.calls.append(("replace", table, conflict_columns, tuple(scope_columns), nulls_distinct))
+        t = self.tables.setdefault(table, {})
+        scopes = {tuple(r[c] for c in scope_columns) for r in records}
+        new_keys = {tuple(r[k] for k in keys) for r in records}
+        for key in list(t):
+            scope = tuple(t[key][c] for c in scope_columns)
+            if scope in scopes and key not in new_keys:
+                del t[key]
+        for r in records:
+            t[tuple(r[k] for k in keys)] = dict(r)
+        return len(records)
+
+
+@pytest.fixture
+def store(monkeypatch):
+    s = _Store()
+    monkeypatch.setattr(ingest_vlmo, "upsert_rows", s.upsert)
+    monkeypatch.setattr(ingest_vlmo, "replace_scoped_rows", s.replace)
+    return s
+
+
+# ---------------------------------------------------------------------------
+# AC1: natural keys and the source row ordinal
+# ---------------------------------------------------------------------------
+
+def test_field_maps_match_the_live_headers():
+    for rows, fm in ((_filings(), filing_fm), (_movements(), movement_fm)):
+        header = list(rows[0].keys())
+        # Every source column is mapped: nothing falls through unseen.
+        assert sorted(c for cands, _t in fm.FIELD_MAP.values() for c in cands) == sorted(header)
+
+
+def test_filings_parse_with_natural_keys():
+    records, _drops = ingest_vlmo.parse_vlmo_filings(_filings())
+    by_key = {(r["cnpj"], r["data_referencia"], r["versao"]): r for r in records}
+    assert set(by_key) == {
+        (BB, date(2025, 2, 1), 1),
+        (COPEL, date(2025, 4, 1), 1),
+        (COPEL, date(2025, 4, 1), 2),
+        (AXIA, date(2025, 1, 1), 1),
+        (AXIA, date(2025, 1, 1), 2),
+    }
+    bb = by_key[(BB, date(2025, 2, 1), 1)]
+    assert bb["cd_cvm"] == "1023"
+    assert bb["data_entrega"] == date(2025, 3, 10)
+    assert bb["protocolo_entrega"] == "001023IPE010220250104572603-94"
+    assert bb["motivo_reapresentacao"] is None
+
+
+def test_movements_carry_the_source_ordinal_within_their_filing():
+    records, _drops = ingest_vlmo.parse_vlmo_movements(_movements())
+    ordinals: dict[tuple, list[int]] = {}
+    for r in records:
+        ordinals.setdefault((r["cnpj"], r["data_referencia"], r["versao"]), []).append(r["ordinal"])
+    # Row 6 of the BB filing (a bad date) is dropped, and row 7 keeps its place.
+    assert ordinals[(BB, date(2025, 2, 1), 1)] == [1, 2, 3, 4, 5, 7]
+    assert ordinals[(COPEL, date(2025, 4, 1), 1)] == [1]
+    assert ordinals[(COPEL, date(2025, 4, 1), 2)] == [1, 2]
+    assert ordinals[(EQTL, date(2025, 1, 1), 1)] == [1, 3]
+    keys = [tuple(r[c] for c in movement_fm.CONFLICT) for r in records]
+    assert len(keys) == len(set(keys))
+
+
+def test_exact_repeats_are_two_rows():
+    records, _drops = ingest_vlmo.parse_vlmo_movements(_movements())
+    bb_sales = [r for r in records if r["cnpj"] == BB and r["tipo_movimentacao"] == "Venda à vista"]
+    assert [r["ordinal"] for r in bb_sales] == [4, 5]
+    assert bb_sales[0]["quantidade"] == bb_sales[1]["quantidade"] == Decimal("723")
+
+
+def test_values_are_stored_as_filed():
+    records, _drops = ingest_vlmo.parse_vlmo_movements(_movements())
+    axia = next(r for r in records if r["cnpj"] == AXIA and r["versao"] == 1)
+    assert axia["data_movimentacao"] == date(2025, 1, 17)
+    assert axia["quantidade"] == Decimal("500")
+    assert axia["preco_unitario"] == Decimal("38.8400000000")
+    assert axia["volume"] == Decimal("19420.0000000000")
+    assert axia["intermediario"] == "Monte Bravo Corretora"
+    eqtl = [r for r in records if r["cnpj"] == EQTL]
+    # Negative balances are filed that way; never sign-flipped or dropped.
+    assert [r["quantidade"] for r in eqtl] == [Decimal("-150000"), Decimal("-39526")]
+    # A balance row has no movement date, price or volume: NULL, not zero.
+    assert eqtl[0]["data_movimentacao"] is None
+    assert eqtl[0]["preco_unitario"] is None and eqtl[0]["volume"] is None
+
+
+# ---------------------------------------------------------------------------
+# AC2: idempotent, and the newest versao is the current one
+# ---------------------------------------------------------------------------
+
+def test_newer_versao_marks_the_older_one_not_current():
+    records, _drops = ingest_vlmo.parse_vlmo_filings(_filings())
+    current = {(r["cnpj"], r["versao"]): r["is_current"] for r in records}
+    assert current[(COPEL, 1)] is False
+    assert current[(COPEL, 2)] is True
+    assert current[(AXIA, 1)] is False
+    assert current[(AXIA, 2)] is True
+    assert current[(BB, 1)] is True
+
+
+def test_repeated_filing_key_keeps_every_protocol():
+    records, drops = ingest_vlmo.parse_vlmo_filings(_filings())
+    copel2 = next(r for r in records if r["cnpj"] == COPEL and r["versao"] == 2)
+    assert copel2["protocolos_entrega"] == [
+        "024740IPE010420250226680070-14", "024740IPE010420250226680070-15",
+    ]
+    # The last row of the key is the one kept, as the upsert would keep it.
+    assert copel2["protocolo_entrega"] == "024740IPE010420250226680070-15"
+    assert drops["repeated_key_collapsed"] == 1
+
+
+def test_reingesting_the_same_file_is_idempotent(store):
+    ingest_vlmo.ingest_vlmo_filing(object(), _filings())
+    ingest_vlmo.ingest_vlmo_movement(object(), _movements())
+    first = {t: dict(rows) for t, rows in store.tables.items()}
+    ingest_vlmo.ingest_vlmo_filing(object(), _filings())
+    ingest_vlmo.ingest_vlmo_movement(object(), _movements())
+    assert store.tables == first
+    assert len(store.tables["cvm_vlmo_filing"]) == 5
+    assert len(store.tables["cvm_vlmo_movement"]) == 13
+
+
+def test_a_later_version_turns_the_stored_current_one_off(store):
+    ingest_vlmo.ingest_vlmo_filing(object(), _filings())
+    v3 = dict(next(r for r in _filings() if r["CNPJ_Companhia"] == "04.370.282/0001-70"
+                   and r["Versao"] == "2"))
+    v3.update(Versao="3", Protocolo_Entrega="024740IPE010420250326680070-99")
+    ingest_vlmo.ingest_vlmo_filing(object(), _filings() + [v3])
+    t = store.tables["cvm_vlmo_filing"]
+    assert [t[(COPEL, date(2025, 4, 1), v)]["is_current"] for v in (1, 2, 3)] == [False, False, True]
+
+
+def test_a_shrunk_filing_keeps_no_stale_ordinal(store):
+    ingest_vlmo.ingest_vlmo_movement(object(), _movements())
+    shorter = [r for r in _movements()
+               if not (r["CNPJ_Companhia"] == "04.370.282/0001-70" and r["Versao"] == "2"
+                       and r["Tipo_Movimentacao"] == "Outras Entradas")]
+    ingest_vlmo.ingest_vlmo_movement(object(), shorter)
+    t = store.tables["cvm_vlmo_movement"]
+    assert (COPEL, date(2025, 4, 1), 2, 1) in t
+    assert (COPEL, date(2025, 4, 1), 2, 2) not in t
+    # Other filings are untouched.
+    assert (BB, date(2025, 2, 1), 1, 7) in t
+    assert store.calls[-1] == (
+        "replace", "cvm_vlmo_movement", "cnpj,data_referencia,versao,ordinal",
+        ("cnpj", "data_referencia", "versao"), True,
+    )
+
+
+# ---------------------------------------------------------------------------
+# AC3: invalid CNPJ or date rows are dropped and counted, never coerced
+# ---------------------------------------------------------------------------
+
+def test_invalid_filing_rows_are_dropped_and_counted():
+    records, drops = ingest_vlmo.parse_vlmo_filings(_filings())
+    assert drops["invalid_cnpj"] == 1
+    assert drops["invalid_data_referencia"] == 1
+    assert all(r["cnpj"] != "00000000000192" for r in records)
+    assert all(r["data_referencia"] != date(2025, 3, 2) for r in records)
+    assert len(records) == 5
+
+
+def test_invalid_movement_rows_are_dropped_and_counted():
+    rows = _movements()
+    records, drops = ingest_vlmo.parse_vlmo_movements(rows)
+    assert drops["invalid_cnpj"] == 1
+    assert drops["invalid_data_movimentacao"] == 1
+    assert drops["invalid_quantidade"] == 1
+    assert len(records) == len(rows) - 3
+
+
+def test_bad_versao_is_dropped_not_guessed():
+    rows = _filings()[:1]
+    rows[0] = dict(rows[0], Versao="1.5")
+    records, drops = ingest_vlmo.parse_vlmo_filings(rows)
+    assert records == [] and drops["invalid_versao"] == 1
+
+
+def test_header_drift_raises():
+    rows = [{k if k != "CNPJ_Companhia" else "CNPJ_CIA": v for k, v in r.items()} for r in _filings()]
+    with pytest.raises(Exception):
+        ingest_vlmo.parse_vlmo_filings(rows)
+
+
+# ---------------------------------------------------------------------------
+# No CPF or birth date is ever stored
+# ---------------------------------------------------------------------------
+
+def test_free_text_with_a_cpf_is_withheld_and_the_row_kept():
+    filings, fdrops = ingest_vlmo.parse_vlmo_filings(_filings())
+    axia2 = next(r for r in filings if r["cnpj"] == AXIA and r["versao"] == 2)
+    assert axia2["motivo_reapresentacao"] is None
+    assert fdrops["motivo_reapresentacao_withheld_cpf"] == 1
+    moves, mdrops = ingest_vlmo.parse_vlmo_movements(_movements())
+    axia_move = next(r for r in moves if r["cnpj"] == AXIA and r["versao"] == 2)
+    assert axia_move["descricao_movimentacao"] is None
+    assert axia_move["quantidade"] == Decimal("100")
+    assert mdrops["descricao_movimentacao_withheld_cpf"] == 1
+    # A plain description is kept as filed.
+    copel = next(r for r in moves if r["cnpj"] == COPEL and r["ordinal"] == 2)
+    assert copel["descricao_movimentacao"] == "Aumento de capital"
+
+
+def test_no_personal_column_in_maps_or_ddl():
+    cols = list(filing_fm.FIELD_MAP) + list(movement_fm.FIELD_MAP)
+    ddl = Path("src/store/migrations/105_cvm_vlmo.sql").read_text(encoding="utf-8")
+    for word in ("cpf", "nascimento", "birth"):
+        assert not any(word in c for c in cols)
+        assert not re.search(rf"^\s+\w*{word}\w*\s", ddl, re.I | re.M)
+
+
+# ---------------------------------------------------------------------------
+# Configuration, schema and wiring
+# ---------------------------------------------------------------------------
+
+def test_both_members_are_configured():
+    from src.fetchers.cvm_config import dataset_config
+
+    filing = dataset_config.get_dataset_config("cia_aberta", "vlmo")
+    con = dataset_config.get_dataset_config("cia_aberta", "vlmo_con")
+    assert filing["url_pattern"] == con["url_pattern"]
+    assert "/CIA_ABERTA/DOC/VLMO/DADOS/vlmo_cia_aberta_{year}.zip" in filing["url_pattern"]
+    assert filing["csv_name_pattern"] == "vlmo_cia_aberta_{year}.csv"
+    assert con["csv_name_pattern"] == "vlmo_cia_aberta_con_{year}.csv"
+
+
+def test_member_selection_is_exact():
+    fetcher = CVMFetcher.__new__(CVMFetcher)
+    names = ["vlmo_cia_aberta_2025.csv", "vlmo_cia_aberta_con_2025.csv"]
+    assert fetcher._select_zip_member(names, "vlmo_cia_aberta_2025.csv") == names[0]
+    assert fetcher._select_zip_member(names, "vlmo_cia_aberta_con_2025.csv") == names[1]
+
+
+def test_migration_and_schema_agree():
+    mig = Path("src/store/migrations/105_cvm_vlmo.sql").read_text(encoding="utf-8")
+    schema = Path("src/store/schema.sql").read_text(encoding="utf-8")
+    for sql in (mig, schema):
+        assert "CREATE TABLE IF NOT EXISTS cvm_vlmo_filing" in sql
+        assert "CREATE TABLE IF NOT EXISTS cvm_vlmo_movement" in sql
+        assert "CONSTRAINT uq_cvm_vlmo_filing UNIQUE (cnpj, data_referencia, versao)" in sql
+        assert "CONSTRAINT uq_cvm_vlmo_movement UNIQUE (cnpj, data_referencia, versao, ordinal)" in sql
+        assert "REVOKE ALL ON cvm_vlmo_filing, cvm_vlmo_movement FROM PUBLIC" in sql
+        # pg_client writes a Python list as JSON, so the protocol list is JSONB.
+        assert "protocolos_entrega    JSONB," in sql
+    assert "GRANT " not in mig
+    assert mig.lstrip().startswith("--") and "BEGIN;" in mig and mig.rstrip().endswith("COMMIT;")
+
+
+def test_wired_into_daily_and_backfill():
+    from src.pipeline.cvm_pipeline import _ALL_TABLES
+
+    assert {"cvm_vlmo_filing", "cvm_vlmo_movement"} <= set(_ALL_TABLES)
+    src = Path("src/pipeline/cvm_pipeline.py").read_text(encoding="utf-8")
+    assert "self._cia_vlmo_tasks(years)" in src, "backfill must schedule VLMO"
+    assert "self._cia_vlmo_tasks(yearly_years)" in src, "daily_update must schedule VLMO"
+
+
+def test_tasks_start_in_2018():
+    from src.pipeline.cvm_pipeline import CVMIngestor
+
+    ingestor = CVMIngestor.__new__(CVMIngestor)
+    calls = []
+    ingestor.ingest_cia_vlmo = lambda doc_type, year: calls.append((doc_type, year)) or None
+    tasks = ingestor._cia_vlmo_tasks([2016, 2017, 2018, 2019])
+    assert [(t.table, t.description) for t in tasks] == [
+        ("cvm_vlmo_filing", "cia_aberta/vlmo 2018"),
+        ("cvm_vlmo_movement", "cia_aberta/vlmo_con 2018"),
+        ("cvm_vlmo_filing", "cia_aberta/vlmo 2019"),
+        ("cvm_vlmo_movement", "cia_aberta/vlmo_con 2019"),
+    ]

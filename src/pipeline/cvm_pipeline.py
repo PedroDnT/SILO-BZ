@@ -102,6 +102,11 @@ from src.pipeline.ingest_cia import (
     ingest_cia_fre_outro_valor_mobiliario,
 )
 from src.fetchers.cia_fetcher import CIAFetcher
+from src.pipeline.ingest_vlmo import (
+    FIRST_YEAR as _CIA_VLMO_FIRST_YEAR,
+    ingest_vlmo_filing,
+    ingest_vlmo_movement,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -201,6 +206,7 @@ _ALL_TABLES: List[str] = [
     "cvm_fre_outro_valor_mobiliario",
     "cvm_fund_registry", "cvm_etf_registry", "cvm_fi_cad_hist", "cvm_fi_month_end_hist",
     "cvm_oferta_distrib_160", "cvm_oferta_distrib_400",
+    "cvm_vlmo_filing", "cvm_vlmo_movement",
 ]
 # The daily scope. oferta (#1005) is backfill-only until the owner approves it
 # for the daily run, so it is not here.
@@ -1898,6 +1904,35 @@ class CVMIngestor:
             return n, len(raw_rows)
         return await self._audited("cia_aberta", doc_type, year, None, work)
 
+    # ------------------------------------------------------------------
+    # CIA_ABERTA — VLMO insider positions and trades (#1457)
+    # ------------------------------------------------------------------
+
+    async def ingest_cia_vlmo(self, doc_type: str, year: int) -> int:
+        """Ingest one year of a VLMO member: vlmo (filings) or vlmo_con (movements)."""
+        loaders = {"vlmo": ingest_vlmo_filing, "vlmo_con": ingest_vlmo_movement}
+        loader = loaders[doc_type]
+
+        async def work():
+            raw_rows = await self._fetch_all_pages("cia_aberta", doc_type, year, None)
+            n = await self._store(loader, self._supabase, raw_rows)
+            return n, len(raw_rows)
+        return await self._audited("cia_aberta", doc_type, year, None, work)
+
+    def _cia_vlmo_tasks(self, years: List[int]) -> List[IngestTask]:
+        """The VLMO filing and movement slices for these years (2018 on)."""
+        tasks: List[IngestTask] = []
+        for y in years:
+            if y < _CIA_VLMO_FIRST_YEAR:
+                continue
+            tasks.append(IngestTask(
+                "cvm_vlmo_filing", f"cia_aberta/vlmo {y}", self.ingest_cia_vlmo("vlmo", y),
+            ))
+            tasks.append(IngestTask(
+                "cvm_vlmo_movement", f"cia_aberta/vlmo_con {y}", self.ingest_cia_vlmo("vlmo_con", y),
+            ))
+        return tasks
+
     def _cia_share_count_tasks(self, years: List[int]) -> List[IngestTask]:
         """The share-count and free-float slices for these years (#1161)."""
         tasks: List[IngestTask] = []
@@ -2559,6 +2594,8 @@ class CVMIngestor:
                 )
                 for year in cia_years
             ]
+            # VLMO insider positions and trades (#1457), 2018 on.
+            cia_tasks += self._cia_vlmo_tasks(years)
             await self._run_task_batches(
                 cia_tasks,
                 _get_concurrency("cia_aberta", 3),
@@ -2741,6 +2778,9 @@ class CVMIngestor:
                 f"cia_aberta/fre_outro_valor_mobiliario {year}",
                 self.ingest_cia_fre_ovm(year),
             ))
+            # VLMO (#1457): the current year, plus the previous one in Q1: the
+            # December filing, due in January, lands in last year's ZIP.
+            tasks += self._cia_vlmo_tasks(yearly_years)
             # The current year: a full read on the weekly full-read day (the
             # first run after CVM regenerates the ZIPs), otherwise only the
             # documents SILO does not hold (#961). No `today` keeps the full read.

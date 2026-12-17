@@ -595,6 +595,24 @@ class DatasetConfig:
             "csv_name_pattern": "fre_cia_aberta_outro_valor_mobiliario_{year}.csv",
             "description": "FRE outros valores mobiliários — debt issues of listed companies, one CSV member of the yearly FRE ZIP",
         },
+        # VLMO (#1457): monthly insider positions and trades, yearly ZIP since
+        # 2018 with two members, the filing index and the consolidated
+        # movements. Headers verified live 2026-12-17 against
+        # vlmo_cia_aberta_2018.zip and vlmo_cia_aberta_2025.zip.
+        "vlmo": {
+            "url_pattern": "{base_url}/CIA_ABERTA/DOC/VLMO/DADOS/vlmo_cia_aberta_{year}.zip",
+            "is_zip": True,
+            "multi_csv": False,
+            "csv_name_pattern": "vlmo_cia_aberta_{year}.csv",
+            "description": "VLMO filing index — one row per monthly insider-holdings filing and version (2018 on)",
+        },
+        "vlmo_con": {
+            "url_pattern": "{base_url}/CIA_ABERTA/DOC/VLMO/DADOS/vlmo_cia_aberta_{year}.zip",
+            "is_zip": True,
+            "multi_csv": False,
+            "csv_name_pattern": "vlmo_cia_aberta_con_{year}.csv",
+            "description": "VLMO consolidated movements — insider positions and trades by group, per filing (2018 on)",
+        },
         "itr": {
             "url_pattern": "{base_url}/CIA_ABERTA/DOC/ITR/DADOS/itr_cia_aberta_{year}.zip",
             "is_zip": True,
