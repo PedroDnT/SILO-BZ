@@ -488,15 +488,17 @@ members of the yearly FRE ZIP (2010 on), one slice each. Values are stored as fi
   The directors' `CPF` goes to `cpf`. A shareholder, related-party or
   representative document is split by person type: a `PJ` cell with 14 digits
   and valid check digits goes to its `cnpj_*` column, a `PF` cell with 11 digits
-  and valid check digits (only `.`, `-`, `/` and spaces stripped) to its `cpf_*`
+  and valid check digits (only `.`, `-` and spaces stripped) to its `cpf_*`
   column (migration 111, `text`, never padded). Anything else is NULL and
   counted: 900 to 1,200 PJ cells a year in 2023-2025 hold placeholder or foreign
-  numbers such as `00.000.000/0000-00`, and the PF and director cells that fail
-  are almost all `000.000.000-00` placeholders (measured 2026-12-18: 2025 stores
-  8,742 director, 9,840 shareholder, 30 related-shareholder and 1,185
-  representative CPFs and drops 36; 2020 also stores 182 related-party CPFs and
-  drops 48; the 2025 and 2012 related-party files have no person type or
-  document). Free text is stored as published. Rows stored before #1470 get
+  numbers such as `00.000.000/0000-00`. Measured 2026-12-18 on the PF and
+  director cells: 2025 stores 8,742 director, 9,840 shareholder, 30
+  related-shareholder and 1,185 representative CPFs and drops 36 (all
+  `00.000.000/0000-00` filed under PF); 2020 drops 42 placeholders
+  (`000.000.000-00`) and 48 related-party cells, 47 of them 11 digits with bad
+  check digits (27 distinct values, 17 companies), and stores 182 related-party
+  CPFs; 2012 drops 55 placeholders. The 2012 and 2025 related-party files carry
+  no person type or document. Free text is stored as published. Rows stored before #1470 get
   their CPFs only when their year is read again; the daily run reads the current
   and the previous year.
 - `saldo_existente`, `montante_interesse_parte_relacionada` and `taxa_juros` are

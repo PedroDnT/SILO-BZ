@@ -25,8 +25,8 @@ Integrity (AGENTS.md):
   by person type. A ``PJ`` cell is stored in its ``cnpj_*`` column only when
   it holds exactly 14 digits with valid check digits (never padded: padding
   an 11-digit CPF would make a CNPJ). A ``PF`` cell, and every director's
-  CPF, is stored in its ``cpf*`` column only when, with ``.``, ``-``, ``/``
-  and spaces stripped, it is exactly 11 digits with valid check digits.
+  CPF, is stored in its ``cpf*`` column only when, with ``.``, ``-`` and
+  spaces stripped, it is exactly 11 digits with valid check digits.
   Anything else is NULL and counted; the row stays. Free text is stored as
   published.
 * The file must hold only the requested year's reference dates, else nothing
@@ -84,8 +84,9 @@ DOC_KEY = ("cnpj_companhia", "id_documento", "versao")
 
 _NUMBER_RE = re.compile(r"^-?\d+(\.\d+)?$")
 _POSITIVE_INT_RE = re.compile(r"^[1-9]\d*$")
-# A document cell may carry punctuation and nothing else besides its digits.
-_DOCUMENT_CHARS_RE = re.compile(r"^[\d.\-/\s]+$")
+# A CPF cell may carry CPF punctuation and nothing else besides its digits
+# ("/" is CNPJ punctuation: no valid CPF in 2012, 2020 or 2025 carries one).
+_CPF_CHARS_RE = re.compile(r"^[\d.\-\s]+$")
 _UPSERT_CHUNK = 5000
 
 
@@ -168,10 +169,10 @@ def stored_columns(fm: ModuleType) -> Tuple[str, ...]:
 def _valid_cpf(value: str) -> Optional[str]:
     """The 11 digits of a CPF cell with valid check digits, else None.
 
-    Only ``.``, ``-``, ``/`` and spaces are stripped: a cell with any other
+    Only ``.``, ``-`` and spaces are stripped: a cell with any other
     character, or with other than 11 digits, is not a CPF. Never padded.
     """
-    if not _DOCUMENT_CHARS_RE.match(value):
+    if not _CPF_CHARS_RE.match(value):
         return None
     digits = re.sub(r"\D", "", value)
     if len(digits) != 11 or not validate_cpf(digits):

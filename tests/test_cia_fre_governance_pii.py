@@ -148,6 +148,7 @@ def test_a_related_partys_cpf_is_stored_only_when_valid():
     (None, None, "123456789090", (None, None, "invalid_cpf")),         # 12 digits
     (None, None, "123.456.789-09 (espólio)", (None, None, "invalid_cpf")),  # trailing text
     (None, None, "CPF 12345678909", (None, None, "invalid_cpf")),      # leading text
+    (None, None, "123.456.789/09", (None, None, "invalid_cpf")),       # CNPJ punctuation
     ("t", "PF", "52.248.898/0001-15", (None, None, "invalid_cpf")),    # a CNPJ under PF
     # PJ: CNPJ only, as before.
     ("t", "PJ", "52.248.898/0001-15", ("52248898000115", None, None)),
