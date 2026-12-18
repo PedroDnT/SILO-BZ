@@ -30,8 +30,10 @@ Integrity (AGENTS.md):
   is written.
 * Writes run in ONE transaction (pg_client.transaction). A document whose
   every row is valid replaces its stored rows (rows it no longer has are
-  deleted). A document with any dropped row is only upserted: a stored row
-  whose new version was rejected is never deleted.
+  deleted). A document with any dropped row never deletes: shareholders are
+  upserted by their stable id, and in the ordinal members a stored partial
+  document is left as stored (a position is no identity), while one with
+  nothing stored is written.
 * A row whose document key does not parse belongs to no known document, so
   no document of that read is pruned; in the three ordinal members it would
   also shift the ordinals of its document, so the read is refused before any
@@ -79,8 +81,17 @@ DOC_KEY = ("cnpj_companhia", "id_documento", "versao")
 
 _NUMBER_RE = re.compile(r"^-?\d+(\.\d+)?$")
 _POSITIVE_INT_RE = re.compile(r"^[1-9]\d*$")
-# 000.000.000-00, or 11 digits standing alone. Text cells only, never numbers.
-_CPF_RE = re.compile(r"(?<!\d)(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})(?!\d)")
+# Text cells only, never typed numbers. Every way a CPF is written in free text: 000.000.000-00, 00000000000, and the
+# partly formatted 000000000-00, 000.000.00000, 000 000 000 00. Not part of a
+# longer number: no digit, or a separator before a digit, on either side, and
+# no decimal comma after, so a CNPJ (00.000.000/0000-00 or 14 digits) and an
+# amount (123.456.789,00, 185262177.23, 103.626.000.00) never match. Eleven bare
+# digits are withheld even when they may be an amount: they cannot be told apart.
+_CPF_RE = re.compile(
+    r"(?<![\d./])(?<![\d./] )"
+    r"(?:\d{3}\.\d{3}\.\d{3}-?\d{2}|\d{3} \d{3} \d{3}[- ]?\d{2}|\d{9}-?\d{2})"
+    r"(?!\d)(?![./,-]\d)"
+)
 _UPSERT_CHUNK = 5000
 
 
@@ -411,17 +422,33 @@ def ingest_fre_member(
     stored = stored_fre_documents(conn, fm.TABLE, check_years)
     stale = stale_documents(stored, parsed.kept_docs, parsed.refs)
 
+    records = parsed.records
+    if fm.ROW_KEY == "ordinal":
+        # An ordinal is a position. Upserting the kept rows of a document that
+        # lost a row over its stored version would put a row on another row's
+        # key if any row moved. So a partial document that is already stored
+        # keeps its stored rows whole; it is written only when nothing of it is.
+        stored_keys = {s[:3] for s in stored}
+        held = {d for d in parsed.partial_docs if d in stored_keys}
+        if held:
+            records = [r for r in records if tuple(r[c] for c in DOC_KEY) not in held]
+            logger.warning(
+                "%s: %d stored document(s) with a dropped row in this read kept as stored, "
+                "not rewritten: %s", dataset, len(held),
+                ", ".join(f"{c} doc {d} v{v}" for c, d, v in sorted(held)[:5]),
+            )
+
     n = 0
-    if parsed.records:
+    if records:
         # A row that belongs to no known document may be any document's: then
         # no document of this read is pruned, only upserted.
         clean = set() if parsed.unattributed else parsed.kept_docs - parsed.partial_docs
-        replaced = [r for r in parsed.records if tuple(r[c] for c in DOC_KEY) in clean]
+        replaced = [r for r in records if tuple(r[c] for c in DOC_KEY) in clean]
         conflict = ",".join(fm.CONFLICT)
         with transaction(conn) as cur:
             deleted = delete_replaced_rows(cur, fm.TABLE, fm.ROW_KEY, replaced)
-            for i in range(0, len(parsed.records), _UPSERT_CHUNK):
-                n += execute_upsert(cur, fm.TABLE, parsed.records[i:i + _UPSERT_CHUNK], conflict)
+            for i in range(0, len(records), _UPSERT_CHUNK):
+                n += execute_upsert(cur, fm.TABLE, records[i:i + _UPSERT_CHUNK], conflict)
         if stats is not None:
             stats["rows_deleted"] = stats.get("rows_deleted", 0) + deleted
 

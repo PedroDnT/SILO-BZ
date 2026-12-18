@@ -275,7 +275,10 @@ def test_reingesting_a_year_is_idempotent(store, doc_type):
     first = _ingest(doc_type, stats=stats)
     once = copy.deepcopy(store.tables)
     second = _ingest(doc_type, stats=stats)
-    assert first == second > 0
+    assert first > 0
+    # The transactions fixture holds Motiva's document with a ragged row: on
+    # the second read it is stored, so it is left as stored, not rewritten.
+    assert second == first - (1 if doc_type == TPR else 0)
     assert store.tables == once
     assert stats["rows_deleted"] == 0
 
@@ -464,13 +467,13 @@ def test_versao_spelled_differently_is_one_document():
 def test_a_rejected_row_never_deletes_its_stored_version(store):
     _ingest(REM)
     stored = copy.deepcopy(store.rows(REM, GP))
-    rows = _rows(REM)
+    rows = _rows(REM)[:-1]
     rows[1] = dict(rows[1], Salario="N/A")
     stats = {"rows_deleted": 0}
-    assert _ingest(REM, rows, stats=stats) == 5
+    _ingest(REM, rows, stats=stats)
+    # Row 2 was rejected and row 6 is gone, but nothing is deleted.
     assert store.rows(REM, GP) == stored
     assert stats["rows_deleted"] == 0
-    assert ("delete", _table(REM), 0) in store.calls
 
 
 def test_a_partial_document_is_upserted_not_replaced(store):
@@ -491,6 +494,38 @@ def test_a_partial_document_is_upserted_not_replaced(store):
     assert next(r for r in store.rows(TPR, MOTIVA) if r["ordinal"] == 2) == second
     assert sorted(r["ordinal"] for r in store.rows(TPR, GP)) == [1, 2]
     assert stats["rows_deleted"] == 1
+
+
+def test_a_stored_ordinal_document_with_a_dropped_row_is_left_as_stored(store):
+    _ingest(REM)
+    stored = copy.deepcopy(store.rows(REM, GP))
+    # Test-only re-read: GP's rows come in another order and one fails. By
+    # position, the kept rows would land on other rows' ordinals.
+    rows = _rows(REM)
+    rows[0], rows[2] = rows[2], rows[0]
+    rows[1] = dict(rows[1], Salario="N/A")
+    stats = {"rows_deleted": 0}
+    assert _ingest(REM, rows, stats=stats) == 0
+    assert store.rows(REM, GP) == stored
+    assert stats["rows_deleted"] == 0
+
+
+def test_a_partial_ordinal_document_not_yet_stored_is_written(store):
+    rows = _rows(REM)
+    rows[1] = dict(rows[1], Salario="N/A")
+    assert _ingest(REM, rows) == 5
+    assert sorted(r["ordinal"] for r in store.rows(REM, GP)) == [1, 3, 4, 5, 6]
+
+
+def test_shareholders_with_a_dropped_row_are_upserted_by_their_id(store):
+    _ingest(POS)
+    rows = _rows(POS)
+    rows[0] = dict(rows[0], Quantidade_Total_Acoes_Circulacao="-")
+    rows[1] = dict(rows[1], Acionista="Partners Holdings, Inc. (renamed, test-only)")
+    _ingest(POS, rows)
+    by_id = {r["id_acionista"]: r for r in store.rows(POS)}
+    assert by_id[7781033]["acionista"].endswith("(renamed, test-only)")
+    assert by_id[7781032]["qt_total_acoes"] == Decimal("100")
 
 
 def _gp_rem_all_bad():

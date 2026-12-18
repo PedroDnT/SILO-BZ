@@ -22,6 +22,7 @@ from src.pipeline import ingest_fre_governance as gov
 from tests.test_cia_fre_governance import ADM, FILES, FIXTURES, POS, REM, TPR, _rows, store  # noqa: F401
 
 _CPF = re.compile(r"(?<!\d)(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})(?!\d)")
+_ANY_CPF = gov._CPF_RE
 _BIRTH = date(1950, 1, 1)
 
 
@@ -64,7 +65,7 @@ def test_no_stored_value_is_a_cpf_or_a_birth_date(store):
         assert not any(c in text for c in cpfs), column
         assert re.sub(r"\D", "", text) not in digits, column
         if isinstance(value, str):
-            assert not _CPF.search(value), (column, value)
+            assert not _CPF.search(value) and not _ANY_CPF.search(value), (column, value)
 
 
 @pytest.mark.parametrize("doc_type", list(gov.MEMBERS))
@@ -124,6 +125,24 @@ def test_a_cpf_in_free_text_is_withheld_and_the_row_kept():
     assert parsed.records[1]["outro_cargo_funcao"] is None
     assert parsed.drops["experiencia_profissional_withheld_cpf"] == 1
     assert parsed.drops["outro_cargo_funcao_withheld_cpf"] == 1
+
+
+@pytest.mark.parametrize("text", [
+    "CPF 123.456.789-09.", "12345678909", "inscrito 123456789-09", "123.456.78909",
+    "123 456 789 09", "(123.456.789-09)", "CPF:-123.456.789-09", "CPF 123456789-09, sócio",
+])
+def test_every_way_of_writing_a_cpf_is_caught(text):  # test-only strings
+    assert gov._CPF_RE.search(text)
+
+
+@pytest.mark.parametrize("text", [
+    "52.248.898/0001-15", "52248898000115", "R$ 123.456.789,00", "1.234.567.890",
+    "123.456.789.012,34", "9876543210", "123456789012", "Tel (11) 98765-4321",
+    "2024-01-15", "processo 0001234-56.2020.8.26.0100", "185262177.23",
+    "R$103.626.000.00", "12754848812,45",
+])
+def test_a_cnpj_amount_or_date_is_not_a_cpf(text):  # test-only strings
+    assert not gov._CPF_RE.search(text)
 
 
 def test_a_cpf_in_a_transaction_or_pay_note_is_withheld():
