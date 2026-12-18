@@ -458,3 +458,38 @@ VLMO ZIP (2018 on). Values are stored as filed:
 - There is no CPF or birth-date column. Two free-text columns,
   `motivo_reapresentacao` and `descricao_movimentacao`, can name a person. A
   cell that holds a CPF-shaped number is stored as NULL, and the count is logged.
+
+## FRE governance: shareholders, pay, related parties, directors (#1458)
+
+`cvm_fre_posicao_acionaria`, `cvm_fre_remuneracao_orgao`,
+`cvm_fre_transacao_parte_relacionada` and `cvm_fre_administrador` come from four
+members of the yearly FRE ZIP (2010 on), one slice each. Values are stored as filed:
+
+- The key is the document `(cnpj_companhia, id_documento, versao)` plus a row key:
+  `id_acionista` for shareholders, `ordinal` (1-based position in the document,
+  source order, counted before any drop) for the other three, which have no row id.
+- Each version of a form has its own `id_documento`; `versao` counts per company
+  and `data_referencia`. The ZIP holds only the newest version, so older stored
+  versions stay as history. A stored document that a read neither carries (rows
+  all invalid count as absent) nor supersedes with a higher `versao` for the same
+  company and reference date keeps its rows, and the slice fails with an `error`
+  audit row naming it. A row whose document key does not parse stops every prune
+  of that read, and refuses the read outright in the three ordinal tables.
+- A document whose every row is valid replaces its stored rows. A document with
+  any dropped row is only upserted, so a stored row whose new version was
+  rejected is never deleted. Upsert and delete commit in one transaction.
+- Every mapped column must be in the header. A placeholder in a number or date
+  column drops the row. Rows with more or fewer fields than the header (a lost
+  quote, about 25 transaction rows over 2010-2026) are flagged by the fetcher
+  (`flag_ragged`) and dropped. A file with another year's reference dates is
+  refused before any write.
+- No CPF and no birth date. The directors' `CPF` and `Data_Nascimento` columns are
+  not mapped. A shareholder, related-party or representative document is kept
+  only for a `PJ` with 14 digits and valid check digits (never padded);
+  otherwise NULL and counted (900 to 1,200 PJ cells a year in 2023-2025 hold placeholder or
+  foreign numbers such as `00.000.000/0000-00`). Any text cell holding a
+  CPF-shaped number is NULL and counted (`experiencia_profissional` most often,
+  50 to 150 cells a year).
+- `saldo_existente`, `montante_interesse_parte_relacionada` and `taxa_juros` are
+  free text in the source ("R$ 1.234,56", "100% CDI") and stay text. Pay rows
+  repeat the company total in `total_remuneracao`; exact repeat rows are kept.

@@ -595,6 +595,29 @@ class DatasetConfig:
             "csv_name_pattern": "fre_cia_aberta_outro_valor_mobiliario_{year}.csv",
             "description": "FRE outros valores mobiliários — debt issues of listed companies, one CSV member of the yearly FRE ZIP",
         },
+        # FRE governance members (#1458): shareholder positions, pay per body,
+        # related-party transactions, directors and fiscal council. Headers
+        # identical in every archive 2010 to 2026 (checked 2026-12-18).
+        # flag_ragged: about 25 transaction rows and 2 pay rows over those
+        # years have fewer fields than the header (a lost quote shifts the
+        # cells); the fetcher marks them and the ingest drops and counts them.
+        **{
+            f"fre_{member}": {
+                "url_pattern": "{base_url}/CIA_ABERTA/DOC/FRE/DADOS/fre_cia_aberta_{year}.zip",
+                "is_zip": True,
+                "multi_csv": False,
+                "csv_name_pattern": f"fre_cia_aberta_{member}_{{year}}.csv",
+                "flag_ragged": True,
+                "description": f"FRE {label} (2010 on)",
+            }
+            for member, label in (
+                ("posicao_acionaria", "posição acionária — shareholders and their positions"),
+                ("remuneracao_total_orgao", "remuneração total por órgão — pay per management body"),
+                ("transacao_parte_relacionada", "transações com partes relacionadas"),
+                ("administrador_membro_conselho_fiscal",
+                 "administradores e membros do conselho fiscal — directors, no CPF or birth date"),
+            )
+        },
         # VLMO (#1457): monthly insider positions and trades, yearly ZIP since
         # 2018 with two members, the filing index and the consolidated
         # movements. Headers verified live 2026-12-17 against

@@ -116,8 +116,16 @@ def iter_csv_rows(
     separator: str = ";",
     quote_none: bool = False,
     composite_file_key: Optional[str] = None,
+    flag_ragged: bool = False,
 ) -> Iterator[Dict[str, Any]]:
-    """Parse decoded CSV lines with the shared header and row policies."""
+    """Parse decoded CSV lines with the shared header and row policies.
+
+    A row whose field count differs from the header's is marked with
+    ``RAGGED_ROW`` under ``quote_none``, and also under default quoting when
+    the caller opts in with ``flag_ragged``: DictReader fills a short row's
+    missing fields with None, which reads like empty cells, and drops a long
+    row's surplus fields, so without the flag a shifted row looks whole.
+    """
     _raise_csv_field_limit()
     reader = csv.DictReader(
         text_stream,
@@ -140,7 +148,7 @@ def iter_csv_rows(
         }
         # DictReader uses a None key for surplus fields and fills missing
         # fields with None. A present, blank field is not a missing field.
-        if quote_none and (None in row or any(v is None for v in row.values())):
+        if (quote_none or flag_ragged) and (None in row or any(v is None for v in row.values())):
             cleaned[RAGGED_ROW] = True
         if cleaned:
             if composite_file_key is not None:
@@ -155,6 +163,7 @@ def iter_csv_stream(
     separator: str = ";",
     quote_none: bool = False,
     composite_file_key: Optional[str] = None,
+    flag_ragged: bool = False,
 ) -> Iterator[Dict[str, Any]]:
     """Stream CSV rows from a binary stream without loading it all into memory."""
     codec_name = resolve_strict_encoding(encoding)
@@ -167,6 +176,7 @@ def iter_csv_stream(
             separator=separator,
             quote_none=quote_none,
             composite_file_key=composite_file_key,
+            flag_ragged=flag_ragged,
         )
     finally:
         # Detach so closing the TextIOWrapper does not unexpectedly close caller's stream.
@@ -182,6 +192,7 @@ def iter_zip_csv_rows(
     separator: str = ";",
     quote_none: bool = False,
     include_composite_key: bool = False,
+    flag_ragged: bool = False,
 ) -> Iterator[Dict[str, Any]]:
     """Stream rows from a single CSV member inside a ZIP archive."""
     if isinstance(zip_source, (bytes, bytearray)):
@@ -206,6 +217,7 @@ def iter_zip_csv_rows(
                 separator=separator,
                 quote_none=quote_none,
                 composite_file_key=composite_key,
+                flag_ragged=flag_ragged,
             )
 
 
