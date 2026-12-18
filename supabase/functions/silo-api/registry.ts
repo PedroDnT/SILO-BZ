@@ -433,7 +433,7 @@ export const REGISTRY: Registry = {
           "type": "enum",
           "values": ["all", "income", "balance", "cashflow", "headline", "versions", "shares", "free_float", "debt_issues", "governance", "bank"],
           "default": "all",
-          "doc": "all: every filed line, long (api.financials). income, balance, cashflow: the standard lines, wide. headline: revenue, net income, assets, equity, margins (api.company_financials). versions: every stored version of one statement (api.financial_statement_history). shares: issued and treasury share counts (api.share_counts). free_float: shares in circulation and shareholder counts (api.free_float). debt_issues: debentures, commercial notes, CRI, CRA and other debt the company describes in its FRE, listed issuers only, rate as unparsed text (api.debt_issues). governance: one FRE section (hidden section: shareholders, pay, related_party, board) as filed, no CPF or narrative free text (api.company_governance). bank: one bank's BCB IF.data report values per quarter, id an IF.data code or a CNPJ (api.bank_financials)."
+          "doc": "all: every filed line, long (api.financials). income, balance, cashflow: the standard lines, wide. headline: revenue, net income, assets, equity, margins (api.company_financials). versions: every stored version of one statement (api.financial_statement_history). shares: issued and treasury share counts (api.share_counts). free_float: shares in circulation and shareholder counts (api.free_float). debt_issues: debentures, commercial notes, CRI, CRA and other debt the company describes in its FRE, listed issuers only, rate as unparsed text (api.debt_issues). governance: one FRE section (hidden section: shareholders, pay, related_party, board) as filed, no name, CPF or free text (api.company_governance). bank: one institution's BCB IF.data report values per quarter, id an IF.data code (api.bank_financials)."
         },
         {
           "name": "period",
@@ -493,7 +493,7 @@ export const REGISTRY: Registry = {
           "type": "enum",
           "values": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"],
           "default": "1",
-          "doc": "kind bank: the IF.data report number (1 Resumo, 2 Ativo, 3 Passivo, 4 Demonstração de Resultado, 5 Informações de Capital, ... 16), as IF.data numbers them."
+          "doc": "kind bank: the IF.data report number, 1 (Resumo) to 16, as IF.data numbers them; the report name is on every row."
         }
       ],
       "kinds": {
@@ -567,7 +567,7 @@ export const REGISTRY: Registry = {
           "require_one_of": ["id"]
         },
         "governance": {
-          "doc": "api.company_governance: one FRE section of a listed company (hidden section), yearly from 2010, newest reference date first, newest stored version (not point in time). One row shape for the four sections: a column the section does not file is NULL, and section on the row says which. Names as filed; no CPF, birth date or narrative free text. Per company, not per ticker. Paged by date windows.",
+          "doc": "api.company_governance: one FRE section of a listed company (hidden section), yearly from 2010, newest reference date first, newest stored version (not point in time). One row shape for the four sections: a column the section does not file is NULL, and section on the row says which. No name, CPF, birth date or free text: text columns are codes or closed vocabularies, rows are told apart by row_key. Per company, not per ticker. Paged by date windows.",
           "endpoint": "company_governance",
           "paging": { "method": "date_window", "order": "desc" },
           "window_months": 240,
@@ -575,7 +575,7 @@ export const REGISTRY: Registry = {
           "require_one_of": ["id"]
         },
         "bank": {
-          "doc": "api.bank_financials: one bank's BCB IF.data values for one report (hidden report, default 1 Resumo), per quarter from 2014Q1, newest first, as published; NULL is a value IF.data did not give. id is an 8-character IF.data code (C + 7 digits for a conglomerate) or a 14-digit CNPJ, read as its 8-digit root. Institution types are never merged. Paged by date windows.",
+          "doc": "api.bank_financials: one institution's BCB IF.data values for one report (hidden report, default 1 Resumo), per quarter from 2014Q1, newest first, as published; NULL is a value IF.data did not give. id is an IF.data code as published: 8 digits for an institution, C + 7 digits for a conglomerate; no CNPJ is mapped to a code. Institution types are never merged. Paged by date windows.",
           "endpoint": "bank_financials",
           "paging": { "method": "date_window", "order": "desc" },
           "window_months": 60,

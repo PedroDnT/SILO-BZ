@@ -1,6 +1,6 @@
 ---
 title: "Bank financials (IF.data)"
-description: "One bank's BCB IF.data values for one report, per quarter from 2014Q1, as published. NULL is a value IF.data did not give, never zero; institution types are never merged."
+description: "One institution's BCB IF.data values for one report, per quarter from 2014Q1, as published. NULL is a value IF.data did not give, never zero; institution types are never merged."
 keywords: ["statements", "bank", "API", "MCP"]
 openapi: "api-docs/v2/specs/statements-bank.json GET /statements/bank"
 ---
@@ -9,7 +9,7 @@ openapi: "api-docs/v2/specs/statements-bank.json GET /statements/bank"
 
 ## Overview
 
-One bank's BCB IF.data values for one report, per quarter from 2014Q1, as published. NULL is a value IF.data did not give, never zero; institution types are never merged.
+One institution's BCB IF.data values for one report, per quarter from 2014Q1, as published. NULL is a value IF.data did not give, never zero; institution types are never merged.
 
 
 ## Coverage
@@ -21,7 +21,7 @@ Coverage varies by dataset and date. [Check current dataset coverage](/api-docs/
 
 import { OperationQuery } from "/snippets/operation-query.jsx";
 
-<OperationQuery operation={{"resource": "statements", "kind": "bank", "path": "/statements/bank", "method": "GET", "title": "Bank financials (IF.data)", "group": "Financial statements", "description": "One bank's BCB IF.data values for one report, per quarter from 2014Q1, as published. NULL is a value IF.data did not give, never zero; institution types are never merged.", "parameters": [{"name": "identifier", "target": "id", "description": "IF.data institution code (8 characters; C + 7 digits for a conglomerate) or a 14-digit CNPJ.", "schema": {"type": "string"}, "required": true, "advanced": false, "example": "28195667"}, {"name": "from", "target": "from", "description": "Start date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "to", "target": "to", "description": "End date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}, {"name": "report", "target": "report", "description": "IF.data report number, 1 (Resumo) to 16.", "schema": {"type": "string", "enum": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"], "default": "1"}, "required": false, "advanced": false}], "body": []}} />
+<OperationQuery operation={{"resource": "statements", "kind": "bank", "path": "/statements/bank", "method": "GET", "title": "Bank financials (IF.data)", "group": "Financial statements", "description": "One institution's BCB IF.data values for one report, per quarter from 2014Q1, as published. NULL is a value IF.data did not give, never zero; institution types are never merged.", "parameters": [{"name": "identifier", "target": "id", "description": "IF.data institution code as published: 8 digits, or C + 7 digits for a conglomerate.", "schema": {"type": "string"}, "required": true, "advanced": false, "example": "28195667"}, {"name": "from", "target": "from", "description": "Start date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "to", "target": "to", "description": "End date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}, {"name": "report", "target": "report", "description": "IF.data report number, 1 (Resumo) to 16.", "schema": {"type": "string", "enum": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"], "default": "1"}, "required": false, "advanced": false}], "body": []}} />
 
 [Request and response schema](/api-docs/v2/specs/statements-bank.json)
 

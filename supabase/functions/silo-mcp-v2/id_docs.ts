@@ -66,7 +66,7 @@ export const ID_DOCS: Record<string, string> = {
   "debt_issues.p_id": "a listed company's ticker, 14-digit CNPJ or CVM code",
   "company_governance.p_id": "a listed company's ticker, 14-digit CNPJ or CVM code",
   "insider_trades.p_id": "a listed company's ticker, 14-digit CNPJ or CVM code",
-  "bank_financials.p_id": "an 8-character BCB IF.data institution code (C + 7 digits for a conglomerate) or a 14-digit CNPJ, read as its 8-digit root",
+  "bank_financials.p_id": "a BCB IF.data institution code as published: 8 digits, or C + 7 digits for a conglomerate",
   "panel.p_ids": "a comma-separated list of tickers, fund CNPJs, option or termo tickers and futures codes, up to the tier's id ceiling"
 };
 // END ID_DOCS

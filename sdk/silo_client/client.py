@@ -726,12 +726,12 @@ class SiloClient:
 
     def bank_financials(self, id: str, report: Optional[str] = "1",
                         start: Datish = None, end: Datish = None) -> List[Dict[str, Any]]:
-        """One bank's BCB IF.data report values per quarter (2014Q1 on), newest first.
+        """One institution's BCB IF.data report values per quarter (2014Q1 on), newest first.
 
             silo.bank_financials("28195667", report="1", start="2023-01-01")
 
-        `id` is an 8-character IF.data code (C + 7 digits for a conglomerate)
-        or a 14-digit CNPJ, read as its 8-digit root. One row per quarter,
+        `id` is an IF.data code as published: 8 digits, or C + 7 digits for a
+        conglomerate; no CNPJ is mapped to a code. One row per quarter,
         institution type, report, account and group, as published; `value` is
         None when IF.data gave none, never zero. Institution types are never
         merged. `report=None` reads every report. No cursor: narrow the window.
@@ -763,8 +763,8 @@ class SiloClient:
             silo.company_governance("PETR4", section="board")
 
         `section` is shareholders, pay, related_party or board. One row shape
-        for all four: a column the section does not file is None. Names as
-        filed; no CPF, birth date or narrative free text. The newest stored
+        for all four: a column the section does not file is None. No name,
+        CPF, birth date or free text; rows are told apart by `row_key`. The newest stored
         version of each reference date, not point in time. No cursor.
         """
         return self.rpc(

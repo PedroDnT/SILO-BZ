@@ -39,7 +39,7 @@
         "tags": [
           "Companies and funds"
         ],
-        "description": "One bank's BCB IF.data values for one report, per quarter from 2014Q1, as published. NULL is a value IF.data did not give, never zero; institution types are never merged.",
+        "description": "One institution's BCB IF.data values for one report, per quarter from 2014Q1, as published. NULL is a value IF.data did not give, never zero; institution types are never merged.",
         "x-mint": {
           "href": "/api-docs/v2/operations/statements/bank"
         },
@@ -48,7 +48,7 @@
             "name": "identifier",
             "in": "query",
             "required": true,
-            "description": "IF.data institution code (8 characters; C + 7 digits for a conglomerate) or a 14-digit CNPJ.",
+            "description": "IF.data institution code as published: 8 digits, or C + 7 digits for a conglomerate.",
             "schema": {
               "type": "string"
             },

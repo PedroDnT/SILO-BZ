@@ -425,14 +425,16 @@ as published: migration 111 stores CPFs and VLMO stores its free text as
 published, but this API is public. Every output column is named, never a whole
 landing row.
 
-- `api.bank_financials(p_id, p_report, p_from, p_to)`: one bank's BCB IF.data
-  report values per quarter from 2014Q1, newest first, as published, with that
-  quarter's report and column labels. `value` is NULL when IF.data gave none,
-  never 0. Institution types (1 and 2 conglomerates, 3 individual
-  institutions, 4 FX) are never merged. `p_id` is an 8-character IF.data code
-  or a 14-digit CNPJ, read as its 8-digit root (IF.data codes an individual
-  institution by its CNPJ root); a conglomerate only by its C code.
-  `p_report` is `1`..`16`, NULL for every report. v2:
+- `api.bank_financials(p_id, p_report, p_from, p_to)`: one institution's BCB
+  IF.data report values per quarter from 2014Q1, newest first, as published,
+  with that quarter's report and column labels. `value` is NULL when IF.data
+  gave none, never 0. Institution types are never merged (1 prudential
+  conglomerates and independent institutions, 2 financial conglomerates and
+  independent institutions, 3 individual institutions, 4 institutions with FX
+  operations). `p_id` is an IF.data code as published (8 digits, or C + 7
+  digits for a conglomerate); no CNPJ is mapped to a code. `p_report` is
+  `1`..`16`, NULL for every report. The read probes the value key per quarter,
+  type and report, so it never scans a quarter. v2:
   `/v2/statements?kind=bank&id=<code>&report=<n>`.
 - `api.insider_trades(p_id, p_from, p_to)`: a listed company's CVM VLMO form
   from 2018, the current version of each month, newest first. Positions and
@@ -444,15 +446,19 @@ landing row.
   call (`shareholders`, `pay`, `related_party`, `board`), yearly from 2010, the
   newest stored version of each reference date (not point-in-time). One row
   shape for the four sections; a column the section does not file is NULL, and
-  `section` says which you have. Names are served as filed; a shareholder's or
-  party's document only when it is a legal entity's CNPJ. Not served: every
-  `cpf*` column, the pay descriptions and `observacao`, the related-party
-  contract terms (`relacao_emissor`, `objeto_contrato`, `saldo_existente`,
+  `section` says which you have. Every text column served is a code or a closed
+  vocabulary (PF / PJ, S / N, body, coded office, country, UF, Credor / Devedor);
+  a shareholder's or party's document only when it is a legal entity's CNPJ;
+  rows are told apart by `row_key`. Not served: every `cpf*` column; the names
+  (`acionista`, `acionista_relacionado`, `representante_legal`,
+  `parte_relacionada`, `nome`); the board's `profissao`, `complemento_cargo`,
+  `prazo_mandato`, `outro_cargo_funcao` and `experiencia_profissional`; the pay
+  descriptions and `observacao`; and the related-party contract terms
+  (`relacao_emissor`, `objeto_contrato`, `saldo_existente`,
   `montante_interesse_parte_relacionada`, `garantia_seguro`,
   `duracao_transacao`, `emprestimo_divida`, `rescisao`,
-  `natureza_razao_operacao`, `taxa_juros`, `especificacao_posicao_contratual`)
-  and the directors' `outro_cargo_funcao` and `experiencia_profissional`. v2:
-  `/v2/statements?kind=governance&id=PETR4&section=board`.
+  `natureza_razao_operacao`, `taxa_juros`, `especificacao_posicao_contratual`).
+  v2: `/v2/statements?kind=governance&id=PETR4&section=board`.
 - `p_id` of the two CVM functions resolves as `api.financials` resolves it. All
   three bound their dates with `p_from` / `p_to` (NULL is unbounded) and are
   raise-only above one page. Offline check:

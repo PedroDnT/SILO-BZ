@@ -51,6 +51,9 @@ EXCLUDED_COLUMNS = {
     "especificacao_posicao_contratual",
     # FRE board
     "outro_cargo_funcao", "experiencia_profissional",
+    # FRE names and the board's open text (left out pending an owner decision)
+    "acionista", "acionista_relacionado", "representante_legal", "parte_relacionada",
+    "nome", "profissao", "complemento_cargo", "prazo_mandato",
 }
 
 

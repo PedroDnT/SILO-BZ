@@ -21,8 +21,12 @@
 --          duracao_transacao, emprestimo_divida, rescisao,
 --          natureza_razao_operacao, taxa_juros, especificacao_posicao_contratual
 --          board: outro_cargo_funcao, experiencia_profissional
--- Names (directors, shareholders, related parties, legal representatives) are
--- served as filed: they are public in the FRE.
+--          names (as filed): acionista, acionista_relacionado,
+--          representante_legal, parte_relacionada, nome; and the board's
+--          profissao, complemento_cargo and prazo_mandato.
+-- Every TEXT column served is a code or a closed vocabulary (PF / PJ, S / N,
+-- the management body, the coded office, country, UF, Credor / Devedor), or a
+-- legal entity's CNPJ with valid check digits.
 --
 -- PRIVILEGES, ROW CAP: 43's. SECURITY DEFINER, empty pinned search_path, every
 -- relation schema-qualified; EXECUTE revoked from PUBLIC, granted to anon /
@@ -57,28 +61,33 @@ $guard$;
 -- -----------------------------------------------------------------------------
 -- api.bank_financials — one institution's IF.data report values, per quarter.
 --
--- ID. p_id is an IF.data institution code as published: 8 characters, digits
--- for an individual institution or "C" + 7 digits for a conglomerate. IF.data
--- codes an individual institution by its 8-digit CNPJ root (CodInst equals
--- CnpjInstituicaoLider on the register), so a 14-digit CNPJ, punctuation
--- allowed, is read as its first 8 digits. A conglomerate is reached only by
--- its C code. An id that matches no stored value returns no rows.
+-- ID. p_id is an IF.data institution code as published (bcb_ifdata_value.
+-- cod_inst): 8 digits for an institution, "C" + 7 digits for a conglomerate.
+-- No CNPJ is mapped to a code: nothing in the source states that mapping. An
+-- id that matches no stored value returns no rows.
 --
 -- GRAIN. One row per (quarter, institution type, report, account, group) as
 -- IF.data publishes it, value NULL when IF.data gave none, never 0. The labels
 -- come from the same quarter's account table. Institution types are never
--- merged: tipo 1 and 2 are the prudential and financial conglomerates, 3 the
--- individual institutions, 4 the FX institutions (as IF.data numbers them).
+-- merged. As the fetcher documents them: 1 prudential conglomerates and
+-- independent institutions, 2 financial conglomerates and independent
+-- institutions, 3 individual institutions, 4 institutions with FX operations.
+--
+-- READ PATH. The value table's only index is its key, which leads with
+-- (ano_mes, tipo_instituicao, relatorio, cod_inst). The read is driven from
+-- those keys (every quarter-end month in the window from 2014-03, the four
+-- types, the report or all sixteen) so each is an equality probe; a filter on
+-- cod_inst alone would read every row of each quarter.
 -- -----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION api.bank_financials(
-    p_id     TEXT,                  -- IF.data institution code (8 characters), or a 14-digit CNPJ
+    p_id     TEXT,                  -- IF.data institution or conglomerate code (8 characters)
     p_report TEXT DEFAULT NULL,     -- IF.data report number '1'..'16'; NULL = every report
-    p_from   DATE DEFAULT NULL,     -- first quarter (its month); NULL = no lower bound
-    p_to     DATE DEFAULT NULL      -- last quarter (its month), inclusive; NULL = no upper bound
+    p_from   DATE DEFAULT NULL,     -- first quarter (its month); NULL = from 2014Q1
+    p_to     DATE DEFAULT NULL      -- last quarter (its month), inclusive; NULL = to today
 )
 RETURNS TABLE (
     cod_inst           TEXT,      -- IF.data institution or conglomerate code, as published
-    institution        TEXT,      -- NomeInstituicao from that quarter's register; NULL for a conglomerate code
+    institution        TEXT,      -- NomeInstituicao from that quarter's register; NULL when the register has no such code
     period             DATE,      -- the quarter's last day
     ano_mes            TEXT,      -- the quarter as IF.data keys it, YYYYMM
     institution_type   SMALLINT,  -- TipoInstituicao 1..4, never merged
@@ -98,23 +107,17 @@ SET search_path = ''
 AS $fn$
 #variable_conflict use_column
 DECLARE
-    v_raw    TEXT := upper(btrim(COALESCE(p_id, '')));
-    v_digits TEXT := regexp_replace(COALESCE(p_id, ''), '[^0-9]', '', 'g');
-    v_code   TEXT;
+    v_code   TEXT := upper(btrim(COALESCE(p_id, '')));
     v_report TEXT := NULLIF(btrim(COALESCE(p_report, '')), '');
-    v_lo     TEXT := to_char(p_from, 'YYYYMM');
-    v_hi     TEXT := to_char(p_to, 'YYYYMM');
+    v_lo     DATE := GREATEST(COALESCE(p_from, DATE '2014-01-01'), DATE '2014-01-01');
+    v_hi     DATE := COALESCE(p_to, CURRENT_DATE);
 BEGIN
-    IF v_raw = '' THEN
-        RAISE EXCEPTION 'bank_financials: p_id is required (an IF.data institution code or a 14-digit CNPJ)'
+    IF v_code = '' THEN
+        RAISE EXCEPTION 'bank_financials: p_id is required (an 8-character IF.data institution code)'
             USING ERRCODE = '22023';
     END IF;
-    IF v_raw ~ '^[A-Z0-9]{8}$' THEN
-        v_code := v_raw;
-    ELSIF length(v_digits) = 14 AND v_raw ~ '^[0-9./ -]+$' THEN
-        v_code := left(v_digits, 8);
-    ELSE
-        RAISE EXCEPTION 'bank_financials: p_id % is neither an 8-character IF.data code nor a 14-digit CNPJ', p_id
+    IF v_code !~ '^[A-Z0-9]{8}$' THEN
+        RAISE EXCEPTION 'bank_financials: p_id % is not an 8-character IF.data institution code', p_id
             USING ERRCODE = '22023';
     END IF;
     IF v_report IS NOT NULL AND v_report !~ '^([1-9]|1[0-6])$' THEN
@@ -127,15 +130,33 @@ BEGIN
     END IF;
 
     RETURN QUERY
-    WITH page AS (
+    WITH k AS MATERIALIZED (
+        -- Every key prefix the window can hold: quarter-end months from the
+        -- quarter of v_lo to the month of v_hi, types 1..4, the report(s).
+        SELECT to_char(q, 'YYYYMM') AS ano_mes, t::smallint AS tipo, r.n AS relatorio
+        FROM generate_series(date_trunc('quarter', v_lo) + interval '2 months',
+                             date_trunc('month', v_hi), interval '3 months') q
+        CROSS JOIN generate_series(1, 4) t
+        CROSS JOIN LATERAL (
+            SELECT x::text AS n FROM generate_series(1, 16) x
+            WHERE v_report IS NULL OR x::text = v_report
+        ) r
+    ),
+    page AS (
         -- One page + one, then assert_row_cap REFUSES (22023). No cursor.
+        -- OFFSET 0 keeps the LATERAL from being flattened into one join that
+        -- the planner can run as a range scan filtered on cod_inst.
         SELECT v.ano_mes, v.tipo_instituicao, v.relatorio, v.cod_inst,
                v.conta, v.grupo, v.saldo
-        FROM public.bcb_ifdata_value v
-        WHERE v.cod_inst = v_code
-          AND (v_report IS NULL OR v.relatorio = v_report)
-          AND (v_lo IS NULL OR v.ano_mes >= v_lo)
-          AND (v_hi IS NULL OR v.ano_mes <= v_hi)
+        FROM k
+        CROSS JOIN LATERAL (
+            SELECT x.ano_mes, x.tipo_instituicao, x.relatorio, x.cod_inst,
+                   x.conta, x.grupo, x.saldo
+            FROM public.bcb_ifdata_value x
+            WHERE x.ano_mes = k.ano_mes AND x.tipo_instituicao = k.tipo
+              AND x.relatorio = k.relatorio AND x.cod_inst = v_code
+            OFFSET 0
+        ) v
         ORDER BY v.ano_mes DESC, v.tipo_instituicao, v.relatorio::int, v.conta, v.grupo NULLS FIRST
         LIMIT 1001
     )
@@ -163,7 +184,7 @@ GRANT EXECUTE ON FUNCTION api.bank_financials(TEXT, TEXT, DATE, DATE) TO api_gat
 GRANT EXECUTE ON FUNCTION api.bank_financials(TEXT, TEXT, DATE, DATE) TO silo_api;
 
 COMMENT ON FUNCTION api.bank_financials(TEXT, TEXT, DATE, DATE) IS
-    'One bank''s quarterly BCB IF.data report values from 2014Q1, newest quarter first: one row per quarter, institution type, report, account and group as published, with the report and column labels of that quarter. value is the published saldo, NULL when IF.data gave none, never 0; nothing is derived, ranked or merged across institution types (1 and 2 conglomerates, 3 individual institutions, 4 FX institutions). p_id is an 8-character IF.data code (digits for an individual institution, which IF.data codes by its CNPJ root, or C + 7 digits for a conglomerate) or a 14-digit CNPJ, read as its 8-digit root; a conglomerate is reached only by its C code; an id with no stored value returns no rows. p_report narrows to one report (1 Resumo .. 16); NULL is every report. p_from / p_to bound the quarter by its month (NULL = no bound). More than 1000 rows RAISES 22023 (never trimmed): narrow the quarters or pick one report.';
+    'One institution''s quarterly BCB IF.data report values from 2014Q1, newest quarter first: one row per quarter, institution type, report, account and group as published, with the report and column labels of that quarter. value is the published saldo, NULL when IF.data gave none, never 0; nothing is derived, ranked or merged across institution types (1 prudential conglomerates and independent institutions, 2 financial conglomerates and independent institutions, 3 individual institutions, 4 institutions with FX operations). p_id is an IF.data code as published: 8 digits for an institution, C + 7 digits for a conglomerate; no CNPJ is mapped to a code; an id with no stored value returns no rows. p_report narrows to one report (1 Resumo .. 16); NULL is every report. p_from / p_to bound the quarter by its month (NULL = from 2014Q1 / to today). More than 1000 rows RAISES 22023 (never trimmed): narrow the quarters or pick one report.';
 
 -- -----------------------------------------------------------------------------
 -- api.insider_trades — one listed company's VLMO positions and trades.
@@ -289,70 +310,64 @@ CREATE OR REPLACE FUNCTION api.company_governance(
     p_to      DATE DEFAULT NULL      -- last FRE reference date, inclusive; NULL = no upper bound
 )
 RETURNS TABLE (
-    cd_cvm                        TEXT,     -- CVM code of the company
-    cnpj                          TEXT,     -- the company's CNPJ
-    company                       TEXT,     -- cia_company's registered name
-    section                       TEXT,     -- shareholders | pay | related_party | board
-    reference_date                DATE,     -- the FRE's reference date, not a filing date
-    version                       INT,      -- the newest versao held for the date
-    document_id                   BIGINT,   -- ID_Documento of that version
-    row_key                       BIGINT,   -- shareholders: ID_Acionista; others: 1-based row position in the document
-    name                          TEXT,     -- shareholders: Acionista; related_party: Parte_Relacionada; board: Nome; as filed
-    person_type                   TEXT,     -- shareholders, related_party: PF / PJ as filed
-    party_cnpj                    TEXT,     -- shareholders, related_party: a legal entity's CNPJ (valid check digits), else NULL
-    related_row_key               BIGINT,   -- shareholders: ID_Acionista_Relacionado, one level up the control chain
-    related_name                  TEXT,     -- shareholders: Acionista_Relacionado
-    related_person_type           TEXT,     -- shareholders
-    related_cnpj                  TEXT,     -- shareholders: a legal entity's CNPJ, else NULL
-    ordinary_shares               NUMERIC,  -- shareholders, as filed
-    ordinary_pct                  NUMERIC,  -- shareholders, percent as filed
-    preferred_shares              NUMERIC,  -- shareholders, as filed
-    preferred_pct                 NUMERIC,  -- shareholders, percent as filed
-    total_shares                  NUMERIC,  -- shareholders, as filed
-    total_pct                     NUMERIC,  -- shareholders, percent as filed
-    nationality                   TEXT,     -- shareholders
-    state                         TEXT,     -- shareholders: Sigla_UF
-    resident_abroad               TEXT,     -- shareholders, as filed
-    legal_representative          TEXT,     -- shareholders: Representante_Legal, as filed
-    legal_representative_type     TEXT,     -- shareholders: PF / PJ as filed
-    legal_representative_cnpj     TEXT,     -- shareholders: a legal entity's CNPJ, else NULL
-    capital_composition_date      DATE,     -- shareholders
-    last_change_date              DATE,     -- shareholders
-    controlling_shareholder       TEXT,     -- shareholders, as filed
-    shareholder_agreement         TEXT,     -- shareholders: Participante_Acordo_Acionistas, as filed
-    body                          TEXT,     -- pay, board: Orgao_Administracao, as filed
-    fiscal_year_start             DATE,     -- pay
-    fiscal_year_end               DATE,     -- pay
-    company_total_pay             NUMERIC,  -- pay: the company total, repeated on each row of a year
-    members                       NUMERIC,  -- pay, as filed (can be fractional: a yearly average)
-    body_total_pay                NUMERIC,  -- pay, BRL
-    paid_members                  NUMERIC,  -- pay
-    salary                        NUMERIC,  -- pay, BRL
-    benefits                      NUMERIC,  -- pay, BRL
-    committee_fees                NUMERIC,  -- pay, BRL
-    other_fixed                   NUMERIC,  -- pay, BRL
-    bonus                         NUMERIC,  -- pay, BRL
-    profit_sharing                NUMERIC,  -- pay, BRL
-    meeting_fees                  NUMERIC,  -- pay, BRL
-    other_variable                NUMERIC,  -- pay, BRL
-    commissions                   NUMERIC,  -- pay, BRL
-    post_employment               NUMERIC,  -- pay, BRL
-    termination                   NUMERIC,  -- pay, BRL
-    share_based                   NUMERIC,  -- pay, BRL
-    transaction_date              DATE,     -- related_party
-    amount                        NUMERIC,  -- related_party: Montante_Envolvido, BRL as filed
-    issuer_position               TEXT,     -- related_party: Posicao_Contratual_Emissor, as filed
-    profession                    TEXT,     -- board, as filed
-    office                        TEXT,     -- board: Cargo_Eletivo_Ocupado, as filed
-    office_detail                 TEXT,     -- board: Complemento_Cargo_Eletivo_Ocupado, as filed
-    election_date                 DATE,     -- board
-    inauguration_date             DATE,     -- board: Data_Posse
-    first_term_start              DATE,     -- board
-    term                          TEXT,     -- board: Prazo_Mandato, as filed
-    elected_by_controller         TEXT,     -- board, as filed
-    consecutive_terms             NUMERIC,  -- board, as filed
-    meeting_attendance_pct        NUMERIC,  -- board, percent as filed
-    source                        TEXT      -- cvm_fre
+    cd_cvm                    TEXT,     -- CVM code of the company
+    cnpj                      TEXT,     -- the company's CNPJ
+    company                   TEXT,     -- cia_company's registered name
+    section                   TEXT,     -- shareholders | pay | related_party | board
+    reference_date            DATE,     -- the FRE's reference date, not a filing date
+    version                   INT,      -- the newest versao held for the date
+    document_id               BIGINT,   -- ID_Documento of that version
+    row_key                   BIGINT,   -- shareholders: ID_Acionista; others: 1-based row position in the document
+    person_type               TEXT,     -- shareholders, related_party: PF / PJ as filed
+    party_cnpj                TEXT,     -- shareholders, related_party: a legal entity's CNPJ (valid check digits), else NULL
+    related_row_key           BIGINT,   -- shareholders: ID_Acionista_Relacionado, one level up the control chain
+    related_person_type       TEXT,     -- shareholders: PF / PJ as filed
+    related_cnpj              TEXT,     -- shareholders: a legal entity's CNPJ, else NULL
+    ordinary_shares           NUMERIC,  -- shareholders, as filed
+    ordinary_pct              NUMERIC,  -- shareholders, percent as filed
+    preferred_shares          NUMERIC,  -- shareholders, as filed
+    preferred_pct             NUMERIC,  -- shareholders, percent as filed
+    total_shares              NUMERIC,  -- shareholders, as filed
+    total_pct                 NUMERIC,  -- shareholders, percent as filed
+    nationality               TEXT,     -- shareholders: country, as filed
+    state                     TEXT,     -- shareholders: Sigla_UF
+    resident_abroad           TEXT,     -- shareholders: S / N as filed
+    legal_representative_type TEXT,     -- shareholders: PF / PJ as filed
+    legal_representative_cnpj TEXT,     -- shareholders: a legal entity's CNPJ, else NULL
+    capital_composition_date  DATE,     -- shareholders
+    last_change_date          DATE,     -- shareholders
+    controlling_shareholder   TEXT,     -- shareholders: S / N as filed
+    shareholder_agreement     TEXT,     -- shareholders: Participante_Acordo_Acionistas, S / N as filed
+    body                      TEXT,     -- pay, board: Orgao_Administracao, as filed
+    fiscal_year_start         DATE,     -- pay
+    fiscal_year_end           DATE,     -- pay
+    company_total_pay         NUMERIC,  -- pay: the company total, repeated on each row of a year
+    members                   NUMERIC,  -- pay, as filed (can be fractional: a yearly average)
+    body_total_pay            NUMERIC,  -- pay, BRL
+    paid_members              NUMERIC,  -- pay
+    salary                    NUMERIC,  -- pay, BRL
+    benefits                  NUMERIC,  -- pay, BRL
+    committee_fees            NUMERIC,  -- pay, BRL
+    other_fixed               NUMERIC,  -- pay, BRL
+    bonus                     NUMERIC,  -- pay, BRL
+    profit_sharing            NUMERIC,  -- pay, BRL
+    meeting_fees              NUMERIC,  -- pay, BRL
+    other_variable            NUMERIC,  -- pay, BRL
+    commissions               NUMERIC,  -- pay, BRL
+    post_employment           NUMERIC,  -- pay, BRL
+    termination               NUMERIC,  -- pay, BRL
+    share_based               NUMERIC,  -- pay, BRL
+    transaction_date          DATE,     -- related_party
+    amount                    NUMERIC,  -- related_party: Montante_Envolvido, BRL as filed
+    issuer_position           TEXT,     -- related_party: Posicao_Contratual_Emissor (Credor, Devedor, ...) as filed
+    office                    TEXT,     -- board: Cargo_Eletivo_Ocupado, coded as filed
+    election_date             DATE,     -- board
+    inauguration_date         DATE,     -- board: Data_Posse
+    first_term_start          DATE,     -- board
+    elected_by_controller     TEXT,     -- board: S / N as filed
+    consecutive_terms         NUMERIC,  -- board, as filed
+    meeting_attendance_pct    NUMERIC,  -- board, percent as filed
+    source                    TEXT      -- cvm_fre
 )
 LANGUAGE plpgsql
 STABLE
@@ -397,17 +412,7 @@ BEGIN
             GROUP BY t.data_referencia
         ),
         page AS (
-            SELECT t.data_referencia, t.versao, t.id_documento, t.id_acionista,
-                   t.acionista, t.tipo_pessoa_acionista, t.cnpj_acionista,
-                   t.id_acionista_relacionado, t.acionista_relacionado,
-                   t.tipo_pessoa_acionista_relacionado, t.cnpj_acionista_relacionado,
-                   t.qt_acao_ordinaria, t.pct_acao_ordinaria, t.qt_acao_preferencial,
-                   t.pct_acao_preferencial, t.qt_total_acoes, t.pct_total_acoes,
-                   t.nacionalidade, t.sigla_uf, t.residente_exterior,
-                   t.representante_legal, t.tipo_pessoa_representante_legal,
-                   t.cnpj_representante_legal, t.data_composicao_capital_social,
-                   t.data_ultima_alteracao, t.acionista_controlador,
-                   t.participante_acordo_acionistas
+            SELECT t.data_referencia, t.versao, t.id_documento, t.id_acionista, t.tipo_pessoa_acionista, t.cnpj_acionista, t.id_acionista_relacionado, t.tipo_pessoa_acionista_relacionado, t.cnpj_acionista_relacionado, t.qt_acao_ordinaria, t.pct_acao_ordinaria, t.qt_acao_preferencial, t.pct_acao_preferencial, t.qt_total_acoes, t.pct_total_acoes, t.nacionalidade, t.sigla_uf, t.residente_exterior, t.tipo_pessoa_representante_legal, t.cnpj_representante_legal, t.data_composicao_capital_social, t.data_ultima_alteracao, t.acionista_controlador, t.participante_acordo_acionistas
             FROM public.cvm_fre_posicao_acionaria t
             JOIN newest n ON n.data_referencia = t.data_referencia AND n.versao = t.versao
             WHERE t.cnpj_companhia = v_cnpj
@@ -415,31 +420,62 @@ BEGIN
             LIMIT 1001
         )
         SELECT v_cd_cvm, v_cnpj, v_company, 'shareholders'::text,
-               g.data_referencia, g.versao, g.id_documento, g.id_acionista,
-               g.acionista, g.tipo_pessoa_acionista, g.cnpj_acionista,
-               g.id_acionista_relacionado, g.acionista_relacionado,
-               g.tipo_pessoa_acionista_relacionado, g.cnpj_acionista_relacionado,
-               g.qt_acao_ordinaria, g.pct_acao_ordinaria, g.qt_acao_preferencial,
-               g.pct_acao_preferencial, g.qt_total_acoes, g.pct_total_acoes,
-               g.nacionalidade, g.sigla_uf, g.residente_exterior,
-               g.representante_legal, g.tipo_pessoa_representante_legal,
-               g.cnpj_representante_legal, g.data_composicao_capital_social,
-               g.data_ultima_alteracao, g.acionista_controlador,
+               g.data_referencia, g.versao, g.id_documento,
+               g.id_acionista,
+               g.tipo_pessoa_acionista,
+               g.cnpj_acionista,
+               g.id_acionista_relacionado,
+               g.tipo_pessoa_acionista_relacionado,
+               g.cnpj_acionista_relacionado,
+               g.qt_acao_ordinaria,
+               g.pct_acao_ordinaria,
+               g.qt_acao_preferencial,
+               g.pct_acao_preferencial,
+               g.qt_total_acoes,
+               g.pct_total_acoes,
+               g.nacionalidade,
+               g.sigla_uf,
+               g.residente_exterior,
+               g.tipo_pessoa_representante_legal,
+               g.cnpj_representante_legal,
+               g.data_composicao_capital_social,
+               g.data_ultima_alteracao,
+               g.acionista_controlador,
                g.participante_acordo_acionistas,
-               NULL::text, NULL::date, NULL::date, NULL::numeric, NULL::numeric,
-               NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric,
-               NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric,
-               NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric,
-               NULL::numeric, NULL::numeric,
-               NULL::date, NULL::numeric, NULL::text,
-               NULL::text, NULL::text, NULL::text, NULL::date, NULL::date,
-               NULL::date, NULL::text, NULL::text, NULL::numeric, NULL::numeric,
+               NULL::text,
+               NULL::date,
+               NULL::date,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::date,
+               NULL::numeric,
+               NULL::text,
+               NULL::text,
+               NULL::date,
+               NULL::date,
+               NULL::date,
+               NULL::text,
+               NULL::numeric,
+               NULL::numeric,
                'cvm_fre'::text
         FROM page g
         WHERE api.assert_row_cap((SELECT count(*) FROM page), FALSE, 'company_governance')
         ORDER BY g.data_referencia DESC, g.id_documento, g.id_acionista
         LIMIT 1000;
-
     ELSIF v_section = 'pay' THEN
         RETURN QUERY
         WITH newest AS (
@@ -451,15 +487,7 @@ BEGIN
             GROUP BY t.data_referencia
         ),
         page AS (
-            SELECT t.data_referencia, t.versao, t.id_documento, t.ordinal,
-                   t.orgao_administracao, t.data_inicio_exercicio_social,
-                   t.data_fim_exercicio_social, t.total_remuneracao,
-                   t.numero_membros, t.total_remuneracao_orgao,
-                   t.numero_membros_remunerados, t.salario,
-                   t.beneficios_diretos_indiretos, t.participacoes_comites,
-                   t.outros_valores_fixos, t.bonus, t.participacao_resultados,
-                   t.participacao_reunioes, t.outros_valores_variaveis,
-                   t.comissoes, t.pos_emprego, t.cessacao_cargo, t.baseada_acoes
+            SELECT t.data_referencia, t.versao, t.id_documento, t.ordinal, t.orgao_administracao, t.data_inicio_exercicio_social, t.data_fim_exercicio_social, t.total_remuneracao, t.numero_membros, t.total_remuneracao_orgao, t.numero_membros_remunerados, t.salario, t.beneficios_diretos_indiretos, t.participacoes_comites, t.outros_valores_fixos, t.bonus, t.participacao_resultados, t.participacao_reunioes, t.outros_valores_variaveis, t.comissoes, t.pos_emprego, t.cessacao_cargo, t.baseada_acoes
             FROM public.cvm_fre_remuneracao_orgao t
             JOIN newest n ON n.data_referencia = t.data_referencia AND n.versao = t.versao
             WHERE t.cnpj_companhia = v_cnpj
@@ -467,30 +495,62 @@ BEGIN
             LIMIT 1001
         )
         SELECT v_cd_cvm, v_cnpj, v_company, 'pay'::text,
-               g.data_referencia, g.versao, g.id_documento, g.ordinal::bigint,
-               NULL::text, NULL::text, NULL::text,
-               NULL::bigint, NULL::text, NULL::text, NULL::text,
-               NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric,
-               NULL::numeric, NULL::numeric, NULL::text, NULL::text, NULL::text,
-               NULL::text, NULL::text, NULL::text, NULL::date, NULL::date,
-               NULL::text, NULL::text,
-               g.orgao_administracao, g.data_inicio_exercicio_social,
-               g.data_fim_exercicio_social, g.total_remuneracao,
-               g.numero_membros, g.total_remuneracao_orgao,
-               g.numero_membros_remunerados, g.salario,
-               g.beneficios_diretos_indiretos, g.participacoes_comites,
-               g.outros_valores_fixos, g.bonus, g.participacao_resultados,
-               g.participacao_reunioes, g.outros_valores_variaveis,
-               g.comissoes, g.pos_emprego, g.cessacao_cargo, g.baseada_acoes,
-               NULL::date, NULL::numeric, NULL::text,
-               NULL::text, NULL::text, NULL::text, NULL::date, NULL::date,
-               NULL::date, NULL::text, NULL::text, NULL::numeric, NULL::numeric,
+               g.data_referencia, g.versao, g.id_documento,
+               g.ordinal::bigint,
+               NULL::text,
+               NULL::text,
+               NULL::bigint,
+               NULL::text,
+               NULL::text,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::text,
+               NULL::text,
+               NULL::text,
+               NULL::text,
+               NULL::text,
+               NULL::date,
+               NULL::date,
+               NULL::text,
+               NULL::text,
+               g.orgao_administracao,
+               g.data_inicio_exercicio_social,
+               g.data_fim_exercicio_social,
+               g.total_remuneracao,
+               g.numero_membros,
+               g.total_remuneracao_orgao,
+               g.numero_membros_remunerados,
+               g.salario,
+               g.beneficios_diretos_indiretos,
+               g.participacoes_comites,
+               g.outros_valores_fixos,
+               g.bonus,
+               g.participacao_resultados,
+               g.participacao_reunioes,
+               g.outros_valores_variaveis,
+               g.comissoes,
+               g.pos_emprego,
+               g.cessacao_cargo,
+               g.baseada_acoes,
+               NULL::date,
+               NULL::numeric,
+               NULL::text,
+               NULL::text,
+               NULL::date,
+               NULL::date,
+               NULL::date,
+               NULL::text,
+               NULL::numeric,
+               NULL::numeric,
                'cvm_fre'::text
         FROM page g
         WHERE api.assert_row_cap((SELECT count(*) FROM page), FALSE, 'company_governance')
         ORDER BY g.data_referencia DESC, g.id_documento, g.ordinal
         LIMIT 1000;
-
     ELSIF v_section = 'related_party' THEN
         RETURN QUERY
         WITH newest AS (
@@ -502,9 +562,7 @@ BEGIN
             GROUP BY t.data_referencia
         ),
         page AS (
-            SELECT t.data_referencia, t.versao, t.id_documento, t.ordinal,
-                   t.parte_relacionada, t.tipo_pessoa, t.cnpj_parte_relacionada,
-                   t.data_transacao, t.montante_envolvido, t.posicao_contratual_emissor
+            SELECT t.data_referencia, t.versao, t.id_documento, t.ordinal, t.tipo_pessoa, t.cnpj_parte_relacionada, t.data_transacao, t.montante_envolvido, t.posicao_contratual_emissor
             FROM public.cvm_fre_transacao_parte_relacionada t
             JOIN newest n ON n.data_referencia = t.data_referencia AND n.versao = t.versao
             WHERE t.cnpj_companhia = v_cnpj
@@ -512,27 +570,62 @@ BEGIN
             LIMIT 1001
         )
         SELECT v_cd_cvm, v_cnpj, v_company, 'related_party'::text,
-               g.data_referencia, g.versao, g.id_documento, g.ordinal::bigint,
-               g.parte_relacionada, g.tipo_pessoa, g.cnpj_parte_relacionada,
-               NULL::bigint, NULL::text, NULL::text, NULL::text,
-               NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric,
-               NULL::numeric, NULL::numeric, NULL::text, NULL::text, NULL::text,
-               NULL::text, NULL::text, NULL::text, NULL::date, NULL::date,
-               NULL::text, NULL::text,
-               NULL::text, NULL::date, NULL::date, NULL::numeric, NULL::numeric,
-               NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric,
-               NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric,
-               NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric,
-               NULL::numeric, NULL::numeric,
-               g.data_transacao, g.montante_envolvido, g.posicao_contratual_emissor,
-               NULL::text, NULL::text, NULL::text, NULL::date, NULL::date,
-               NULL::date, NULL::text, NULL::text, NULL::numeric, NULL::numeric,
+               g.data_referencia, g.versao, g.id_documento,
+               g.ordinal::bigint,
+               g.tipo_pessoa,
+               g.cnpj_parte_relacionada,
+               NULL::bigint,
+               NULL::text,
+               NULL::text,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::text,
+               NULL::text,
+               NULL::text,
+               NULL::text,
+               NULL::text,
+               NULL::date,
+               NULL::date,
+               NULL::text,
+               NULL::text,
+               NULL::text,
+               NULL::date,
+               NULL::date,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               g.data_transacao,
+               g.montante_envolvido,
+               g.posicao_contratual_emissor,
+               NULL::text,
+               NULL::date,
+               NULL::date,
+               NULL::date,
+               NULL::text,
+               NULL::numeric,
+               NULL::numeric,
                'cvm_fre'::text
         FROM page g
         WHERE api.assert_row_cap((SELECT count(*) FROM page), FALSE, 'company_governance')
         ORDER BY g.data_referencia DESC, g.id_documento, g.ordinal
         LIMIT 1000;
-
     ELSE  -- board
         RETURN QUERY
         WITH newest AS (
@@ -544,12 +637,7 @@ BEGIN
             GROUP BY t.data_referencia
         ),
         page AS (
-            SELECT t.data_referencia, t.versao, t.id_documento, t.ordinal,
-                   t.nome, t.orgao_administracao, t.profissao,
-                   t.cargo_eletivo_ocupado, t.complemento_cargo, t.data_eleicao,
-                   t.data_posse, t.data_inicio_primeiro_mandato, t.prazo_mandato,
-                   t.eleito_controlador, t.numero_mandatos_consecutivos,
-                   t.pct_participacao_reunioes
+            SELECT t.data_referencia, t.versao, t.id_documento, t.ordinal, t.orgao_administracao, t.cargo_eletivo_ocupado, t.data_eleicao, t.data_posse, t.data_inicio_primeiro_mandato, t.eleito_controlador, t.numero_mandatos_consecutivos, t.pct_participacao_reunioes
             FROM public.cvm_fre_administrador t
             JOIN newest n ON n.data_referencia = t.data_referencia AND n.versao = t.versao
             WHERE t.cnpj_companhia = v_cnpj
@@ -557,23 +645,57 @@ BEGIN
             LIMIT 1001
         )
         SELECT v_cd_cvm, v_cnpj, v_company, 'board'::text,
-               g.data_referencia, g.versao, g.id_documento, g.ordinal::bigint,
-               g.nome, NULL::text, NULL::text,
-               NULL::bigint, NULL::text, NULL::text, NULL::text,
-               NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric,
-               NULL::numeric, NULL::numeric, NULL::text, NULL::text, NULL::text,
-               NULL::text, NULL::text, NULL::text, NULL::date, NULL::date,
-               NULL::text, NULL::text,
-               g.orgao_administracao, NULL::date, NULL::date, NULL::numeric, NULL::numeric,
-               NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric,
-               NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric,
-               NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric,
-               NULL::numeric, NULL::numeric,
-               NULL::date, NULL::numeric, NULL::text,
-               g.profissao, g.cargo_eletivo_ocupado, g.complemento_cargo,
-               g.data_eleicao, g.data_posse, g.data_inicio_primeiro_mandato,
-               g.prazo_mandato, g.eleito_controlador,
-               g.numero_mandatos_consecutivos, g.pct_participacao_reunioes,
+               g.data_referencia, g.versao, g.id_documento,
+               g.ordinal::bigint,
+               NULL::text,
+               NULL::text,
+               NULL::bigint,
+               NULL::text,
+               NULL::text,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::text,
+               NULL::text,
+               NULL::text,
+               NULL::text,
+               NULL::text,
+               NULL::date,
+               NULL::date,
+               NULL::text,
+               NULL::text,
+               g.orgao_administracao,
+               NULL::date,
+               NULL::date,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::numeric,
+               NULL::date,
+               NULL::numeric,
+               NULL::text,
+               g.cargo_eletivo_ocupado,
+               g.data_eleicao,
+               g.data_posse,
+               g.data_inicio_primeiro_mandato,
+               g.eleito_controlador,
+               g.numero_mandatos_consecutivos,
+               g.pct_participacao_reunioes,
                'cvm_fre'::text
         FROM page g
         WHERE api.assert_row_cap((SELECT count(*) FROM page), FALSE, 'company_governance')
@@ -589,6 +711,6 @@ GRANT EXECUTE ON FUNCTION api.company_governance(TEXT, TEXT, DATE, DATE) TO api_
 GRANT EXECUTE ON FUNCTION api.company_governance(TEXT, TEXT, DATE, DATE) TO silo_api;
 
 COMMENT ON FUNCTION api.company_governance(TEXT, TEXT, DATE, DATE) IS
-    'One listed company''s CVM FRE governance, yearly from 2010, one section per call (p_section, required): shareholders (positions and the control chain, a legal entity''s CNPJ only), pay (total pay per management body and fiscal year, BRL as filed; company_total_pay repeats the company total on each row of a year), related_party (counterparty, person type, a legal entity''s CNPJ only, date, amount, issuer''s contractual position) or board (directors, board and fiscal council members, as filed). Names are served as filed (public in the FRE); no CPF, no birth date and none of the narrative free-text columns are served. One row shape for all four sections: a column the section does not file is NULL on its rows (not a blank), and section says which you have. The newest stored version of each reference date is served, which is NOT point-in-time; reference_date is not a filing date. Older FRE versions are kept only where SILO stored them. p_id is required and resolves as api.financials resolves it (ticker through CVM''s FCA map, 14-digit CNPJ or CVM code, never a name); an id that resolves to nothing returns no rows. p_from / p_to bound the reference date (NULL = no bound). Newest reference date first. More than 1000 rows RAISES 22023 (never trimmed): narrow the dates.';
+    'One listed company''s CVM FRE governance, yearly from 2010, one section per call (p_section, required): shareholders (positions, percentages and the control chain by row key; a legal entity''s CNPJ only), pay (total pay per management body and fiscal year, BRL as filed; company_total_pay repeats the company total on each row of a year), related_party (person type, a legal entity''s CNPJ only, date, amount, issuer''s contractual position) or board (body, coded office, dates, terms and attendance of directors, board and fiscal council members). No person''s name, CPF, birth date or free text is served: every text column is a code or a closed vocabulary, so a natural person is never identified. One row shape for all four sections: a column the section does not file is NULL on its rows (not a blank), and section says which you have. The newest stored version of each reference date is served, which is NOT point-in-time; reference_date is not a filing date. Older FRE versions are kept only where SILO stored them. p_id is required and resolves as api.financials resolves it (ticker through CVM''s FCA map, 14-digit CNPJ or CVM code, never a name); an id that resolves to nothing returns no rows. p_from / p_to bound the reference date (NULL = no bound). Newest reference date first. More than 1000 rows RAISES 22023 (never trimmed): narrow the dates.';
 
 COMMIT;
