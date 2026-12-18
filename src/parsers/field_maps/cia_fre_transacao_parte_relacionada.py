@@ -22,8 +22,12 @@ Notes
 * Montante_Envolvido is always a plain number: NUMERIC. Saldo_Existente,
   Montante_Interesse_Parte_Relacionada and Taxa_Juros are free text in most
   rows ("R$ 1.234,56", "100% CDI", "N/A"), so they are kept as filed, TEXT.
-* Documento_Parte_Relacionada holds a CPF when Tipo_Pessoa is PF; only a
-  legal entity's CNPJ with valid check digits is stored.
+* Documento_Parte_Relacionada holds a CPF when Tipo_Pessoa is PF and a CNPJ
+  when it is PJ. A PJ's CNPJ with valid check digits is stored in
+  ``cnpj_parte_relacionada``, a PF's CPF with 11 digits and valid check
+  digits in ``cpf_parte_relacionada`` (owner decision, 2026-12-18, #1470).
+  Punctuation is stripped, nothing is padded; any other value is NULL and
+  counted.
 * Some rows have fewer fields than the header (about 25 over 2010-2026: a
   quote lost inside a free-text cell shifts the cells after it). The fetcher
   flags them (``flag_ragged``) and the ingest drops and counts them.
@@ -36,7 +40,10 @@ CONFLICT = ("cnpj_companhia", "id_documento", "versao", ROW_KEY)
 INTEGERS = ("id_documento",)
 NUMBERS = ("montante_envolvido",)
 DATES = ("data_transacao",)
-DOCUMENTS = (("documento_parte_relacionada_doc", "tipo_pessoa", "cnpj_parte_relacionada"),)
+# (document column read from the source, person-type column, stored CNPJ
+# column, stored CPF column)
+DOCUMENTS = (("documento_parte_relacionada_doc", "tipo_pessoa", "cnpj_parte_relacionada",
+              "cpf_parte_relacionada"),)
 
 FIELD_MAP = {
     "cnpj_companhia":     (["CNPJ_Companhia"],                       "cnpj"),

@@ -23,10 +23,13 @@ Notes
 * ID_Acionista is unique within a document (0 repeats in 2010 and 2025), so
   it is the row key. ID_Acionista_Relacionado points at the shareholder one
   level up the control chain, within the same document.
-* The three CPF_CNPJ columns hold a CPF when the person is natural (PF). They
-  are read here only so ingest_fre_governance can keep the CNPJ of a legal
-  entity (PJ) with valid check digits; a CPF is never stored (see the
-  ``*_doc`` entries, which have no column of their own in the table).
+* The three CPF_CNPJ columns hold a CPF when the person is natural (PF) and a
+  CNPJ when it is a legal entity (PJ). ingest_fre_governance splits each one
+  (see the ``*_doc`` entries, which have no column of their own): a PJ's
+  CNPJ with valid check digits goes to ``cnpj_*``, a PF's CPF with 11 digits
+  and valid check digits to ``cpf_*`` (stored by owner decision, 2026-12-18,
+  #1470). Punctuation is stripped, nothing is padded; any other value is
+  NULL and counted.
 * Names (Acionista, Representante_Legal) stay as filed: they are public in
   the FRE.
 * Numbers and dates are read verbatim and parsed strictly by the ingest, so a
@@ -44,13 +47,14 @@ NUMBERS = (
     "pct_acao_preferencial", "qt_total_acoes", "pct_total_acoes",
 )
 DATES = ("data_composicao_capital_social", "data_ultima_alteracao")
-# (document column read from the source, person-type column, stored CNPJ column)
+# (document column read from the source, person-type column, stored CNPJ
+# column, stored CPF column)
 DOCUMENTS = (
-    ("cpf_cnpj_acionista_doc", "tipo_pessoa_acionista", "cnpj_acionista"),
+    ("cpf_cnpj_acionista_doc", "tipo_pessoa_acionista", "cnpj_acionista", "cpf_acionista"),
     ("cpf_cnpj_acionista_relacionado_doc", "tipo_pessoa_acionista_relacionado",
-     "cnpj_acionista_relacionado"),
+     "cnpj_acionista_relacionado", "cpf_acionista_relacionado"),
     ("cpf_cnpj_representante_legal_doc", "tipo_pessoa_representante_legal",
-     "cnpj_representante_legal"),
+     "cnpj_representante_legal", "cpf_representante_legal"),
 )
 
 FIELD_MAP = {

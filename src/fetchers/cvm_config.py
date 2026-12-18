@@ -615,7 +615,7 @@ class DatasetConfig:
                 ("remuneracao_total_orgao", "remuneração total por órgão — pay per management body"),
                 ("transacao_parte_relacionada", "transações com partes relacionadas"),
                 ("administrador_membro_conselho_fiscal",
-                 "administradores e membros do conselho fiscal — directors, no CPF or birth date"),
+                 "administradores e membros do conselho fiscal — directors, CPF stored, no birth date"),
             )
         },
         # VLMO (#1457): monthly insider positions and trades, yearly ZIP since

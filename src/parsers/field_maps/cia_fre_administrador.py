@@ -16,27 +16,32 @@ Header (identical in every archive 2010 to 2026, checked 2026-12-18):
 
 Notes
 -----
-* CPF and Data_Nascimento are personal data and are NOT mapped: they never
-  reach a row, and the table has no column for them. ``EXCLUDED`` names
-  them so a test can prove it.
-* No row id: CPF is the only person id and cannot be stored, and name plus
-  position repeats (138 in 2025). The key ends in ``ordinal``, the row's
-  1-based position within its document in source order, counted before any
-  drop.
-* Nome stays as filed (public in the FRE). Free-text cells
-  (Experiencia_Profissional above all) that carry a CPF-shaped number are
-  stored NULL and counted by the ingest.
+* CPF is stored, by owner decision (2026-12-18, #1470), in ``cpf``: only 11
+  digits with valid check digits, punctuation stripped, never padded; any
+  other value is NULL and counted by the ingest. Data_Nascimento (birth
+  date) is NOT mapped: it never reaches a row and the table has no column
+  for it. ``EXCLUDED`` names it so a test can prove it.
+* No row id: the CPF is blank on some rows (247 in 2025), a person holds
+  more than one position in a document (486 document and CPF pairs repeat
+  in 2025), and name plus position repeats (138 in 2025). The key ends in
+  ``ordinal``, the row's 1-based position within its document in source
+  order, counted before any drop.
+* Nome and the free-text cells (Experiencia_Profissional above all) are
+  stored as filed (public in the FRE).
 """
 
 TABLE = "cvm_fre_administrador"
 ROW_KEY = "ordinal"
 CONFLICT = ("cnpj_companhia", "id_documento", "versao", ROW_KEY)
-EXCLUDED = ("CPF", "Data_Nascimento")
+EXCLUDED = ("Data_Nascimento",)
 
 INTEGERS = ("id_documento",)
 NUMBERS = ("numero_mandatos_consecutivos", "pct_participacao_reunioes")
 DATES = ("data_eleicao", "data_posse", "data_inicio_primeiro_mandato")
-DOCUMENTS = ()
+# (document column read from the source, person-type column, stored CNPJ
+# column, stored CPF column). No person-type column: every member is a
+# natural person, so the cell is read as a CPF only.
+DOCUMENTS = (("cpf_doc", None, None, "cpf"),)
 
 FIELD_MAP = {
     "cnpj_companhia":     (["CNPJ_Companhia"],                     "cnpj"),
@@ -46,6 +51,7 @@ FIELD_MAP = {
     "nome_companhia":     (["Nome_Companhia"],                     "text"),
     "orgao_administracao": (["Orgao_Administracao"],               "text"),
     "nome":               (["Nome"],                               "text"),
+    "cpf_doc":            (["CPF"],                                "verbatim_text"),
     "profissao":          (["Profissao"],                          "text"),
     "cargo_eletivo_ocupado": (["Cargo_Eletivo_Ocupado"],           "text"),
     "complemento_cargo":  (["Complemento_Cargo_Eletivo_Ocupado"],  "text"),

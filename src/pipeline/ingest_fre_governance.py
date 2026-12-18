@@ -20,18 +20,23 @@ Integrity (AGENTS.md):
   counted, never NULLed. Numbers stay ``Decimal``.
 * A row with more or fewer fields than the header (the fetcher's
   ``RAGGED_ROW``) is dropped and counted: its cells are shifted.
-* No CPF and no birth date is stored. The directors' CPF and Data_Nascimento
-  columns are not mapped. A shareholder, related-party or representative
-  document is stored only when the person type is ``PJ`` and the cell holds
-  exactly 14 digits with valid check digits (never padded: padding an
-  11-digit CPF would make a CNPJ); otherwise it is NULL and counted. Any text
-  cell holding a CPF-shaped number is stored NULL and counted; the row stays.
+* CPF is stored (owner decision, 2026-12-18, #1470); birth date is not: the
+  directors' Data_Nascimento column is not mapped. A document cell is split
+  by person type. A ``PJ`` cell is stored in its ``cnpj_*`` column only when
+  it holds exactly 14 digits with valid check digits (never padded: padding
+  an 11-digit CPF would make a CNPJ). A ``PF`` cell, and every director's
+  CPF, is stored in its ``cpf*`` column only when, with ``.``, ``-`` and
+  spaces stripped, it is exactly 11 digits with valid check digits.
+  Anything else is NULL and counted; the row stays. Free text is stored as
+  published.
 * The file must hold only the requested year's reference dates, else nothing
   is written.
 * Writes run in ONE transaction (pg_client.transaction). A document whose
   every row is valid replaces its stored rows (rows it no longer has are
-  deleted). A document with any dropped row is only upserted: a stored row
-  whose new version was rejected is never deleted.
+  deleted). A document with any dropped row never deletes: shareholders are
+  upserted by their stable id, and in the ordinal members a stored partial
+  document is left as stored (a position is no identity), while one with
+  nothing stored is written.
 * A row whose document key does not parse belongs to no known document, so
   no document of that read is pruned; in the three ordinal members it would
   also shift the ordinals of its document, so the read is refused before any
@@ -60,7 +65,7 @@ from src.parsers.field_maps import cia_fre_remuneracao_total_orgao as _remunerac
 from src.parsers.field_maps import cia_fre_transacao_parte_relacionada as _transacao
 from src.parsers.mapping import assert_map_matches, map_rows
 from src.parsers.streaming import RAGGED_ROW
-from src.parsers.validation import parse_versao, validate_cnpj
+from src.parsers.validation import parse_versao, validate_cnpj, validate_cpf
 from src.pipeline.ingest_log import PartialIngestError
 from src.store.pg_client import execute_upsert, transaction
 
@@ -79,8 +84,9 @@ DOC_KEY = ("cnpj_companhia", "id_documento", "versao")
 
 _NUMBER_RE = re.compile(r"^-?\d+(\.\d+)?$")
 _POSITIVE_INT_RE = re.compile(r"^[1-9]\d*$")
-# 000.000.000-00, or 11 digits standing alone. Text cells only, never numbers.
-_CPF_RE = re.compile(r"(?<!\d)(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})(?!\d)")
+# A CPF cell may carry CPF punctuation and nothing else besides its digits
+# ("/" is CNPJ punctuation: no valid CPF in 2012, 2020 or 2025 carries one).
+_CPF_CHARS_RE = re.compile(r"^[\d.\-\s]+$")
 _UPSERT_CHUNK = 5000
 
 
@@ -145,26 +151,40 @@ def _positive_int(value: Optional[str]) -> Tuple[bool, Optional[int]]:
     return True, int(value)
 
 
-def text_columns(fm: ModuleType) -> Tuple[str, ...]:
-    """The free-text columns of a field map: every one the CPF scan covers."""
-    return tuple(c for c, (_src, kind) in fm.FIELD_MAP.items() if kind == "text")
+def document_columns(fm: ModuleType) -> Tuple[str, ...]:
+    """The stored CNPJ and CPF columns that a field map's document cells feed."""
+    return tuple(d for _src, _tipo, cnpj, cpf in fm.DOCUMENTS for d in (cnpj, cpf) if d)
 
 
 def stored_columns(fm: ModuleType) -> Tuple[str, ...]:
-    """The columns a parsed record carries, in table order."""
-    doc_sources = {src for src, _tipo, _dest in fm.DOCUMENTS}
+    """The columns a parsed record carries."""
+    doc_sources = {doc[0] for doc in fm.DOCUMENTS}
     cols = [c for c in fm.FIELD_MAP if c not in doc_sources]
-    cols += [dest for _src, _tipo, dest in fm.DOCUMENTS]
+    cols += document_columns(fm)
     if fm.ROW_KEY == "ordinal":
         cols.append("ordinal")
     return tuple(cols)
 
 
-def _legal_entity_cnpj(tipo: Optional[str], value: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
-    """(stored CNPJ, drop reason) for a shareholder or party document cell.
+def _valid_cpf(value: str) -> Optional[str]:
+    """The 11 digits of a CPF cell with valid check digits, else None.
 
-    Kept only for a legal entity (``PJ``) whose cell has exactly 14 digits
-    with valid check digits. Never padded, so a CPF never becomes a CNPJ.
+    Only ``.``, ``-`` and spaces are stripped: a cell with any other
+    character, or with other than 11 digits, is not a CPF. Never padded.
+    """
+    if not _CPF_CHARS_RE.match(value):
+        return None
+    digits = re.sub(r"\D", "", value)
+    if len(digits) != 11 or not validate_cpf(digits):
+        return None
+    return digits
+
+
+def _legal_entity_cnpj(tipo: Optional[str], value: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
+    """(stored CNPJ, drop reason) for a ``PJ`` document cell.
+
+    Kept only when the cell has exactly 14 digits with valid check digits.
+    Never padded, so a CPF never becomes a CNPJ.
     """
     if value is None:
         return None, None
@@ -174,6 +194,25 @@ def _legal_entity_cnpj(tipo: Optional[str], value: Optional[str]) -> Tuple[Optio
     if not validate_cnpj(digits):
         return None, "invalid_cnpj"
     return digits, None
+
+
+def split_document(
+    tipo_col: Optional[str], tipo: Optional[str], value: Optional[str]
+) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+    """(CNPJ, CPF, drop reason) for one document cell; at most one is stored.
+
+    ``tipo_col`` None means the column has no person type and always holds a
+    CPF (the directors). Otherwise ``PF`` reads the cell as a CPF, and any
+    other type goes through :func:`_legal_entity_cnpj`. The reason never
+    carries the cell's value.
+    """
+    if value is None:
+        return None, None, None
+    if tipo_col is None or (tipo or "").strip().upper() == "PF":
+        cpf = _valid_cpf(value)
+        return (None, cpf, None) if cpf else (None, None, "invalid_cpf")
+    cnpj, reason = _legal_entity_cnpj(tipo, value)
+    return cnpj, None, reason
 
 
 def _doc_key(typed: Dict[str, Any], drops: Counter) -> Optional[tuple]:
@@ -226,12 +265,11 @@ def _typed_cells_ok(fm: ModuleType, typed: Dict[str, Any], drops: Counter) -> bo
 
 
 def parse_fre_member(fm: ModuleType, raw_rows: List[Dict[str, Any]], dataset: str) -> Parsed:
-    """Map, validate and key one member's rows; nothing personal survives."""
+    """Map, validate and key one member's rows; documents are split by person type."""
     # A renamed or missing column would read as NULL on every row and
     # overwrite stored values: every mapped column must be in the header.
     assert_map_matches(raw_rows, fm.FIELD_MAP, dataset=dataset, required=tuple(fm.FIELD_MAP))
     out = Parsed()
-    texts = text_columns(fm)
     ordinals: Counter = Counter()
     by_key: Dict[tuple, Dict[str, Any]] = {}
     for row, typed, _residual in map_rows(raw_rows, fm.FIELD_MAP):
@@ -263,16 +301,14 @@ def parse_fre_member(fm: ModuleType, raw_rows: List[Dict[str, Any]], dataset: st
             out.partial_docs.add(doc)
             continue
 
-        for src, tipo_col, dest in fm.DOCUMENTS:
-            stored, reason = _legal_entity_cnpj(typed.get(tipo_col), typed.pop(src, None))
-            typed[dest] = stored
+        for src, tipo_col, cnpj_col, cpf_col in fm.DOCUMENTS:
+            tipo = typed.get(tipo_col) if tipo_col else None
+            cnpj, cpf, reason = split_document(tipo_col, tipo, typed.pop(src, None))
+            if cnpj_col:
+                typed[cnpj_col] = cnpj
+            typed[cpf_col] = cpf
             if reason:
-                out.drops[f"{dest}_{reason}"] += 1
-        for col in texts:
-            text = typed.get(col)
-            if text and _CPF_RE.search(text):
-                typed[col] = None
-                out.drops[f"{col}_withheld_cpf"] += 1
+                out.drops[f"{cpf_col if reason == 'invalid_cpf' else cnpj_col}_{reason}"] += 1
         if fm.ROW_KEY == "ordinal":
             typed["ordinal"] = ordinal
 
@@ -411,17 +447,33 @@ def ingest_fre_member(
     stored = stored_fre_documents(conn, fm.TABLE, check_years)
     stale = stale_documents(stored, parsed.kept_docs, parsed.refs)
 
+    records = parsed.records
+    if fm.ROW_KEY == "ordinal":
+        # An ordinal is a position. Upserting the kept rows of a document that
+        # lost a row over its stored version would put a row on another row's
+        # key if any row moved. So a partial document that is already stored
+        # keeps its stored rows whole; it is written only when nothing of it is.
+        stored_keys = {s[:3] for s in stored}
+        held = {d for d in parsed.partial_docs if d in stored_keys}
+        if held:
+            records = [r for r in records if tuple(r[c] for c in DOC_KEY) not in held]
+            logger.warning(
+                "%s: %d stored document(s) with a dropped row in this read kept as stored, "
+                "not rewritten: %s", dataset, len(held),
+                ", ".join(f"{c} doc {d} v{v}" for c, d, v in sorted(held)[:5]),
+            )
+
     n = 0
-    if parsed.records:
+    if records:
         # A row that belongs to no known document may be any document's: then
         # no document of this read is pruned, only upserted.
         clean = set() if parsed.unattributed else parsed.kept_docs - parsed.partial_docs
-        replaced = [r for r in parsed.records if tuple(r[c] for c in DOC_KEY) in clean]
+        replaced = [r for r in records if tuple(r[c] for c in DOC_KEY) in clean]
         conflict = ",".join(fm.CONFLICT)
         with transaction(conn) as cur:
             deleted = delete_replaced_rows(cur, fm.TABLE, fm.ROW_KEY, replaced)
-            for i in range(0, len(parsed.records), _UPSERT_CHUNK):
-                n += execute_upsert(cur, fm.TABLE, parsed.records[i:i + _UPSERT_CHUNK], conflict)
+            for i in range(0, len(records), _UPSERT_CHUNK):
+                n += execute_upsert(cur, fm.TABLE, records[i:i + _UPSERT_CHUNK], conflict)
         if stats is not None:
             stats["rows_deleted"] = stats.get("rows_deleted", 0) + deleted
 

@@ -183,16 +183,17 @@ def test_transactions_keep_free_text_amounts_as_filed():
     assert gp[0]["posicao_contratual_emissor"] == "Credor"
 
 
-def test_directors_parse_without_cpf_or_birth_date():
+def test_directors_parse_with_cpf_and_without_birth_date():
     parsed = gov.parse_fre_member(gov.MEMBERS[ADM], _rows(ADM), ADM)
     assert [r["ordinal"] for r in parsed.records] == [1, 2, 3, 4, 5]
     r = parsed.records[0]
+    assert r["cpf"] == "98765432100"  # made-up value with valid check digits
     assert r["nome"] == "FERSEN LAMAS LAMBRANHO"
     assert r["cargo_eletivo_ocupado"] == "22 - Conselho de Administração (Efetivo)"
     assert r["data_eleicao"] == date(2025, 8, 11)
     assert r["data_inicio_primeiro_mandato"] == date(2006, 5, 8)
     assert r["numero_mandatos_consecutivos"] is None
-    assert not any("cpf" in k or "nascimento" in k for k in r)
+    assert not any("nascimento" in k for k in r)
 
 
 @pytest.mark.parametrize("doc_type", list(gov.MEMBERS))
@@ -275,7 +276,10 @@ def test_reingesting_a_year_is_idempotent(store, doc_type):
     first = _ingest(doc_type, stats=stats)
     once = copy.deepcopy(store.tables)
     second = _ingest(doc_type, stats=stats)
-    assert first == second > 0
+    assert first > 0
+    # The transactions fixture holds Motiva's document with a ragged row: on
+    # the second read it is stored, so it is left as stored, not rewritten.
+    assert second == first - (1 if doc_type == TPR else 0)
     assert store.tables == once
     assert stats["rows_deleted"] == 0
 
@@ -464,13 +468,13 @@ def test_versao_spelled_differently_is_one_document():
 def test_a_rejected_row_never_deletes_its_stored_version(store):
     _ingest(REM)
     stored = copy.deepcopy(store.rows(REM, GP))
-    rows = _rows(REM)
+    rows = _rows(REM)[:-1]
     rows[1] = dict(rows[1], Salario="N/A")
     stats = {"rows_deleted": 0}
-    assert _ingest(REM, rows, stats=stats) == 5
+    _ingest(REM, rows, stats=stats)
+    # Row 2 was rejected and row 6 is gone, but nothing is deleted.
     assert store.rows(REM, GP) == stored
     assert stats["rows_deleted"] == 0
-    assert ("delete", _table(REM), 0) in store.calls
 
 
 def test_a_partial_document_is_upserted_not_replaced(store):
@@ -491,6 +495,38 @@ def test_a_partial_document_is_upserted_not_replaced(store):
     assert next(r for r in store.rows(TPR, MOTIVA) if r["ordinal"] == 2) == second
     assert sorted(r["ordinal"] for r in store.rows(TPR, GP)) == [1, 2]
     assert stats["rows_deleted"] == 1
+
+
+def test_a_stored_ordinal_document_with_a_dropped_row_is_left_as_stored(store):
+    _ingest(REM)
+    stored = copy.deepcopy(store.rows(REM, GP))
+    # Test-only re-read: GP's rows come in another order and one fails. By
+    # position, the kept rows would land on other rows' ordinals.
+    rows = _rows(REM)
+    rows[0], rows[2] = rows[2], rows[0]
+    rows[1] = dict(rows[1], Salario="N/A")
+    stats = {"rows_deleted": 0}
+    assert _ingest(REM, rows, stats=stats) == 0
+    assert store.rows(REM, GP) == stored
+    assert stats["rows_deleted"] == 0
+
+
+def test_a_partial_ordinal_document_not_yet_stored_is_written(store):
+    rows = _rows(REM)
+    rows[1] = dict(rows[1], Salario="N/A")
+    assert _ingest(REM, rows) == 5
+    assert sorted(r["ordinal"] for r in store.rows(REM, GP)) == [1, 3, 4, 5, 6]
+
+
+def test_shareholders_with_a_dropped_row_are_upserted_by_their_id(store):
+    _ingest(POS)
+    rows = _rows(POS)
+    rows[0] = dict(rows[0], Quantidade_Total_Acoes_Circulacao="-")
+    rows[1] = dict(rows[1], Acionista="Partners Holdings, Inc. (renamed, test-only)")
+    _ingest(POS, rows)
+    by_id = {r["id_acionista"]: r for r in store.rows(POS)}
+    assert by_id[7781033]["acionista"].endswith("(renamed, test-only)")
+    assert by_id[7781032]["qt_total_acoes"] == Decimal("100")
 
 
 def _gp_rem_all_bad():
@@ -599,18 +635,36 @@ def _ddl_columns(sql: str, table: str) -> set[str]:
     return {name for name, _type in _DDL_COL.findall(block)}
 
 
+_ADDED_COL = re.compile(r"ADD COLUMN IF NOT EXISTS ([a-z_]+) TEXT CHECK \(\1 ~ '\^\[0-9\]\{11\}\$'\)")
+
+
+def _added_columns(sql: str, table: str) -> set[str]:
+    """The CPF columns migration 111 adds to ``table``."""
+    out: set[str] = set()
+    for stmt in sql.split(";"):
+        if f"ALTER TABLE {table}\n" in stmt:
+            out.update(_ADDED_COL.findall(stmt))
+    return out
+
+
 def test_migration_and_schema_agree_with_the_parsed_records():
     mig = Path("src/store/migrations/110_cvm_fre_governance.sql").read_text(encoding="utf-8")
+    cpf = Path("src/store/migrations/111_fre_cpf.sql").read_text(encoding="utf-8")
     schema = Path("src/store/schema.sql").read_text(encoding="utf-8")
-    assert mig.split("BEGIN;\n", 1)[1].rsplit("COMMIT;", 1)[0].strip() in schema
+    for m in (mig, cpf):
+        assert m.split("BEGIN;\n", 1)[1].rsplit("COMMIT;", 1)[0].strip() in schema
     for fm in gov.MEMBERS.values():
         uq = f"UNIQUE ({', '.join(fm.CONFLICT)})"
+        added = _added_columns(cpf, fm.TABLE)
+        assert added == {c for c in gov.stored_columns(fm) if c.startswith("cpf")}
+        assert _added_columns(schema, fm.TABLE) == added
         for sql in (mig, schema):
-            assert _ddl_columns(sql, fm.TABLE) == set(gov.stored_columns(fm)) | {"fetched_at"}
+            assert _ddl_columns(sql, fm.TABLE) | added == set(gov.stored_columns(fm)) | {"fetched_at"}
             assert uq in sql
             assert f"ALTER TABLE {fm.TABLE} ENABLE ROW LEVEL SECURITY" in sql
             assert f"idx_{fm.TABLE}_ref" in sql
-    assert "GRANT " not in mig
+    assert "GRANT " not in mig and "GRANT " not in cpf
+    assert cpf.lstrip().startswith("--") and cpf.rstrip().endswith("COMMIT;")
     assert mig.lstrip().startswith("--") and "BEGIN;" in mig and mig.rstrip().endswith("COMMIT;")
 
 
