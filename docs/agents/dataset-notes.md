@@ -468,10 +468,13 @@ members of the yearly FRE ZIP (2010 on), one slice each. Values are stored as fi
 - The key is the document `(cnpj_companhia, id_documento, versao)` plus a row key:
   `id_acionista` for shareholders, `ordinal` (1-based position in the document,
   source order, counted before any drop) for the other three, which have no row id.
-- The ZIP holds only the newest version of each document. Older stored versions
-  stay as history. A stored document that a read neither carries (rows all invalid
-  counts as absent) nor supersedes with a higher `versao` keeps its rows, and the
-  slice fails with an `error` audit row naming it.
+- Each version of a form has its own `id_documento`; `versao` counts per company
+  and `data_referencia`. The ZIP holds only the newest version, so older stored
+  versions stay as history. A stored document that a read neither carries (rows
+  all invalid count as absent) nor supersedes with a higher `versao` for the same
+  company and reference date keeps its rows, and the slice fails with an `error`
+  audit row naming it. A row whose document key does not parse stops every prune
+  of that read, and refuses the read outright in the three ordinal tables.
 - A document whose every row is valid replaces its stored rows. A document with
   any dropped row is only upserted, so a stored row whose new version was
   rejected is never deleted. Upsert and delete commit in one transaction.

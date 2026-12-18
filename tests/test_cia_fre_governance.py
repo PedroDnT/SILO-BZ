@@ -103,7 +103,7 @@ class _Store:
 
     def stored_docs(self, conn, table, years):
         t = self.tables.get(table, {})
-        return sorted({tuple(r[c] for c in gov.DOC_KEY) for r in t.values()
+        return sorted({tuple(r[c] for c in gov.DOC_KEY) + (r["data_referencia"],) for r in t.values()
                        if r["data_referencia"].year in years})
 
     def rows(self, doc_type, cnpj=None):
@@ -246,6 +246,13 @@ def test_the_four_members_are_configured():
         assert ds["is_zip"] is True and ds["flag_ragged"] is True
 
 
+def test_the_daily_run_asks_before_downloading_an_unchanged_zip():
+    from src.fetchers.conditional import is_conditional_slice
+
+    for doc_type in gov.MEMBERS:
+        assert is_conditional_slice("cia_aberta", doc_type)
+
+
 def test_member_selection_is_exact():
     fetcher = CVMFetcher.__new__(CVMFetcher)
     members = [
@@ -336,7 +343,7 @@ def test_stored_documents_lookup_is_bounded_by_year():
             seen.append((sql, params))
 
         def fetchall(self):
-            return [(GP, 151564, 2)]
+            return [(GP, 151564, 2, date(2025, 12, 31))]
 
     class Conn:
         @contextlib.contextmanager
@@ -344,8 +351,9 @@ def test_stored_documents_lookup_is_bounded_by_year():
             yield Cur()
 
     out = gov.stored_fre_documents(Conn(), "cvm_fre_posicao_acionaria", {2025})
-    assert out == [(GP, 151564, 2)]
+    assert out == [(GP, 151564, 2, date(2025, 12, 31))]
     sql, params = seen[0]
+    assert "t.versao, t.data_referencia" in sql
     assert "FROM cvm_fre_posicao_acionaria" in sql and "make_date(%s + 1, 1, 1)" in sql
     assert params == (2025, 2025)
 
@@ -418,6 +426,27 @@ def test_a_bad_key_cell_is_dropped_and_counted(column, token, reason):
     rows[0] = dict(rows[0], **{column: token})
     parsed = gov.parse_fre_member(gov.MEMBERS[POS], rows, POS)
     assert parsed.drops[reason] == 1 and len(parsed.records) == 18
+
+
+def test_a_row_of_no_known_document_stops_every_prune(store):
+    _ingest(POS)
+    rows = [r for r in _rows(POS) if r["ID_Acionista"] != "7781043"]
+    rows[0] = dict(rows[0], ID_Documento="-")
+    _ingest(POS, rows)
+    # 7781043 is no longer filed, but the read has a row it cannot place, so
+    # nothing is deleted: that row may be 7781043's new version.
+    assert 7781043 in {r["id_acionista"] for r in store.rows(POS)}
+    assert ("delete", _table(POS), 0) in store.calls
+
+
+@pytest.mark.parametrize("doc_type", [REM, TPR, ADM])
+def test_a_row_of_no_known_document_refuses_an_ordinal_member(store, doc_type):
+    rows = _rows(doc_type)
+    target = next(i for i, r in enumerate(rows) if r["CNPJ_Companhia"].startswith("07."))
+    rows[target] = dict(rows[target], Versao="v2")
+    with pytest.raises(gov.UnattributedRowError, match="nothing was written"):
+        _ingest(doc_type, rows)
+    assert store.tables == {} and store.calls == []
 
 
 def test_versao_spelled_differently_is_one_document():
@@ -496,18 +525,31 @@ def test_a_stored_document_absent_from_the_file_fails_the_slice(store):
     assert len(store.rows(POS, AT)) == 9
 
 
+# Each FRE version has its own ID_Documento (the 2024 index lists BB's
+# 2024-12-31 form as 14 versions with 14 ids), and the archive keeps only the
+# newest. Test-only rows: GP's form refiled as v3 under a new id.
+def _gp_v3(rows):
+    return [dict(r, Versao="3", ID_Documento="160001") for r in rows]
+
+
 def test_a_superseded_version_stays_as_history(store):
     _ingest(REM)
-    v3 = [dict(r, Versao="3") for r in _rows(REM)]
-    assert _ingest(REM, v3) == 6
-    versions = sorted({r["versao"] for r in store.rows(REM, GP)})
-    assert versions == [2, 3]
+    assert _ingest(REM, _gp_v3(_rows(REM))) == 6
+    stored = sorted({(r["id_documento"], r["versao"]) for r in store.rows(REM, GP)})
+    assert stored == [(151564, 2), (160001, 3)]
     assert len(store.rows(REM, GP)) == 12
 
 
+def test_a_version_of_another_reference_date_does_not_supersede(store):
+    _ingest(REM)
+    other = [dict(r, Data_Referencia="2025-06-30") for r in _gp_v3(_rows(REM))]
+    with pytest.raises(PartialIngestError, match="doc 151564 v2"):
+        _ingest(REM, other)
+
+
 def test_only_an_older_version_in_the_file_fails_the_slice(store):
-    _ingest(REM, [dict(r, Versao="3") for r in _rows(REM)])
-    with pytest.raises(PartialIngestError, match="doc 151564 v3"):
+    _ingest(REM, _gp_v3(_rows(REM)))
+    with pytest.raises(PartialIngestError, match="doc 160001 v3"):
         _ingest(REM)
 
 
@@ -516,7 +558,7 @@ def test_another_years_documents_are_not_checked(store, monkeypatch):
 
     def stored(conn, table, years):
         seen.append((table, set(years)))
-        return [(GP, 1, 1)] if 2024 in years else []
+        return [(GP, 1, 1, date(2024, 12, 31))] if 2024 in years else []
 
     monkeypatch.setattr(gov, "stored_fre_documents", stored)
     _ingest(REM)

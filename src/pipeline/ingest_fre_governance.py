@@ -32,10 +32,16 @@ Integrity (AGENTS.md):
   every row is valid replaces its stored rows (rows it no longer has are
   deleted). A document with any dropped row is only upserted: a stored row
   whose new version was rejected is never deleted.
-* The archive keeps the newest version of each document. A stored document
-  that this read neither carries (with all-invalid rows counting as absent)
-  nor supersedes with a higher ``versao`` of the same ``id_documento`` is
-  kept, not deleted, and the slice fails (audit 'error').
+* A row whose document key does not parse belongs to no known document, so
+  no document of that read is pruned; in the three ordinal members it would
+  also shift the ordinals of its document, so the read is refused before any
+  write.
+* The archive keeps the newest version of each form, and each version has its
+  own ``id_documento`` (``versao`` counts per company and reference date). A
+  stored document that this read neither carries (all-invalid rows count as
+  absent) nor supersedes with a higher ``versao`` for the same company and
+  ``data_referencia`` is kept, not deleted, and the slice fails (audit
+  'error').
 """
 from __future__ import annotations
 
@@ -82,14 +88,19 @@ class WrongYearError(ValueError):
     """The file carries reference dates outside the slice's year."""
 
 
+class UnattributedRowError(ValueError):
+    """A row of an ordinal member has a document key that does not parse."""
+
+
 @dataclass
 class Parsed:
     """One member file, parsed.
 
     ``valid_docs`` are the document keys with a valid key on at least one
     row, ``kept_docs`` those with at least one kept row, ``partial_docs``
-    those with at least one dropped row, and ``years`` the reference years of
-    the valid document keys.
+    those with at least one dropped row, ``refs`` the reference date of each
+    valid document, ``years`` the reference years of the valid document keys,
+    and ``unattributed`` the rows whose document key did not parse.
     """
 
     records: List[Dict[str, Any]] = field(default_factory=list)
@@ -97,7 +108,9 @@ class Parsed:
     valid_docs: Set[tuple] = field(default_factory=set)
     kept_docs: Set[tuple] = field(default_factory=set)
     partial_docs: Set[tuple] = field(default_factory=set)
+    refs: Dict[tuple, date] = field(default_factory=dict)
     years: Set[int] = field(default_factory=set)
+    unattributed: int = 0
 
 
 def _iso_date(value: Optional[str]) -> Tuple[bool, Optional[date]]:
@@ -237,8 +250,10 @@ def parse_fre_member(fm: ModuleType, raw_rows: List[Dict[str, Any]], dataset: st
 
         doc = _doc_key(typed, out.drops)
         if doc is None:
+            out.unattributed += 1
             continue
         out.valid_docs.add(doc)
+        out.refs[doc] = typed["data_referencia"]
         out.years.add(typed["data_referencia"].year)
         if row.get(RAGGED_ROW):
             out.drops["ragged_row"] += 1
@@ -287,25 +302,29 @@ def _check_year(dataset: str, year: Optional[int], years: Set[int]) -> None:
         )
 
 
-def stale_documents(stored: List[tuple], kept: Set[tuple]) -> List[tuple]:
+def stale_documents(stored: List[tuple], kept: Set[tuple], refs: Dict[tuple, date]) -> List[tuple]:
     """The stored documents this read neither carries nor supersedes.
 
-    A stored ``(cnpj, id_documento, versao)`` is fine when the read kept that
-    document, or kept the same ``id_documento`` at a higher ``versao`` (the
-    archive holds only the newest version; older ones stay as history).
+    ``stored`` holds ``(cnpj, id_documento, versao, data_referencia)``. One
+    is fine when the read kept that document, or kept a higher ``versao`` of
+    the same company and reference date: each version has its own
+    ``id_documento``, the archive holds only the newest, and older versions
+    stay as history. Returns ``(cnpj, id_documento, versao)`` keys.
     """
     newest: Dict[tuple, int] = {}
-    for cnpj, id_doc, versao in kept:
-        newest[(cnpj, id_doc)] = max(versao, newest.get((cnpj, id_doc), 0))
+    for doc in kept:
+        cnpj, _id_doc, versao = doc
+        ref = refs[doc]
+        newest[(cnpj, ref)] = max(versao, newest.get((cnpj, ref), 0))
     return sorted(
         (cnpj, id_doc, versao)
-        for cnpj, id_doc, versao in stored
-        if newest.get((cnpj, id_doc), 0) < versao
+        for cnpj, id_doc, versao, ref in stored
+        if (cnpj, id_doc, versao) not in kept and newest.get((cnpj, ref), 0) <= versao
     )
 
 
 _STORED_DOCS_SQL = """
-SELECT DISTINCT t.cnpj_companhia, t.id_documento, t.versao
+SELECT DISTINCT t.cnpj_companhia, t.id_documento, t.versao, t.data_referencia
   FROM {table} AS t
  WHERE t.data_referencia >= make_date(%s, 1, 1)
    AND t.data_referencia <  make_date(%s + 1, 1, 1)
@@ -313,7 +332,7 @@ SELECT DISTINCT t.cnpj_companhia, t.id_documento, t.versao
 
 
 def stored_fre_documents(conn: Any, table: str, years: Set[int]) -> List[tuple]:
-    """The documents stored in ``table`` for these reference years (read only)."""
+    """``(cnpj, id_documento, versao, data_referencia)`` stored for these years (read only)."""
     if not years:
         return []
     out: set = set()
@@ -373,6 +392,12 @@ def ingest_fre_member(
     dataset = f"cia/{doc_type}"
     parsed = parse_fre_member(fm, raw_rows, dataset)
     _check_year(dataset, year, parsed.years)
+    if parsed.unattributed and fm.ROW_KEY == "ordinal":
+        raise UnattributedRowError(
+            f"{dataset} {year}: {parsed.unattributed} row(s) with a document key that does not "
+            f"parse ({dict(parsed.drops)}); their documents' ordinals cannot be trusted, so "
+            f"nothing was written"
+        )
     if parsed.drops:
         logger.warning("%s: %d of %d source rows kept; %s",
                        dataset, len(parsed.records), len(raw_rows), dict(parsed.drops))
@@ -383,11 +408,14 @@ def ingest_fre_member(
         )
 
     check_years = {year} if year is not None else parsed.years
-    stale = stale_documents(stored_fre_documents(conn, fm.TABLE, check_years), parsed.kept_docs)
+    stored = stored_fre_documents(conn, fm.TABLE, check_years)
+    stale = stale_documents(stored, parsed.kept_docs, parsed.refs)
 
     n = 0
     if parsed.records:
-        clean = parsed.kept_docs - parsed.partial_docs
+        # A row that belongs to no known document may be any document's: then
+        # no document of this read is pruned, only upserted.
+        clean = set() if parsed.unattributed else parsed.kept_docs - parsed.partial_docs
         replaced = [r for r in parsed.records if tuple(r[c] for c in DOC_KEY) in clean]
         conflict = ",".join(fm.CONFLICT)
         with transaction(conn) as cur:
