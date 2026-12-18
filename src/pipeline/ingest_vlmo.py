@@ -108,6 +108,28 @@ def _key_ok(typed: Dict[str, Any], drops: _Drops) -> bool:
     return True
 
 
+class WrongYearError(ValueError):
+    """The file carries a reference month outside the slice's year."""
+
+
+def _check_year(dataset: str, year: Optional[int], years: set) -> None:
+    """Refuse, before any write, a file whose reference months are not all in ``year``.
+
+    Every version of a month is in the ZIP of that month's year, so a row of
+    another year means the wrong archive was served (or CVM changed the
+    layout). Writing it would replace another year's rows and hide stale data
+    in the requested year. ``year`` None (direct calls in tests) skips it.
+    """
+    if year is None:
+        return
+    other = sorted(y for y in years if y != year)
+    if other:
+        raise WrongYearError(
+            f"{dataset} {year}: the file holds reference months of {other}, "
+            f"not only {year}; nothing was written"
+        )
+
+
 def _log(dataset: str, total: int, kept: int, drops: _Drops) -> None:
     if drops:
         logger.warning("%s: %d of %d source rows kept; %s", dataset, kept, total, dict(drops))
@@ -191,7 +213,7 @@ def refresh_vlmo_current(cur: Any, records: List[Dict[str, Any]]) -> int:
     return cur.rowcount if isinstance(cur.rowcount, int) and cur.rowcount > 0 else 0
 
 
-def ingest_vlmo_filing(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
+def ingest_vlmo_filing(conn: Any, raw_rows: List[Dict[str, Any]], year: Optional[int] = None) -> int:
     """Upsert one year of VLMO filings and settle is_current, in ONE transaction.
 
     The upsert and the is_current refresh run on one pooled connection between
@@ -200,6 +222,7 @@ def ingest_vlmo_filing(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
     flags. A failure raises, and the slice's audit row is 'error'.
     """
     records, drops = parse_vlmo_filings(raw_rows)
+    _check_year("cia/vlmo", year, {r["data_referencia"].year for r in records})
     _log("cia/vlmo", len(raw_rows), len(records), drops)
     if not records:
         return 0
@@ -297,6 +320,7 @@ def stored_vlmo_filings(conn: Any, years: set) -> List[tuple]:
 
 def ingest_vlmo_movement(
     conn: Any, raw_rows: List[Dict[str, Any]], stats: Optional[Dict[str, int]] = None,
+    year: Optional[int] = None,
 ) -> int:
     """Replace, filing by filing, one year of VLMO movements in cvm_vlmo_movement.
 
@@ -304,6 +328,10 @@ def ingest_vlmo_movement(
     slice's audit row reports it.
     """
     records, drops = parse_vlmo_movements(raw_rows)
+    # Every valid filing key of the file must be in the slice's year; the
+    # stale-filing check then looks at that year only, never at a year the
+    # rows happen to name.
+    _check_year("cia/vlmo_con", year, drops.years)
     _log("cia/vlmo_con", len(raw_rows), len(records), drops)
     # A stored filing that this read leaves without a single kept row is not
     # in ``records``, so the replace below cannot touch it and its stored
@@ -314,7 +342,8 @@ def ingest_vlmo_movement(
     # the slice fails instead, after the good filings land, so the stale
     # filing shows as an 'error' audit row until the source or the parser is
     # fixed.
-    stale = sorted(set(stored_vlmo_filings(conn, drops.years)) - drops.kept)
+    check_years = {year} if year is not None else drops.years
+    stale = sorted(set(stored_vlmo_filings(conn, check_years)) - drops.kept)
     n = 0
     if records:
         n = replace_scoped_rows(

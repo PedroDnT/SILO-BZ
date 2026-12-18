@@ -627,3 +627,55 @@ def test_empty_or_blank_cells_stay_null():
     frecords, fdrops = ingest_vlmo.parse_vlmo_filings(frows)
     assert next(r for r in frecords if r["cnpj"] == BB)["data_entrega"] is None
     assert "invalid_data_entrega" not in fdrops
+
+
+# ---------------------------------------------------------------------------
+# Round-6 review: the slice year, not the rows, bounds the file
+# ---------------------------------------------------------------------------
+
+def test_the_right_year_ingests(store):
+    assert ingest_vlmo.ingest_vlmo_filing(object(), _filings(), 2025) == 5
+    assert ingest_vlmo.ingest_vlmo_movement(object(), _movements(), None, 2025) == 13
+
+
+def test_a_wrong_year_file_raises_before_any_write(store):
+    ingest_vlmo.ingest_vlmo_filing(object(), _filings(), 2025)
+    ingest_vlmo.ingest_vlmo_movement(object(), _movements(), None, 2025)
+    before = copy.deepcopy(store.tables)
+    calls = len(store.calls)
+    with pytest.raises(ingest_vlmo.WrongYearError, match="cia/vlmo 2024"):
+        ingest_vlmo.ingest_vlmo_filing(object(), _filings(), 2024)
+    with pytest.raises(ingest_vlmo.WrongYearError, match="cia/vlmo_con 2024"):
+        ingest_vlmo.ingest_vlmo_movement(object(), _movements(), None, 2024)
+    assert store.tables == before
+    assert len(store.calls) == calls
+
+
+def test_one_stray_month_of_another_year_refuses_the_file(store):
+    rows = _movements()
+    rows[0] = dict(rows[0], Data_Referencia="2024-12-01")
+    with pytest.raises(ingest_vlmo.WrongYearError, match=r"\[2024\]"):
+        ingest_vlmo.ingest_vlmo_movement(object(), rows, None, 2025)
+    assert store.tables == {}
+    frows = _filings()
+    frows[0] = dict(frows[0], Data_Referencia="2026-01-01")
+    with pytest.raises(ingest_vlmo.WrongYearError, match=r"\[2026\]"):
+        ingest_vlmo.ingest_vlmo_filing(object(), frows, 2025)
+
+
+def test_stale_check_reads_the_slice_year_only(store, monkeypatch):
+    seen = []
+
+    def stored(conn, years):
+        seen.append(set(years))
+        return []
+
+    monkeypatch.setattr(ingest_vlmo, "stored_vlmo_filings", stored)
+    ingest_vlmo.ingest_vlmo_movement(object(), _movements(), None, 2025)
+    assert seen == [{2025}]
+
+
+def test_the_pipeline_passes_the_slice_year():
+    src = Path("src/pipeline/cvm_pipeline.py").read_text(encoding="utf-8")
+    assert "self._store(ingest_vlmo_filing, self._supabase, raw_rows, year)" in src
+    assert "self._store(ingest_vlmo_movement, self._supabase, raw_rows, stats, year)" in src

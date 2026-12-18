@@ -443,6 +443,8 @@ VLMO ZIP (2018 on). Values are stored as filed:
   or renamed column never reads as NULL. A present but empty cell is NULL. A
   placeholder (`-`, `N/A`, `NA`, `NULL`, `NÃO INFORMADO`) in a date or number
   column is invalid: its row is dropped and counted.
+- A file with a reference month outside its slice year is refused before any
+  write, and the stale-filing check reads the slice year only.
 - The source repeats a few filing keys. The last row is kept, and
   `protocolos_entrega` lists every distinct protocol.
 - `is_current` marks the newest stored `versao` of each company and month. It is

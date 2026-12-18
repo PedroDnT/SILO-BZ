@@ -1919,9 +1919,9 @@ class CVMIngestor:
         async def work():
             raw_rows = await self._fetch_all_pages("cia_aberta", doc_type, year, None)
             if stats is None:
-                n = await self._store(ingest_vlmo_filing, self._supabase, raw_rows)
+                n = await self._store(ingest_vlmo_filing, self._supabase, raw_rows, year)
             else:
-                n = await self._store(ingest_vlmo_movement, self._supabase, raw_rows, stats)
+                n = await self._store(ingest_vlmo_movement, self._supabase, raw_rows, stats, year)
             return n, len(raw_rows)
         return await self._audited("cia_aberta", doc_type, year, None, work, stats=stats)
 
