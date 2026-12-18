@@ -1,0 +1,17 @@
+CNPJ_Companhia;Nome_Companhia;Data_Referencia;Versao;Tipo_Empresa;Empresa;Tipo_Cargo;Tipo_Movimentacao;Descricao_Movimentacao;Tipo_Operacao;Tipo_Ativo;Caracteristica_Valor_Mobiliario;Intermediario;Data_Movimentacao;Quantidade;Preco_Unitario;Volume
+00.000.000/0001-91;BANCO DO BRASIL S.A.;2025-02-01;1;Companhia;BCO BRASIL S.A.;Controlador ou Vinculado;Saldo Inicial;;Crédito;Ações;ON;;;8596251252;;
+00.000.000/0001-91;BANCO DO BRASIL S.A.;2025-02-01;1;Companhia;BCO BRASIL S.A.;Conselho de Administração ou Vinculado;Saldo Inicial;;Crédito;Ações;ON;;;27960;;
+00.000.000/0001-91;BANCO DO BRASIL S.A.;2025-02-01;1;Companhia;BCO BRASIL S.A.;Diretor ou Vinculado;Saldo Inicial;;Crédito;Ações;ON;;;756531;;
+00.000.000/0001-91;BANCO DO BRASIL S.A.;2025-02-01;1;Companhia;BCO BRASIL S.A.;Diretor ou Vinculado;Venda à vista;;Débito;Ações;ON;;2025-02-04;723;0.0000000000;0.0000000000
+00.000.000/0001-91;BANCO DO BRASIL S.A.;2025-02-01;1;Companhia;BCO BRASIL S.A.;Diretor ou Vinculado;Venda à vista;;Débito;Ações;ON;;2025-02-04;723;0.0000000000;0.0000000000
+00.000.000/0001-91;BANCO DO BRASIL S.A.;2025-02-01;1;Companhia;BCO BRASIL S.A.;Conselho Fiscal ou Vinculado;Venda à vista;;Débito;Ações;ON;;2025-02-31;67746;0.0000000000;0.0000000000
+00.000.000/0001-91;BANCO DO BRASIL S.A.;2025-02-01;1;Companhia;BCO BRASIL S.A.;Órgão Estatutário ou Vinculado;Compra à vista;;Crédito;Ações;ON;;2025-02-28;2000;0.0000000000;0.0000000000
+04.370.282/0001-70;COPEL GERAÇÃO E TRANSMISSÃO S/A;2025-04-01;1;Controladora;CIA PARANAENSE DE ENERGIA - COPEL;Controlador ou Vinculado;Saldo Inicial;;Crédito;Ações;ON;;;6242757424;;
+04.370.282/0001-70;COPEL GERAÇÃO E TRANSMISSÃO S/A;2025-04-01;2;Controladora;CIA PARANAENSE DE ENERGIA - COPEL;Controlador ou Vinculado;Saldo Inicial;;Crédito;Ações;ON;;;6242757424;;
+04.370.282/0001-70;COPEL GERAÇÃO E TRANSMISSÃO S/A;2025-04-01;2;Controladora;CIA PARANAENSE DE ENERGIA - COPEL;Controlador ou Vinculado;Outras Entradas;Aumento de capital;Crédito;Ações;ON;;2025-04-30;600000000;0.0000000000;0.0000000000
+00.001.180/0001-26;AXIA ENERGIA S.A.;2025-01-01;1;Companhia;CENTRAIS ELET BRAS S.A. - ELETROBRAS;Conselho de Administração ou Vinculado;Compra à vista;;Crédito;Ações;PNB;Monte Bravo Corretora;2025-01-17;500;38.8400000000;19420.0000000000
+00.001.180/0001-26;AXIA ENERGIA S.A.;2025-01-01;2;Companhia;CENTRAIS ELET BRAS S.A. - ELETROBRAS;Conselho de Administração ou Vinculado;Outras Saídas;Transferência 123.456.789-09;Débito;Ações;PNB;;2025-01-20;100;0.0000000000;0.0000000000
+01.543.032/0001-04;EQUATORIAL GOIAS DISTRIBUIDORA DE ENERGIA S.A.;2025-01-01;1;Controladora;EQUATORIAL S.A.;Conselho de Administração ou Vinculado;Saldo Inicial;;Crédito;Opção de Compra;VENDA DE CALL;;;-150000;;
+01.543.032/0001-04;EQUATORIAL GOIAS DISTRIBUIDORA DE ENERGIA S.A.;2025-01-01;1;Controladora;EQUATORIAL S.A.;Conselho de Administração ou Vinculado;Compra à vista;;Crédito;Ações;ON;;2025-01-10;1.234,5;0.0000000000;0.0000000000
+01.543.032/0001-04;EQUATORIAL GOIAS DISTRIBUIDORA DE ENERGIA S.A.;2025-01-01;1;Controladora;EQUATORIAL S.A.;Conselho de Administração ou Vinculado;Saldo Inicial;;Crédito;Opção de Venda;VENDA DO DIREITO DE SUBSCRICAO;;;-39526;;
+00.000.000/0001-92;BANCO DO BRASIL S.A.;2025-03-01;1;Companhia;BCO BRASIL S.A.;Controlador ou Vinculado;Saldo Inicial;;Crédito;Ações;ON;;;8596251252;;

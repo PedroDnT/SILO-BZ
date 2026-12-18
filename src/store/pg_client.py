@@ -87,7 +87,8 @@ def _norm_key(k: str) -> str:
 # `tests/test_raw_cnpj_keys.py` pins these defaults to `src/parsers/field_maps`.
 _TYPED_CNPJ_COLUMNS = ("cnpj", "cnpj_securit")
 _DEFAULT_TYPED_CNPJ_SOURCE_KEYS: Dict[str, frozenset] = {
-    "cnpj": frozenset({"cnpjclasse", "cnpjfundo", "cnpjfundoclasse"}),
+    # cnpjcompanhia: the VLMO tables (#1457), which key listed companies on cnpj.
+    "cnpj": frozenset({"cnpjclasse", "cnpjcompanhia", "cnpjfundo", "cnpjfundoclasse"}),
     "cnpj_securit": frozenset({
         "cnpj", "cnpjemissora", "cnpjfundo", "cnpjsecurit", "cnpjsecuritizadora",
     }),
