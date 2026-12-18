@@ -574,3 +574,22 @@ async def test_a_paged_answer_raises_and_fails_the_slice_without_replacing(fast_
     assert isinstance(cause, BacenFetchError) and "nextLink" in str(cause)
     assert sorted(map(repr, store.tables[ing.VALUE_TABLE])) == before  # nothing replaced
     assert _log(store)[-1]["status"] == "error"
+
+
+async def test_a_published_quarter_with_no_valid_row_is_an_error_not_an_empty_ok():
+    store = FakeStore()
+
+    async def cadastro(ano_mes):
+        return [dict(r, CodInst="bad") for r in await fake_cadastro(ano_mes)]  # synthetic
+
+    async def valores(ano_mes, tipo, relatorio):
+        return [dict(r, CodInst="bad") for r in await fake_valores(ano_mes, tipo, relatorio)]  # synthetic
+
+    with pytest.raises(IfDataRunFailed) as info:
+        await _ingestor(store, fetch_cadastro=cadastro, fetch_valores=valores).backfill(start=AM, end=AM)
+    (_, exc), = info.value.failures
+    assert isinstance(exc, ing.IfDataNoValidRows)
+    row = _log(store)[-1]
+    assert row["status"] == "error" and row["rows_upserted"] == 0
+    assert f"({3 + 78} dropped)" in row["error_msg"]
+    assert ing.VALUE_TABLE not in store.tables

@@ -83,6 +83,10 @@ FetchCadastro = Callable[[str], Awaitable[List[Dict[str, Any]]]]
 FetchValores = Callable[[str, int, str], Awaitable[List[Dict[str, Any]]]]
 
 
+class IfDataNoValidRows(RuntimeError):
+    """A quarter published rows and every one of them failed validation."""
+
+
 class IfDataRunFailed(RuntimeError):
     """One or more quarters failed; every other quarter still ran."""
 
@@ -232,6 +236,7 @@ class IfDataIngestor:
         fetcher.check_ano_mes(ano_mes)
         landed_rows = [0]  # committed rows, counted chunk by chunk
         dropped = 0
+        accepted = 0  # rows that passed validation (register + values)
         published = False
         try:
             if force is None:
@@ -247,6 +252,7 @@ class IfDataIngestor:
                 published = published or bool(records)
                 rows, n_bad = parse_cadastro(records, ano_mes=ano_mes)
                 dropped += n_bad
+                accepted += len(rows)
                 if rows:
                     self._upsert(INSTITUTION_TABLE, rows, INSTITUTION_CONFLICT, landed_rows)
 
@@ -264,6 +270,7 @@ class IfDataIngestor:
                         rejected=rejected,
                     )
                     dropped += n_bad
+                    accepted += len(rows)
                     if n_bad:
                         logger.warning(
                             "IF.data %s tipo=%d relatorio=%s: %d row(s) failed validation, dropped",
@@ -287,6 +294,13 @@ class IfDataIngestor:
         total = landed_rows[0]
 
         note = f"{dropped} row(s) failed validation and were dropped" if dropped else None
+        if published and not accepted:
+            # Rows were published and every one was rejected: a source format
+            # change, never a quiet "ok, 0 rows" (owner decision, #1464).
+            raise IfDataNoValidRows(
+                f"IF.data {ano_mes}: published rows, none passed validation "
+                f"({dropped} dropped)"
+            )
         if not published:
             if landed or have_register:
                 return Outcome(0, "ok", "nothing new: every published slice is already stored")

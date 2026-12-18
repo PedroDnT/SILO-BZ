@@ -70,6 +70,10 @@ def _saldo(value: Any) -> Tuple[bool, Optional[Decimal]]:
     exponent form ``str()`` gives a very small or very large float.
     """
     if value is None:
+        # A published NULL saldo is accepted on purpose: IF.data publishes it
+        # (about 22k of 29k rows in one 2024Q2 slice) and "null stays null".
+        # It skips DataValidator because _validate_numeric rejects None, which
+        # would drop every unpublished balance. Owner decision on #1464.
         return True, None
     if isinstance(value, bool):
         return False, None
