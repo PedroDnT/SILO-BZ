@@ -33,7 +33,8 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
   otherwise. Deep history: `backfill.yml`, `market_backfill.yml`,
   `daily_ingest` modes `b3-backfill`, `b3-trade-consolidated` (kept from
   2025-06-10), `b3-credit`, `b3-corporate-events-full`.
-- A re-read CDA month replaces each filed fund's rows (`rows_deleted`); absent funds keep theirs.
+- A re-read CDA month replaces each filed fund's rows (`rows_deleted`), an all-valid
+  FRE doc (110) its own; absent ones stay.
 - B3 BDI (lending, flow): ratchet, no backfill ([SYSTEM](SYSTEM.md)).
 - OTC DEB (74, 102-3): raw, facts once by hash, knowledge time; gaps fail it.
 - ANBIMA debentures, CRI/CRA (80, 82): terms, agenda, 5-session rates; gap
@@ -45,11 +46,11 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
 
 ## Analytical
 
-- Views follow new rows; `scripts/apply_analytical.sh` recreates matviews. API rebuilds commit definitions and gateway grants together; ADTV builds before swap.
-- `mv_b3_isin_subtype` and `mv_b3_monthly_activity` are in `schema.sql`. The same apply refreshes them
-  (`22_b3_tape_matviews.sql`) and `mv_b3_cash_event` (migration 56; it reads
+- Views follow new rows; `apply_analytical.sh` recreates matviews. API rebuilds commit definitions and gateway grants together; ADTV builds before swap.
+- `mv_b3_isin_subtype`, `mv_b3_monthly_activity` are in `schema.sql`; the same apply refreshes them
+  (`22_b3_tape_matviews.sql`) and `mv_b3_cash_event` (56; reads
   `cia_ticker`): the cash events behind `close_total_return`.
-- `mv_fund_holdings_monthly` (`30_fund_holdings.sql`) is the one daily pass over
+- `mv_fund_holdings_monthly` (`30_fund_holdings.sql`): one daily pass over
   the CDA holdings tables (no period index); `/holdings` reads it.
 - `mv_fund_name_history` (`31_api_portfolio.sql`): every filed name, trigram-indexed
   for `api.portfolio_resolve`. `portfolio_lookthrough` reads the CDA tables
