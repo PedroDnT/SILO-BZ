@@ -92,7 +92,7 @@ _POSITIVE_INT_RE = re.compile(r"^[1-9]\d*$")
 # Over-matching only withholds a cell (stored NULL and counted), the safe side.
 _NOT_CPF_RE = re.compile(
     r"(?<!\d)\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}(?!\d)"
-    r"|\d[\d.]*,\d+"
+    r"|\d[\d.]*,\d{1,2}(?!\d)"
     r"|(?<!\d)\d{1,3}(?:\.\d{3}){2,}\.\d{2}(?!\d)"
     r"|(?<!\d)\d{10,}\.\d{1,2}(?!\d)|(?<!\d)\d{9}\.\d{2}(?!\d)"
     r"|(?<!\d)\d{1,3}(?:\.\d{3}){3,}(?!\d)"
