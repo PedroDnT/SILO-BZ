@@ -483,13 +483,22 @@ members of the yearly FRE ZIP (2010 on), one slice each. Values are stored as fi
   quote, about 25 transaction rows over 2010-2026) are flagged by the fetcher
   (`flag_ragged`) and dropped. A file with another year's reference dates is
   refused before any write.
-- No CPF and no birth date. The directors' `CPF` and `Data_Nascimento` columns are
-  not mapped. A shareholder, related-party or representative document is kept
-  only for a `PJ` with 14 digits and valid check digits (never padded);
-  otherwise NULL and counted (900 to 1,200 PJ cells a year in 2023-2025 hold placeholder or
-  foreign numbers such as `00.000.000/0000-00`). Any text cell holding a
-  CPF-shaped number is NULL and counted (`experiencia_profissional` most often,
-  50 to 150 cells a year).
+- CPF is stored, by owner decision (2026-12-18, #1470); birth date is not: the
+  directors' `Data_Nascimento` is not mapped and no table has a column for it.
+  The directors' `CPF` goes to `cpf`. A shareholder, related-party or
+  representative document is split by person type: a `PJ` cell with 14 digits
+  and valid check digits goes to its `cnpj_*` column, a `PF` cell with 11 digits
+  and valid check digits (only `.`, `-`, `/` and spaces stripped) to its `cpf_*`
+  column (migration 111, `text`, never padded). Anything else is NULL and
+  counted: 900 to 1,200 PJ cells a year in 2023-2025 hold placeholder or foreign
+  numbers such as `00.000.000/0000-00`, and the PF and director cells that fail
+  are almost all `000.000.000-00` placeholders (measured 2026-12-18: 2025 stores
+  8,742 director, 9,840 shareholder, 30 related-shareholder and 1,185
+  representative CPFs and drops 36; 2020 also stores 182 related-party CPFs and
+  drops 48; the 2025 and 2012 related-party files have no person type or
+  document). Free text is stored as published. Rows stored before #1470 get
+  their CPFs only when their year is read again; the daily run reads the current
+  and the previous year.
 - `saldo_existente`, `montante_interesse_parte_relacionada` and `taxa_juros` are
   free text in the source ("R$ 1.234,56", "100% CDI") and stay text. Pay rows
   repeat the company total in `total_remuneracao`; exact repeat rows are kept.
