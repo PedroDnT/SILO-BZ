@@ -23,6 +23,17 @@
     "p_id"
    ]
   },
+  "bank_financials": {
+   "params": [
+    "p_from",
+    "p_id",
+    "p_report",
+    "p_to"
+   ],
+   "required": [
+    "p_id"
+   ]
+  },
   "cash_flow_statements": {
    "params": [
     "p_as_of",
@@ -73,6 +84,18 @@
    ],
    "required": [
     "p_id"
+   ]
+  },
+  "company_governance": {
+   "params": [
+    "p_from",
+    "p_id",
+    "p_section",
+    "p_to"
+   ],
+   "required": [
+    "p_id",
+    "p_section"
    ]
   },
   "coverage": {
@@ -435,6 +458,16 @@
     "p_to"
    ],
    "required": []
+  },
+  "insider_trades": {
+   "params": [
+    "p_from",
+    "p_id",
+    "p_to"
+   ],
+   "required": [
+    "p_id"
+   ]
   },
   "lookup": {
    "params": [
@@ -1486,6 +1519,30 @@
     "p_series": {
      "in": "query",
      "name": "series"
+    },
+    "p_to": {
+     "in": "query",
+     "name": "to"
+    }
+   },
+   "needs": [
+    "p_from"
+   ],
+   "query": {
+    "limit": 1000
+   }
+  },
+  "insider_trades": {
+   "path": "/positioning/insiders",
+   "method": "GET",
+   "args": {
+    "p_from": {
+     "in": "query",
+     "name": "from"
+    },
+    "p_id": {
+     "in": "query",
+     "name": "identifier"
     },
     "p_to": {
      "in": "query",

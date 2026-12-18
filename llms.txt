@@ -32,13 +32,13 @@ One short page per resource: what it returns, its main parameters, tier limits, 
 
 - [/v2/search](https://octo-98895abd.mintlify.site/api-docs/v2/resources/search.md): What is this name or id? Companies, funds and listed shares, with their stable ids (CNPJ, ISIN).
 - [/v2/prices](https://octo-98895abd.mintlify.site/api-docs/v2/resources/prices.md): What did it trade at? Daily history (split-adjusted by default), latest quote, sessions, indices, B3 FORWARD prints, and the risk split of a share.
-- [/v2/statements](https://octo-98895abd.mintlify.site/api-docs/v2/resources/statements.md): What did the company file? Income, balance sheet, cash flow, headline figures, every stored version, share counts, free float and debt issues.
+- [/v2/statements](https://octo-98895abd.mintlify.site/api-docs/v2/resources/statements.md): What did the company file? Income, balance sheet, cash flow, headline figures, every stored version, share counts, free float, debt issues, FRE governance and a bank's IF.data reports.
 - [/v2/funds](https://octo-98895abd.mintlify.site/api-docs/v2/resources/funds.md): What is this fund and how is it doing? Profile, NAV, holdings, debentures, FII properties, FI investor profile, performance and the category scorecard.
 - [/v2/fidc](https://octo-98895abd.mintlify.site/api-docs/v2/resources/fidc.md): What is inside this FIDC? Portfolio, tranches, aging, cedentes, sacados.
 - [/v2/derivatives](https://octo-98895abd.mintlify.site/api-docs/v2/resources/derivatives.md): Options, termo and futures: chains, histories, exercises, the DI1 settlement.
 - [/v2/curves](https://octo-98895abd.mintlify.site/api-docs/v2/resources/curves.md): What does the rate curve look like? B3 reference curves, their history and vertices.
 - [/v2/macro](https://octo-98895abd.mintlify.site/api-docs/v2/resources/macro.md): Macro series, inflation and its item tree, PTAX, Focus expectations.
-- [/v2/positioning](https://octo-98895abd.mintlify.site/api-docs/v2/resources/positioning.md): Who is short, lending or flowing in? Short interest, lending trades and brokers, investor flow.
+- [/v2/positioning](https://octo-98895abd.mintlify.site/api-docs/v2/resources/positioning.md): Who is short, lending, flowing in or trading inside? Short interest, lending trades and brokers, investor flow, insider (VLMO) trades.
 - [/v2/events](https://octo-98895abd.mintlify.site/api-docs/v2/resources/events.md): Company filings, fund documents and restatements, cash dividends, judicial notices, and corporate fiscal and legal observations.
 - [/v2/screens](https://octo-98895abd.mintlify.site/api-docs/v2/resources/screens.md): Which funds look odd? Forensic screens: signals, not verdicts.
 - [/v2/panel](https://octo-98895abd.mintlify.site/api-docs/v2/resources/panel.md): A clean (id, date, metric, value) table across families.
@@ -68,6 +68,8 @@ One short page per resource: what it returns, its main parameters, tier limits, 
 - [Share counts](https://octo-98895abd.mintlify.site/api-docs/v2/operations/statements/shares.md): `GET /statements/shares`.
 - [Free float](https://octo-98895abd.mintlify.site/api-docs/v2/operations/statements/free_float.md): `GET /statements/free-float`.
 - [Debt issues](https://octo-98895abd.mintlify.site/api-docs/v2/operations/statements/debt_issues.md): `GET /statements/debt-issues`.
+- [FRE governance](https://octo-98895abd.mintlify.site/api-docs/v2/operations/statements/governance.md): `GET /statements/governance`.
+- [Bank financials (IF.data)](https://octo-98895abd.mintlify.site/api-docs/v2/operations/statements/bank.md): `GET /statements/bank`.
 - [Fund profiles](https://octo-98895abd.mintlify.site/api-docs/v2/operations/funds/profile.md): `GET /funds/profile`.
 - [NAV and flows](https://octo-98895abd.mintlify.site/api-docs/v2/operations/funds/nav.md): `GET /funds/nav`.
 - [Equity holdings](https://octo-98895abd.mintlify.site/api-docs/v2/operations/funds/holdings.md): `GET /funds/holdings`.
@@ -103,6 +105,7 @@ One short page per resource: what it returns, its main parameters, tier limits, 
 - [Lending](https://octo-98895abd.mintlify.site/api-docs/v2/operations/positioning/lending.md): `GET /positioning/lending`.
 - [Lending brokers](https://octo-98895abd.mintlify.site/api-docs/v2/operations/positioning/lending_brokers.md): `GET /positioning/lending-brokers`.
 - [Investor flow](https://octo-98895abd.mintlify.site/api-docs/v2/operations/positioning/investor_flow.md): `GET /positioning/investor-flow`.
+- [Insider trades (VLMO)](https://octo-98895abd.mintlify.site/api-docs/v2/operations/positioning/insiders.md): `GET /positioning/insiders`.
 - [Company filings](https://octo-98895abd.mintlify.site/api-docs/v2/operations/events/company.md): `GET /events/company`.
 - [Fund documents](https://octo-98895abd.mintlify.site/api-docs/v2/operations/events/fund.md): `GET /events/fund`.
 - [Restated filings](https://octo-98895abd.mintlify.site/api-docs/v2/operations/events/restatements.md): `GET /events/restatements`.

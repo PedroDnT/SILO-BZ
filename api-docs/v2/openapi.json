@@ -378,7 +378,7 @@
         "tags": [
           "Companies and funds"
         ],
-        "description": "What did the company file? Income, balance sheet, cash flow, headline figures, every stored version, share counts, free float and debt issues.\n\nExample: `/v2/statements?id=PETR4&kind=income`\n\nKinds:\n\n- `all`: api.financials: every line, one row per account, latest stored version. Paged by date windows. With no id (every kind): the research universe, whose cnpj links a ticker to its filer.\n- `income`: api.income_statements: one row per filed period, with period_months.\n- `balance`: api.balance_sheets: one row per filed date. A balance sheet is a point in time, so the source has no period_months.\n- `cashflow`: api.cash_flow_statements: one row per filed period, with period_months.\n- `headline`: api.company_financials: headline figures per filed period. The function takes no p_doc_type, so period is a selection on the rows' doc_type.\n- `versions`: api.financial_statement_history: every stored version of one statement (hidden statement, default DRE), with filing metadata. No as_of: it already shows every version.\n- `shares`: api.share_counts: issued shares ON / PN / total per filed period, newest first, latest stored version. source cvm_itr / cvm_dfp: quarterly from 2020, with treasury shares. source cvm_fre: yearly from 2010, no treasury count. Per company, not per ticker. Paged by date windows.\n- `free_float`: api.free_float: shares in circulation ON / PN / total with the filed percent and the shareholder counts, yearly from 2010 (FRE), newest first, latest stored version. Per company, not per ticker. Paged by date windows.\n- `debt_issues`: api.debt_issues: the debt issues (debentures, commercial notes, CRI, CRA, ...) a listed company describes in its FRE, yearly from 2010, newest reference date first, then maturity, latest stored version. One row is one issue as filed, often several series; no ticker or ISIN, so a row does not join to a traded debenture. Listed issuers only. Rate and indexer only in terms_text, free text, never parsed. Per company, not per ticker. Paged by date windows.\n\nWith no `from`, a dated kind reads the last 60 months to `to`.\n\nFor account-code comparisons use kind=all and read account_code with the filed account_name for each issuer.\n\nFor restatements use kind=versions, bound filing dates, and select the statement and account_code to retain matching account rows with version and period spans.\n\n`GET /v2/statements?help` describes the main parameters, `?help=all` adds the hidden ones.",
+        "description": "What did the company file? Income, balance sheet, cash flow, headline figures, every stored version, share counts, free float, debt issues, FRE governance and a bank's IF.data reports.\n\nExample: `/v2/statements?id=PETR4&kind=income`\n\nKinds:\n\n- `all`: api.financials: every line, one row per account, latest stored version. Paged by date windows. With no id (every kind): the research universe, whose cnpj links a ticker to its filer.\n- `income`: api.income_statements: one row per filed period, with period_months.\n- `balance`: api.balance_sheets: one row per filed date. A balance sheet is a point in time, so the source has no period_months.\n- `cashflow`: api.cash_flow_statements: one row per filed period, with period_months.\n- `headline`: api.company_financials: headline figures per filed period. The function takes no p_doc_type, so period is a selection on the rows' doc_type.\n- `versions`: api.financial_statement_history: every stored version of one statement (hidden statement, default DRE), with filing metadata. No as_of: it already shows every version.\n- `shares`: api.share_counts: issued shares ON / PN / total per filed period, newest first, latest stored version. source cvm_itr / cvm_dfp: quarterly from 2020, with treasury shares. source cvm_fre: yearly from 2010, no treasury count. Per company, not per ticker. Paged by date windows.\n- `free_float`: api.free_float: shares in circulation ON / PN / total with the filed percent and the shareholder counts, yearly from 2010 (FRE), newest first, latest stored version. Per company, not per ticker. Paged by date windows.\n- `debt_issues`: api.debt_issues: the debt issues (debentures, commercial notes, CRI, CRA, ...) a listed company describes in its FRE, yearly from 2010, newest reference date first, then maturity, latest stored version. One row is one issue as filed, often several series; no ticker or ISIN, so a row does not join to a traded debenture. Listed issuers only. Rate and indexer only in terms_text, free text, never parsed. Per company, not per ticker. Paged by date windows.\n- `governance`: api.company_governance: one FRE section of a listed company (hidden section), yearly from 2010, newest reference date first, newest stored version (not point in time). One row shape for the four sections: a column the section does not file is NULL, and section on the row says which. Names as filed; no CPF, birth date or narrative free text. Per company, not per ticker. Paged by date windows.\n- `bank`: api.bank_financials: one bank's BCB IF.data values for one report (hidden report, default 1 Resumo), per quarter from 2014Q1, newest first, as published; NULL is a value IF.data did not give. id is an 8-character IF.data code (C + 7 digits for a conglomerate) or a 14-digit CNPJ, read as its 8-digit root. Institution types are never merged. Paged by date windows.\n\nWith no `from`, a dated kind reads the last 60 months to `to`.\n\nFor account-code comparisons use kind=all and read account_code with the filed account_name for each issuer.\n\nFor restatements use kind=versions, bound filing dates, and select the statement and account_code to retain matching account rows with version and period spans.\n\n`GET /v2/statements?help` describes the main parameters, `?help=all` adds the hidden ones.",
         "x-mint": {
           "href": "/api-docs/v2/reference/statements"
         },
@@ -387,7 +387,7 @@
             "name": "kind",
             "in": "query",
             "required": false,
-            "description": "all: every filed line, long (api.financials). income, balance, cashflow: the standard lines, wide. headline: revenue, net income, assets, equity, margins (api.company_financials). versions: every stored version of one statement (api.financial_statement_history). shares: issued and treasury share counts (api.share_counts). free_float: shares in circulation and shareholder counts (api.free_float). debt_issues: debentures, commercial notes, CRI, CRA and other debt the company describes in its FRE, listed issuers only, rate as unparsed text (api.debt_issues). Default: all.",
+            "description": "all: every filed line, long (api.financials). income, balance, cashflow: the standard lines, wide. headline: revenue, net income, assets, equity, margins (api.company_financials). versions: every stored version of one statement (api.financial_statement_history). shares: issued and treasury share counts (api.share_counts). free_float: shares in circulation and shareholder counts (api.free_float). debt_issues: debentures, commercial notes, CRI, CRA and other debt the company describes in its FRE, listed issuers only, rate as unparsed text (api.debt_issues). governance: one FRE section (hidden section: shareholders, pay, related_party, board) as filed, no CPF or narrative free text (api.company_governance). bank: one bank's BCB IF.data report values per quarter, id an IF.data code or a CNPJ (api.bank_financials). Default: all.",
             "schema": {
               "type": "string",
               "enum": [
@@ -399,7 +399,9 @@
                 "versions",
                 "shares",
                 "free_float",
-                "debt_issues"
+                "debt_issues",
+                "governance",
+                "bank"
               ],
               "default": "all"
             },
@@ -438,7 +440,7 @@
             "name": "id",
             "in": "query",
             "required": false,
-            "description": "By kind: all, income, balance, cashflow, headline, versions, shares, free_float, debt_issues take a listed company's ticker, 14-digit CNPJ or CVM code. Required for kinds shares, free_float, debt_issues. With no id, kinds all, income, balance, cashflow, headline, versions read api.research_universe (what SILO holds). Default: none.",
+            "description": "By kind: all, income, balance, cashflow, headline, versions, shares, free_float, debt_issues, governance take a listed company's ticker, 14-digit CNPJ or CVM code; bank takes an 8-character BCB IF.data institution code (C + 7 digits for a conglomerate) or a 14-digit CNPJ, read as its 8-digit root. Required for kinds shares, free_float, debt_issues, governance, bank. With no id, kinds all, income, balance, cashflow, headline, versions read api.research_universe (what SILO holds). Default: none.",
             "schema": {
               "type": "string"
             },
@@ -520,6 +522,50 @@
                 "DVA"
               ],
               "default": "DRE"
+            }
+          },
+          {
+            "name": "section",
+            "in": "query",
+            "required": false,
+            "description": "Hidden parameter (`?help=all` lists it). kind governance: the FRE section to read. shareholders: positions and the control chain. pay: total pay per management body and fiscal year. related_party: related-party transactions. board: directors, board and fiscal council members. Default: shareholders.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "shareholders",
+                "pay",
+                "related_party",
+                "board"
+              ],
+              "default": "shareholders"
+            }
+          },
+          {
+            "name": "report",
+            "in": "query",
+            "required": false,
+            "description": "Hidden parameter (`?help=all` lists it). kind bank: the IF.data report number (1 Resumo, 2 Ativo, 3 Passivo, 4 Demonstração de Resultado, 5 Informações de Capital, ... 16), as IF.data numbers them. Default: 1.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1",
+                "2",
+                "3",
+                "4",
+                "5",
+                "6",
+                "7",
+                "8",
+                "9",
+                "10",
+                "11",
+                "12",
+                "13",
+                "14",
+                "15",
+                "16"
+              ],
+              "default": "1"
             }
           }
         ],
@@ -1277,7 +1323,7 @@
         "tags": [
           "Markets and macro"
         ],
-        "description": "Who is short, lending or flowing in? Short interest, lending trades and brokers, investor flow.\n\nExample: `/v2/positioning?id=PETR4`\n\nKinds:\n\n- `short_interest`: api.short_interest (a GET view), newest first. With no id, every ticker, paged with order + limit + offset.\n- `short_by_sector`: api.short_interest_by_sector (a GET view), newest first.\n- `lending`: api.lending_trades (a GET view): count, quantity, rates and how many brokers stood on each leg, newest first.\n- `lending_brokers`: api.lending_participants (a GET view): per broker, quantity lent, borrowed and net, and how much it crossed its own clients, newest first.\n- `investor_flow`: api.investor_flow (a GET view): buy, sell and net by investor type, newest first.\n\nWith no `from`, a dated kind reads the last 3 months to `to`.\n\nB3 keeps about 21 business days of the lending book and publishes no archive: history starts when SILO began capturing, and a missed session is lost, not late.\n\nShort interest reads only B3's own Total rows of the open-position book (is_total), never the per-market rows added up. Read pct_float with float_basis: index_free_float and shares_outstanding are different denominators.\n\nlending_brokers: the broker is the B3 participant on the leg (doador / tomador), not the beneficial owner; about 75% of trades carry the same broker on both legs. Never read a large borrow as the broker being short.\n\ninvestor_flow is in R$ thousands, differenced from B3's month-to-date snapshots; a row with flow_basis unknown_opening_snapshot carries null flows on purpose.\n\n`GET /v2/positioning?help` describes the main parameters, `?help=all` adds the hidden ones.",
+        "description": "Who is short, lending, flowing in or trading inside? Short interest, lending trades and brokers, investor flow, insider (VLMO) trades.\n\nExample: `/v2/positioning?id=PETR4`\n\nKinds:\n\n- `short_interest`: api.short_interest (a GET view), newest first. With no id, every ticker, paged with order + limit + offset.\n- `short_by_sector`: api.short_interest_by_sector (a GET view), newest first.\n- `lending`: api.lending_trades (a GET view): count, quantity, rates and how many brokers stood on each leg, newest first.\n- `lending_brokers`: api.lending_participants (a GET view): per broker, quantity lent, borrowed and net, and how much it crossed its own clients, newest first.\n- `investor_flow`: api.investor_flow (a GET view): buy, sell and net by investor type, newest first.\n- `insiders`: api.insider_trades: a listed company's CVM VLMO form from 2018, newest reference month first, current version (not point in time): positions and trades of its controllers, directors, board, fiscal council and related people, consolidated by group, so no person is identified. quantity can be negative; a balance row has no date, price or volume. id is a ticker, a 14-digit CNPJ or a CVM code. Paged by date windows.\n\nWith no `from`, a dated kind reads the last 3 months to `to`.\n\nB3 keeps about 21 business days of the lending book and publishes no archive: history starts when SILO began capturing, and a missed session is lost, not late.\n\nShort interest reads only B3's own Total rows of the open-position book (is_total), never the per-market rows added up. Read pct_float with float_basis: index_free_float and shares_outstanding are different denominators.\n\nlending_brokers: the broker is the B3 participant on the leg (doador / tomador), not the beneficial owner; about 75% of trades carry the same broker on both legs. Never read a large borrow as the broker being short.\n\ninvestor_flow is in R$ thousands, differenced from B3's month-to-date snapshots; a row with flow_basis unknown_opening_snapshot carries null flows on purpose.\n\n`GET /v2/positioning?help` describes the main parameters, `?help=all` adds the hidden ones.",
         "x-mint": {
           "href": "/api-docs/v2/reference/positioning"
         },
@@ -1286,7 +1332,7 @@
             "name": "kind",
             "in": "query",
             "required": false,
-            "description": "short_interest: the short balance per ticker and session, with % of float and days to cover. short_by_sector: the short balance by B3 sector. lending: daily lending trades per ticker. lending_brokers: per ticker, session and broker, quantity lent and borrowed. investor_flow: daily net flow by investor type. Default: short_interest.",
+            "description": "short_interest: the short balance per ticker and session, with % of float and days to cover. short_by_sector: the short balance by B3 sector. lending: daily lending trades per ticker. lending_brokers: per ticker, session and broker, quantity lent and borrowed. investor_flow: daily net flow by investor type. insiders: a listed company's monthly CVM VLMO positions and trades, consolidated by group (controllers, directors, board, fiscal council). Default: short_interest.",
             "schema": {
               "type": "string",
               "enum": [
@@ -1294,7 +1340,8 @@
                 "short_by_sector",
                 "lending",
                 "lending_brokers",
-                "investor_flow"
+                "investor_flow",
+                "insiders"
               ],
               "default": "short_interest"
             }
@@ -1303,7 +1350,7 @@
             "name": "id",
             "in": "query",
             "required": false,
-            "description": "By kind: short_interest takes a B3 ticker (none: every ticker); lending, lending_brokers take a B3 ticker. Kinds short_by_sector, investor_flow take no id. Default: none.",
+            "description": "By kind: short_interest takes a B3 ticker (none: every ticker); lending, lending_brokers take a B3 ticker; insiders takes a listed company's ticker, 14-digit CNPJ or CVM code. Required for kind insiders. Kinds short_by_sector, investor_flow take no id. Default: none.",
             "schema": {
               "type": "string"
             },

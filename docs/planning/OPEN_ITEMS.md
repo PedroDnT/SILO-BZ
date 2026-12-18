@@ -863,7 +863,7 @@ FROM`, instead of `execute_values`.
   `research/tesouro-direto-price-source.md`).
 - Federal public debt: stock, issues and redemptions, monthly.
 - SICONFI (RREO, RGF, DCA): JSON API, no key.
-- BCB Olinda: IF.data built (#1456, migration 108; not served until F5, history backfill pending); bank balance sheets (Cosif), SCR.data.
+- BCB Olinda: IF.data built (#1456, migration 108) and served by api.bank_financials (#1459, live after the analytics apply; history backfill pending); bank balance sheets (Cosif), SCR.data.
 - Receita Federal CNPJ register, monthly, about 1.2 GB packed (item 10).
 - SUSEP SES and BNDES financial indicators.
 

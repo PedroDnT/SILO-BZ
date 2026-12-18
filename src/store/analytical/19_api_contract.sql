@@ -4206,6 +4206,25 @@ AS $$
         WHERE l.status = 'ok' AND l.finished_at IS NOT NULL
           AND l.entity IN ('fi', 'fidc', 'fii', 'fip', 'fiagro')
         UNION ALL
+        -- VLMO and the FRE governance members log under entity 'cia_aberta',
+        -- the SAME entity as DFP, ITR and IPE, so the plain per-entity row
+        -- would report another source's run as theirs (v101, #1459). Split by
+        -- doc_type, as the B3 rows below are.
+        SELECT '*cia_vlmo*'::text, MAX(l.finished_at),
+               (array_agg(l.git_sha ORDER BY l.finished_at DESC, l.id DESC))[1]
+        FROM public.cvm_ingest_log l
+        WHERE l.status = 'ok' AND l.finished_at IS NOT NULL
+          AND l.entity = 'cia_aberta' AND l.doc_type IN ('vlmo', 'vlmo_con')
+        UNION ALL
+        SELECT '*cia_fre_governance*'::text, MAX(l.finished_at),
+               (array_agg(l.git_sha ORDER BY l.finished_at DESC, l.id DESC))[1]
+        FROM public.cvm_ingest_log l
+        WHERE l.status = 'ok' AND l.finished_at IS NOT NULL
+          AND l.entity = 'cia_aberta'
+          AND l.doc_type IN ('fre_posicao_acionaria', 'fre_remuneracao_total_orgao',
+                             'fre_transacao_parte_relacionada',
+                             'fre_administrador_membro_conselho_fiscal')
+        UNION ALL
         -- The B3 BDI group logs under entity 'b3', the SAME entity as COTAHIST,
         -- so the plain per-entity row above would report a cotahist run as the
         -- lending group's freshness. For a RATCHET that matters more than
@@ -4664,6 +4683,49 @@ AS $$
                    || COALESCE((SELECT MIN(t.trade_date)::text FROM public.b3_trade_consolidated t), 'none loaded yet')
                    || '.'::text,
                (SELECT MAX(t.trade_date) FROM public.b3_trade_consolidated t), '*b3_trade_consolidated*'::text
+        UNION ALL
+        -- v101 (56_api_banks_insiders_governance.sql, #1459). IF.data keys a
+        -- quarter as its end month (ano_mes, text); a quarter has elapsed when
+        -- its end month is before the month of tomorrow. A published quarter
+        -- is final, so complete_through = as_of. One probe each on the value
+        -- key, which leads with ano_mes.
+        SELECT 'bank_financials'::text,
+               (SELECT (to_date(MAX(v.ano_mes), 'YYYYMM') + interval '1 month' - interval '1 day')::date
+                  FROM public.bcb_ifdata_value v WHERE v.ano_mes < to_char(CURRENT_DATE + 1, 'YYYYMM')),
+               (SELECT (to_date(MAX(v.ano_mes), 'YYYYMM') + interval '1 month' - interval '1 day')::date
+                  FROM public.bcb_ifdata_value v WHERE v.ano_mes < to_char(CURRENT_DATE + 1, 'YYYYMM')),
+               'bcb_ifdata'::text,
+               'BCB IF.data quarterly report values from 2014Q1 as published (bank_financials), per institution or conglomerate code, institution type and report; NULL is a value IF.data did not give, never 0. Institution types are never merged. The daily run checks the last two quarters.'::text,
+               (SELECT (to_date(MAX(v.ano_mes), 'YYYYMM') + interval '1 month' - interval '1 day')::date
+                  FROM public.bcb_ifdata_value v),
+               'bcb_ifdata'::text
+        UNION ALL
+        -- VLMO (insider_trades): keyed on the reference month's first day, as
+        -- the monthly fund families. complete_through is NULL as on
+        -- financials: no completeness model covers company filings. One probe
+        -- on idx_cvm_vlmo_movement_ref.
+        SELECT 'insider_trades'::text,
+               (SELECT MAX(m.data_referencia) FROM public.cvm_vlmo_movement m WHERE m.data_referencia <= CURRENT_DATE),
+               NULL::date, 'cvm_vlmo'::text,
+               'CVM VLMO forms from 2018 (insider_trades): positions and trades consolidated by group, no person identified. Every filed version is stored; the current one is served. The daily run reads the current and previous year, so an older month''s new version lands only with a backfill.'::text,
+               (SELECT MAX(m.data_referencia) FROM public.cvm_vlmo_movement m),
+               '*cia_vlmo*'::text
+        UNION ALL
+        -- FRE governance (company_governance): the newest reference date of
+        -- any of the four members, one probe on each _ref index.
+        -- complete_through is NULL as on financials.
+        SELECT 'company_governance'::text,
+               GREATEST((SELECT MAX(t.data_referencia) FROM public.cvm_fre_posicao_acionaria t WHERE t.data_referencia <= CURRENT_DATE),
+                        (SELECT MAX(t.data_referencia) FROM public.cvm_fre_remuneracao_orgao t WHERE t.data_referencia <= CURRENT_DATE),
+                        (SELECT MAX(t.data_referencia) FROM public.cvm_fre_transacao_parte_relacionada t WHERE t.data_referencia <= CURRENT_DATE),
+                        (SELECT MAX(t.data_referencia) FROM public.cvm_fre_administrador t WHERE t.data_referencia <= CURRENT_DATE)),
+               NULL::date, 'cvm_fre'::text,
+               'CVM FRE governance from 2010 (company_governance): shareholders, pay per management body, related-party transactions, directors and fiscal council, as filed. The dates are the newest of the four sections. CVM''s ZIP holds only the newest version of each form; older versions exist only where SILO stored them, and the newest is served. No CPF, birth date or narrative free text is served.'::text,
+               GREATEST((SELECT MAX(t.data_referencia) FROM public.cvm_fre_posicao_acionaria t),
+                        (SELECT MAX(t.data_referencia) FROM public.cvm_fre_remuneracao_orgao t),
+                        (SELECT MAX(t.data_referencia) FROM public.cvm_fre_transacao_parte_relacionada t),
+                        (SELECT MAX(t.data_referencia) FROM public.cvm_fre_administrador t)),
+               '*cia_fre_governance*'::text
         UNION ALL
         SELECT 'credit_market_history'::text, s.last_date, s.last_date,
                'b3_bdi_consolidated_records'::text,
@@ -6563,7 +6625,7 @@ STABLE
 AS $fn$
 SELECT $json${
   "kind": "catalog",
-  "version": 100,
+  "version": 101,
   "primitive": "panel",
   "agent": "You are querying Silo, a Brazilian public-markets warehouse (CVM funds, B3 COTAHIST cash quotes, options and termo, the B3 securities-lending and investor-flow group, B3's DI1 and dollar futures and reference-rate curves, and Brazilian inflation — BACEN's IPCA series and IBGE's item tree with weights). Call catalog once and cache it. Resolve names with lookup, then fetch a panel. The primitive is a panel (id, date, metric, value). Correlation, ranking, spreads, regressions and other relations are reductions of that panel — compute them in the notebook. Do not fabricate ids, fills, or ticker-CNPJ matches. TWO SURFACES, AND THEY DIFFER: the DEPLOYED api is Supabase PostgREST — POST /rest/v1/rpc/<function> with a JSON body of p_-prefixed named arguments (arrays stay arrays), views at GET /rest/v1/<view>, header `apikey`. The /v1/* routes in `endpoints` are an optional local Flask adapter (serve/app.py) that is not necessarily deployed; its query-string form and its `format=wide` envelope exist ONLY there. Prefer the postgrest section unless you know the /v1 adapter is running. Read the row-cap constraint: EVERY function REFUSES (SQLSTATE 22023) a window over 1000 rows instead of trimming it — page panel, quote_history and fund_nav with p_after, narrow the rest. fund_nav also needs p_entity_type to page. The GET views still cut at 1000 and keep the OLDEST rows, so READ THE Content-Range RESPONSE HEADER on those: `0-999/*` is the only thing that tells you. BEFORE READING A NULL AS A GAP, call coverage() and metric_coverage(): a null outside a family's column set is not applicable, and a metric absent from metric_coverage() is one that family never files. coverage().as_of is the newest ELAPSED period; newest_period can sit in the future when a family files forward-dated (FIP is keyed 31-December), so never read it as freshness. PRICE IS THE DEFAULT, everything else is opt-in: panel with no p_metrics returns `close_adj` (split-, grouping- and bonus-adjusted) for share and unit tickers, `close` for other tickers and `nav` for CNPJs, and quote_history with no p_fields returns ticker, trade_date and close_adj; that is the call to make unless you actually need another measure — name metrics or fields explicitly only when you will use them (p_fields=['close'] for the raw close). A close_adj window SILO cannot adjust is refused with the cause, never served raw. The wide endpoints are the exception and behave the other way round: quote_latest and the views return their full OHLCV/identity row every time, so trim them with PostgREST `?select=` (e.g. `?select=ticker,trade_date,close`) rather than pulling 22 columns to read one. See `defaults`.",
   "defaults": {
@@ -7517,6 +7579,7 @@ SELECT $json${
     "RISK DECOMPOSITION IS REALIZED, ONE FIXED METHOD, AND NOT ADVICE. api.risk_decompose (v90) returns one row for one B3 share or unit: the shares of its daily return variance explained by IBOV (market_share), by a B3 sector index made orthogonal to IBOV (sector_share) and by neither (residual_share), which add to 1, with annualized volatilities, beta_market, beta_sector, gamma (the sector index's beta to IBOV) and hedge ratios per R$ 1 long. Method: OLS cascade on daily simple returns from the inner join of the stock's close_total_return and the total-return index levels on trade_date, so a session with no trade never makes one series span two sessions while another spans one. Default window: 252 returns to the last IBOV session; at most 1000 sessions. The sector leg is SILO's map from today's CVM setor (IFNC financials, IMAT materials, IEEX electric, UTIL sanitation, IMOB construction, ICON consumer), not index membership; a setor with no index gets two parts (flag no_sector_index), and p_sector overrides it ('none' or an index code). More than 10% of sessions without a total return switches the whole stock leg to close_adj (stock_series price_only, no dividends). Fewer than 120 returns: status insufficient_sample and no split. Shock sessions (|IBOV return - median| > 4 x 1.4826 x MAD) are listed and the ex_shock_* columns repeat the split without them. illiquid flags stale prices, which bias betas to 0 (beta_dimson is the check). A stock that is a large member of its sector index puts its own risk in sector_share: the residual is then understated.",
     "FUND INVESTOR PROFILES ARE FILED COUNTS AND SHARES, NOT INVESTORS. api.fund_investors (v92, #1090) serves one FI fund's monthly PERFIL_MENSAL from 2019-01, oldest first, one row per stored (cnpj, period), period being the month's last day. For CVM's 16 investor types (pf_pb, pf_varejo, pj_nao_financ_pb, pj_nao_financ_varejo, banco, corretora_distrib, pj_financ, invnr, eapc, efpc, rpps, segur, capitaliz, fi_clube, distrib, outro), holders_<type> is a HEADCOUNT and pl_pct_<type> is that type's share of the fund's PL in PERCENT as filed: one private-banking holder can own more PL than thousands of retail ones, so never read one family for the other. Nothing is merged, totalled or normalised to 100, and no investor is identified. largest_holder_pl_pct is the largest single holder's share of PL as filed; CVM files 0 for most funds (97% of a 2025-06 sample, funds with hundreds of thousands of holders among them), so a 0 is not evidence of dispersion. NULL is a blank or an invalid legacy value, never zero. Months ingested before the typed columns existed are read from the raw source row, validated, else NULL. FI only, not point-in-time.",
     "FUND PERFORMANCE IS ONE JOB'S RESULT, NOT A FILING. api.fund_performance (v96) and api.fund_scorecard (v96) read the newest COMPLETE run of SILO's monthly fund performance job; run_end_month and method_version on every row say which run. All returns are FRACTIONS (0.12 = 12%), compound annual, net of all fees (CVM quotas). fund_performance(p_cnpj) gives one fund class one row per trailing horizon (1, 3, 5, 10, 15 years) with a full window: ret_ann, the category benchmark's bench_ann (IBOV for Ações, CDI for Multimercado and Renda Fixa, USD for Cambial), excess_ann, and rank (1 = best) among n_ranked strategies of the category, precomputed by the job. Clone classes (one manager, one category, returns that move together) form one strategy_id and return the same numbers. Alpha columns repeat on each row: C4+IML (NEFIN factors) for Ações, MM4 for Multimercado, NULL elsewhere or under 36 months; alpha_ann is 12 x the monthly alpha, t_alpha_nw is Newey-West, bh_skilled is Benjamini-Hochberg at q = 10% with positive alpha; raw factors are never served. A class outside the universe or not alive at the run's end returns no rows. fund_scorecard(p_category) is the SPIVA-style table per category, horizon, benchmark_kind (category or declared) and fee_basis (net or gross_mgmt_fee): pct_underperform counts a dead fund as not beating the benchmark, survivorship and style_consistency are fractions, ew_ann / aw_ann / q75 / q50 / q25 are compound annual. A past result is not a forecast.",
+    "BANKS, INSIDERS AND GOVERNANCE ARE SERVED AS FILED, AND NO PERSON'S DOCUMENT IS. api.bank_financials (v101, #1459) serves one bank's quarterly BCB IF.data report values from 2014Q1: one row per quarter, institution type, report (1 Resumo .. 16), account and group, with that quarter's labels; value is the published saldo, NULL when IF.data gave none, never 0, and institution types (1 and 2 conglomerates, 3 individual institutions, 4 FX) are never merged. Its p_id is an 8-character IF.data code (an individual institution is coded by its CNPJ root, so a 14-digit CNPJ is read as its first 8 digits; a conglomerate only by its C code). api.insider_trades (v101) serves one listed company's CVM VLMO form from 2018, the positions and trades of its controllers, directors, board, fiscal council and related people CONSOLIDATED BY GROUP (insider_group), so no person is identified; quantity can be negative; a balance row has NULL date, price and volume. api.company_governance (v101) serves one FRE section per call (p_section shareholders, pay, related_party or board) yearly from 2010, in one row shape: a column the section does not file is NULL on its rows, and section says which you have. Names are served as filed (public in the FRE); a shareholder's or related party's document is served only when it is a legal entity's CNPJ. No CPF, no birth date and no narrative free-text column (VLMO descriptions and re-filing reasons, FRE pay descriptions, related-party contract terms, directors' careers) is served. Both CVM functions serve the current or newest stored version of each reference date, which is NOT point-in-time.",
     "DEBT ISSUES ARE THE COMPANY'S FRE TEXT, PER ISSUE, LISTED ISSUERS ONLY, RATE NOT PARSED. api.debt_issues (v88, #1164) serves the debt issues (debentures, commercial notes, CRI, CRA, ...) a company describes in its CVM FRE, item outros valores mobiliários, yearly from 2010: issue name as filed, issue date, maturity, quantity, value issued and outstanding balance. One row is one issue as the company wrote it, often several series; CVM publishes no ticker, ISIN or series code, so a row does NOT join to a traded debenture or to credit_market_history. Only companies that file an FRE are covered: a closed company's debentures are not there (about 46% of the active debenture series belong to FRE filers, measured 2026-11-16). Rate and indexer exist ONLY in terms_text, free text served as filed and never parsed: read it, do not treat it as structured. The newest version of each reference date is served, which is NOT point-in-time.",
     "pct_float IS TWO DIFFERENT METRICS AND float_basis SAYS WHICH ONE YOU HAVE. api.short_interest divides the balance on loan by whichever denominator exists for that ticker. float_basis = 'index_free_float' means B3's published free float (theoretical_qty from the broadest index portfolio carrying the ticker) and exists for index constituents only, ~149 tickers; float_basis = 'shares_outstanding' means capital social from the cash instrument registry, a LARGER denominator that yields a SMALLER percentage for the same position. They are not the same measure and are never comparable: ANY ranking, screen or cross-section on pct_float must filter to ONE basis first, or it sorts index members against non-members on an axis they do not share. float_denominator carries the number actually used. pct_float and days_to_cover are NULL — never 0 — when their denominator is missing or the name did not trade; 0 would sort an unknown to exactly the wrong end.",
     "IN THE LENDING TAPE, doador AND tomador ARE BROKERAGES, NOT BENEFICIAL OWNERS. lending_participants' broker_code / broker_name and lending_trades' lender_brokers / borrower_brokers identify the B3 PARTICIPANT intermediating a trade, never who ends up long or short. B3 names ~33 participants in a whole session, and about three quarters of trades carry the SAME code on both legs (measured 2026-09-10: 32,197 of 43,165, 74.6%) — a broker crossing its own client book. So a large borrow through a broker is its clients' position, not the broker's view, and 'the biggest short' read off this tape is a statement about order flow routing. internal_legs / internal_qty (lending_participants) and internal_trades (lending_trades) are what tell the two apart: high internal share is client churn, low internal share is flow that actually crossed the market. They are published beside the totals rather than netted away, because dropping them makes the remainder look like conviction and keeping them silently makes churn look like demand.",
@@ -7548,7 +7611,7 @@ SELECT $json${
     "CIA, FII AND FOCUS HELD DATA. api.financial_statement_history returns raw CIA account lines across all stored filing versions for one required statement and company id; `financials` remains latest-version only. Filing header metadata is present only on an exact key match. Values are already scaled at ingest and remain in filed currency. api.fii_property_history filters one exact fund CNPJ and reference-date window; CVM publishes no stable property id, so row_hash identifies a source row, not a durable asset. Nullable measurements remain NULL. api.focus_expectations returns the weekly path across BCB survey dates for one exact endpoint and required forecast horizon, with an optional indicator. The stored key retains each date/horizon; `baseCalculo=0` is the trailing 30-day respondent sample and 12-month inflation is unsmoothed. It is not a vintage archive of corrected old reports, and migration 16-era missing horizons may await re-fetch. All three endpoints refuse above 1,000 rows.",
     "DEBENTURE MARKET OBSERVATIONS: api.credit_market_history preserves instrument code, trade date, settlement date and trade classification, with nine nullable metrics, units, capture/raw/row hashes and actual observation/audit timestamps. Select complete successfully audited captures per trade date BEFORE filtering a code; a removed row stays removed. p_as_of filters both observation and audit completion, not original publication-time PIT. Group min/avg/max prices, quantity/count/volume differ from repeated instrument-wide last/reference prices; reference may be modeled and never substitutes for a trade. No summed repeated prices, inferred issuer CNPJ/stock ticker, yield, spread, outstanding or coupon-adjusted return. Known empty windows stay empty; unknown code at cutoff raises 22023. Narrow the dates above 1000 groups; no date-only paging. Coverage reports a held span, not gap-free trading history. api.credit_market_session_status reports published or not_published_by_source for B3 sessions with explicit proof in the latest audited capture at p_as_of. A later audited capture can clear a gap.",
     "A DEBENTURE'S IMPLIED RATE IS CALCULATED, NOT OBSERVED, AND CHECKED ONLY AGAINST ANBIMA. api.credit_implied_rate (v79, #1007) serves, per B3 trade group, the yield that discounts the bond's published agenda (coupons, amortisation, maturity) to the group's average PU: is_calculated is always true, method_version says how, and rate_basis says what implied_rate_pct is (pre_aa, ipca_real_aa and di_spread_aa in percent a year; pct_di in percent of DI). It is the yield of an AVERAGE PU, read as dirty, not an average of yields, and never a traded or contracted rate: contract_rate_pct is the contracted one. A group the method cannot price has no row, never a guess. confidence is checked, divergent or unchecked against ANBIMA's indicative rate of the same code and day (within 1 pp, more than 1 pp, no comparable rate); unchecked means no check was possible, not that the row is good. outlier is divergent by more than 5 pp; thin_trade is volume under BRL 20 thousand. ANBIMA's own rate and the gap to it are NOT served. First run, 2026-10-01 to 10-26: median absolute gap 0.13 pp. Unknown code raises 22023; more than 1000 rows raises 22023, never trimmed.",
-    "Row caps — getting this wrong means silently analysing a TRUNCATED series, the exact fabrication this API exists to prevent. THE PAGE IS 1000 ROWS, imposed by PostgREST (db-max-rows) on every response. EVERY set-returning function now REFUSES rather than trims: a window that would produce more than 1000 rows raises SQLSTATE 22023 naming the function, so a short result can no longer look complete. The error says WHY (the response is one 1000-row page and SILO never returns a silently truncated result) and HOW to fix it for that function, in the message and again as PostgREST's `details` / `hint`. That is all seventy-three — panel, quote_history, fund_nav, option_history, termo_history, financials, financial_statement_history, company_financials, income_statements, balance_sheets, cash_flow_statements, anbima_classes, inflation, inflation_items, fii_property_history, focus_expectations, fidc_cedentes, fidc_sacados, fidc_portfolio, fidc_tranches, fidc_aging, fund_holdings, fund_debentures, fund_documents, fund_restatements, fund_restatement_diff, company_events, macro_series, ptax, future_curve, future_series, future_nth_series, curve, curve_history, research_universe, index_history, trade_consolidated_history, portfolio_resolve, portfolio_fees, portfolio_lookthrough, portfolio_movement, portfolio_instruments, portfolio_fund_terms, portfolio_fee_peers, class_return_distribution, portfolio_equivalents, portfolio_credit_returns, portfolio_debenture_returns, credit_market_history, credit_market_session_status, credit_implied_rate, rj_listed_documents, dividends, share_counts, free_float, treasury_direct, debt_issues, fund_investors, fund_performance, fund_scorecard, signal_forced_sellers, signal_mark_dispersion, signal_carveout_events and the ten screen_* functions (`limits.page.all`). FIVE OF THEM PAGE with p_after: panel, quote_history, fund_nav, index_history and trade_consolidated_history. Send p_after='' for the first page, then the key from the last row — for the panel 'date|id|metric|asset_class', for quote_history, fund_nav, index_history and trade_consolidated_history just that row's date as 'YYYY-MM-DD'; every page is exactly 1000 rows until the last, which is shorter. fund_nav ALSO REQUIRES p_entity_type when paging, because its cursor is a bare period and one CNPJ can file under two families in the same month. The rest do not page: narrow p_from/p_to instead (inflation and inflation_items default to the last 36 months for that reason), for fidc_cedentes / fidc_sacados / fidc_portfolio narrow the months (a p_cedente lookup spans many funds), for fund_holdings / fund_debentures narrow the months (a p_ticker or p_issuer lookup spans many funds), pin one p_kind on fidc_portfolio, or ask for the newest N rows with an explicit p_limit (1..1000 — until v34 the FIDC three, and until v41 fund_holdings and fund_debentures, trimmed SILENTLY at 500 anonymous / 5,000 signed in; they no longer do), or for a screen raise its thresholds or pin its output filter (p_dormancy / p_min_nav, p_driver, p_family, p_modalidade). The old sentinels (5001 on the series functions, 100001 on the panel) are GONE and were never observable anyway — PostgREST cut the response at 1000 first (measured 2026-08-28: quote_history from 2019 returned exactly 1000 rows, 200, OLDEST rows kept). On GET views the Content-Range RESPONSE HEADER is still the signal: `0-999/*` means cut; send `Prefer: count=exact` to read the true total. The RPC functions no longer need it — they raise instead. RANGE PAGING DOES NOT WORK ON RPC (a Range header on /rest/v1/rpc/panel returns the same first page again); p_after is the RPC cursor, Range/limit/offset are the view cursor. The local /v1 Flask adapter pages the SQL itself and answers 400 above its own total; do not carry its rules over.",
+    "Row caps — getting this wrong means silently analysing a TRUNCATED series, the exact fabrication this API exists to prevent. THE PAGE IS 1000 ROWS, imposed by PostgREST (db-max-rows) on every response. EVERY set-returning function now REFUSES rather than trims: a window that would produce more than 1000 rows raises SQLSTATE 22023 naming the function, so a short result can no longer look complete. The error says WHY (the response is one 1000-row page and SILO never returns a silently truncated result) and HOW to fix it for that function, in the message and again as PostgREST's `details` / `hint`. That is all seventy-six — panel, quote_history, fund_nav, option_history, termo_history, financials, financial_statement_history, company_financials, income_statements, balance_sheets, cash_flow_statements, anbima_classes, inflation, inflation_items, fii_property_history, focus_expectations, fidc_cedentes, fidc_sacados, fidc_portfolio, fidc_tranches, fidc_aging, fund_holdings, fund_debentures, fund_documents, fund_restatements, fund_restatement_diff, company_events, macro_series, ptax, future_curve, future_series, future_nth_series, curve, curve_history, research_universe, index_history, trade_consolidated_history, portfolio_resolve, portfolio_fees, portfolio_lookthrough, portfolio_movement, portfolio_instruments, portfolio_fund_terms, portfolio_fee_peers, class_return_distribution, portfolio_equivalents, portfolio_credit_returns, portfolio_debenture_returns, credit_market_history, credit_market_session_status, credit_implied_rate, rj_listed_documents, dividends, share_counts, free_float, treasury_direct, debt_issues, fund_investors, fund_performance, fund_scorecard, signal_forced_sellers, signal_mark_dispersion, signal_carveout_events, bank_financials, insider_trades, company_governance and the ten screen_* functions (`limits.page.all`). FIVE OF THEM PAGE with p_after: panel, quote_history, fund_nav, index_history and trade_consolidated_history. Send p_after='' for the first page, then the key from the last row — for the panel 'date|id|metric|asset_class', for quote_history, fund_nav, index_history and trade_consolidated_history just that row's date as 'YYYY-MM-DD'; every page is exactly 1000 rows until the last, which is shorter. fund_nav ALSO REQUIRES p_entity_type when paging, because its cursor is a bare period and one CNPJ can file under two families in the same month. The rest do not page: narrow p_from/p_to instead (inflation and inflation_items default to the last 36 months for that reason), for fidc_cedentes / fidc_sacados / fidc_portfolio narrow the months (a p_cedente lookup spans many funds), for fund_holdings / fund_debentures narrow the months (a p_ticker or p_issuer lookup spans many funds), pin one p_kind on fidc_portfolio, or ask for the newest N rows with an explicit p_limit (1..1000 — until v34 the FIDC three, and until v41 fund_holdings and fund_debentures, trimmed SILENTLY at 500 anonymous / 5,000 signed in; they no longer do), or for a screen raise its thresholds or pin its output filter (p_dormancy / p_min_nav, p_driver, p_family, p_modalidade). The old sentinels (5001 on the series functions, 100001 on the panel) are GONE and were never observable anyway — PostgREST cut the response at 1000 first (measured 2026-08-28: quote_history from 2019 returned exactly 1000 rows, 200, OLDEST rows kept). On GET views the Content-Range RESPONSE HEADER is still the signal: `0-999/*` means cut; send `Prefer: count=exact` to read the true total. The RPC functions no longer need it — they raise instead. RANGE PAGING DOES NOT WORK ON RPC (a Range header on /rest/v1/rpc/panel returns the same first page again); p_after is the RPC cursor, Range/limit/offset are the view cursor. The local /v1 Flask adapter pages the SQL itself and answers 400 above its own total; do not carry its rules over.",
     "An unrecognised metric name is IGNORED, not rejected: the panel comes back smaller and perfectly plausible. Take metric names from this catalog's `metrics` map, never from memory.",
     "Option chains require a codneg prefix of at least 3 characters (api.option_chain); an unfiltered whole-market chain is refused.",
     "CALLER TIERS. Anonymous access is free but deliberately small: panel accepts at most 3 ids per call, search_funds refuses (22023) when more than 25 funds match, and option_chain refuses (22023) a chain of more than 200 series and option_exercises more than 500 exercises. Signing in (GitHub) raises those to 50 ids, 200 rows, 1000 and 1000 respectively, and the query timeout from 3s to 8s, and unlocks panel universe mode (p_ids empty + p_entity_type: a whole family, paged with p_after). Exceeding a ceiling raises SQLSTATE 22023 naming the limit — nothing is ever silently truncated to fit. An option chain narrows by a longer prefix (one expiry month, e.g. PETRL), p_expiry_from or p_trade_date; an explicit p_limit (1..ceiling) takes a head.",
@@ -7645,7 +7708,10 @@ SELECT $json${
         "fund_scorecard",
         "signal_forced_sellers",
         "signal_mark_dispersion",
-        "signal_carveout_events"
+        "signal_carveout_events",
+        "bank_financials",
+        "insider_trades",
+        "company_governance"
       ],
       "cursor_protocol": "p_after: null = whole result (refused above 1000 rows); '' = first page; the function's key copied from the last row = the next page; a page shorter than 1000 is the last",
       "functions": {
@@ -7724,7 +7790,10 @@ SELECT $json${
           "fund_scorecard",
           "signal_forced_sellers",
           "signal_mark_dispersion",
-          "signal_carveout_events"
+          "signal_carveout_events",
+          "bank_financials",
+          "insider_trades",
+          "company_governance"
         ]
       },
       "over_cap": "SQLSTATE 22023 naming the function — nothing is trimmed to fit. The message says WHY (one 1000-row page; SILO never returns a silently truncated result) and HOW for that function (page with p_after, narrow p_from/p_to, take an explicit p_limit head, raise a screen's thresholds); PostgREST also returns the two halves as `details` and `hint`",
@@ -8232,6 +8301,45 @@ SELECT $json${
         "the span does not certify gap-free history",
         "reference prices are not trades; no yield, outstanding or coupon-adjusted return"
       ]
+    },
+    "bank_financials": {
+      "frequency": [
+        "quarter"
+      ],
+      "survivorship_bias_free": null,
+      "point_in_time": false,
+      "gotchas": [
+        "values as IF.data publishes them; a refetched quarter overwrites the stored one, and NULL is a value IF.data did not give, never 0",
+        "institution types are never merged: 1 and 2 are conglomerates, 3 individual institutions, 4 FX institutions",
+        "a conglomerate is reached only by its C code; a CNPJ reads as the 8-digit root an individual institution is coded by",
+        "labels (report, column) are per quarter and can change between quarters"
+      ]
+    },
+    "insider_trades": {
+      "frequency": [
+        "month"
+      ],
+      "survivorship_bias_free": null,
+      "point_in_time": true,
+      "gotchas": [
+        "CONSOLIDATED BY GROUP (controllers, directors, board, fiscal council, related people): no person is identified",
+        "every filed version is stored; insider_trades serves only the current (newest) version of each month",
+        "quantity can be negative (lent or sold options); a balance row has NULL date, price and volume",
+        "the daily run reads the current and previous year, so an older month's new version lands only with a backfill"
+      ]
+    },
+    "company_governance": {
+      "frequency": [
+        "year"
+      ],
+      "survivorship_bias_free": null,
+      "point_in_time": true,
+      "gotchas": [
+        "CVM's ZIP holds only the newest version of each FRE; older versions exist only where SILO stored them, and the api serves the newest",
+        "one row shape for four sections: a column the section does not file is NULL on its rows",
+        "pay rows repeat the company total in company_total_pay; exact repeat rows are kept as filed",
+        "no CPF, birth date or narrative free text is served; a person's document is never served, a legal entity's CNPJ is"
+      ]
     }
   },
   "screens": {
@@ -8709,6 +8817,9 @@ SELECT $json${
     "fund_investors": "POST /rest/v1/rpc/fund_investors",
     "fund_performance": "POST /rest/v1/rpc/fund_performance",
     "fund_scorecard": "POST /rest/v1/rpc/fund_scorecard",
+    "bank_financials": "POST /rest/v1/rpc/bank_financials",
+    "insider_trades": "POST /rest/v1/rpc/insider_trades",
+    "company_governance": "POST /rest/v1/rpc/company_governance",
     "portfolio_resolve": "POST /rest/v1/rpc/portfolio_resolve",
     "portfolio_fees": "POST /rest/v1/rpc/portfolio_fees",
     "portfolio_lookthrough": "POST /rest/v1/rpc/portfolio_lookthrough",

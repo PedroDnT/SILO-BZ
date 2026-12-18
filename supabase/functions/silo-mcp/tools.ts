@@ -109,6 +109,9 @@ export const TOOL_TITLES: ToolSpec[] = [
   t("share_counts", "A company's issued and treasury share counts through time (CVM ITR/DFP from 2020, FRE from 2010)"),
   t("free_float", "A company's free float through time (CVM FRE, yearly from 2010): shares in circulation and percent"),
   t("debt_issues", "The debt issues (debentures, commercial notes, CRI, CRA) a listed company describes in its CVM FRE, yearly from 2010; rate only as unparsed text"),
+  t("company_governance", "A listed company's CVM FRE governance, one section per call (shareholders, pay, related_party, board), yearly from 2010, as filed; no CPF or narrative free text"),
+  t("insider_trades", "A listed company's CVM VLMO insider positions and trades, monthly from 2018, consolidated by group (no person identified)"),
+  t("bank_financials", "One bank's BCB IF.data report values per quarter from 2014Q1, as published, by IF.data code or CNPJ"),
   // Industry and macro.
   t("anbima_classes", "ANBIMA class aggregates"),
   t("inflation", "Inflation (BACEN SGS)"),

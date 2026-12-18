@@ -95,6 +95,8 @@ CASES: dict[str, Case] = {
     "/statements/shares": Case({"identifier": "PETR4"}),
     "/statements/free-float": Case({"identifier": "PETR4"}),
     "/statements/debt-issues": Case({"identifier": "PETR4"}),
+    "/statements/governance": Case({"identifier": "PETR4", "section": "board"}),
+    "/statements/bank": Case({"identifier": "28195667", "report": "1"}),
     "/funds/profile": Case({"cnpj": FUND}),
     "/funds/nav": Case({"cnpj": FUND, "from": FROM}),
     "/funds/holdings": Case({"cnpj": FUND}),
@@ -132,6 +134,7 @@ CASES: dict[str, Case] = {
     "/positioning/lending": Case({"ticker": "PETR4", "from": FROM}),
     "/positioning/lending-brokers": Case({"ticker": "PETR4", "from": FROM}),
     "/positioning/investor-flow": Case({"from": FROM}),
+    "/positioning/insiders": Case({"identifier": "PETR4"}),
     "/events/company": Case({"identifier": "PETR4"}),
     "/events/fund": Case({"cnpj": FII}),  # FNET documents: FIIs file them
     "/events/restatements": Case({"cnpj": FUND}, empty_ok=True),

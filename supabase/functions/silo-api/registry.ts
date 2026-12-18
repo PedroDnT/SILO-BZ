@@ -418,7 +418,7 @@ export const REGISTRY: Registry = {
     {
       "name": "statements",
       "status": "built",
-      "summary": "What did the company file? Income, balance sheet, cash flow, headline figures, every stored version, share counts, free float and debt issues.",
+      "summary": "What did the company file? Income, balance sheet, cash flow, headline figures, every stored version, share counts, free float, debt issues, FRE governance and a bank's IF.data reports.",
       "example": "/v2/statements?id=PETR4&kind=income",
       "shared": ["id", "from", "to", "limit"],
       "window_months": 60,
@@ -431,9 +431,9 @@ export const REGISTRY: Registry = {
           "name": "kind",
           "visibility": "main",
           "type": "enum",
-          "values": ["all", "income", "balance", "cashflow", "headline", "versions", "shares", "free_float", "debt_issues"],
+          "values": ["all", "income", "balance", "cashflow", "headline", "versions", "shares", "free_float", "debt_issues", "governance", "bank"],
           "default": "all",
-          "doc": "all: every filed line, long (api.financials). income, balance, cashflow: the standard lines, wide. headline: revenue, net income, assets, equity, margins (api.company_financials). versions: every stored version of one statement (api.financial_statement_history). shares: issued and treasury share counts (api.share_counts). free_float: shares in circulation and shareholder counts (api.free_float). debt_issues: debentures, commercial notes, CRI, CRA and other debt the company describes in its FRE, listed issuers only, rate as unparsed text (api.debt_issues)."
+          "doc": "all: every filed line, long (api.financials). income, balance, cashflow: the standard lines, wide. headline: revenue, net income, assets, equity, margins (api.company_financials). versions: every stored version of one statement (api.financial_statement_history). shares: issued and treasury share counts (api.share_counts). free_float: shares in circulation and shareholder counts (api.free_float). debt_issues: debentures, commercial notes, CRI, CRA and other debt the company describes in its FRE, listed issuers only, rate as unparsed text (api.debt_issues). governance: one FRE section (hidden section: shareholders, pay, related_party, board) as filed, no CPF or narrative free text (api.company_governance). bank: one bank's BCB IF.data report values per quarter, id an IF.data code or a CNPJ (api.bank_financials)."
         },
         {
           "name": "period",
@@ -478,6 +478,22 @@ export const REGISTRY: Registry = {
           "values": ["DRE", "BPA", "BPP", "DFC_MD", "DFC_MI", "DMPL", "DRA", "DVA"],
           "default": "DRE",
           "doc": "kind versions: the one statement to read (DRE income, BPA assets, BPP liabilities and equity, DFC_MD or DFC_MI cash flow, DMPL, DRA, DVA)."
+        },
+        {
+          "name": "section",
+          "visibility": "hidden",
+          "type": "enum",
+          "values": ["shareholders", "pay", "related_party", "board"],
+          "default": "shareholders",
+          "doc": "kind governance: the FRE section to read. shareholders: positions and the control chain. pay: total pay per management body and fiscal year. related_party: related-party transactions. board: directors, board and fiscal council members."
+        },
+        {
+          "name": "report",
+          "visibility": "hidden",
+          "type": "enum",
+          "values": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"],
+          "default": "1",
+          "doc": "kind bank: the IF.data report number (1 Resumo, 2 Ativo, 3 Passivo, 4 Demonstração de Resultado, 5 Informações de Capital, ... 16), as IF.data numbers them."
         }
       ],
       "kinds": {
@@ -548,6 +564,22 @@ export const REGISTRY: Registry = {
           "paging": { "method": "date_window", "order": "desc" },
           "window_months": 240,
           "args": { "id": "p_id", "from": "p_from", "to": "p_to" },
+          "require_one_of": ["id"]
+        },
+        "governance": {
+          "doc": "api.company_governance: one FRE section of a listed company (hidden section), yearly from 2010, newest reference date first, newest stored version (not point in time). One row shape for the four sections: a column the section does not file is NULL, and section on the row says which. Names as filed; no CPF, birth date or narrative free text. Per company, not per ticker. Paged by date windows.",
+          "endpoint": "company_governance",
+          "paging": { "method": "date_window", "order": "desc" },
+          "window_months": 240,
+          "args": { "id": "p_id", "section": "p_section", "from": "p_from", "to": "p_to" },
+          "require_one_of": ["id"]
+        },
+        "bank": {
+          "doc": "api.bank_financials: one bank's BCB IF.data values for one report (hidden report, default 1 Resumo), per quarter from 2014Q1, newest first, as published; NULL is a value IF.data did not give. id is an 8-character IF.data code (C + 7 digits for a conglomerate) or a 14-digit CNPJ, read as its 8-digit root. Institution types are never merged. Paged by date windows.",
+          "endpoint": "bank_financials",
+          "paging": { "method": "date_window", "order": "desc" },
+          "window_months": 60,
+          "args": { "id": "p_id", "report": "p_report", "from": "p_from", "to": "p_to" },
           "require_one_of": ["id"]
         }
       }
@@ -1177,7 +1209,7 @@ export const REGISTRY: Registry = {
     {
       "name": "positioning",
       "status": "built",
-      "summary": "Who is short, lending or flowing in? Short interest, lending trades and brokers, investor flow.",
+      "summary": "Who is short, lending, flowing in or trading inside? Short interest, lending trades and brokers, investor flow, insider (VLMO) trades.",
       "example": "/v2/positioning?id=PETR4",
       "id_normalizer": "upper",
       "shared": ["id", "from", "to", "limit"],
@@ -1193,9 +1225,9 @@ export const REGISTRY: Registry = {
           "name": "kind",
           "visibility": "main",
           "type": "enum",
-          "values": ["short_interest", "short_by_sector", "lending", "lending_brokers", "investor_flow"],
+          "values": ["short_interest", "short_by_sector", "lending", "lending_brokers", "investor_flow", "insiders"],
           "default": "short_interest",
-          "doc": "short_interest: the short balance per ticker and session, with % of float and days to cover. short_by_sector: the short balance by B3 sector. lending: daily lending trades per ticker. lending_brokers: per ticker, session and broker, quantity lent and borrowed. investor_flow: daily net flow by investor type."
+          "doc": "short_interest: the short balance per ticker and session, with % of float and days to cover. short_by_sector: the short balance by B3 sector. lending: daily lending trades per ticker. lending_brokers: per ticker, session and broker, quantity lent and borrowed. investor_flow: daily net flow by investor type. insiders: a listed company's monthly CVM VLMO positions and trades, consolidated by group (controllers, directors, board, fiscal council)."
         },
         {
           "name": "sector",
@@ -1259,6 +1291,14 @@ export const REGISTRY: Registry = {
           "order": "reference_date.desc,investor_type.asc",
           "range": "reference_date",
           "args": { "investor_type": "investor_type", "from": "reference_date", "to": "reference_date" }
+        },
+        "insiders": {
+          "doc": "api.insider_trades: a listed company's CVM VLMO form from 2018, newest reference month first, current version (not point in time): positions and trades of its controllers, directors, board, fiscal council and related people, consolidated by group, so no person is identified. quantity can be negative; a balance row has no date, price or volume. id is a ticker, a 14-digit CNPJ or a CVM code. Paged by date windows.",
+          "endpoint": "insider_trades",
+          "paging": { "method": "date_window", "order": "desc" },
+          "window_months": 12,
+          "args": { "id": "p_id", "from": "p_from", "to": "p_to" },
+          "require_one_of": ["id"]
         }
       }
     },
