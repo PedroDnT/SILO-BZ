@@ -1,0 +1,106 @@
+---
+title: "Insider trades (VLMO)"
+description: "A listed company's monthly CVM VLMO form from 2018: positions and trades of its controllers, directors, board, fiscal council and related people, consolidated by group, so no person is identified. Current version of each month, newest first."
+keywords: ["positioning", "insiders", "API", "MCP"]
+openapi: "api-docs/v2/specs/positioning-insiders.json GET /positioning/insiders"
+---
+
+
+
+## Overview
+
+A listed company's monthly CVM VLMO form from 2018: positions and trades of its controllers, directors, board, fiscal council and related people, consolidated by group, so no person is identified. Current version of each month, newest first.
+
+
+## Coverage
+
+Coverage varies by dataset and date. [Check current dataset coverage](/api-docs/v2/operations/coverage/freshness) before drawing conclusions from missing data.
+
+## Try the API
+
+
+import { OperationQuery } from "/snippets/operation-query.jsx";
+
+<OperationQuery operation={{"resource": "positioning", "kind": "insiders", "path": "/positioning/insiders", "method": "GET", "title": "Insider trades (VLMO)", "group": "Market positioning", "description": "A listed company's monthly CVM VLMO form from 2018: positions and trades of its controllers, directors, board, fiscal council and related people, consolidated by group, so no person is identified. Current version of each month, newest first.", "parameters": [{"name": "identifier", "target": "id", "description": "Company ticker, CNPJ or CVM code.", "schema": {"type": "string"}, "required": true, "advanced": false, "example": "PETR4"}, {"name": "from", "target": "from", "description": "Start date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "to", "target": "to", "description": "End date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}], "body": []}} />
+
+[Request and response schema](/api-docs/v2/specs/positioning-insiders.json)
+
+## Example
+
+```bash
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/positioning/insiders?identifier=PETR4&from=2026-11-01&to=2026-11-30&limit=15' \
+  --header "Authorization: Bearer $SILO_TOKEN"
+```
+
+## Example response
+
+Read-only warehouse query on 2026-12-18 of the production VLMO rows of 2026-11 (current version), mapped as api.insider_trades maps them. The REST route is pending live rollout. This excerpt omits rows and pagination links.
+
+```json
+{
+  "data": [
+    {
+      "cd_cvm": "9512",
+      "cnpj": "33000167000101",
+      "company": "PETRÓLEO BRASILEIRO S.A. - PETROBRAS",
+      "reference_date": "2026-11-01",
+      "version": 1,
+      "delivered_on": "2026-12-10",
+      "presentation_type": "AP - Apresentação",
+      "ordinal": 1,
+      "group_type": "Companhia",
+      "group_company": "PETROLEO BRASILEIRO S.A. PETROBRAS",
+      "insider_group": "Controlador ou Vinculado",
+      "movement_type": "Saldo Inicial",
+      "operation": "Crédito",
+      "asset_type": "Ações",
+      "security_detail": "ON",
+      "intermediary": null,
+      "trade_date": null,
+      "quantity": "3740470811",
+      "unit_price": null,
+      "volume": null,
+      "source": "cvm_vlmo"
+    },
+    {
+      "cd_cvm": "9512",
+      "cnpj": "33000167000101",
+      "company": "PETRÓLEO BRASILEIRO S.A. - PETROBRAS",
+      "reference_date": "2026-11-01",
+      "version": 1,
+      "delivered_on": "2026-12-10",
+      "presentation_type": "AP - Apresentação",
+      "ordinal": 2,
+      "group_type": "Companhia",
+      "group_company": "PETROLEO BRASILEIRO S.A. PETROBRAS",
+      "insider_group": "Controlador ou Vinculado",
+      "movement_type": "Saldo Inicial",
+      "operation": "Crédito",
+      "asset_type": "Ações",
+      "security_detail": "PN",
+      "intermediary": null,
+      "trade_date": null,
+      "quantity": "828367003",
+      "unit_price": null,
+      "volume": null,
+      "source": "cvm_vlmo"
+    }
+  ]
+}
+```
+
+## FAQ
+
+<Accordion title="How do I check for more results?">
+
+When present, follow `next_page_url` to request the next page. See [pagination and errors](/api-docs/v2/responses).
+
+</Accordion>
+
+<Accordion title="Can an agent use this data?">
+
+Yes. Connect an agent through the [MCP server](/api-docs/v2/mcp).
+
+</Accordion>
+
+[Python DataFrames](/api-docs/v2/python)

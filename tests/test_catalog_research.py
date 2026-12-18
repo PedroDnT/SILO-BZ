@@ -1,7 +1,7 @@
 """The catalog's `research` section covers every api.coverage() dataset (F1, #1455).
 
 Spec: docs/waves/specs/F1.md, AC1. The dataset names come from the coverage()
-SQL itself, never from a typed list: the 31 literal arms of its `base` CTE plus
+SQL itself, never from a typed list: the 34 literal arms of its `base` CTE plus
 the `'funds_' || entity_type` arm, one row per fund family. A new arm that is
 neither fails here, so the section cannot silently fall behind.
 """
@@ -58,7 +58,7 @@ def test_coverage_names_are_parsed():
     names = _coverage_datasets()
     # The fund families are the same five the applicability block names.
     assert _fund_families() == set(APPLICABILITY["fund_nav"]["columns_by_family"])
-    assert len(names) == 36, sorted(names)
+    assert len(names) == 39, sorted(names)
     assert {"quotes", "funds_fip", "credit_market_history"} <= names
 
 

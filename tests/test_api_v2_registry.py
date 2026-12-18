@@ -516,6 +516,7 @@ ISSUE_1057 = {
     "positioning": {
         "short_interest": "short_interest", "short_by_sector": "short_interest_by_sector",
         "lending": "lending_trades", "lending_brokers": "lending_participants", "investor_flow": "investor_flow",
+        "insiders": "insider_trades",  # #1459: CVM VLMO, monthly
     },
 }
 WINDOWS_1057 = {"derivatives": 12, "curves": 12, "macro": 12, "positioning": 3}

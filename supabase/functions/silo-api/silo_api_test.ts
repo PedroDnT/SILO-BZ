@@ -826,7 +826,19 @@ Deno.test("statements defaults: financials, consolidated, every period, 5 years 
   assert(calls[0].url.endsWith("/rpc/financials"));
   assertEquals(body(calls[0]), { p_id: "PETR4", p_from: Y5, p_scope: "con" });
   assertEquals(json.data, rows, "rows as filed: period_months stays");
-  assertEquals(json.meta.request, { kind: "all", period: "both", scope: "consolidated", as_of: null, account_code: null, statement: "DRE", id: "PETR4", from: Y5, to: null, limit: 10 });
+  assertEquals(json.meta.request, { kind: "all", period: "both", scope: "consolidated", as_of: null, account_code: null, statement: "DRE", section: "shareholders", report: "1", id: "PETR4", from: Y5, to: null, limit: 10 });
+});
+
+Deno.test("statements governance and bank map their hidden section and report (#1459)", async () => {
+  const gov = await get("/v2/statements?id=PETR4&kind=governance&section=board&from=2020-01-01");
+  assert(gov.calls[0].url.endsWith("/rpc/company_governance"));
+  assertEquals(body(gov.calls[0]), { p_id: "PETR4", p_section: "board", p_from: "2020-01-01" });
+  const bank = await get("/v2/statements?id=28195667&kind=bank&report=4&from=2024-01-01");
+  assert(bank.calls[0].url.endsWith("/rpc/bank_financials"));
+  assertEquals(body(bank.calls[0]), { p_id: "28195667", p_report: "4", p_from: "2024-01-01" });
+  const noId = await get("/v2/statements?kind=governance");
+  assertEquals(noId.json.error.target, "id");
+  assertEquals(noId.calls.length, 0);
 });
 
 Deno.test("statements maps period, scope and as_of to the SQL codes", async () => {
@@ -1123,6 +1135,15 @@ Deno.test("positioning: each kind GETs its view newest first, with a 3-month ran
   assertEquals(u.searchParams.get("investor_type"), "eq.Estrangeiro");
   assertEquals(u.searchParams.get("reference_date"), `gte.${M3}`);
   assertEquals(u.searchParams.get("order"), "reference_date.desc,investor_type.asc");
+});
+
+Deno.test("positioning insiders calls api.insider_trades with an id and its own window (#1459)", async () => {
+  const ins = await get("/v2/positioning?kind=insiders&id=petr4&from=2026-01-01");
+  assert(ins.calls[0].url.endsWith("/rpc/insider_trades"));
+  assertEquals(body(ins.calls[0]), { p_id: "PETR4", p_from: "2026-01-01" });
+  const noId = await get("/v2/positioning?kind=insiders");
+  assertEquals(noId.json.error.target, "id");
+  assertEquals(noId.calls.length, 0);
 });
 
 Deno.test("positioning pages a selection over one page and refuses a parameter its kind cannot use", async () => {
