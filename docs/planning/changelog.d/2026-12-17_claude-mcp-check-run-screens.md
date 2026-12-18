@@ -1,0 +1,1 @@
+| 2026-12-17 | claude/mcp-check-run-screens | `scripts/check_live_contract.py` accepts the `run_screens` property that `tools.ts` adds to `get_fidc_subordination_tracker`, and requires it live; the rest of the schema must still equal the contract. `deploy_mcp.yml` with `target=silo-mcp` passes its last step again (#1465). |
