@@ -141,6 +141,16 @@ async def main(args: argparse.Namespace) -> None:
         await run_fnet(args)
         return
 
+    # BCB IF.data (#1456) runs alone too: ~722k rows and 64 Olinda calls per
+    # quarter, from 2014Q1. Every quarter refetches every slice.
+    if getattr(args, "ifdata_only", False):
+        from src.pipeline.ingest_ifdata import IfDataIngestor
+
+        logger.info("Starting BCB IF.data backfill: %s..%s", args.ifdata_start, args.ifdata_end or "last closed quarter")
+        n = await IfDataIngestor().backfill(start=args.ifdata_start, end=args.ifdata_end)
+        ensure_rows_landed(sum(n.values()))
+        return
+
     # Full cash-distribution history runs alone too: it is a few thousand
     # small paged calls to B3's listed-companies proxy, and its issuer universe
     # is every code that printed since --b3-start-year. A company delisted
@@ -517,6 +527,18 @@ def parse_args() -> argparse.Namespace:
         "--b3-corporate-events-full", action="store_true",
         help="Skip everything else; sweep every issuer's B3 corporate events once "
              "(the nightly run sweeps a rotating 1/14)"
+    )
+    parser.add_argument(
+        "--ifdata-only", action="store_true",
+        help="Skip everything else; backfill BCB IF.data quarters (bank register + 16 reports)"
+    )
+    parser.add_argument(
+        "--ifdata-start", type=str, default="201403",
+        help="First IF.data quarter, YYYYMM quarter-end (default: 201403 = 2014Q1)"
+    )
+    parser.add_argument(
+        "--ifdata-end", type=str, default=None,
+        help="Last IF.data quarter, YYYYMM quarter-end (default: the last closed quarter)"
     )
     return parser.parse_args()
 

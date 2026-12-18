@@ -1,0 +1,59 @@
+{
+ "@odata.context": "https://was-p.bcnet.bcb.gov.br/olinda/servico/IFDATA/versao/v1/odata$metadata#_IfDataCadastro",
+ "value": [
+  {
+   "CodInst": "28195667",
+   "Data": "202406",
+   "NomeInstituicao": "BANCO ABC BRASIL S.A.",
+   "DataInicioAtividade": 198312,
+   "Tcb": "B1",
+   "Td": "I",
+   "Tc": 3,
+   "SegmentoTb": "Banco Múltiplo",
+   "Atividade": null,
+   "Uf": "SP",
+   "Municipio": "São Paulo",
+   "Sr": "S3",
+   "CodConglomeradoFinanceiro": "C0041856",
+   "CodConglomeradoPrudencial": "C0080312",
+   "CnpjInstituicaoLider": "28195667",
+   "Situacao": "A"
+  },
+  {
+   "CodInst": "10013534",
+   "Data": "202406",
+   "NomeInstituicao": "COOPERATIVA CENTRAL DE CRÉDITO COM INTERAÇÃO SOLIDÁRIA - CENTRAL CRESOL NORDESTE",
+   "DataInicioAtividade": 200808,
+   "Tcb": "B3C",
+   "Td": "I",
+   "Tc": 2,
+   "SegmentoTb": "Cooperativa de Crédito",
+   "Atividade": null,
+   "Uf": "BA",
+   "Municipio": "Lauro de Freitas",
+   "Sr": "S4",
+   "CodConglomeradoFinanceiro": null,
+   "CodConglomeradoPrudencial": null,
+   "CnpjInstituicaoLider": null,
+   "Situacao": "A"
+  },
+  {
+   "CodInst": "01604998",
+   "Data": "202406",
+   "NomeInstituicao": "COOPERATIVA DE CREDITO DE LIVRE ADMISSÃO DO SUL DE MINAS LTDA - SICOOB CREDIVASS",
+   "DataInicioAtividade": 199701,
+   "Tcb": "B3S",
+   "Td": "I",
+   "Tc": 2,
+   "SegmentoTb": "Cooperativa de Crédito",
+   "Atividade": "Crédito misto",
+   "Uf": "MG",
+   "Municipio": "São Gonçalo do Sapucaí",
+   "Sr": "S5",
+   "CodConglomeradoFinanceiro": null,
+   "CodConglomeradoPrudencial": null,
+   "CnpjInstituicaoLider": null,
+   "Situacao": "A"
+  }
+ ]
+}
