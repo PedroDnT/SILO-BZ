@@ -547,3 +547,30 @@ async def test_a_rejected_row_with_no_usable_code_replaces_no_scope_of_the_slice
     await _ingestor(store, fetch_valores=valores).backfill(start=AM, end=AM)
     assert any(r["cod_inst"] == "01604998" and r["conta"] == "78182" and r["relatorio"] == "1"
                for r in store.tables[ing.VALUE_TABLE])
+
+
+async def test_a_paged_answer_raises_and_fails_the_slice_without_replacing(fast_olinda):
+    store = FakeStore()
+    await _ingestor(store).backfill(start=AM, end=AM)
+    before = sorted(map(repr, store.tables[ing.VALUE_TABLE]))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "IfDataCadastro" in url:
+            return httpx.Response(200, json={"value": CADASTRO})
+        if "%40TipoInstituicao=1" in url and "%40Relatorio=%271%27" in url:
+            # synthetic: the first page of report 1 only, with a page link
+            return httpx.Response(200, json={
+                "value": PAGES[(1, "1")][:5],
+                "@odata.nextLink": "https://olinda.example/next?$skip=5",
+            })
+        return httpx.Response(200, json={"value": []})
+
+    with patch("src.fetchers.bacen_fetcher.httpx.AsyncClient", _client_factory(handler)):
+        with pytest.raises(IfDataRunFailed) as info:
+            await StoreBackedIngestor(client=store).backfill(start=AM, end=AM)
+    (_, exc), = info.value.failures
+    cause = exc.__cause__ if isinstance(exc, PartialIngestError) else exc
+    assert isinstance(cause, BacenFetchError) and "nextLink" in str(cause)
+    assert sorted(map(repr, store.tables[ing.VALUE_TABLE])) == before  # nothing replaced
+    assert _log(store)[-1]["status"] == "error"

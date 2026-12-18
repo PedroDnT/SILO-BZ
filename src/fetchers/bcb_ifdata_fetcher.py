@@ -147,6 +147,14 @@ async def _olinda_get(
     value = payload.get("value") if isinstance(payload, dict) else None
     if not isinstance(value, list):
         raise BacenFetchError(f"{url}: JSON answer has no 'value' list: {str(payload)[:200]}")
+    # The ingest replaces each institution's rows with what the answer holds,
+    # so a paged answer read as complete could delete stored balances. No
+    # IF.data answer was paged when measured (2026-12-17, largest ~106k rows):
+    # a page link is a contract change and fails the slice (owner, #1464).
+    if "@odata.nextLink" in payload:
+        raise BacenFetchError(
+            f"{url}: the answer is paged (@odata.nextLink); refusing a partial slice"
+        )
     return value
 
 
