@@ -113,6 +113,8 @@ class _CpfFinder:
         # of it; a span that only touches it (a trailing ",1") never hides it.
         spans = [m.span() for m in _NOT_CPF_RE.finditer(text)]
         for m in _CPF_CORE_RE.finditer(text):
+            if m.group().isdigit():  # eleven bare digits: always withheld
+                return m
             if not any(a <= m.start() and m.end() <= b for a, b in spans):
                 return m
         return None
