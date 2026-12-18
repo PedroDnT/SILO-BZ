@@ -342,19 +342,19 @@ def test_header_drift_raises():
 
 
 # ---------------------------------------------------------------------------
-# No CPF or birth date is ever stored
+# Free text is stored as published, a CPF included (owner decision, #1474)
 # ---------------------------------------------------------------------------
 
-def test_free_text_with_a_cpf_is_withheld_and_the_row_kept():
+def test_free_text_with_a_cpf_is_stored_as_published():
     filings, fdrops = ingest_vlmo.parse_vlmo_filings(_filings())
     axia2 = next(r for r in filings if r["cnpj"] == AXIA and r["versao"] == 2)
-    assert axia2["motivo_reapresentacao"] is None
-    assert fdrops["motivo_reapresentacao_withheld_cpf"] == 1
+    assert axia2["motivo_reapresentacao"] == "Correção do registro 123.456.789-09"
+    assert "motivo_reapresentacao_withheld_cpf" not in fdrops
     moves, mdrops = ingest_vlmo.parse_vlmo_movements(_movements())
     axia_move = next(r for r in moves if r["cnpj"] == AXIA and r["versao"] == 2)
-    assert axia_move["descricao_movimentacao"] is None
+    assert axia_move["descricao_movimentacao"] == "Transferência 123.456.789-09"
     assert axia_move["quantidade"] == Decimal("100")
-    assert mdrops["descricao_movimentacao_withheld_cpf"] == 1
+    assert "descricao_movimentacao_withheld_cpf" not in mdrops
     # A plain description is kept as filed.
     copel = next(r for r in moves if r["cnpj"] == COPEL and r["ordinal"] == 2)
     assert copel["descricao_movimentacao"] == "Aumento de capital"

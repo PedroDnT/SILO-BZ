@@ -1,0 +1,1 @@
+| 2026-12-18 | claude/1474-vlmo-keep-cpf | VLMO free text (`motivo_reapresentacao`, `descricao_movimentacao`) is stored as published, a CPF included: the CPF withholding is removed by owner decision, as for FRE (#1470) (#1474). |

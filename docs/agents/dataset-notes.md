@@ -456,8 +456,8 @@ VLMO ZIP (2018 on). Values are stored as filed:
 - `quantidade` can be negative (lent or sold options). Balance rows have no date,
   price or volume. These are NULL, not zero.
 - There is no CPF or birth-date column. Two free-text columns,
-  `motivo_reapresentacao` and `descricao_movimentacao`, can name a person. A
-  cell that holds a CPF-shaped number is stored as NULL, and the count is logged.
+  `motivo_reapresentacao` and `descricao_movimentacao`, can name a person and are
+  stored as published, a CPF included (owner decision 2026-12-18, #1474).
 
 ## FRE governance: shareholders, pay, related parties, directors (#1458)
 
