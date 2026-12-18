@@ -13,9 +13,9 @@ Integrity (AGENTS.md):
   never coerced. Empty optional cells stay NULL.
 * Numbers are kept as ``Decimal`` (the source writes ``44.0000000000``), so
   nothing is rounded through a float.
-* No CPF or birth date is stored. The files have no such column; a free-text
-  cell (``Motivo_Reapresentacao``, ``Descricao_Movimentacao``) that carries a
-  CPF-shaped number is stored as NULL and counted, the row is kept.
+* The files have no CPF or birth-date column. Free-text cells
+  (``Motivo_Reapresentacao``, ``Descricao_Movimentacao``) are stored as
+  published, a CPF in them included (owner decision 2026-12-18, #1474).
 * Movements have no row id: the key ends in ``ordinal``, the row's 1-based
   position within its filing in source order, counted before any drop. A
   re-read filing is replaced whole (``replace_scoped_rows``), so a filing that
@@ -43,7 +43,6 @@ FIRST_YEAR = 2018
 
 _NUMBER_RE = re.compile(r"^-?\d+(\.\d+)?$")
 # 000.000.000-00, or 11 digits standing alone. Free text only; never a column.
-_CPF_RE = re.compile(r"(?<!\d)(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})(?!\d)")
 
 
 class _Drops(Counter):
@@ -82,13 +81,6 @@ def _number(value: Optional[str]) -> Tuple[bool, Optional[Decimal]]:
         return True, Decimal(value)
     except InvalidOperation:  # pragma: no cover - the regex already rules it out
         return False, None
-
-
-def _withhold_cpf(typed: Dict[str, Any], column: str, drops: _Drops) -> None:
-    text = typed.get(column)
-    if text and _CPF_RE.search(text):
-        typed[column] = None
-        drops[f"{column}_withheld_cpf"] += 1
 
 
 def _key_ok(typed: Dict[str, Any], drops: _Drops) -> bool:
@@ -164,7 +156,6 @@ def parse_vlmo_filings(raw_rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str, A
             drops["invalid_data_entrega"] += 1
             continue
         typed["data_entrega"] = entrega
-        _withhold_cpf(typed, "motivo_reapresentacao", drops)
         key = tuple(typed[c] for c in _filing.CONFLICT)
         if key in by_key:
             drops["repeated_key_collapsed"] += 1
@@ -285,7 +276,6 @@ def parse_vlmo_movements(raw_rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str,
         if bad:
             drops[f"invalid_{bad}"] += 1
             continue
-        _withhold_cpf(typed, "descricao_movimentacao", drops)
         typed["ordinal"] = ordinals[ordinal_key]
         records.append(typed)
         kept_keys.add(filing_key)
