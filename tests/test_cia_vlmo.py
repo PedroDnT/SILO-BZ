@@ -577,3 +577,53 @@ def test_a_present_empty_column_stays_null():
     rows = [dict(r, Intermediario="") for r in _movements()]
     records, _drops = ingest_vlmo.parse_vlmo_movements(rows)
     assert records and all(r["intermediario"] is None for r in records)
+
+
+# ---------------------------------------------------------------------------
+# Round-5 review: a placeholder token is invalid, never NULL
+# ---------------------------------------------------------------------------
+
+_PLACEHOLDERS = ["-", "N/A", "NA", "NULL", "NÃO INFORMADO", "n/a"]
+
+
+@pytest.mark.parametrize("token", _PLACEHOLDERS)
+@pytest.mark.parametrize("column, reason", [
+    ("Data_Movimentacao", "invalid_data_movimentacao"),
+    ("Quantidade", "invalid_quantidade"),
+    ("Preco_Unitario", "invalid_preco_unitario"),
+    ("Volume", "invalid_volume"),
+])
+def test_a_movement_placeholder_is_dropped_and_counted(column, reason, token):
+    rows = _movements()
+    base_records, base_drops = ingest_vlmo.parse_vlmo_movements(rows)
+    rows[0] = dict(rows[0], **{column: token})
+    records, drops = ingest_vlmo.parse_vlmo_movements(rows)
+    # One more drop than the fixture's own bad rows, under the column's reason.
+    assert drops[reason] == base_drops[reason] + 1
+    assert len(records) == len(base_records) - 1
+    assert all(r["ordinal"] != 1 or r["cnpj"] != BB for r in records)
+
+
+@pytest.mark.parametrize("token", _PLACEHOLDERS)
+def test_a_filing_placeholder_delivery_date_is_dropped_and_counted(token):
+    rows = _filings()
+    rows[0] = dict(rows[0], Data_Entrega=token)
+    records, drops = ingest_vlmo.parse_vlmo_filings(rows)
+    assert drops["invalid_data_entrega"] == 1
+    assert (BB, date(2025, 2, 1), 1) not in {(r["cnpj"], r["data_referencia"], r["versao"]) for r in records}
+
+
+def test_empty_or_blank_cells_stay_null():
+    rows = _movements()
+    _base, base_drops = ingest_vlmo.parse_vlmo_movements(rows)
+    rows[0] = dict(rows[0], Data_Movimentacao="", Preco_Unitario="  ", Volume="")
+    records, drops = ingest_vlmo.parse_vlmo_movements(rows)
+    first = next(r for r in records if r["cnpj"] == BB and r["ordinal"] == 1)
+    assert first["data_movimentacao"] is None and first["preco_unitario"] is None
+    assert first["volume"] is None
+    assert drops == base_drops
+    frows = _filings()
+    frows[0] = dict(frows[0], Data_Entrega="")
+    frecords, fdrops = ingest_vlmo.parse_vlmo_filings(frows)
+    assert next(r for r in frecords if r["cnpj"] == BB)["data_entrega"] is None
+    assert "invalid_data_entrega" not in fdrops

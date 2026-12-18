@@ -42,7 +42,9 @@ FIELD_MAP = {
     "cd_cvm":                (["Codigo_CVM"],            "cd_cvm"),
     "categoria":             (["Categoria"],             "text"),
     "tipo":                  (["Tipo"],                  "text"),
-    "data_entrega":          (["Data_Entrega"],          "text"),
+    # verbatim_text: a placeholder such as "-" or "N/A" reaches the strict
+    # date parser and the row is dropped and counted; only an empty cell is NULL.
+    "data_entrega":          (["Data_Entrega"],          "verbatim_text"),
     "tipo_apresentacao":     (["Tipo_Apresentacao"],     "text"),
     "motivo_reapresentacao": (["Motivo_Reapresentacao"], "text"),
     "protocolo_entrega":     (["Protocolo_Entrega"],     "text"),

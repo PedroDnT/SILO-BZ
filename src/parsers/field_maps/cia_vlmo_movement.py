@@ -49,8 +49,12 @@ FIELD_MAP = {
     "tipo_ativo":              (["Tipo_Ativo"],                      "text"),
     "caracteristica_valor_mobiliario": (["Caracteristica_Valor_Mobiliario"], "text"),
     "intermediario":           (["Intermediario"],                   "text"),
-    "data_movimentacao":       (["Data_Movimentacao"],               "text"),
-    "quantidade":              (["Quantidade"],                      "text"),
-    "preco_unitario":          (["Preco_Unitario"],                  "text"),
-    "volume":                  (["Volume"],                          "text"),
+    # verbatim_text, not text: the generic text coercion turns "-", "N/A",
+    # "NA", "NULL" and "NÃO INFORMADO" into NULL before validation. Kept
+    # verbatim, such a cell fails the strict date / number parser and the row
+    # is dropped and counted; only an empty cell is NULL.
+    "data_movimentacao":       (["Data_Movimentacao"],               "verbatim_text"),
+    "quantidade":              (["Quantidade"],                      "verbatim_text"),
+    "preco_unitario":          (["Preco_Unitario"],                  "verbatim_text"),
+    "volume":                  (["Volume"],                          "verbatim_text"),
 }
