@@ -81,46 +81,16 @@ DOC_KEY = ("cnpj_companhia", "id_documento", "versao")
 
 _NUMBER_RE = re.compile(r"^-?\d+(\.\d+)?$")
 _POSITIVE_INT_RE = re.compile(r"^[1-9]\d*$")
-# Text cells only, never typed numbers. A CPF is found in two steps, because one
-# regex cannot both catch every CPF spelling and skip every CNPJ or amount:
-# 1. find what is never a CPF: a CNPJ (00.000.000/0000-00, 14 digits), an
-#    amount with a decimal comma (123.456.789,00, 12754848812,45) or with a
-#    decimal point after thousands groups or a long integer (103.626.000.00,
-#    185262177.23), and a number of four or more dot groups (1.234.567.890);
-# 2. find every candidate, and keep one no such span fully holds: 000.000.000-00, 00000000000, 000000000-00,
-#    000.000.00000 or 000 000 000 00, with only a digit as the boundary.
-# Over-matching only withholds a cell (stored NULL and counted), the safe side.
-# Eleven bare digits are always withheld, even before a decimal comma
-# (12754848812,45): a CPF and an amount cannot be told apart there.
-_NOT_CPF_RE = re.compile(
-    r"(?<!\d)\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}(?!\d)"
-    r"|(?<![\d.])(?!\d{11}(?!\d))\d[\d.]*,\d{1,2}(?!\d)"
-    r"|(?<!\d)\d{1,3}(?:\.\d{3}){2,}\.\d{2}(?!\d)"
-    r"|(?<!\d)\d{10,}\.\d{1,2}(?!\d)|(?<!\d)\d{9}\.\d{2}(?!\d)"
-    r"|(?<!\d)\d{1,3}(?:\.\d{3}){3,}(?!\d)"
-)
-_CPF_CORE_RE = re.compile(
+# Text cells only, never typed numbers. Every CPF spelling: 000.000.000-00,
+# 00000000000, 000000000-00, 000.000.00000, 000 000 000 00, with only a digit as
+# the boundary. No CNPJ (00.000.000/0000-00, 14 digits), amount (123.456.789,00,
+# 185262177.23, 103.626.000.00) or date has this shape, so nothing is excluded:
+# every exclusion rule tried here hid some CPF spelling. Eleven bare digits are
+# always withheld, even when they may be an amount (12754848812,45): they cannot
+# be told apart. Over-matching only withholds a cell (stored NULL and counted).
+_CPF_RE = re.compile(
     r"(?<!\d)(?:\d{3}\.?\d{3}\.?\d{3}[- ]?\d{2}|\d{3} \d{3} \d{3}[- ]?\d{2})(?!\d)"
 )
-
-
-class _CpfFinder:
-    """``search(text)`` is truthy when ``text`` holds a CPF in any spelling."""
-
-    @staticmethod
-    def search(text: str):
-        # A candidate is dropped only when one CNPJ or amount span holds all
-        # of it; a span that only touches it (a trailing ",1") never hides it.
-        spans = [m.span() for m in _NOT_CPF_RE.finditer(text)]
-        for m in _CPF_CORE_RE.finditer(text):
-            if m.group().isdigit():  # eleven bare digits: always withheld
-                return m
-            if not any(a <= m.start() and m.end() <= b for a, b in spans):
-                return m
-        return None
-
-
-_CPF_RE = _CpfFinder()
 _UPSERT_CHUNK = 5000
 
 
