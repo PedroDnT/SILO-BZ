@@ -88,7 +88,7 @@ _POSITIVE_INT_RE = re.compile(r"^[1-9]\d*$")
 # amount (123.456.789,00, 185262177.23, 103.626.000.00) never match. Eleven bare
 # digits are withheld even when they may be an amount: they cannot be told apart.
 _CPF_RE = re.compile(
-    r"(?<![\d./])(?<![\d./] )"
+    r"(?<!\d)(?<!\d[./ ])"
     r"(?:\d{3}\.\d{3}\.\d{3}-?\d{2}|\d{3} \d{3} \d{3}[- ]?\d{2}|\d{9}-?\d{2})"
     r"(?!\d)(?![./,-]\d)"
 )

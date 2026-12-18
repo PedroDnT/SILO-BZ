@@ -128,7 +128,8 @@ def test_a_cpf_in_free_text_is_withheld_and_the_row_kept():
 
 
 @pytest.mark.parametrize("text", [
-    "CPF 123.456.789-09.", "12345678909", "inscrito 123456789-09", "123.456.78909",
+    "CPF 123.456.789-09.", "CPF. 123.456.789-09", "CPF/ 123.456.789-09", "Nº. 123456789-09",
+    "12345678909", "inscrito 123456789-09", "123.456.78909",
     "123 456 789 09", "(123.456.789-09)", "CPF:-123.456.789-09", "CPF 123456789-09, sócio",
 ])
 def test_every_way_of_writing_a_cpf_is_caught(text):  # test-only strings
