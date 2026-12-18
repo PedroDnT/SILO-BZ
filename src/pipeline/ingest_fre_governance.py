@@ -81,17 +81,36 @@ DOC_KEY = ("cnpj_companhia", "id_documento", "versao")
 
 _NUMBER_RE = re.compile(r"^-?\d+(\.\d+)?$")
 _POSITIVE_INT_RE = re.compile(r"^[1-9]\d*$")
-# Text cells only, never typed numbers. Every way a CPF is written in free text: 000.000.000-00, 00000000000, and the
-# partly formatted 000000000-00, 000.000.00000, 000 000 000 00. Not part of a
-# longer number: no digit, or a separator before a digit, on either side, and
-# no decimal comma after, so a CNPJ (00.000.000/0000-00 or 14 digits) and an
-# amount (123.456.789,00, 185262177.23, 103.626.000.00) never match. Eleven bare
-# digits are withheld even when they may be an amount: they cannot be told apart.
-_CPF_RE = re.compile(
-    r"(?<!\d)(?<!\d[./])"
-    r"(?:\d{3}\.\d{3}\.\d{3}-?\d{2}|\d{3} \d{3} \d{3}[- ]?\d{2}|\d{9}-?\d{2})"
-    r"(?!\d)(?![./,-]\d)"
+# Text cells only, never typed numbers. A CPF is found in two steps, because one
+# regex cannot both catch every CPF spelling and skip every CNPJ or amount:
+# 1. blank out what is never a CPF: a CNPJ (00.000.000/0000-00, 14 digits), an
+#    amount with a decimal comma (123.456.789,00, 12754848812,45) or with a
+#    decimal point after thousands groups or a long integer (103.626.000.00,
+#    185262177.23), and a number of four or more dot groups (1.234.567.890);
+# 2. search what is left for 000.000.000-00, 00000000000, 000000000-00,
+#    000.000.00000 or 000 000 000 00, with only a digit as the boundary.
+# Over-matching only withholds a cell (stored NULL and counted), the safe side.
+_NOT_CPF_RE = re.compile(
+    r"(?<!\d)\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}(?!\d)"
+    r"|\d[\d.]*,\d+"
+    r"|(?<!\d)\d{1,3}(?:\.\d{3}){2,}\.\d{2}(?!\d)"
+    r"|(?<!\d)\d{10,}\.\d{1,2}(?!\d)|(?<!\d)\d{9}\.\d{2}(?!\d)"
+    r"|(?<!\d)\d{1,3}(?:\.\d{3}){3,}(?!\d)"
 )
+_CPF_CORE_RE = re.compile(
+    r"(?<!\d)(?:\d{3}\.?\d{3}\.?\d{3}[- ]?\d{2}|\d{3} \d{3} \d{3}[- ]?\d{2})(?!\d)"
+)
+
+
+class _CpfFinder:
+    """``search(text)`` is truthy when ``text`` holds a CPF in any spelling."""
+
+    @staticmethod
+    def search(text: str):
+        return _CPF_CORE_RE.search(_NOT_CPF_RE.sub(" ", text))
+
+
+_CPF_RE = _CpfFinder()
 _UPSERT_CHUNK = 5000
 
 
