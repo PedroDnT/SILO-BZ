@@ -53,8 +53,14 @@ PROBE = {"p_ticker": "PETR4", "p_from": "2026-06-01", "p_to": "2026-06-30"}
 # Properties that supabase/functions/silo-mcp/tools.ts adds to a tool's input
 # schema on top of the contract. They must be present live; the rest of the
 # schema must equal the contract.
-MCP_ONLY_PROPERTIES: dict[str, set[str]] = {
-    "get_fidc_subordination_tracker": {"run_screens"},
+MCP_ONLY_PROPERTIES: dict[str, dict[str, dict]] = {
+    "get_fidc_subordination_tracker": {
+        "run_screens": {
+            "type": "boolean",
+            "default": False,
+            "description": "When true, run deterministic FIDC subordination screens on returned rows and include analyst_review_lead items.",
+        },
+    },
 }
 
 def _post(url: str, body: Any, headers: dict[str, str]) -> tuple[int, str, dict[str, str]]:
@@ -139,19 +145,20 @@ def main(argv: list[str] | None = None) -> int:
 
     # 3. Arguments and defaults: the served input schema IS the contract's.
     # tools.ts adds MCP_ONLY_PROPERTIES on top of the contract; every other
-    # property must be the contract's exactly (#1430 added run_screens).
+    # property must be the contract's exactly (#1430 added run_screens); the
+    # added ones must match MCP_ONLY_PROPERTIES exactly, and must be present.
     contract = build(json.loads(OPENAPI.read_text(encoding="utf-8")))
 
-    def _without_mcp_only(name: str, schema: dict) -> dict:
-        extra = MCP_ONLY_PROPERTIES.get(name, set())
-        props = schema.get("properties") or {}
-        if not extra or set(props) & extra != extra:
+    def _expected_schema(name: str) -> dict:
+        schema = contract[name]["inputSchema"]
+        extra = MCP_ONLY_PROPERTIES.get(name)
+        if not extra:
             return schema
-        return {**schema, "properties": {k: v for k, v in props.items() if k not in extra}}
+        return {**schema, "properties": {**(schema.get("properties") or {}), **extra}}
 
     drift = [n for n in expected_tools
              if n in live_by_name
-             and _without_mcp_only(n, live_by_name[n].get("inputSchema") or {}) != contract[n]["inputSchema"]]
+             and (live_by_name[n].get("inputSchema") or {}) != _expected_schema(n)]
     check(not drift, f"MCP input schemas equal the contract (drifted: {drift})")
 
     # 4. Results: the same call over REST and through the MCP.
