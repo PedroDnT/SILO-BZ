@@ -348,11 +348,11 @@ def test_header_drift_raises():
 def test_free_text_with_a_cpf_is_stored_as_published():
     filings, fdrops = ingest_vlmo.parse_vlmo_filings(_filings())
     axia2 = next(r for r in filings if r["cnpj"] == AXIA and r["versao"] == 2)
-    assert axia2["motivo_reapresentacao"] is not None
+    assert axia2["motivo_reapresentacao"] == "Correção do registro 123.456.789-09"
     assert "motivo_reapresentacao_withheld_cpf" not in fdrops
     moves, mdrops = ingest_vlmo.parse_vlmo_movements(_movements())
     axia_move = next(r for r in moves if r["cnpj"] == AXIA and r["versao"] == 2)
-    assert axia_move["descricao_movimentacao"] is not None
+    assert axia_move["descricao_movimentacao"] == "Transferência 123.456.789-09"
     assert axia_move["quantidade"] == Decimal("100")
     assert "descricao_movimentacao_withheld_cpf" not in mdrops
     # A plain description is kept as filed.
