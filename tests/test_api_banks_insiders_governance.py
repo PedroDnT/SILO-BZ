@@ -162,3 +162,12 @@ def test_catalog_lists_the_three_functions():
         assert name in RESEARCH, name
         if capped is not None:
             assert name in capped, name
+
+
+def test_bank_window_drops_a_quarter_that_ends_after_p_to():
+    # Codex P1 on #1477: p_to = March 15 must not return the March 31 quarter,
+    # and two windows split inside March must not both return it.
+    body = strip_comments(SQL.split("CREATE OR REPLACE FUNCTION api.bank_financials", 1)[1].split("$fn$;", 1)[0])
+    assert re.search(
+        r"WHERE\s*\(q\s*\+\s*interval '1 month'\s*-\s*interval '1 day'\)::date\s*<=\s*v_hi", body
+    ), "bank_financials must keep only quarters whose last day is on or before p_to"

@@ -82,8 +82,8 @@ $guard$;
 CREATE OR REPLACE FUNCTION api.bank_financials(
     p_id     TEXT,                  -- IF.data institution or conglomerate code (8 characters)
     p_report TEXT DEFAULT NULL,     -- IF.data report number '1'..'16'; NULL = every report
-    p_from   DATE DEFAULT NULL,     -- first quarter (its month); NULL = from 2014Q1
-    p_to     DATE DEFAULT NULL      -- last quarter (its month), inclusive; NULL = to today
+    p_from   DATE DEFAULT NULL,     -- first quarter: the quarter that holds this date; NULL = from 2014Q1
+    p_to     DATE DEFAULT NULL      -- last quarter: the last quarter that ends on or before this date; NULL = to today
 )
 RETURNS TABLE (
     cod_inst           TEXT,      -- IF.data institution or conglomerate code, as published
@@ -141,6 +141,9 @@ BEGIN
             SELECT x::text AS n FROM generate_series(1, 16) x
             WHERE v_report IS NULL OR x::text = v_report
         ) r
+        -- A quarter is in the window only when its last day (the period a row
+        -- reports) is on or before v_hi: p_to = March 15 excludes March 31.
+        WHERE (q + interval '1 month' - interval '1 day')::date <= v_hi
     ),
     page AS (
         -- One page + one, then assert_row_cap REFUSES (22023). No cursor.
@@ -184,7 +187,7 @@ GRANT EXECUTE ON FUNCTION api.bank_financials(TEXT, TEXT, DATE, DATE) TO api_gat
 GRANT EXECUTE ON FUNCTION api.bank_financials(TEXT, TEXT, DATE, DATE) TO silo_api;
 
 COMMENT ON FUNCTION api.bank_financials(TEXT, TEXT, DATE, DATE) IS
-    'One institution''s quarterly BCB IF.data report values from 2014Q1, newest quarter first: one row per quarter, institution type, report, account and group as published, with the report and column labels of that quarter. value is the published saldo, NULL when IF.data gave none, never 0; nothing is derived, ranked or merged across institution types (1 prudential conglomerates and independent institutions, 2 financial conglomerates and independent institutions, 3 individual institutions, 4 institutions with FX operations). p_id is an IF.data code as published: 8 digits for an institution, C + 7 digits for a conglomerate; no CNPJ is mapped to a code; an id with no stored value returns no rows. p_report narrows to one report (1 Resumo .. 16); NULL is every report. p_from / p_to bound the quarter by its month (NULL = from 2014Q1 / to today). More than 1000 rows RAISES 22023 (never trimmed): narrow the quarters or pick one report.';
+    'One institution''s quarterly BCB IF.data report values from 2014Q1, newest quarter first: one row per quarter, institution type, report, account and group as published, with the report and column labels of that quarter. value is the published saldo, NULL when IF.data gave none, never 0; nothing is derived, ranked or merged across institution types (1 prudential conglomerates and independent institutions, 2 financial conglomerates and independent institutions, 3 individual institutions, 4 institutions with FX operations). p_id is an IF.data code as published: 8 digits for an institution, C + 7 digits for a conglomerate; no CNPJ is mapped to a code; an id with no stored value returns no rows. p_report narrows to one report (1 Resumo .. 16); NULL is every report. p_from includes the quarter that holds it; p_to includes only quarters that end on or before it (NULL = from 2014Q1 / to today). More than 1000 rows RAISES 22023 (never trimmed): narrow the quarters or pick one report.';
 
 -- -----------------------------------------------------------------------------
 -- api.insider_trades — one listed company's VLMO positions and trades.
