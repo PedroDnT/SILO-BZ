@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "SILO Data API",
-    "version": "101",
+    "version": "102",
     "summary": "Read-only Brazilian public financial data: CVM filings, BACEN series, B3 quotes and the B3 BDI group.",
     "description": "Schema `api` over PostgREST. Views are `GET /<view>`; functions are\n`POST /rpc/<function>` with a JSON body.\n\n**This document is generated** from the live Postgres catalog by\n`scripts/gen_openapi.py` — `pg_get_function_arguments` for the RPC signatures,\n`information_schema.columns` for the view columns, and the granted-to-`anon`\nprivilege set for which objects exist at all. It is not hand-maintained, and\n`tests/test_openapi_spec.py` fails the build when it drifts from the SQL.\n\n### Two different ceilings\n\nReading one for the other is the most expensive mistake on this API.\n\n* **The row cap refuses.** Seventy-six set-returning functions raise SQLSTATE\n  `22023` when the query would produce more than 1000 rows.\n  Nothing is trimmed, and the error says why and how to fix it (the message,\n  plus PostgREST's `details` and `hint`). Five of them (`panel`,\n  `quote_history`, `fund_nav`, `index_history`, `trade_consolidated_history`)\n  take a `p_after` cursor so you can walk the series; the other seventy-one ask\n  you to narrow the query. `fund_nav` paging\n  additionally REQUIRES `p_entity_type` — its cursor is a bare period, which\n  is unique only within one family, and CNPJs that file under both `fi` and\n  `fidc` in the same month would otherwise be ambiguous.\n* **The tier ceiling.** `search_funds` (since v81), `option_chain` and\n  `option_exercises` (since v91) refuse (`22023`) when more rows match than\n  their per-tier maximum. Zero other functions silently lower `p_limit` to a\n  per-tier maximum: nothing is cut to fit. Signing in raises the ceiling.\n\nSeparately from both, PostgREST's server-wide `db-max-rows = 1000` cuts every\nresponse, on every endpoint, for every tier. On the GET views `Content-Range`\nis the signal (`0-999/*`); `Prefer: count=exact` turns the `*` into a total.\n\n### Retention\n\nMost of this warehouse is append-only history. The **B3 BDI group** —\n`short_interest`, `short_interest_by_sector`, `investor_flow`,\n`lending_trades`, `lending_participants` — is not: B3 keeps roughly 21 business\ndays and publishes no archive. A missed session cannot be bought back. See\nMarket Coverage.\n",
     "license": {
@@ -6767,7 +6767,7 @@
       "post": {
         "operationId": "rpc_company_governance",
         "summary": "company_governance",
-        "description": "One listed company's CVM FRE governance, yearly from 2010, one section per call (p_section, required): shareholders (positions, percentages and the control chain by row key; a legal entity's CNPJ only), pay (total pay per management body and fiscal year, BRL as filed; company_total_pay repeats the company total on each row of a year), related_party (person type, a legal entity's CNPJ only, date, amount, issuer's contractual position) or board (body, coded office, dates, terms and attendance of directors, board and fiscal council members). No person's name, CPF, birth date or free text is served: every text column is a code or a closed vocabulary, so a natural person is never identified. One row shape for all four sections: a column the section does not file is NULL on its rows (not a blank), and section says which you have. The newest stored version of each reference date is served, which is NOT point-in-time; reference_date is not a filing date. Older FRE versions are kept only where SILO stored them. p_id is required and resolves as api.financials resolves it (ticker through CVM's FCA map, 14-digit CNPJ or CVM code, never a name); an id that resolves to nothing returns no rows. p_from / p_to bound the reference date (NULL = no bound). Newest reference date first. More than 1000 rows RAISES 22023 (never trimmed): narrow the dates.\n\n**Row cap.** A window producing more than 1000 rows raises SQLSTATE `22023` naming this function. Nothing is trimmed to fit — PostgREST would silently cut the response at 1000 and a cut-short series is indistinguishable from one that simply ends. This function does not page — narrow the window instead.",
+        "description": "One listed company's CVM FRE governance, yearly from 2010, one section per call (p_section, required): shareholders (positions, percentages and the control chain by row key; a legal entity's CNPJ only), pay (total pay per management body and fiscal year, BRL as filed; company_total_pay repeats the company total on each row of a year), related_party (person type, a legal entity's CNPJ only, date, amount, issuer's contractual position) or board (body, coded office, dates, terms and attendance of directors, board and fiscal council members). Names are served as filed in name (shareholder, related party or board member), related_name and legal_representative_name, except that a name cell holding a CPF-shaped number (11 digits, with or without dots and dash) is NULL. No CPF, birth date or free text is served: every other text column is a code or a closed vocabulary. One row shape for all four sections: a column the section does not file is NULL on its rows (not a blank), and section says which you have. The newest stored version of each reference date is served, which is NOT point-in-time; reference_date is not a filing date. Older FRE versions are kept only where SILO stored them. p_id is required and resolves as api.financials resolves it (ticker through CVM's FCA map, 14-digit CNPJ or CVM code, never a name); an id that resolves to nothing returns no rows. p_from / p_to bound the reference date (NULL = no bound). Newest reference date first. More than 1000 rows RAISES 22023 (never trimmed): narrow the dates.\n\n**Row cap.** A window producing more than 1000 rows raises SQLSTATE `22023` naming this function. Nothing is trimmed to fit — PostgREST would silently cut the response at 1000 and a cut-short series is indistinguishable from one that simply ends. This function does not page — narrow the window instead.",
         "tags": [
           "Financials"
         ],
@@ -6885,6 +6885,12 @@
                         ],
                         "format": "int64"
                       },
+                      "name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
                       "person_type": {
                         "type": [
                           "string",
@@ -6903,6 +6909,12 @@
                           "null"
                         ],
                         "format": "int64"
+                      },
+                      "related_name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
                       },
                       "related_person_type": {
                         "type": [
@@ -6965,6 +6977,12 @@
                         ]
                       },
                       "resident_abroad": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "legal_representative_name": {
                         "type": [
                           "string",
                           "null"

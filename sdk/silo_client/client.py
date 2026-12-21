@@ -49,7 +49,7 @@ DEFAULT_ANON_KEY = "sb_publishable__yfFQsykAglrvc9GS6_PYw_B24ex437"
 #: differ the client warns once — a newer server has endpoints, metrics or
 #: limits this client does not know, an older one lacks some this client
 #: wraps. Neither is an error, both are worth knowing before a long run.
-KNOWN_CATALOG_VERSION = 101  # v101: bank_financials, insider_trades, company_governance (#1459); history in serve.catalog.py.
+KNOWN_CATALOG_VERSION = 102  # v102: FRE names in company_governance, CPF-shaped cells NULL (#1478); history in serve.catalog.py.
 
 #: How many times prices() / quote_history_all() restart a retrieval whose
 #: pages came back with different data revisions before giving up.

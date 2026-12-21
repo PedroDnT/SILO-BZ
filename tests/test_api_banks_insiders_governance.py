@@ -9,6 +9,11 @@ sql-compile job applies the file and regenerates openapi.json from it.
 AC1: each new function refuses above one 1,000-row page with SQLSTATE 22023.
 AC4: no CPF or birth-date field appears in any new function's output, and the
 free-text columns that can carry a CPF as published are not served.
+
+#1478 (v102): the five FRE name columns are served, each through one filter
+that returns NULL for a cell holding a CPF-shaped number. The filter was also
+run against a throwaway Postgres 16 (rows inserted in a rolled-back
+transaction, called as anon).
 """
 
 from __future__ import annotations
@@ -51,9 +56,17 @@ EXCLUDED_COLUMNS = {
     "especificacao_posicao_contratual",
     # FRE board
     "outro_cargo_funcao", "experiencia_profissional",
-    # FRE names and the board's open text (left out pending an owner decision)
-    "acionista", "acionista_relacionado", "representante_legal", "parte_relacionada",
-    "nome", "profissao", "complemento_cargo", "prazo_mandato",
+    "profissao", "complemento_cargo", "prazo_mandato",
+}
+
+# Served since v102 (#1478), only through the CPF filter: landing column ->
+# (section branch, output column).
+NAME_COLUMNS = {
+    "acionista": ("shareholders", "name"),
+    "acionista_relacionado": ("shareholders", "related_name"),
+    "representante_legal": ("shareholders", "legal_representative_name"),
+    "parte_relacionada": ("related_party", "name"),
+    "nome": ("board", "name"),
 }
 
 
@@ -171,3 +184,76 @@ def test_bank_window_drops_a_quarter_that_ends_after_p_to():
     assert re.search(
         r"WHERE\s*\(q\s*\+\s*interval '1 month'\s*-\s*interval '1 day'\)::date\s*<=\s*v_hi", body
     ), "bank_financials must keep only quarters whose last day is on or before p_to"
+
+
+# ---------------------------------------------------------------------------
+# #1478: FRE names, with a CPF filter
+# ---------------------------------------------------------------------------
+
+_FILTER = re.compile(r"CASE WHEN g\.(\w+) ~ '([^']+)' THEN NULL ELSE g\.(\w+) END")
+
+
+def _branches() -> dict:
+    body = _function_body("company_governance")
+    found = re.findall(r"SELECT v_cd_cvm, v_cnpj, v_company, '(\w+)'::text,(.*?)\n\s*FROM page g", body, re.S)
+    return {section: [x.strip() for x in values.split(",") if x.strip()] for section, values in found}
+
+
+def _filter_regex() -> str:
+    patterns = {m.group(2) for m in _FILTER.finditer(_function_body("company_governance"))}
+    assert len(patterns) == 1, f"every name column must use the same filter, found {patterns}"
+    return patterns.pop()
+
+
+def test_name_columns_are_output_and_cpf_free():
+    cols = _output_columns("company_governance")
+    for col in ("name", "related_name", "legal_representative_name"):
+        assert col in cols, col
+    # The AC4 check still holds with the names in.
+    for col in cols:
+        assert "cpf" not in col and "nascimento" not in col and "birth" not in col, col
+
+
+def test_each_name_column_reaches_the_output_only_through_the_filter():
+    cols = _output_columns("company_governance")
+    branches = _branches()
+    assert set(branches) == {"shareholders", "pay", "related_party", "board"}
+    filtered = []
+    for section, values in branches.items():
+        # values start at reference_date: the first four output columns are
+        # cd_cvm, cnpj, company and section.
+        by_col = dict(zip(cols[4:], values))
+        for value in values:
+            m = _FILTER.fullmatch(value)
+            if m:
+                assert m.group(1) == m.group(3), value
+                filtered.append((m.group(1), section, [c for c, v in by_col.items() if v == value][0]))
+            else:
+                for src in NAME_COLUMNS:
+                    assert not re.search(rf"\bg\.{src}\b", value), (section, value)
+    assert sorted((src, sec, col) for src, sec, col in filtered) == sorted(
+        (src, sec, col) for src, (sec, col) in NAME_COLUMNS.items()
+    )
+
+
+@pytest.mark.parametrize(
+    "cell, served",
+    [
+        ("JOAO DA SILVA", True),
+        ("PETROLEO BRASILEIRO S.A. - PETROBRAS", True),
+        ("EMPRESA 2 PARTICIPACOES", True),
+        ("12345678901", False),
+        ("123.456.789-01", False),
+        ("123456789-01", False),
+        ("  123.456.789-01  ", False),
+        ("FULANO 123.456.789-01", False),
+        ("FULANO (CPF 12345678901)", False),
+        ("11222333000181", True),           # a CNPJ, 14 digits
+        ("11.222.333/0001-81", True),       # a formatted CNPJ
+        ("123456789012", True),             # 12 digits: not CPF-shaped
+        ("123.456.789.01", True),           # not the usual punctuation
+    ],
+)
+def test_cpf_filter_nulls_only_cpf_shaped_cells(cell, served):
+    """The SQL regex (POSIX ARE; Python re reads this subset the same way)."""
+    assert (re.search(_filter_regex(), cell) is None) is served, cell
