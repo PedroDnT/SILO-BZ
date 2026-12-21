@@ -763,8 +763,9 @@ class SiloClient:
             silo.company_governance("PETR4", section="board")
 
         `section` is shareholders, pay, related_party or board. One row shape
-        for all four: a column the section does not file is None. No name,
-        CPF, birth date or free text; rows are told apart by `row_key`. The newest stored
+        for all four: a column the section does not file is None. Names as
+        filed (`name`, `related_name`, `legal_representative_name`), None where
+        the cell holds a CPF-shaped number; no CPF, birth date or free text. The newest stored
         version of each reference date, not point in time. No cursor.
         """
         return self.rpc(
