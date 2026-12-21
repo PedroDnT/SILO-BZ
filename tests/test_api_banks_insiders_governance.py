@@ -11,7 +11,7 @@ AC4: no CPF or birth-date field appears in any new function's output, and the
 free-text columns that can carry a CPF as published are not served.
 
 #1478 (v102): the five FRE name columns are served, each through one filter
-that returns NULL for a cell holding a CPF-shaped number. The filter was also
+that returns NULL for a cell holding 11 or more digits in total. The filter was also
 run against a throwaway Postgres 16 (rows inserted in a rolled-back
 transaction, called as anon).
 """
@@ -68,6 +68,25 @@ NAME_COLUMNS = {
     "parte_relacionada": ("related_party", "name"),
     "nome": ("board", "name"),
 }
+
+
+def _split_top_level(text: str) -> list:
+    """Split a SELECT list on commas outside parentheses and string literals."""
+    out, depth, quoted, cur = [], 0, False, []
+    for ch in text:
+        if ch == "'":
+            quoted = not quoted
+        elif not quoted and ch == "(":
+            depth += 1
+        elif not quoted and ch == ")":
+            depth -= 1
+        elif not quoted and depth == 0 and ch == ",":
+            out.append("".join(cur).strip())
+            cur = []
+            continue
+        cur.append(ch)
+    out.append("".join(cur).strip())
+    return [x for x in out if x]
 
 
 def _function_body(name: str) -> str:
@@ -147,8 +166,7 @@ def test_governance_sections_return_the_same_shape():
     branches = re.findall(r"SELECT v_cd_cvm, v_cnpj, v_company, (.*?)\n\s*FROM page g", body, re.S)
     assert len(branches) == 4
     for branch in branches:
-        # Top-level commas only (no function call in these lists has a comma).
-        assert len([x for x in branch.split(",") if x.strip()]) + 3 == n
+        assert len(_split_top_level(branch)) + 3 == n
 
 
 def test_section_and_report_values_match_the_registry():
@@ -190,19 +208,16 @@ def test_bank_window_drops_a_quarter_that_ends_after_p_to():
 # #1478: FRE names, with a CPF filter
 # ---------------------------------------------------------------------------
 
-_FILTER = re.compile(r"CASE WHEN g\.(\w+) ~ '([^']+)' THEN NULL ELSE g\.(\w+) END")
+# One rule, no separator logic (#1479 review): 11 or more digits in total.
+_FILTER = re.compile(
+    r"CASE WHEN length\(regexp_replace\(g\.(\w+), '\\D', '', 'g'\)\) >= 11 THEN NULL ELSE g\.(\w+) END"
+)
 
 
 def _branches() -> dict:
     body = _function_body("company_governance")
     found = re.findall(r"SELECT v_cd_cvm, v_cnpj, v_company, '(\w+)'::text,(.*?)\n\s*FROM page g", body, re.S)
-    return {section: [x.strip() for x in values.split(",") if x.strip()] for section, values in found}
-
-
-def _filter_regex() -> str:
-    patterns = {m.group(2) for m in _FILTER.finditer(_function_body("company_governance"))}
-    assert len(patterns) == 1, f"every name column must use the same filter, found {patterns}"
-    return patterns.pop()
+    return {section: _split_top_level(values) for section, values in found}
 
 
 def test_name_columns_are_output_and_cpf_free():
@@ -226,7 +241,7 @@ def test_each_name_column_reaches_the_output_only_through_the_filter():
         for value in values:
             m = _FILTER.fullmatch(value)
             if m:
-                assert m.group(1) == m.group(3), value
+                assert m.group(1) == m.group(2), value
                 filtered.append((m.group(1), section, [c for c, v in by_col.items() if v == value][0]))
             else:
                 for src in NAME_COLUMNS:
@@ -236,24 +251,30 @@ def test_each_name_column_reaches_the_output_only_through_the_filter():
     )
 
 
+def _served(cell):
+    """Python twin of the SQL rule: NULL when the cell holds 11 or more digits."""
+    if cell is None:
+        return None
+    return None if len(re.sub(r"\D", "", cell)) >= 11 else cell
+
+
 @pytest.mark.parametrize(
     "cell, served",
     [
         ("JOAO DA SILVA", True),
         ("PETROLEO BRASILEIRO S.A. - PETROBRAS", True),
         ("EMPRESA 2 PARTICIPACOES", True),
+        ("FUNDO 123 456 789 0", True),      # 10 digits
         ("12345678901", False),
         ("123.456.789-01", False),
-        ("123456789-01", False),
+        ("123.456.789.01", False),          # Codex #1479
+        ("123 456 789 01", False),          # Codex #1479
         ("  123.456.789-01  ", False),
-        ("FULANO 123.456.789-01", False),
         ("FULANO (CPF 12345678901)", False),
-        ("11222333000181", True),           # a CNPJ, 14 digits
-        ("11.222.333/0001-81", True),       # a formatted CNPJ
-        ("123456789012", True),             # 12 digits: not CPF-shaped
-        ("123.456.789.01", True),           # not the usual punctuation
+        ("11.222.333/0001-81", False),      # a CNPJ has 14 digits: nulled too
+        ("123456789012", False),
     ],
 )
-def test_cpf_filter_nulls_only_cpf_shaped_cells(cell, served):
-    """The SQL regex (POSIX ARE; Python re reads this subset the same way)."""
-    assert (re.search(_filter_regex(), cell) is None) is served, cell
+def test_name_filter_nulls_cells_with_11_or_more_digits(cell, served):
+    assert len(_FILTER.findall(_function_body("company_governance"))) == 5
+    assert (_served(cell) is not None) is served, cell

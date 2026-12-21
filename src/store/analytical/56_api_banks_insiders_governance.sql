@@ -18,11 +18,13 @@
 -- FRE NAMES (catalog v102, #1478, owner decision 2026-12-21). The five name
 -- columns are served as filed (acionista, acionista_relacionado,
 -- representante_legal, parte_relacionada, nome), each through one filter: a
--- cell holding a CPF-shaped number anywhere in it (11 digits, with or without
--- the usual dots and dash, not part of a longer digit run) is served as NULL.
--- A 14-digit CNPJ never matches. The stored cell is not changed. The filter
--- is a CASE, not a helper function, so it stays in the one SELECT that
--- serves the cell.
+-- cell holding 11 or more digits in total, wherever they are and whatever
+-- separates them, is served as NULL. A CPF has 11 digits, so any CPF in the
+-- cell, in any punctuation, is caught; a real name does not carry that many
+-- digits. The rule has no separator logic on purpose (#1479 review). It also
+-- nulls a cell holding a CNPJ (14 digits). The stored cell is not changed.
+-- The filter is a CASE, not a helper function, so it stays in the one SELECT
+-- that serves the cell.
 --
 -- Left out on purpose:
 --   VLMO   motivo_reapresentacao, descricao_movimentacao
@@ -335,11 +337,11 @@ RETURNS TABLE (
     version                   INT,      -- the newest versao held for the date
     document_id               BIGINT,   -- ID_Documento of that version
     row_key                   BIGINT,   -- shareholders: ID_Acionista; others: 1-based row position in the document
-    name                      TEXT,     -- shareholders: Acionista; related_party: Parte_Relacionada; board: Nome; as filed, NULL when the cell holds a CPF-shaped number
+    name                      TEXT,     -- shareholders: Acionista; related_party: Parte_Relacionada; board: Nome; as filed, NULL when the cell holds 11 or more digits
     person_type               TEXT,     -- shareholders, related_party: PF / PJ as filed
     party_cnpj                TEXT,     -- shareholders, related_party: a legal entity's CNPJ (valid check digits), else NULL
     related_row_key           BIGINT,   -- shareholders: ID_Acionista_Relacionado, one level up the control chain
-    related_name              TEXT,     -- shareholders: Acionista_Relacionado as filed, NULL when the cell holds a CPF-shaped number
+    related_name              TEXT,     -- shareholders: Acionista_Relacionado as filed, NULL when the cell holds 11 or more digits
     related_person_type       TEXT,     -- shareholders: PF / PJ as filed
     related_cnpj              TEXT,     -- shareholders: a legal entity's CNPJ, else NULL
     ordinary_shares           NUMERIC,  -- shareholders, as filed
@@ -351,7 +353,7 @@ RETURNS TABLE (
     nationality               TEXT,     -- shareholders: country, as filed
     state                     TEXT,     -- shareholders: Sigla_UF
     resident_abroad           TEXT,     -- shareholders: S / N as filed
-    legal_representative_name TEXT,     -- shareholders: Representante_Legal as filed, NULL when the cell holds a CPF-shaped number
+    legal_representative_name TEXT,     -- shareholders: Representante_Legal as filed, NULL when the cell holds 11 or more digits
     legal_representative_type TEXT,     -- shareholders: PF / PJ as filed
     legal_representative_cnpj TEXT,     -- shareholders: a legal entity's CNPJ, else NULL
     capital_composition_date  DATE,     -- shareholders
@@ -442,11 +444,11 @@ BEGIN
         SELECT v_cd_cvm, v_cnpj, v_company, 'shareholders'::text,
                g.data_referencia, g.versao, g.id_documento,
                g.id_acionista,
-               CASE WHEN g.acionista ~ '(^|[^0-9])[0-9]{3}\.?[0-9]{3}\.?[0-9]{3}-?[0-9]{2}([^0-9]|$)' THEN NULL ELSE g.acionista END,
+               CASE WHEN length(regexp_replace(g.acionista, '\D', '', 'g')) >= 11 THEN NULL ELSE g.acionista END,
                g.tipo_pessoa_acionista,
                g.cnpj_acionista,
                g.id_acionista_relacionado,
-               CASE WHEN g.acionista_relacionado ~ '(^|[^0-9])[0-9]{3}\.?[0-9]{3}\.?[0-9]{3}-?[0-9]{2}([^0-9]|$)' THEN NULL ELSE g.acionista_relacionado END,
+               CASE WHEN length(regexp_replace(g.acionista_relacionado, '\D', '', 'g')) >= 11 THEN NULL ELSE g.acionista_relacionado END,
                g.tipo_pessoa_acionista_relacionado,
                g.cnpj_acionista_relacionado,
                g.qt_acao_ordinaria,
@@ -458,7 +460,7 @@ BEGIN
                g.nacionalidade,
                g.sigla_uf,
                g.residente_exterior,
-               CASE WHEN g.representante_legal ~ '(^|[^0-9])[0-9]{3}\.?[0-9]{3}\.?[0-9]{3}-?[0-9]{2}([^0-9]|$)' THEN NULL ELSE g.representante_legal END,
+               CASE WHEN length(regexp_replace(g.representante_legal, '\D', '', 'g')) >= 11 THEN NULL ELSE g.representante_legal END,
                g.tipo_pessoa_representante_legal,
                g.cnpj_representante_legal,
                g.data_composicao_capital_social,
@@ -598,7 +600,7 @@ BEGIN
         SELECT v_cd_cvm, v_cnpj, v_company, 'related_party'::text,
                g.data_referencia, g.versao, g.id_documento,
                g.ordinal::bigint,
-               CASE WHEN g.parte_relacionada ~ '(^|[^0-9])[0-9]{3}\.?[0-9]{3}\.?[0-9]{3}-?[0-9]{2}([^0-9]|$)' THEN NULL ELSE g.parte_relacionada END,
+               CASE WHEN length(regexp_replace(g.parte_relacionada, '\D', '', 'g')) >= 11 THEN NULL ELSE g.parte_relacionada END,
                g.tipo_pessoa,
                g.cnpj_parte_relacionada,
                NULL::bigint,
@@ -676,7 +678,7 @@ BEGIN
         SELECT v_cd_cvm, v_cnpj, v_company, 'board'::text,
                g.data_referencia, g.versao, g.id_documento,
                g.ordinal::bigint,
-               CASE WHEN g.nome ~ '(^|[^0-9])[0-9]{3}\.?[0-9]{3}\.?[0-9]{3}-?[0-9]{2}([^0-9]|$)' THEN NULL ELSE g.nome END,
+               CASE WHEN length(regexp_replace(g.nome, '\D', '', 'g')) >= 11 THEN NULL ELSE g.nome END,
                NULL::text,
                NULL::text,
                NULL::bigint,
@@ -743,6 +745,6 @@ GRANT EXECUTE ON FUNCTION api.company_governance(TEXT, TEXT, DATE, DATE) TO api_
 GRANT EXECUTE ON FUNCTION api.company_governance(TEXT, TEXT, DATE, DATE) TO silo_api;
 
 COMMENT ON FUNCTION api.company_governance(TEXT, TEXT, DATE, DATE) IS
-    'One listed company''s CVM FRE governance, yearly from 2010, one section per call (p_section, required): shareholders (positions, percentages and the control chain by row key; a legal entity''s CNPJ only), pay (total pay per management body and fiscal year, BRL as filed; company_total_pay repeats the company total on each row of a year), related_party (person type, a legal entity''s CNPJ only, date, amount, issuer''s contractual position) or board (body, coded office, dates, terms and attendance of directors, board and fiscal council members). Names are served as filed in name (shareholder, related party or board member), related_name and legal_representative_name, except that a name cell holding a CPF-shaped number (11 digits, with or without dots and dash) is NULL. No CPF, birth date or free text is served: every other text column is a code or a closed vocabulary. One row shape for all four sections: a column the section does not file is NULL on its rows (not a blank), and section says which you have. The newest stored version of each reference date is served, which is NOT point-in-time; reference_date is not a filing date. Older FRE versions are kept only where SILO stored them. p_id is required and resolves as api.financials resolves it (ticker through CVM''s FCA map, 14-digit CNPJ or CVM code, never a name); an id that resolves to nothing returns no rows. p_from / p_to bound the reference date (NULL = no bound). Newest reference date first. More than 1000 rows RAISES 22023 (never trimmed): narrow the dates.';
+    'One listed company''s CVM FRE governance, yearly from 2010, one section per call (p_section, required): shareholders (positions, percentages and the control chain by row key; a legal entity''s CNPJ only), pay (total pay per management body and fiscal year, BRL as filed; company_total_pay repeats the company total on each row of a year), related_party (person type, a legal entity''s CNPJ only, date, amount, issuer''s contractual position) or board (body, coded office, dates, terms and attendance of directors, board and fiscal council members). Names are served as filed in name (shareholder, related party or board member), related_name and legal_representative_name, except that a name cell holding 11 or more digits in total (a CPF in any punctuation, or a CNPJ) is NULL. No CPF, birth date or free text is served: every other text column is a code or a closed vocabulary. One row shape for all four sections: a column the section does not file is NULL on its rows (not a blank), and section says which you have. The newest stored version of each reference date is served, which is NOT point-in-time; reference_date is not a filing date. Older FRE versions are kept only where SILO stored them. p_id is required and resolves as api.financials resolves it (ticker through CVM''s FCA map, 14-digit CNPJ or CVM code, never a name); an id that resolves to nothing returns no rows. p_from / p_to bound the reference date (NULL = no bound). Newest reference date first. More than 1000 rows RAISES 22023 (never trimmed): narrow the dates.';
 
 COMMIT;

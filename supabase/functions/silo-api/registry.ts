@@ -433,7 +433,7 @@ export const REGISTRY: Registry = {
           "type": "enum",
           "values": ["all", "income", "balance", "cashflow", "headline", "versions", "shares", "free_float", "debt_issues", "governance", "bank"],
           "default": "all",
-          "doc": "all: every filed line, long (api.financials). income, balance, cashflow: the standard lines, wide. headline: revenue, net income, assets, equity, margins (api.company_financials). versions: every stored version of one statement (api.financial_statement_history). shares: issued and treasury share counts (api.share_counts). free_float: shares in circulation and shareholder counts (api.free_float). debt_issues: debentures, commercial notes, CRI, CRA and other debt the company describes in its FRE, listed issuers only, rate as unparsed text (api.debt_issues). governance: one FRE section (hidden section: shareholders, pay, related_party, board) as filed, names served but a CPF-shaped name cell is NULL, no CPF or free text (api.company_governance). bank: one institution's BCB IF.data report values per quarter, id an IF.data code (api.bank_financials)."
+          "doc": "all: every filed line, long (api.financials). income, balance, cashflow: the standard lines, wide. headline: revenue, net income, assets, equity, margins (api.company_financials). versions: every stored version of one statement (api.financial_statement_history). shares: issued and treasury share counts (api.share_counts). free_float: shares in circulation and shareholder counts (api.free_float). debt_issues: debentures, commercial notes, CRI, CRA and other debt the company describes in its FRE, listed issuers only, rate as unparsed text (api.debt_issues). governance: one FRE section (hidden section: shareholders, pay, related_party, board) as filed, names served but a name cell with 11 or more digits is NULL, no CPF or free text (api.company_governance). bank: one institution's BCB IF.data report values per quarter, id an IF.data code (api.bank_financials)."
         },
         {
           "name": "period",
@@ -567,7 +567,7 @@ export const REGISTRY: Registry = {
           "require_one_of": ["id"]
         },
         "governance": {
-          "doc": "api.company_governance: one FRE section of a listed company (hidden section), yearly from 2010, newest reference date first, newest stored version (not point in time). One row shape for the four sections: a column the section does not file is NULL, and section on the row says which. Names as filed (name, related_name, legal_representative_name), NULL where the cell holds a CPF-shaped number. No CPF, birth date or free text: the other text columns are codes or closed vocabularies. Per company, not per ticker. Paged by date windows.",
+          "doc": "api.company_governance: one FRE section of a listed company (hidden section), yearly from 2010, newest reference date first, newest stored version (not point in time). One row shape for the four sections: a column the section does not file is NULL, and section on the row says which. Names as filed (name, related_name, legal_representative_name), NULL where the cell holds 11 or more digits. No CPF, birth date or free text: the other text columns are codes or closed vocabularies. Per company, not per ticker. Paged by date windows.",
           "endpoint": "company_governance",
           "paging": { "method": "date_window", "order": "desc" },
           "window_months": 240,

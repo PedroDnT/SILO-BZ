@@ -1635,7 +1635,7 @@
     "method": "GET",
     "title": "FRE governance",
     "group": "Financial statements",
-    "description": "One listed company's CVM FRE governance, one section per call: shareholders, pay per management body, related-party transactions or directors and fiscal council, yearly from 2010, as filed. Names as filed, NULL where the cell holds a CPF-shaped number; no CPF, birth date or free text: the other text columns are codes or closed vocabularies. The newest stored version of each reference date, not point in time.",
+    "description": "One listed company's CVM FRE governance, one section per call: shareholders, pay per management body, related-party transactions or directors and fiscal council, yearly from 2010, as filed. Names as filed, NULL where the cell holds 11 or more digits; no CPF, birth date or free text: the other text columns are codes or closed vocabularies. The newest stored version of each reference date, not point in time.",
     "parameters": [
       {
         "name": "identifier",
