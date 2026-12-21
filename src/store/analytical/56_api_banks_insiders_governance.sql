@@ -13,20 +13,31 @@
 -- key). No function here returns a cpf column, a birth date, or a free-text
 -- column that can carry a CPF as published. Every output column is listed by
 -- name, never a whole landing row, so a column added to a landing table later
--- is not served by accident. Left out on purpose:
+-- is not served by accident.
+--
+-- FRE NAMES (catalog v102, #1478, owner decision 2026-12-21). The five name
+-- columns are served as filed (acionista, acionista_relacionado,
+-- representante_legal, parte_relacionada, nome), each through one filter: a
+-- cell holding 11 or more digits in total, wherever they are and whatever
+-- separates them, is served as NULL. A CPF has 11 digits, so any CPF in the
+-- cell, in any punctuation, is caught; a real name does not carry that many
+-- digits. The rule has no separator logic on purpose (#1479 review). It also
+-- nulls a cell holding a CNPJ (14 digits). The stored cell is not changed.
+-- The filter is a CASE, not a helper function, so it stays in the one SELECT
+-- that serves the cell.
+--
+-- Left out on purpose:
 --   VLMO   motivo_reapresentacao, descricao_movimentacao
 --   FRE    pay: descricao_outros_fixos, descricao_outros_variaveis, observacao
 --          related parties: relacao_emissor, objeto_contrato, saldo_existente,
 --          montante_interesse_parte_relacionada, garantia_seguro,
 --          duracao_transacao, emprestimo_divida, rescisao,
 --          natureza_razao_operacao, taxa_juros, especificacao_posicao_contratual
---          board: outro_cargo_funcao, experiencia_profissional
---          names (as filed): acionista, acionista_relacionado,
---          representante_legal, parte_relacionada, nome; and the board's
---          profissao, complemento_cargo and prazo_mandato.
--- Every TEXT column served is a code or a closed vocabulary (PF / PJ, S / N,
--- the management body, the coded office, country, UF, Credor / Devedor), or a
--- legal entity's CNPJ with valid check digits.
+--          board: outro_cargo_funcao, experiencia_profissional, profissao,
+--          complemento_cargo, prazo_mandato
+-- Every other TEXT column served is a code or a closed vocabulary (PF / PJ,
+-- S / N, the management body, the coded office, country, UF, Credor /
+-- Devedor), or a legal entity's CNPJ with valid check digits.
 --
 -- PRIVILEGES, ROW CAP: 43's. SECURITY DEFINER, empty pinned search_path, every
 -- relation schema-qualified; EXECUTE revoked from PUBLIC, granted to anon /
@@ -306,6 +317,11 @@ COMMENT ON FUNCTION api.insider_trades(TEXT, DATE, DATE) IS
 --
 -- COMPANY. p_id resolves through api.company_ref, as api.debt_issues.
 -- -----------------------------------------------------------------------------
+-- v102 (#1478) added three output columns (name, related_name,
+-- legal_representative_name); CREATE OR REPLACE cannot change a RETURNS TABLE,
+-- so the old function is dropped first (same transaction). The REVOKE and
+-- GRANTs below restore its privileges.
+DROP FUNCTION IF EXISTS api.company_governance(TEXT, TEXT, DATE, DATE);
 CREATE OR REPLACE FUNCTION api.company_governance(
     p_id      TEXT,                  -- ticker (FCA map, active listings), 14-digit CNPJ or CVM code
     p_section TEXT,                  -- shareholders | pay | related_party | board
@@ -321,9 +337,11 @@ RETURNS TABLE (
     version                   INT,      -- the newest versao held for the date
     document_id               BIGINT,   -- ID_Documento of that version
     row_key                   BIGINT,   -- shareholders: ID_Acionista; others: 1-based row position in the document
+    name                      TEXT,     -- shareholders: Acionista; related_party: Parte_Relacionada; board: Nome; as filed, NULL when the cell holds 11 or more digits
     person_type               TEXT,     -- shareholders, related_party: PF / PJ as filed
     party_cnpj                TEXT,     -- shareholders, related_party: a legal entity's CNPJ (valid check digits), else NULL
     related_row_key           BIGINT,   -- shareholders: ID_Acionista_Relacionado, one level up the control chain
+    related_name              TEXT,     -- shareholders: Acionista_Relacionado as filed, NULL when the cell holds 11 or more digits
     related_person_type       TEXT,     -- shareholders: PF / PJ as filed
     related_cnpj              TEXT,     -- shareholders: a legal entity's CNPJ, else NULL
     ordinary_shares           NUMERIC,  -- shareholders, as filed
@@ -335,6 +353,7 @@ RETURNS TABLE (
     nationality               TEXT,     -- shareholders: country, as filed
     state                     TEXT,     -- shareholders: Sigla_UF
     resident_abroad           TEXT,     -- shareholders: S / N as filed
+    legal_representative_name TEXT,     -- shareholders: Representante_Legal as filed, NULL when the cell holds 11 or more digits
     legal_representative_type TEXT,     -- shareholders: PF / PJ as filed
     legal_representative_cnpj TEXT,     -- shareholders: a legal entity's CNPJ, else NULL
     capital_composition_date  DATE,     -- shareholders
@@ -415,7 +434,7 @@ BEGIN
             GROUP BY t.data_referencia
         ),
         page AS (
-            SELECT t.data_referencia, t.versao, t.id_documento, t.id_acionista, t.tipo_pessoa_acionista, t.cnpj_acionista, t.id_acionista_relacionado, t.tipo_pessoa_acionista_relacionado, t.cnpj_acionista_relacionado, t.qt_acao_ordinaria, t.pct_acao_ordinaria, t.qt_acao_preferencial, t.pct_acao_preferencial, t.qt_total_acoes, t.pct_total_acoes, t.nacionalidade, t.sigla_uf, t.residente_exterior, t.tipo_pessoa_representante_legal, t.cnpj_representante_legal, t.data_composicao_capital_social, t.data_ultima_alteracao, t.acionista_controlador, t.participante_acordo_acionistas
+            SELECT t.data_referencia, t.versao, t.id_documento, t.id_acionista, t.acionista, t.tipo_pessoa_acionista, t.cnpj_acionista, t.id_acionista_relacionado, t.acionista_relacionado, t.tipo_pessoa_acionista_relacionado, t.cnpj_acionista_relacionado, t.qt_acao_ordinaria, t.pct_acao_ordinaria, t.qt_acao_preferencial, t.pct_acao_preferencial, t.qt_total_acoes, t.pct_total_acoes, t.nacionalidade, t.sigla_uf, t.residente_exterior, t.representante_legal, t.tipo_pessoa_representante_legal, t.cnpj_representante_legal, t.data_composicao_capital_social, t.data_ultima_alteracao, t.acionista_controlador, t.participante_acordo_acionistas
             FROM public.cvm_fre_posicao_acionaria t
             JOIN newest n ON n.data_referencia = t.data_referencia AND n.versao = t.versao
             WHERE t.cnpj_companhia = v_cnpj
@@ -425,9 +444,11 @@ BEGIN
         SELECT v_cd_cvm, v_cnpj, v_company, 'shareholders'::text,
                g.data_referencia, g.versao, g.id_documento,
                g.id_acionista,
+               CASE WHEN length(regexp_replace(g.acionista, '\D', '', 'g')) >= 11 THEN NULL ELSE g.acionista END,
                g.tipo_pessoa_acionista,
                g.cnpj_acionista,
                g.id_acionista_relacionado,
+               CASE WHEN length(regexp_replace(g.acionista_relacionado, '\D', '', 'g')) >= 11 THEN NULL ELSE g.acionista_relacionado END,
                g.tipo_pessoa_acionista_relacionado,
                g.cnpj_acionista_relacionado,
                g.qt_acao_ordinaria,
@@ -439,6 +460,7 @@ BEGIN
                g.nacionalidade,
                g.sigla_uf,
                g.residente_exterior,
+               CASE WHEN length(regexp_replace(g.representante_legal, '\D', '', 'g')) >= 11 THEN NULL ELSE g.representante_legal END,
                g.tipo_pessoa_representante_legal,
                g.cnpj_representante_legal,
                g.data_composicao_capital_social,
@@ -502,15 +524,18 @@ BEGIN
                g.ordinal::bigint,
                NULL::text,
                NULL::text,
+               NULL::text,
                NULL::bigint,
                NULL::text,
                NULL::text,
+               NULL::text,
                NULL::numeric,
                NULL::numeric,
                NULL::numeric,
                NULL::numeric,
                NULL::numeric,
                NULL::numeric,
+               NULL::text,
                NULL::text,
                NULL::text,
                NULL::text,
@@ -565,7 +590,7 @@ BEGIN
             GROUP BY t.data_referencia
         ),
         page AS (
-            SELECT t.data_referencia, t.versao, t.id_documento, t.ordinal, t.tipo_pessoa, t.cnpj_parte_relacionada, t.data_transacao, t.montante_envolvido, t.posicao_contratual_emissor
+            SELECT t.data_referencia, t.versao, t.id_documento, t.ordinal, t.parte_relacionada, t.tipo_pessoa, t.cnpj_parte_relacionada, t.data_transacao, t.montante_envolvido, t.posicao_contratual_emissor
             FROM public.cvm_fre_transacao_parte_relacionada t
             JOIN newest n ON n.data_referencia = t.data_referencia AND n.versao = t.versao
             WHERE t.cnpj_companhia = v_cnpj
@@ -575,17 +600,20 @@ BEGIN
         SELECT v_cd_cvm, v_cnpj, v_company, 'related_party'::text,
                g.data_referencia, g.versao, g.id_documento,
                g.ordinal::bigint,
+               CASE WHEN length(regexp_replace(g.parte_relacionada, '\D', '', 'g')) >= 11 THEN NULL ELSE g.parte_relacionada END,
                g.tipo_pessoa,
                g.cnpj_parte_relacionada,
                NULL::bigint,
                NULL::text,
                NULL::text,
+               NULL::text,
                NULL::numeric,
                NULL::numeric,
                NULL::numeric,
                NULL::numeric,
                NULL::numeric,
                NULL::numeric,
+               NULL::text,
                NULL::text,
                NULL::text,
                NULL::text,
@@ -640,7 +668,7 @@ BEGIN
             GROUP BY t.data_referencia
         ),
         page AS (
-            SELECT t.data_referencia, t.versao, t.id_documento, t.ordinal, t.orgao_administracao, t.cargo_eletivo_ocupado, t.data_eleicao, t.data_posse, t.data_inicio_primeiro_mandato, t.eleito_controlador, t.numero_mandatos_consecutivos, t.pct_participacao_reunioes
+            SELECT t.data_referencia, t.versao, t.id_documento, t.ordinal, t.nome, t.orgao_administracao, t.cargo_eletivo_ocupado, t.data_eleicao, t.data_posse, t.data_inicio_primeiro_mandato, t.eleito_controlador, t.numero_mandatos_consecutivos, t.pct_participacao_reunioes
             FROM public.cvm_fre_administrador t
             JOIN newest n ON n.data_referencia = t.data_referencia AND n.versao = t.versao
             WHERE t.cnpj_companhia = v_cnpj
@@ -650,17 +678,20 @@ BEGIN
         SELECT v_cd_cvm, v_cnpj, v_company, 'board'::text,
                g.data_referencia, g.versao, g.id_documento,
                g.ordinal::bigint,
+               CASE WHEN length(regexp_replace(g.nome, '\D', '', 'g')) >= 11 THEN NULL ELSE g.nome END,
                NULL::text,
                NULL::text,
                NULL::bigint,
                NULL::text,
                NULL::text,
+               NULL::text,
                NULL::numeric,
                NULL::numeric,
                NULL::numeric,
                NULL::numeric,
                NULL::numeric,
                NULL::numeric,
+               NULL::text,
                NULL::text,
                NULL::text,
                NULL::text,
@@ -714,6 +745,6 @@ GRANT EXECUTE ON FUNCTION api.company_governance(TEXT, TEXT, DATE, DATE) TO api_
 GRANT EXECUTE ON FUNCTION api.company_governance(TEXT, TEXT, DATE, DATE) TO silo_api;
 
 COMMENT ON FUNCTION api.company_governance(TEXT, TEXT, DATE, DATE) IS
-    'One listed company''s CVM FRE governance, yearly from 2010, one section per call (p_section, required): shareholders (positions, percentages and the control chain by row key; a legal entity''s CNPJ only), pay (total pay per management body and fiscal year, BRL as filed; company_total_pay repeats the company total on each row of a year), related_party (person type, a legal entity''s CNPJ only, date, amount, issuer''s contractual position) or board (body, coded office, dates, terms and attendance of directors, board and fiscal council members). No person''s name, CPF, birth date or free text is served: every text column is a code or a closed vocabulary, so a natural person is never identified. One row shape for all four sections: a column the section does not file is NULL on its rows (not a blank), and section says which you have. The newest stored version of each reference date is served, which is NOT point-in-time; reference_date is not a filing date. Older FRE versions are kept only where SILO stored them. p_id is required and resolves as api.financials resolves it (ticker through CVM''s FCA map, 14-digit CNPJ or CVM code, never a name); an id that resolves to nothing returns no rows. p_from / p_to bound the reference date (NULL = no bound). Newest reference date first. More than 1000 rows RAISES 22023 (never trimmed): narrow the dates.';
+    'One listed company''s CVM FRE governance, yearly from 2010, one section per call (p_section, required): shareholders (positions, percentages and the control chain by row key; a legal entity''s CNPJ only), pay (total pay per management body and fiscal year, BRL as filed; company_total_pay repeats the company total on each row of a year), related_party (person type, a legal entity''s CNPJ only, date, amount, issuer''s contractual position) or board (body, coded office, dates, terms and attendance of directors, board and fiscal council members). Names are served as filed in name (shareholder, related party or board member), related_name and legal_representative_name, except that a name cell holding 11 or more digits in total (a CPF in any punctuation, or a CNPJ) is NULL. No CPF, birth date or free text is served: every other text column is a code or a closed vocabulary. One row shape for all four sections: a column the section does not file is NULL on its rows (not a blank), and section says which you have. The newest stored version of each reference date is served, which is NOT point-in-time; reference_date is not a filing date. Older FRE versions are kept only where SILO stored them. p_id is required and resolves as api.financials resolves it (ticker through CVM''s FCA map, 14-digit CNPJ or CVM code, never a name); an id that resolves to nothing returns no rows. p_from / p_to bound the reference date (NULL = no bound). Newest reference date first. More than 1000 rows RAISES 22023 (never trimmed): narrow the dates.';
 
 COMMIT;

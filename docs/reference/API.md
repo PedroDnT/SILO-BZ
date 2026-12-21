@@ -446,12 +446,16 @@ landing row.
   call (`shareholders`, `pay`, `related_party`, `board`), yearly from 2010, the
   newest stored version of each reference date (not point-in-time). One row
   shape for the four sections; a column the section does not file is NULL, and
-  `section` says which you have. Every text column served is a code or a closed
-  vocabulary (PF / PJ, S / N, body, coded office, country, UF, Credor / Devedor);
-  a shareholder's or party's document only when it is a legal entity's CNPJ;
-  rows are told apart by `row_key`. Not served: every `cpf*` column; the names
-  (`acionista`, `acionista_relacionado`, `representante_legal`,
-  `parte_relacionada`, `nome`); the board's `profissao`, `complemento_cargo`,
+  `section` says which you have. Names are served as filed (v102, #1478):
+  `name` (`acionista`, `parte_relacionada` or the board's `nome`),
+  `related_name` (`acionista_relacionado`) and `legal_representative_name`
+  (`representante_legal`), except that a name cell holding 11 or more digits
+  in total is NULL: any CPF in any punctuation, and also a CNPJ (one rule, no
+  separator logic; a real name does not carry that many digits). The stored
+  cell is unchanged. Every other text column served is a code or a
+  closed vocabulary (PF / PJ, S / N, body, coded office, country, UF, Credor /
+  Devedor); a shareholder's or party's document only when it is a legal
+  entity's CNPJ. Not served: every `cpf*` column; the board's `profissao`, `complemento_cargo`,
   `prazo_mandato`, `outro_cargo_funcao` and `experiencia_profissional`; the pay
   descriptions and `observacao`; and the related-party contract terms
   (`relacao_emissor`, `objeto_contrato`, `saldo_existente`,
