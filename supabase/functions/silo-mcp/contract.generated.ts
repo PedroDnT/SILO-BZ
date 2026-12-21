@@ -11,7 +11,7 @@ export interface ContractEntry {
   inputSchema: Record<string, unknown>;
 }
 
-export const CONTRACT_VERSION = "100";
+export const CONTRACT_VERSION = "101";
 
 // The MCP tool names: every api.* function and view granted to anon /
 // authenticated in src/store/analytical/NN_*.sql (serve/endpoint_manifest.py).
@@ -20,6 +20,7 @@ export const ENDPOINT_NAMES: string[] = [
   "anbima_classes",
   "auctions",
   "balance_sheets",
+  "bank_financials",
   "bdrs",
   "cash_flow_statements",
   "cash_securities",
@@ -27,6 +28,7 @@ export const ENDPOINT_NAMES: string[] = [
   "class_return_distribution",
   "company_events",
   "company_financials",
+  "company_governance",
   "coverage",
   "credit_implied_rate",
   "credit_market_history",
@@ -67,6 +69,7 @@ export const ENDPOINT_NAMES: string[] = [
   "index_history",
   "inflation",
   "inflation_items",
+  "insider_trades",
   "investor_flow",
   "lending_participants",
   "lending_trades",
@@ -1978,6 +1981,52 @@ export const CONTRACT: Record<string, ContractEntry> = {
       "additionalProperties": false
     }
   },
+  "bank_financials": {
+    "kind": "rpc",
+    "path": "/rpc/bank_financials",
+    "description": "One institution's quarterly BCB IF.data report values from 2014Q1, newest quarter first: one row per quarter, institution type, report, account and group as published, with the report and column labels of that quarter. value is the published saldo, NULL when IF.data gave none, never 0; nothing is derived, ranked or merged across institution types (1 prudential conglomerates and independent institutions, 2 financial conglomerates and independent institutions, 3 individual institutions, 4 institutions with FX operations). p_id is an IF.data code as published: 8 digits for an institution, C + 7 digits for a conglomerate; no CNPJ is mapped to a code; an id with no stored value returns no rows. p_report narrows to one report (1 Resumo .. 16); NULL is every report. p_from includes the quarter that holds it; p_to includes only quarters that end on or before it (NULL = from 2014Q1 / to today). More than 1000 rows RAISES 22023 (never trimmed): narrow the quarters or pick one report.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "p_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "p_report": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Defaults to `NULL::text`.",
+          "default": null
+        },
+        "p_from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Defaults to `NULL::date`.",
+          "default": null
+        },
+        "p_to": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Defaults to `NULL::date`.",
+          "default": null
+        }
+      },
+      "required": [
+        "p_id"
+      ],
+      "additionalProperties": false
+    }
+  },
   "cash_flow_statements": {
     "kind": "rpc",
     "path": "/rpc/cash_flow_statements",
@@ -2211,6 +2260,58 @@ export const CONTRACT: Record<string, ContractEntry> = {
       },
       "required": [
         "p_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "company_governance": {
+    "kind": "rpc",
+    "path": "/rpc/company_governance",
+    "description": "One listed company's CVM FRE governance, yearly from 2010, one section per call (p_section, required): shareholders (positions, percentages and the control chain by row key; a legal entity's CNPJ only), pay (total pay per management body and fiscal year, BRL as filed; company_total_pay repeats the company total on each row of a year), related_party (person type, a legal entity's CNPJ only, date, amount, issuer's contractual position) or board (body, coded office, dates, terms and attendance of directors, board and fiscal council members). No person's name, CPF, birth date or free text is served: every text column is a code or a closed vocabulary, so a natural person is never identified. One row shape for all four sections: a column the section does not file is NULL on its rows (not a blank), and section says which you have. The newest stored version of each reference date is served, which is NOT point-in-time; reference_date is not a filing date. Older FRE versions are kept only where SILO stored them. p_id is required and resolves as api.financials resolves it (ticker through CVM's FCA map, 14-digit CNPJ or CVM code, never a name); an id that resolves to nothing returns no rows. p_from / p_to bound the reference date (NULL = no bound). Newest reference date first. More than 1000 rows RAISES 22023 (never trimmed): narrow the dates.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "p_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "p_section": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "shareholders",
+            "pay",
+            "related_party",
+            "board",
+            null
+          ]
+        },
+        "p_from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Defaults to `NULL::date`.",
+          "default": null
+        },
+        "p_to": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Defaults to `NULL::date`.",
+          "default": null
+        }
+      },
+      "required": [
+        "p_id",
+        "p_section"
       ],
       "additionalProperties": false
     }
@@ -3836,6 +3937,44 @@ export const CONTRACT: Record<string, ContractEntry> = {
           "default": null
         }
       },
+      "additionalProperties": false
+    }
+  },
+  "insider_trades": {
+    "kind": "rpc",
+    "path": "/rpc/insider_trades",
+    "description": "One listed company's CVM VLMO form (2018 on), newest reference month first: the monthly positions and trades of its controllers, directors, board, fiscal council and related people, CONSOLIDATED BY GROUP as CVM publishes it (insider_group says which group), so no person is identified. One row per row of the current version of each month (the newest versao stored, which is NOT point-in-time), in filing order (ordinal). quantity can be negative (lent or sold options); a balance row has no trade_date, unit_price or volume, and those are NULL, not zero. The form's free-text description and re-filing reason are not served. p_id is required and resolves as api.financials resolves it (ticker through CVM's FCA map, 14-digit CNPJ or CVM code, never a name); an id that resolves to nothing returns no rows. p_from / p_to bound the reference month (NULL = no bound). More than 1000 rows RAISES 22023 (never trimmed): narrow the months.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "p_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "p_from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Defaults to `NULL::date`.",
+          "default": null
+        },
+        "p_to": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Defaults to `NULL::date`.",
+          "default": null
+        }
+      },
+      "required": [
+        "p_id"
+      ],
       "additionalProperties": false
     }
   },

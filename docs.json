@@ -93,7 +93,9 @@
                   "api-docs/v2/operations/statements/versions",
                   "api-docs/v2/operations/statements/shares",
                   "api-docs/v2/operations/statements/free_float",
-                  "api-docs/v2/operations/statements/debt_issues"
+                  "api-docs/v2/operations/statements/debt_issues",
+                  "api-docs/v2/operations/statements/governance",
+                  "api-docs/v2/operations/statements/bank"
                 ]
               },
               {
@@ -164,7 +166,8 @@
                   "api-docs/v2/operations/positioning/short_by_sector",
                   "api-docs/v2/operations/positioning/lending",
                   "api-docs/v2/operations/positioning/lending_brokers",
-                  "api-docs/v2/operations/positioning/investor_flow"
+                  "api-docs/v2/operations/positioning/investor_flow",
+                  "api-docs/v2/operations/positioning/insiders"
                 ]
               },
               {
