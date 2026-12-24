@@ -16,7 +16,7 @@ import httpx
 import pytest
 
 from src.fetchers import bcb_ifdata_fetcher as f
-from src.fetchers.bacen_fetcher import BacenFetchError
+from src.fetchers.bacen_fetcher import BacenFetchError, BacenSourceUnavailable
 from src.pipeline import ingest_ifdata as ing
 from src.pipeline.ingest_ifdata import IfDataIngestor, IfDataRunFailed
 from src.pipeline.ingest_log import PartialIngestError
@@ -310,7 +310,7 @@ async def test_failed_olinda_call_raises_and_writes_an_error_row(fast_olinda):
     (row,) = _log(store)
     assert row["status"] == "error"
     assert row["rows_upserted"] == 0
-    assert "BacenFetchError" in row["error_msg"]
+    assert "BacenSourceUnavailable" in row["error_msg"]  # an HTML 503 page: the source is down
 
 
 _HTML_200 = '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"></head><body>BCB</body></html>'
@@ -326,6 +326,20 @@ async def test_an_html_page_with_200_is_retried_then_lands(fast_olinda):
     with patch("src.fetchers.bacen_fetcher.httpx.AsyncClient", _client_factory(handler)):
         assert await f.fetch_cadastro(AM) == CADASTRO
     assert answers == []
+
+
+async def test_an_html_page_every_time_uses_only_the_ifdata_budget(fast_olinda):
+    """The shared Olinda retry (2 here) must not multiply this module's own (2 here)."""
+    hits = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hits.append(1)
+        return httpx.Response(200, text=_HTML_200)
+
+    with patch("src.fetchers.bacen_fetcher.httpx.AsyncClient", _client_factory(handler)):
+        with pytest.raises(BacenSourceUnavailable, match="IF.data .*failed after 2 attempts"):
+            await f.fetch_cadastro(AM)
+    assert len(hits) == 2
 
 
 @pytest.mark.parametrize("response", [
