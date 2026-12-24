@@ -112,6 +112,33 @@ class BacenHostUnresolved(BacenFetchError):
     """
 
 
+class BacenSourceUnavailable(BacenFetchError):
+    """BACEN still answered with an XML or HTML page, not JSON, on the last try.
+
+    The source is down, not our code (#1435, #1460). Unlike BacenHostUnresolved
+    it is never tolerated: the ingest raises and the audit row ends ``error``,
+    and only the text says whose fault it is. Truncated JSON, a JSON error
+    envelope and a non-retried HTTP status stay a plain BacenFetchError.
+    """
+
+
+def _is_page(body: str) -> bool:
+    """True when ``body`` is markup (XML or HTML). No JSON text starts with ``<``."""
+    return body.lstrip("\ufeff \t\r\n").startswith("<")
+
+
+def _bad_answer(message: str, body: str) -> BacenFetchError:
+    """The error for an unusable retried answer, typed by what the body is."""
+    return (BacenSourceUnavailable if _is_page(body) else BacenFetchError)(message)
+
+
+def _exhausted_error(message: str, last: Optional[BaseException]) -> BacenFetchError:
+    """The error once the retries are used up: the last answer decides its type."""
+    if isinstance(last, BacenSourceUnavailable):
+        return BacenSourceUnavailable(message)
+    return BacenFetchError(message)
+
+
 def _is_name_not_found(exc: Optional[BaseException]) -> bool:
     """True when ``exc`` or anything it was raised from is a gaierror EAI_NONAME."""
     seen = set()
@@ -179,12 +206,18 @@ async def _olinda_request(
     *,
     attempts: int,
     delay: float,
+    retry_pages: bool = True,
 ) -> Dict[str, Any]:
     """GET one Olinda URL, retrying transient HTTP/network failures.
 
     Status is inspected before JSON parsing: a 503 HTML body used to surface
     as "response is not JSON" and abort without a second try. Persistent
     failures still raise ``BacenFetchError`` — never an empty list.
+
+    An XML or HTML page on a 200 is retried too, like on SGS, and raises
+    ``BacenSourceUnavailable`` if it is still there on the last try.
+    ``retry_pages=False`` raises on the first page, for a caller with its own
+    retry for pages (IF.data).
     """
     async def attempt(n: int) -> Dict[str, Any]:
         try:
@@ -201,7 +234,7 @@ async def _olinda_request(
                 "Olinda HTTP %s attempt=%d/%d: %s",
                 resp.status_code, n, attempts, url,
             )
-            raise Retry(BacenFetchError(f"{url}: HTTP {resp.status_code}"))
+            raise Retry(_bad_answer(f"{url}: HTTP {resp.status_code}", resp.text))
 
         if resp.status_code != 200:
             # 4xx (and other non-retryable statuses) are not blips. Parse so
@@ -213,14 +246,19 @@ async def _olinda_request(
                 raise
             raise BacenFetchError(f"{url}: HTTP {resp.status_code}")
 
+        if _is_page(resp.text):
+            logger.warning("Olinda page instead of JSON attempt=%d/%d: %s", n, attempts, url)
+            page = BacenSourceUnavailable(f"{url}: response is not JSON: {resp.text[:200]}")
+            raise Retry(page) if retry_pages else page
+
         return _olinda_parse(resp.text, url)
 
     return await retry_async(
         attempt,
         attempts=attempts,
         backoff=linear(delay),
-        exhausted=lambda last, n: BacenFetchError(
-            f"{url}: failed after {n} attempts: {last}"
+        exhausted=lambda last, n: _exhausted_error(
+            f"{url}: failed after {n} attempts: {last}", last
         ),
     )
 
@@ -424,7 +462,7 @@ async def _sgs_request(
 
         if resp.status_code in _OLINDA_RETRY_STATUSES:
             logger.warning("%s HTTP %s attempt=%d/%d", where, resp.status_code, n, attempts)
-            raise Retry(BacenFetchError(f"{where}: HTTP {resp.status_code}"))
+            raise Retry(_bad_answer(f"{where}: HTTP {resp.status_code}", resp.text))
 
         if resp.status_code == 404 and any(m in resp.text for m in _SGS_NOT_FOUND_MARKERS):
             return []
@@ -440,7 +478,7 @@ async def _sgs_request(
             # treat it as transient like a 503 and retry. Exhausted retries
             # still raise — never an empty window.
             logger.warning("%s non-JSON 200 attempt=%d/%d: %s", where, n, attempts, resp.text[:80].replace("\n", " "))
-            raise Retry(BacenFetchError(f"{where}: response is not JSON: {resp.text[:200]}")) from exc
+            raise Retry(_bad_answer(f"{where}: response is not JSON: {resp.text[:200]}", resp.text)) from exc
         if not isinstance(payload, list):
             # A JSON object on a 200 is BACEN's error envelope — {"erro":{}}
             # with no message for a window it will not serve (series 432,
@@ -455,7 +493,7 @@ async def _sgs_request(
         message = f"{where}: failed after {n} attempts: {last}"
         if _is_name_not_found(last):
             return BacenHostUnresolved(message)
-        return BacenFetchError(message)
+        return _exhausted_error(message, last)
 
     return await retry_async(attempt, attempts=attempts, backoff=linear(delay), exhausted=exhausted)
 

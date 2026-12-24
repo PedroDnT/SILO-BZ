@@ -15,7 +15,12 @@ from typing import Any, Dict, List, Optional, Sequence, Union
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from src.fetchers.bacen_fetcher import BacenClient, BacenFetchError, BacenHostUnresolved
+from src.fetchers.bacen_fetcher import (
+    BacenClient,
+    BacenFetchError,
+    BacenHostUnresolved,
+    BacenSourceUnavailable,
+)
 from src.pipeline.ingest_log import Outcome, PartialIngestError, audited, describe
 from src.store.pg_client import get_pg_client, upsert_rows, upsert_sgs_versions
 
@@ -227,6 +232,22 @@ def expectativas_horizon(endpoint: str, rec: Dict[str, Any]) -> Optional[str]:
     return rec.get(field)
 
 
+def _reason(exc: BaseException) -> str:
+    """The failure text, saying so when the source is down. It never changes the outcome."""
+    prefix = "fonte fora do ar: " if isinstance(exc, BacenSourceUnavailable) else ""
+    return f"{prefix}{exc}"
+
+
+def _lead_error(errors: Sequence[BaseException]) -> BaseException:
+    """The failure that names a partial run: one that is not the source's outage, if any.
+
+    "fonte fora do ar" must not hide a broken fetch or write of ours beside it.
+    """
+    return next(
+        (e for e in errors if not isinstance(e.__cause__, BacenSourceUnavailable)), errors[0]
+    )
+
+
 # ---------------------------------------------------------------------------
 # Ingestor
 # ---------------------------------------------------------------------------
@@ -353,7 +374,7 @@ class BacenIngestor:
             # runs 33721538761 and 33798733736). A per-series "no observation
             # in the window" is handled inside the fetcher and is not an
             # exception; anything that reaches here is a broken fetch.
-            raise RuntimeError(f"SGS fetch failed: {exc}") from exc
+            raise RuntimeError(f"SGS fetch failed: {_reason(exc)}") from exc
 
         # The commodity set goes last, in a call of its own (#1031): a failure
         # there must not stop the groups above from landing, but it is never
@@ -368,7 +389,7 @@ class BacenIngestor:
         except BacenFetchError as exc:
             research_error = (
                 f"commodity SGS series {', '.join(COMMODITY_SERIES)} not fetched: "
-                f"{describe(exc)}"
+                f"{type(exc).__name__}: {_reason(exc)}"
             )
             logger.error("SGS: %s", research_error)
 
@@ -429,7 +450,7 @@ class BacenIngestor:
             except Exception as exc:
                 # Fatal for the same reason as Expectativas: a swallowed error
                 # here is why bacen_ptax reported 0 rows indefinitely.
-                raise RuntimeError(f"PTAX fetch failed currency={currency}: {exc}") from exc
+                raise RuntimeError(f"PTAX fetch failed currency={currency}: {_reason(exc)}") from exc
 
             if not records:
                 logger.warning(
@@ -474,7 +495,7 @@ class BacenIngestor:
                 logger.error("PTAX task error: %s", err)
             raise PartialIngestError(
                 f"PTAX: {len(errors)} of {len(PTAX_CURRENCIES)} currencies failed; "
-                f"first error: {describe(errors[0])}",
+                f"first error: {describe(_lead_error(errors))}",
                 rows=total,
             )
 
@@ -508,7 +529,7 @@ class BacenIngestor:
                 # success and the dashboard rendered a blank chart. A fetch that
                 # cannot run is an error, not an empty week.
                 raise RuntimeError(
-                    f"Expectativas fetch failed {endpoint}/{indicador}: {exc}"
+                    f"Expectativas fetch failed {endpoint}/{indicador}: {_reason(exc)}"
                 ) from exc
 
             if not records:
@@ -568,7 +589,7 @@ class BacenIngestor:
                 logger.error("Expectativas task error: %s", err)
             raise PartialIngestError(
                 f"Expectativas: {len(errors)} of {len(tasks)} fetches failed; "
-                f"first error: {describe(errors[0])}",
+                f"first error: {describe(_lead_error(errors))}",
                 rows=total,
             )
 

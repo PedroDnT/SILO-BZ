@@ -19,11 +19,12 @@ Verified against the live service on 2026-12-17 (UTC-3):
   A whole quarter is ~722k rows over 64 calls, about two minutes.
 * Under a run of back-to-back calls Olinda sometimes answers a BCB-branded
   HTML page with HTTP 200, or HTTP 403, and the same URL answers JSON a moment
-  later. The shared Olinda retry treats both as permanent, so this module
+  later. This module turns the shared Olinda retry off for the page (a 403
+  is permanent there), so it
   retries those two answers itself (``BCB_IFDATA_MAX_RETRIES``, default 3,
   ``BCB_IFDATA_RETRY_DELAY`` seconds, default 15, linear) and paces calls
   (``BCB_IFDATA_PACE_SECONDS``, default 1). An answer that is still bad after
-  the last try raises ``BacenFetchError``.
+  the last try raises ``BacenFetchError`` (``BacenSourceUnavailable`` for a page).
 
 Every request goes through ``bacen_fetcher._olinda_request``: the same retry on
 429/5xx and network errors, the same Olinda error envelope parsing, and a
@@ -143,6 +144,7 @@ async def _olinda_get(
     async with httpx.AsyncClient(timeout=300.0) as client:
         payload = await bacen_fetcher._olinda_request(
             client, url, full, attempts=attempts, delay=delay,
+            retry_pages=False,  # _get below retries a page, with its longer wait
         )
     value = payload.get("value") if isinstance(payload, dict) else None
     if not isinstance(value, list):
@@ -178,8 +180,8 @@ async def _get(resource: str, params: Dict[str, str]) -> List[Dict[str, Any]]:
         attempt,
         attempts=attempts,
         backoff=linear(delay),
-        exhausted=lambda last, n: BacenFetchError(
-            f"IF.data {resource.split('(')[0]} {params}: failed after {n} attempts: {last}"
+        exhausted=lambda last, n: bacen_fetcher._exhausted_error(
+            f"IF.data {resource.split('(')[0]} {params}: failed after {n} attempts: {last}", last
         ),
     )
 
