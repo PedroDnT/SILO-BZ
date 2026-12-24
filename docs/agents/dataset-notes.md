@@ -525,3 +525,28 @@ Checked 2026-12-24 on every archive, 2010 to 2026:
   check digits) is NULL and counted. The two `cnpj_emissor*` columns of
   `relacao_familiar` have no person type and take a valid CNPJ only.
 - Pay member counts are annual averages with decimals, so `NUMERIC`.
+
+### Stakes, share classes, foreign issues and holders (#1472)
+
+Eight more members of the same ZIP, same ingest and same rules, migration 113.
+`cvm_fre_participacao_sociedade` is keyed on the document plus `id_sociedade`, which
+never repeats; the others end in `ordinal`. From 2010: that one,
+`cvm_fre_posicao_acionaria_classe_acao`, `cvm_fre_capital_social_classe_acao`,
+`cvm_fre_capital_social_titulo_conversivel` and
+`cvm_fre_distribuicao_capital_classe_acao`; `cvm_fre_titulo_exterior` from 2016,
+`cvm_fre_titular_valor_mobiliario` from 2018 (one row that year) and
+`cvm_fre_mercado_estrangeiro` from 2019. Checked 2026-12-24 on every archive:
+
+- Read with `quote_none`, all 148,675 rows have the header's field count and none is
+  dropped. Default quoting loses 72 stakes of 2019.
+- `cnpj_sociedade` takes a valid CNPJ only: 3,077 cells of zeros, 83 with bad check
+  digits and 22 of another shape ("NA", 11 digits) are NULL and counted. From 2023 only
+  the name, the CNPJ and the stake are filed, but for 42 rows of 2023.
+- `id_acionista` (classes) names a row of `cvm_fre_posicao_acionaria`; 2,700 of 54,070
+  have none in the source. `id_capital_social` always matches `cia_fre_capital`, where
+  the id is text: cast it to join.
+- `cvm_fre_titulo_exterior` has no currency column; the filer chooses the currency, so
+  never sum `valor_nominal` or `saldo_devedor`. `percentual` in
+  `cvm_fre_mercado_estrangeiro` holds a quantity in some rows.
+- `cvm_fre_titular_valor_mobiliario` holds counts, no names. `qt_investidor` has no
+  description in the source dictionary and is not the sum of the other two.

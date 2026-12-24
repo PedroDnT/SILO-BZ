@@ -1,4 +1,7 @@
-"""CVM FRE governance members (#1458, F4; the #1471 ones: test_cia_fre_governance_more).
+"""CVM FRE governance members (#1458, F4).
+
+The #1471 members are in test_cia_fre_governance_more, the #1472 ones in
+test_cia_fre_capital_holdings.
 
 Offline: the fixtures in tests/fixtures/cia_fre_governance are trimmed from
 fre_cia_aberta_2025.zip (headers identical in every archive 2010 to 2026,

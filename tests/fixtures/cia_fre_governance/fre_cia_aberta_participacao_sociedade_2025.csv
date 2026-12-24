@@ -1,0 +1,6 @@
+CNPJ_Companhia;Data_Referencia;Versao;ID_Documento;Nome_Companhia;ID_Sociedade;Razao_Social;CNPJ;Tipo_Sociedade;Descricao_Atividades;Pais_Sede;UF_Sede;Municipio_Sede;Participacao_Emissor;Possui_Registro_CVM;Codigo_CVM;Razao_Aquisicao_Manutencao;Data_Valor_Mercado;Data_Valor_Contabil;Valor_Mercado;Valor_Contabil
+22.333.444/0001-81;2025-12-31;3;900001;COMPANHIA TESTE UM S.A.;800001;CONTROLADA TESTE LTDA;11444777000161;Controlada;"Holding fictícia de participações;Brasil;SP;São Paulo;99.990000;S;001234;Controle da operação fictícia;2025-12-31;2025-12-31;1500000.00;-2500.50
+22.333.444/0001-81;2025-12-31;3;900001;COMPANHIA TESTE UM S.A.;800002;TESTE OVERSEAS LTD;00000000000000;Controlada;Atividade fictícia;Ilhas Cayman;;;100.000000;N;;;;2025-12-31;0.00;10.00
+22.333.444/0001-81;2025-12-31;3;900001;COMPANHIA TESTE UM S.A.;800003;PESSOA TESTE EMPRESA INDIVIDUAL;12345678909;Coligada;;;;;20.000000;;;;;;;
+22.333.444/0001-81;2025-12-31;3;900001;COMPANHIA TESTE UM S.A.;800004;SEM DOCUMENTO TESTE S.A.;NA;;;;;;50.000000;;;;;;;
+11.444.777/0001-61;2025-12-31;1;900002;COMPANHIA TESTE DOIS S.A.;800005;COLIGADA TESTE S.A.;22333444000181;;;;;;30.500000;;;;;;;
