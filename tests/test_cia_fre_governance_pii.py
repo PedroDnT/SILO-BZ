@@ -26,7 +26,7 @@ from src.pipeline import ingest_fre_governance as gov
 from tests.test_cia_fre_governance import ADM, POS, REM, TPR, _rows, store  # noqa: F401
 
 _BIRTH = date(1950, 1, 1)
-_MIGRATIONS = ("110_cvm_fre_governance.sql", "111_fre_cpf.sql")
+_MIGRATIONS = ("110_cvm_fre_governance.sql", "111_fre_cpf.sql", "112_cvm_fre_governance_more.sql")
 _BIRTH_COL = re.compile(
     r"(^\s+|ADD COLUMN (IF NOT EXISTS )?)\w*(nascimento|birth)\w*\s+(TEXT|DATE)", re.I | re.M
 )

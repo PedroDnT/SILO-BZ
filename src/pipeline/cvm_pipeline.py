@@ -103,8 +103,8 @@ from src.pipeline.ingest_cia import (
 )
 from src.fetchers.cia_fetcher import CIAFetcher
 from src.pipeline.ingest_fre_governance import (
-    FIRST_YEAR as _CIA_FRE_GOVERNANCE_FIRST_YEAR,
     MEMBERS as _FRE_GOVERNANCE_MEMBERS,
+    first_year as _fre_member_first_year,
     ingest_fre_member,
 )
 from src.pipeline.ingest_vlmo import (
@@ -214,6 +214,10 @@ _ALL_TABLES: List[str] = [
     "cvm_vlmo_filing", "cvm_vlmo_movement",
     "cvm_fre_posicao_acionaria", "cvm_fre_remuneracao_orgao",
     "cvm_fre_transacao_parte_relacionada", "cvm_fre_administrador",
+    "cvm_fre_membro_comite", "cvm_fre_remuneracao_maxima_minima_media",
+    "cvm_fre_remuneracao_variavel", "cvm_fre_remuneracao_acao",
+    "cvm_fre_acao_entregue", "cvm_fre_relacao_familiar",
+    "cvm_fre_relacao_subordinacao",
 ]
 # The daily scope. oferta (#1005) is backfill-only until the owner approves it
 # for the daily run, so it is not here.
@@ -1947,13 +1951,13 @@ class CVMIngestor:
         return tasks
 
     # ------------------------------------------------------------------
-    # CIA_ABERTA — FRE governance members (#1458)
+    # CIA_ABERTA — FRE governance members (#1458, #1471)
     # ------------------------------------------------------------------
 
     async def ingest_cia_fre_governance(self, doc_type: str, year: int) -> int:
         """Ingest one year of an FRE governance member (shareholders, pay,
-        related-party transactions, directors). Fully valid documents replace
-        their stored rows: the rows that removed go in rows_deleted."""
+        directors, committees, ties; see ``MEMBERS``). Fully valid documents
+        replace their stored rows: the rows that removed go in rows_deleted."""
         if doc_type not in _FRE_GOVERNANCE_MEMBERS:
             raise ValueError(f"unsupported FRE governance doc_type: {doc_type!r}")
         stats: Dict[str, int] = {"rows_deleted": 0}
@@ -1965,12 +1969,12 @@ class CVMIngestor:
         return await self._audited("cia_aberta", doc_type, year, None, work, stats=stats)
 
     def _cia_fre_governance_tasks(self, years: List[int]) -> List[IngestTask]:
-        """The four FRE governance slices for these years (2010 on)."""
+        """The FRE governance slices for these years, each from its first year."""
         tasks: List[IngestTask] = []
         for y in years:
-            if y < _CIA_FRE_GOVERNANCE_FIRST_YEAR:
-                continue
             for doc_type, fm in _FRE_GOVERNANCE_MEMBERS.items():
+                if y < _fre_member_first_year(doc_type):
+                    continue
                 tasks.append(IngestTask(
                     fm.TABLE, f"cia_aberta/{doc_type} {y}",
                     self.ingest_cia_fre_governance(doc_type, y),
@@ -2640,8 +2644,7 @@ class CVMIngestor:
             ]
             # VLMO insider positions and trades (#1457), 2018 on.
             cia_tasks += self._cia_vlmo_tasks(years)
-            # FRE shareholders, pay, related-party transactions and
-            # directors (#1458), 2010 on.
+            # FRE governance members (#1458, #1471), 2010 on (three from 2023).
             cia_tasks += self._cia_fre_governance_tasks(years)
             await self._run_task_batches(
                 cia_tasks,
@@ -2831,7 +2834,7 @@ class CVMIngestor:
             # (2024 ZIP: 130 filings delivered after March 2025). Older years
             # are re-read by a backfill.
             tasks += self._cia_vlmo_tasks([year - 1, year])
-            # FRE governance members (#1458): the same years as the FRE share
+            # FRE governance members (#1458, #1471): the same years as the FRE share
             # counts, the current one plus the previous in Q1.
             tasks += self._cia_fre_governance_tasks(yearly_years)
             # The current year: a full read on the weekly full-read day (the

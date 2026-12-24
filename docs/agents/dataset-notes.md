@@ -504,3 +504,24 @@ members of the yearly FRE ZIP (2010 on), one slice each. Values are stored as fi
 - `saldo_existente`, `montante_interesse_parte_relacionada` and `taxa_juros` are
   free text in the source ("R$ 1.234,56", "100% CDI") and stay text. Pay rows
   repeat the company total in `total_remuneracao`; exact repeat rows are kept.
+
+### Committees, pay detail and management ties (#1471)
+
+Seven more members of the same ZIP, same ingest and same rules, migration 112, all
+keyed on the document plus `ordinal` (none has a row id): `cvm_fre_membro_comite`,
+`cvm_fre_remuneracao_maxima_minima_media`, `cvm_fre_relacao_familiar` and
+`cvm_fre_relacao_subordinacao` from 2010; `cvm_fre_remuneracao_variavel`,
+`cvm_fre_remuneracao_acao` and `cvm_fre_acao_entregue` from 2023 (`FIRST_YEAR` in
+the field map: earlier archives do not have the member, so no slice is planned).
+Checked 2026-12-24 on every archive, 2010 to 2026:
+
+- They are read with `quote_none`. The source does not quote its cells, and under
+  default CSV quoting a cell that opens with a lone quote swallows the rows after
+  it: `relacao_familiar` 2020-2022 lost 1,071 of 3,851 rows that way, `membro_comite`
+  2025 lost 15. With it, all 306,189 rows have the header's field count and none is
+  dropped. Quotes stay in the text as filed.
+- CPF is stored, birth date is not (`membro_comite` has `Data_Nascimento`, not
+  mapped). A CPF cell that is no CPF (passport and foreign numbers, 14 digits, bad
+  check digits) is NULL and counted. The two `cnpj_emissor*` columns of
+  `relacao_familiar` have no person type and take a valid CNPJ only.
+- Pay member counts are annual averages with decimals, so `NUMERIC`.

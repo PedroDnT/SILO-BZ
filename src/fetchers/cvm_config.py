@@ -618,6 +618,35 @@ class DatasetConfig:
                  "administradores e membros do conselho fiscal — directors, CPF stored, no birth date"),
             )
         },
+        # More FRE governance members (#1471): committees, pay range, variable
+        # and share-based pay, shares delivered, family and subordination ties.
+        # Headers identical in every archive from the member's first year to
+        # 2026 (checked 2026-12-24). quote_none: the source does not quote its
+        # fields, and a cell that opens with a lone quote would swallow the
+        # rows after it (relacao_familiar 2022: 896 rows read of 1,382). With
+        # it, every row of every archive has the header's field count.
+        **{
+            f"fre_{member}": {
+                "url_pattern": "{base_url}/CIA_ABERTA/DOC/FRE/DADOS/fre_cia_aberta_{year}.zip",
+                "is_zip": True,
+                "multi_csv": False,
+                "csv_name_pattern": f"fre_cia_aberta_{member}_{{year}}.csv",
+                "quote_none": True,
+                "flag_ragged": True,
+                "description": f"FRE {label} ({first_year} on)",
+            }
+            for member, first_year, label in (
+                ("membro_comite", 2010, "membros de comitês — committee members, CPF stored, no birth date"),
+                ("remuneracao_maxima_minima_media", 2010,
+                 "remuneração máxima, mínima e média — pay range per management body"),
+                ("remuneracao_variavel", 2023, "remuneração variável — bonus and profit sharing"),
+                ("remuneracao_acao", 2023, "remuneração baseada em ações — option prices and dilution"),
+                ("acao_entregue", 2023, "ações entregues — shares delivered to management"),
+                ("relacao_familiar", 2010, "relações familiares — family ties of management, CPF stored"),
+                ("relacao_subordinacao", 2010,
+                 "relações de subordinação, prestação de serviço ou controle — CPF stored"),
+            )
+        },
         # VLMO (#1457): monthly insider positions and trades, yearly ZIP since
         # 2018 with two members, the filing index and the consolidated
         # movements. Headers verified live 2026-12-17 against

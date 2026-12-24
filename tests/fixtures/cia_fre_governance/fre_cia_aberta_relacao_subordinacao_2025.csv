@@ -1,0 +1,6 @@
+CNPJ_Companhia;Data_Referencia;Versao;ID_Documento;Nome_Companhia;Data_Inicio_Exercicio_Social;Data_Fim_Exercicio_Social;Nome_Administrador;CPF_Administrador;Cargo_Administrador;Nome_Pessoa_Relacionada;Tipo_Pessoa_Relacionada;Documento_Pessoa_Relacionada;Cargo_Pessoa_Relacionada;Categoria_Pessoa_Relacionada;Tipo_Relacao;Observacao
+22.333.444/0001-81;2025-12-31;3;900001;COMPANHIA FICTICIA UM S.A.;2024-01-01;2024-12-31;PESSOA TESTE A;123.456.789-09;Diretor Presidente;COMPANHIA FICTICIA DOIS S.A.;PJ;11.444.777/0001-61;Diretor;Controlada Direta;Subordinação;
+22.333.444/0001-81;2025-12-31;3;900001;COMPANHIA FICTICIA UM S.A.;2024-01-01;2024-12-31;PESSOA TESTE A;123.456.789-09;Diretor Presidente;HOLDING ESTRANGEIRA FICTICIA;PJ;00.000.000/0000-00;Administrador;Controlador Indireto;Controle;N/A
+22.333.444/0001-81;2025-12-31;3;900001;COMPANHIA FICTICIA UM S.A.;2024-01-01;2024-12-31;PESSOA TESTE C;;Conselheiro;PESSOA TESTE G;PF;111.444.777-35;Acionista;Controlador Direto;Controle;Texto fictício.
+22.333.444/0001-81;2025-12-31;3;900001;COMPANHIA FICTICIA UM S.A.;2024-01-01;2024-12-31;PESSOA TESTE B;PA 0000000;Diretora;PESSOA TESTE F;PF;12345678900001;;Fornecedor;Prestação de serviço;
+11.444.777/0001-61;2025-12-31;1;900002;COMPANHIA FICTICIA DOIS S.A.;2024-01-01;2024-12-31;PESSOA TESTE D;222.333.444-05;Diretor;;;;;;;Não há.

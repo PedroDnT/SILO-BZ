@@ -1,13 +1,25 @@
-"""CVM FRE governance ingest: four more members of the yearly FRE ZIP (#1458).
+"""CVM FRE governance ingest: members of the yearly FRE ZIP (#1458, #1471).
 
     fre_posicao_acionaria                     -> cvm_fre_posicao_acionaria
     fre_remuneracao_total_orgao               -> cvm_fre_remuneracao_orgao
     fre_transacao_parte_relacionada           -> cvm_fre_transacao_parte_relacionada
     fre_administrador_membro_conselho_fiscal  -> cvm_fre_administrador
+    fre_membro_comite                         -> cvm_fre_membro_comite
+    fre_remuneracao_maxima_minima_media       -> cvm_fre_remuneracao_maxima_minima_media
+    fre_remuneracao_variavel                  -> cvm_fre_remuneracao_variavel
+    fre_remuneracao_acao                      -> cvm_fre_remuneracao_acao
+    fre_acao_entregue                         -> cvm_fre_acao_entregue
+    fre_relacao_familiar                      -> cvm_fre_relacao_familiar
+    fre_relacao_subordinacao                  -> cvm_fre_relacao_subordinacao
+
+To add a member: a field map module, a line in ``MEMBERS``, the config in
+``cvm_config``, the slice in ``conditional.py``, the table in ``_ALL_TABLES``,
+a migration and ``schema.sql``. A member that starts after 2010 sets
+``FIRST_YEAR`` in its field map.
 
 Every table is keyed on the document, ``(cnpj_companhia, id_documento,
 versao)``, plus a row key: ``id_acionista`` for the shareholders, and for the
-three members that have no row id, ``ordinal``, the row's 1-based position
+other members, which have no row id, ``ordinal``, the row's 1-based position
 within its document in source order, counted over every source row before any
 drop.
 
@@ -21,12 +33,13 @@ Integrity (AGENTS.md):
 * A row with more or fewer fields than the header (the fetcher's
   ``RAGGED_ROW``) is dropped and counted: its cells are shifted.
 * CPF is stored (owner decision, 2026-12-18, #1470); birth date is not: the
-  directors' Data_Nascimento column is not mapped. A document cell is split
-  by person type. A ``PJ`` cell is stored in its ``cnpj_*`` column only when
-  it holds exactly 14 digits with valid check digits (never padded: padding
-  an 11-digit CPF would make a CNPJ). A ``PF`` cell, and every director's
-  CPF, is stored in its ``cpf*`` column only when, with ``.``, ``-`` and
-  spaces stripped, it is exactly 11 digits with valid check digits.
+  Data_Nascimento column of directors and committee members is not mapped. A
+  document cell is split by person type. A ``PJ`` cell is stored in its
+  ``cnpj_*`` column only when it holds exactly 14 digits with valid check
+  digits (never padded: padding an 11-digit CPF would make a CNPJ); a column
+  that holds only CNPJs is read the same way. A ``PF`` cell, and a column that
+  holds only CPFs, is stored in its ``cpf*`` column only when, with ``.``,
+  ``-`` and spaces stripped, it is exactly 11 digits with valid check digits.
   Anything else is NULL and counted; the row stays. Free text is stored as
   published.
 * The file must hold only the requested year's reference dates, else nothing
@@ -38,7 +51,7 @@ Integrity (AGENTS.md):
   document is left as stored (a position is no identity), while one with
   nothing stored is written.
 * A row whose document key does not parse belongs to no known document, so
-  no document of that read is pruned; in the three ordinal members it would
+  no document of that read is pruned; in the ordinal members it would
   also shift the ordinals of its document, so the read is refused before any
   write.
 * The archive keeps the newest version of each form, and each version has its
@@ -59,9 +72,16 @@ from decimal import Decimal, InvalidOperation
 from types import ModuleType
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from src.parsers.field_maps import cia_fre_acao_entregue as _acao_entregue
 from src.parsers.field_maps import cia_fre_administrador as _administrador
+from src.parsers.field_maps import cia_fre_membro_comite as _comite
 from src.parsers.field_maps import cia_fre_posicao_acionaria as _posicao
+from src.parsers.field_maps import cia_fre_relacao_familiar as _familiar
+from src.parsers.field_maps import cia_fre_relacao_subordinacao as _subordinacao
+from src.parsers.field_maps import cia_fre_remuneracao_acao as _remuneracao_acao
+from src.parsers.field_maps import cia_fre_remuneracao_maxima_minima_media as _remuneracao_faixa
 from src.parsers.field_maps import cia_fre_remuneracao_total_orgao as _remuneracao
+from src.parsers.field_maps import cia_fre_remuneracao_variavel as _remuneracao_variavel
 from src.parsers.field_maps import cia_fre_transacao_parte_relacionada as _transacao
 from src.parsers.mapping import assert_map_matches, map_rows
 from src.parsers.streaming import RAGGED_ROW
@@ -79,7 +99,21 @@ MEMBERS: Dict[str, ModuleType] = {
     "fre_remuneracao_total_orgao": _remuneracao,
     "fre_transacao_parte_relacionada": _transacao,
     "fre_administrador_membro_conselho_fiscal": _administrador,
+    "fre_membro_comite": _comite,
+    "fre_remuneracao_maxima_minima_media": _remuneracao_faixa,
+    "fre_remuneracao_variavel": _remuneracao_variavel,
+    "fre_remuneracao_acao": _remuneracao_acao,
+    "fre_acao_entregue": _acao_entregue,
+    "fre_relacao_familiar": _familiar,
+    "fre_relacao_subordinacao": _subordinacao,
 }
+
+
+def first_year(doc_type: str) -> int:
+    """The first year whose FRE ZIP has this member."""
+    return getattr(MEMBERS[doc_type], "FIRST_YEAR", FIRST_YEAR)
+
+
 DOC_KEY = ("cnpj_companhia", "id_documento", "versao")
 
 _NUMBER_RE = re.compile(r"^-?\d+(\.\d+)?$")
@@ -302,11 +336,16 @@ def parse_fre_member(fm: ModuleType, raw_rows: List[Dict[str, Any]], dataset: st
             continue
 
         for src, tipo_col, cnpj_col, cpf_col in fm.DOCUMENTS:
-            tipo = typed.get(tipo_col) if tipo_col else None
-            cnpj, cpf, reason = split_document(tipo_col, tipo, typed.pop(src, None))
+            value = typed.pop(src, None)
+            if cpf_col is None:  # a column of CNPJs only, no person type
+                cnpj, reason = _legal_entity_cnpj("PJ", value)
+                cpf = None
+            else:
+                tipo = typed.get(tipo_col) if tipo_col else None
+                cnpj, cpf, reason = split_document(tipo_col, tipo, value)
+                typed[cpf_col] = cpf
             if cnpj_col:
                 typed[cnpj_col] = cnpj
-            typed[cpf_col] = cpf
             if reason:
                 out.drops[f"{cpf_col if reason == 'invalid_cpf' else cnpj_col}_{reason}"] += 1
         if fm.ROW_KEY == "ordinal":

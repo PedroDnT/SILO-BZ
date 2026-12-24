@@ -60,6 +60,14 @@ CONDITIONAL_SLICES: FrozenSet[Tuple[str, str]] = frozenset({
     ("cia_aberta", "fre_remuneracao_total_orgao"),
     ("cia_aberta", "fre_transacao_parte_relacionada"),
     ("cia_aberta", "fre_administrador_membro_conselho_fiscal"),
+    # FRE committees, pay detail, family and subordination ties (#1471).
+    ("cia_aberta", "fre_membro_comite"),
+    ("cia_aberta", "fre_remuneracao_maxima_minima_media"),
+    ("cia_aberta", "fre_remuneracao_variavel"),
+    ("cia_aberta", "fre_remuneracao_acao"),
+    ("cia_aberta", "fre_acao_entregue"),
+    ("cia_aberta", "fre_relacao_familiar"),
+    ("cia_aberta", "fre_relacao_subordinacao"),
 })
 
 
