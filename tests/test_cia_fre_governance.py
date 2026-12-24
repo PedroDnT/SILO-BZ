@@ -1,4 +1,4 @@
-"""CVM FRE governance members: shareholders, pay, related parties, directors (#1458, F4).
+"""CVM FRE governance members (#1458, F4; the #1471 ones: test_cia_fre_governance_more).
 
 Offline: the fixtures in tests/fixtures/cia_fre_governance are trimmed from
 fre_cia_aberta_2025.zip (headers identical in every archive 2010 to 2026,
@@ -39,21 +39,15 @@ FIXTURES = Path(__file__).parent / "fixtures" / "cia_fre_governance"
 GP = "07857850000150"
 AT = "52017473000103"
 MOTIVA = "02846056000197"
-POS, REM, TPR, ADM = gov.MEMBERS
-
-FILES = {
-    POS: "fre_cia_aberta_posicao_acionaria_2025.csv",
-    REM: "fre_cia_aberta_remuneracao_total_orgao_2025.csv",
-    TPR: "fre_cia_aberta_transacao_parte_relacionada_2025.csv",
-    ADM: "fre_cia_aberta_administrador_membro_conselho_fiscal_2025.csv",
-}
+POS, REM, TPR, ADM = F4_MEMBERS = tuple(gov.MEMBERS)[:4]
 
 
 def _rows(doc_type: str, *, flag_ragged: bool = True):
     fetcher = CVMFetcher.__new__(CVMFetcher)
     fetcher.separator = ";"
-    text = (FIXTURES / FILES[doc_type]).read_text(encoding="utf-8")
-    return fetcher._parse_csv(text, flag_ragged=flag_ragged)
+    text = (FIXTURES / f"fre_cia_aberta_{doc_type[4:]}_2025.csv").read_text(encoding="utf-8")
+    quote_none = dataset_config.get_dataset_config("cia_aberta", doc_type).get("quote_none", False)
+    return fetcher._parse_csv(text, quote_none=quote_none, flag_ragged=flag_ragged)
 
 
 def _table(doc_type: str) -> str:
@@ -239,7 +233,7 @@ def test_the_flag_is_off_by_default_for_every_other_dataset():
 # Configuration and member selection
 # ---------------------------------------------------------------------------
 
-def test_the_four_members_are_configured():
+def test_every_member_is_configured():
     for doc_type in gov.MEMBERS:
         ds = dataset_config.get_dataset_config("cia_aberta", doc_type)
         assert ds["url_pattern"].endswith("/CIA_ABERTA/DOC/FRE/DADOS/fre_cia_aberta_{year}.zip")
@@ -653,7 +647,7 @@ def test_migration_and_schema_agree_with_the_parsed_records():
     schema = Path("src/store/schema.sql").read_text(encoding="utf-8")
     for m in (mig, cpf):
         assert m.split("BEGIN;\n", 1)[1].rsplit("COMMIT;", 1)[0].strip() in schema
-    for fm in gov.MEMBERS.values():
+    for fm in (gov.MEMBERS[m] for m in F4_MEMBERS):
         uq = f"UNIQUE ({', '.join(fm.CONFLICT)})"
         added = _added_columns(cpf, fm.TABLE)
         assert added == {c for c in gov.stored_columns(fm) if c.startswith("cpf")}
@@ -684,12 +678,13 @@ def test_tasks_start_in_2010():
     ingestor = CVMIngestor.__new__(CVMIngestor)
     ingestor.ingest_cia_fre_governance = lambda doc_type, year: None
     tasks = ingestor._cia_fre_governance_tasks([2009, 2010])
-    assert [(t.table, t.description) for t in tasks] == [
+    assert [(t.table, t.description) for t in tasks][:4] == [
         ("cvm_fre_posicao_acionaria", "cia_aberta/fre_posicao_acionaria 2010"),
         ("cvm_fre_remuneracao_orgao", "cia_aberta/fre_remuneracao_total_orgao 2010"),
         ("cvm_fre_transacao_parte_relacionada", "cia_aberta/fre_transacao_parte_relacionada 2010"),
         ("cvm_fre_administrador", "cia_aberta/fre_administrador_membro_conselho_fiscal 2010"),
     ]
+    assert all(t.description.endswith(" 2010") for t in tasks)
 
 
 async def test_the_pipeline_passes_the_year_and_reports_fetched_rows(monkeypatch):

@@ -27,14 +27,14 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
 - The daily run sends the ETag / Last-Modified an ok slice stored (`cvm_source_validator`, 7 days) for CDA, FII, FIP, SECURIT, CIA IPE/FCA/FRE; a
   304 is `skipped`, `unchanged:`, fresh to `check_staleness.py`.
 - Daily windows heal late publication: CVM 4 months (gap-aware), the four CDA
-  blocks monthly through M+5 (~90 days late), last year's FII/FIP/SECURIT files in Jan-Mar, COTAHIST and B3's consolidated trade file
+  blocks monthly through M+5 (~90 days late), last year's FII/FIP/SECURIT files in Jan-Mar, COTAHIST and B3 consolidated trade file
   7 days, BACEN, Tesouro Direto 30 days, IF.data 2 quarters, fiscal SGS 150 (failed held research SGS series: `error`). Current-year ITR/DFP: full on
   Monday (regenerated Sunday), new documents and lineless headers
   otherwise. Deep history: `backfill.yml`, `market_backfill.yml`,
   `daily_ingest` modes `b3-backfill`, `b3-trade-consolidated` (kept from
   2025-06-10), `b3-credit`, `b3-corporate-events-full`.
 - A re-read CDA month replaces each filed fund's rows (`rows_deleted`), an all-valid
-  FRE doc (110) its own; absent ones stay.
+  FRE doc (110, 112) its own; absent ones stay.
 - B3 BDI (lending, flow): ratchet, no backfill ([SYSTEM](SYSTEM.md)).
 - OTC DEB (74, 102-3): raw, facts once by hash, knowledge time; gaps fail it.
 - ANBIMA debentures, CRI/CRA (80, 82): terms, agenda, 5-session rates; gap
