@@ -268,6 +268,10 @@ _RATES = {"data": "data_referencia", "intervalo indic min": "intervalo_min_pct",
           "% pu par": "pct_pu_par", "pu indicativo": "pu_indicativo_brl",
           "% reune": "pct_reune", "referencia ntn b": "referencia_ntnb"}
 
+# Some indicative pages omit only % PU Par (layout observed on 2026-12-23).
+# The omitted field is not a published NULL: keep it out of the record.
+_RATES_WITHOUT_PU_PAR = {h: col for h, col in _RATES.items() if h != "% pu par"}
+
 _COMPACT_RATES = {"data de referencia": "data_referencia", "pu indicativo": "pu_indicativo_brl",
                   "taxa indicativa": "taxa_indicativa_pct", "duration": "duration_du",
                   "reune": "pct_reune", "referencia ntn b": "referencia_ntnb"}
@@ -276,22 +280,36 @@ _COMPACT_RATES = {"data de referencia": "data_referencia", "pu indicativo": "pu_
 def parse_precos(capture, columns: dict[str, str] = _RATES) -> list[dict[str, Any]]:
     """The last-5-sessions table. A bond without indicative prices yields [].
 
-    Debentures publish either the detailed table or an exact compact layout.
-    Compact rows carry only the fields published in that table. CRI/CRA callers
+    Debentures publish the detailed table and two exact reduced layouts.
+    Reduced rows carry only the fields published in that table. CRI/CRA callers
     provide their own required headers.
     """
     table = _table(capture, "taxa indicativa")
     if table is None:
-        if not any(_table(capture, h) for h in ("vna",)):
+        historical = _table(capture, "vna")
+        if historical is None or not any(
+            re.fullmatch(r"\d{2}/\d{2}/\d{4}", cell.strip())
+            for cells in historical["rows"] for cell in cells
+        ):
             raise AnbimaParseError(f"{capture.codigo}: price page rendered no table")
         return []
-    if columns is _RATES and {_norm(h) for h in table["headers"]} == _COMPACT_RATES.keys():
-        columns = _COMPACT_RATES
+    if not table["rows"]:
+        raise AnbimaParseError(f"{capture.codigo}: indicative price table has no rows")
+    if columns is _RATES:
+        headers = {_norm(h) for h in table["headers"]}
+        if headers == _COMPACT_RATES.keys():
+            columns = _COMPACT_RATES
+        elif headers == _RATES_WITHOUT_PU_PAR.keys():
+            columns = _RATES_WITHOUT_PU_PAR
     idx = _columns(table, columns, capture.codigo)
     rows = []
     for cells in table["rows"]:
-        if columns is _COMPACT_RATES and len(cells) != len(columns):
-            raise AnbimaParseError(f"{capture.codigo}: compact rate row has {len(cells)} cells, expected {len(columns)}")
+        if len(cells) != len(table["headers"]):
+            raise AnbimaParseError(
+                f"{capture.codigo}: compact rate row has {len(cells)} cells, expected {len(table['headers'])}"
+                if columns is _COMPACT_RATES else
+                f"{capture.codigo}: rate row has {len(cells)} cells, expected {len(table['headers'])}"
+            )
         r = {col: cells[i] for col, i in idx.items()}
         row = {"codigo": capture.codigo, "data_referencia": day(r["data_referencia"])}
         if row["data_referencia"] is None:
