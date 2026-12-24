@@ -665,20 +665,20 @@ class DatasetConfig:
                 "description": f"FRE {label} ({first_year} on)",
             }
             for member, first_year, label in (
-                ("participacao_sociedade", 2010, "participação em sociedades — stakes in other companies"),
+                ("participacao_sociedade", 2010, "participação em sociedades: stakes in other companies"),
                 ("posicao_acionaria_classe_acao", 2010,
-                 "posição acionária por classe de ação — shareholder positions per share class"),
+                 "posição acionária por classe de ação: shareholder positions per share class"),
                 ("capital_social_classe_acao", 2010,
-                 "capital social por classe de ação — share capital per share class"),
+                 "capital social por classe de ação: share capital per share class"),
                 ("capital_social_titulo_conversivel", 2010,
-                 "títulos conversíveis em ações — convertible securities and their terms"),
+                 "títulos conversíveis em ações: convertible securities and their terms"),
                 ("distribuicao_capital_classe_acao", 2010,
-                 "distribuição do capital por classe de ação — free float per share class"),
-                ("titulo_exterior", 2016, "títulos emitidos no exterior — securities issued abroad"),
+                 "distribuição do capital por classe de ação: free float per share class"),
+                ("titulo_exterior", 2016, "títulos emitidos no exterior: securities issued abroad"),
                 ("mercado_estrangeiro", 2019,
-                 "negociação em mercados estrangeiros — securities traded abroad"),
+                 "negociação em mercados estrangeiros: securities traded abroad"),
                 ("titular_valor_mobiliario", 2018,
-                 "titulares de valores mobiliários — number of holders per security type"),
+                 "titulares de valores mobiliários: number of holders per security type"),
             )
         },
         # VLMO (#1457): monthly insider positions and trades, yearly ZIP since
