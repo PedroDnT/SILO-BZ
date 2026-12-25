@@ -84,7 +84,9 @@ TABLE = "cvm_ingest_log"
 #: scripts/fix_cia_eps_scale.py reads this number to refuse a correction of
 #: rows the fixed ingest already wrote.
 #: "5" withholds fiscal root snapshots when a corporate principal identity is truncated.
-PARSER_VERSION = "5"
+#: "6" = listed indicative pages must contain a published PU; recognize the
+#: debenture layout omitting only % PU Par.
+PARSER_VERSION = "6"
 
 # A git object name: SHA-1 (40 hex) or SHA-256 (64 hex). Abbreviated names
 # are accepted from 7 so a locally exported short sha is not thrown away.

@@ -46,9 +46,13 @@ _TABLES_JS = """() => [...document.querySelectorAll('table')].map(t => ({
 }))"""
 _FILLED_JS = """() => !(document.querySelector('main') || document.body).innerText
   .split('\\n').some(l => l.trim() === '--')"""
-# The 5-session table is the one whose header names the indicative rate.
-_RATE_TABLE_JS = """() => [...document.querySelectorAll('table')].some(t =>
-  t.innerText.includes('Taxa de') && t.querySelectorAll('tbody tr td').length > 0)"""
+# A skeleton can have tbody/td before either prices table is populated.
+# The rate name works for both reduced and detailed layouts, including CRI/CRA.
+_RATE_TABLE_JS = r"""() => [...document.querySelectorAll('table')].some(t =>
+  [...t.querySelectorAll('thead th')].some(h =>
+    h.innerText.replace(/\s+/g, ' ').trim().toLowerCase() === 'taxa indicativa') &&
+  [...t.querySelectorAll('tbody tr td')].some(c =>
+    /^\d{2}\/\d{2}\/\d{4}$/.test(c.innerText.trim())))"""
 
 
 def agenda_not_published(text: str, codigo: str) -> bool:
@@ -79,6 +83,16 @@ class PageCapture:
     @property
     def sha256(self) -> str:
         return hashlib.sha256(self.text.encode("utf-8")).hexdigest()
+
+
+def _has_rendered_price_rows(capture: PageCapture) -> bool:
+    """A dated row under populated headers is not a loading skeleton."""
+    return any(
+        any(h.strip() for h in table["headers"])
+        and any(re.fullmatch(r"\d{2}/\d{2}/\d{4}", cell.strip())
+                for row in table["rows"] for cell in row)
+        for table in capture.tables
+    )
 
 
 class AnbimaDebentureFetcher:
@@ -119,7 +133,16 @@ class AnbimaDebentureFetcher:
         for attempt in range(self.max_retries + 1):
             try:
                 async with self._sem:
-                    return await self._fetch_once(codigo, page)
+                    capture = await self._fetch_once(codigo, page)
+                if page != "precos" or _has_rendered_price_rows(capture):
+                    return capture
+                # Keep the final receipt (including raw skeleton) so the parser
+                # records a parse_error, rather than silently returning no_data.
+                if attempt == self.max_retries:
+                    return capture
+                logger.warning("ANBIMA %s/%s attempt %d: no rendered price rows; retrying",
+                               codigo, page, attempt + 1)
+                await asyncio.sleep(2 * (attempt + 1))
             except AnbimaPageError as exc:
                 last = exc
                 logger.warning("ANBIMA %s/%s attempt %d failed: %s", codigo, page, attempt + 1, exc)
