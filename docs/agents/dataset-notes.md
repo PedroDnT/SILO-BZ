@@ -437,7 +437,16 @@ VLMO ZIP (2018 on). Values are stored as filed:
   replaced whole, so a shorter filing keeps no stale ordinal. A stored filing
   whose every re-read row fails validation, or that has no row at all in the
   re-read year file, keeps its rows, and its slice fails
-  with an `error` audit row naming the filing. Nothing is deleted on a bad read.
+  with an `error` audit row naming the filing. A partial read also holds
+  changed filings. If a key is malformed, only validated fields can rule
+  out a match. With no usable key fields, compare all stored filings in
+  the slice. Never reconstruct a missing key. An unchanged replay succeeds.
+  A first read keeps accepted movements with their original ordinals.
+- Each member takes a table-level writer lock in its own transaction.
+  Readers still see committed rows. Even writes for different years of
+  the same member wait for one another. For movements, the stored-key
+  check, pruning and all upsert batches commit together. A write failure
+  rolls back that member, so retry the whole slice.
 - The filing upsert and the `is_current` refresh commit in one transaction.
 - Every mapped column must be in the CSV header, or the slice fails. A missing
   or renamed column never reads as NULL. A present but empty cell is NULL. A

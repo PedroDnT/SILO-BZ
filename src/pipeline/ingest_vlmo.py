@@ -18,8 +18,8 @@ Integrity (AGENTS.md):
   published, a CPF in them included (owner decision 2026-12-18, #1474).
 * Movements have no row id: the key ends in ``ordinal``, the row's 1-based
   position within its filing in source order, counted before any drop. A
-  re-read filing is replaced whole (``replace_scoped_rows``), so a filing that
-  shrinks between two reads keeps no stale ordinal.
+  clean re-read replaces a filing whole. A rejected row protects every
+  stored filing compatible with the valid parts of its key.
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ from src.parsers.field_maps import cia_vlmo_movement as _movement
 from src.parsers.mapping import assert_map_matches, map_rows
 from src.parsers.validation import parse_versao, validate_cnpj
 from src.pipeline.ingest_log import PartialIngestError
-from src.store.pg_client import execute_upsert, replace_scoped_rows, transaction
+from src.store.pg_client import execute_upsert, transaction
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +49,7 @@ class _Drops(Counter):
     """Dropped rows by reason, plus withheld free-text cells.
 
     ``emptied`` holds the valid filing keys whose every source row was dropped,
+    ``partial`` those with a kept movement and a possible rejection,
     ``kept`` the filing keys with at least one kept row, and ``years`` the
     reference years of the valid filing keys in the file.
     """
@@ -56,6 +57,7 @@ class _Drops(Counter):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.emptied: set = set()
+        self.partial: set = set()
         self.kept: set = set()
         self.years: set = set()
 
@@ -218,6 +220,9 @@ def ingest_vlmo_filing(conn: Any, raw_rows: List[Dict[str, Any]], year: Optional
     if not records:
         return 0
     with transaction(conn) as cur:
+        # Two concurrent first versions cannot see each other's uncommitted
+        # rows. Serialize writers before the first upsert, leaving readers free.
+        cur.execute("LOCK TABLE cvm_vlmo_filing IN SHARE ROW EXCLUSIVE MODE")
         n = execute_upsert(cur, _filing.TABLE, records, ",".join(_filing.CONFLICT))
         flipped = refresh_vlmo_current(cur, records)
     if flipped:
@@ -245,6 +250,9 @@ def parse_vlmo_movements(raw_rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str,
     records: List[Dict[str, Any]] = []
     valid_keys: set = set()
     kept_keys: set = set()
+    # Group damaged keys by which fields survived validation. At most seven
+    # projections are needed, even when many rows have the same defect.
+    rejected_keys: Dict[tuple, set] = defaultdict(set)
     for row, typed, _residual in map_rows(raw_rows, _movement.FIELD_MAP):
         # Counted before any check, so a dropped row keeps its place and never
         # shifts the rows after it. The filing key is the one stored (CNPJ
@@ -258,12 +266,23 @@ def parse_vlmo_movements(raw_rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str,
         )
         ordinals[ordinal_key] += 1
         if not _key_ok(typed, drops):
+            # A malformed key can move the next row to ordinal 1. Use the
+            # remaining fields only to rule filings out, never to fill a key.
+            cnpj = typed.get("cnpj")
+            parts = (
+                cnpj if cnpj and validate_cnpj(cnpj) else None,
+                typed.get("data_referencia"),
+                versao if ok_v else None,
+            )
+            positions = tuple(i for i, part in enumerate(parts) if part is not None)
+            rejected_keys[positions].add(tuple(parts[i] for i in positions))
             continue
         filing_key = (typed["cnpj"], typed["data_referencia"], typed["versao"])
         valid_keys.add(filing_key)
         ok, moved = _iso_date(typed.get("data_movimentacao"))
         if not ok:
             drops["invalid_data_movimentacao"] += 1
+            drops.partial.add(filing_key)
             continue
         typed["data_movimentacao"] = moved
         bad = None
@@ -275,11 +294,19 @@ def parse_vlmo_movements(raw_rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str,
             typed[col] = value
         if bad:
             drops[f"invalid_{bad}"] += 1
+            drops.partial.add(filing_key)
             continue
         typed["ordinal"] = ordinals[ordinal_key]
         records.append(typed)
         kept_keys.add(filing_key)
     drops.emptied = valid_keys - kept_keys
+    drops.partial.intersection_update(kept_keys)
+    for positions, signatures in rejected_keys.items():
+        # With no usable field, the empty tuple matches the whole slice.
+        # Only changed, previously stored filings will actually be held.
+        drops.partial.update(
+            key for key in kept_keys if tuple(key[i] for i in positions) in signatures
+        )
     drops.kept = kept_keys
     drops.years = {k[1].year for k in valid_keys}
     return records, drops
@@ -296,16 +323,62 @@ SELECT DISTINCT m.cnpj, m.data_referencia, m.versao
 """
 
 
-def stored_vlmo_filings(conn: Any, years: set) -> List[tuple]:
-    """The filing keys with stored movements in these reference years (read only)."""
-    if not years:
-        return []
+def stored_vlmo_filings(cur: Any, years: set) -> List[tuple]:
+    """Read stored keys on the same locked cursor as the replacement."""
     out: set = set()
-    with conn.cursor() as cur:
-        for year in sorted(years):
-            cur.execute(_STORED_FILINGS_SQL, (year, year))
-            out.update(tuple(r) for r in cur.fetchall())
+    for year in sorted(years):
+        cur.execute(_STORED_FILINGS_SQL, (year, year))
+        out.update(tuple(r) for r in cur.fetchall())
     return sorted(out)
+
+
+# Ordinals alone cannot detect a movement that changed position or value.
+_MOVEMENT_COLUMNS = (*_movement.FIELD_MAP, "ordinal")
+_UPSERT_CHUNK = 5000
+
+
+def _movement_key(row: Dict[str, Any]) -> tuple:
+    return row["cnpj"], row["data_referencia"], row["versao"]
+
+
+def _stored_movements(cur: Any, keys: set) -> List[tuple]:
+    columns = ", ".join(f"m.{col}" for col in _MOVEMENT_COLUMNS)
+    cur.execute(
+        f"SELECT {columns} FROM cvm_vlmo_movement AS m "
+        "JOIN unnest(%s::text[], %s::date[], %s::int[]) AS k(cnpj, data_referencia, versao) "
+        "USING (cnpj, data_referencia, versao)",
+        tuple(list(values) for values in zip(*keys)),
+    )
+    return cur.fetchall()
+
+
+def _changed_partial_filings(cur: Any, keys: set, records: List[Dict[str, Any]]) -> set:
+    if not keys:
+        return set()
+    previous: Dict[tuple, set] = defaultdict(set)
+    incoming: Dict[tuple, set] = defaultdict(set)
+    for row in _stored_movements(cur, keys):
+        key = _movement_key(dict(zip(_MOVEMENT_COLUMNS, row)))
+        previous[key].add(tuple(row))
+    for row in records:
+        key = _movement_key(row)
+        if key in keys:
+            incoming[key].add(tuple(row[c] for c in _MOVEMENT_COLUMNS))
+    return {k for k in keys if previous[k] != incoming[k]}
+
+
+def _prune_movements(cur: Any, lengths: Counter) -> int:
+    """Only clean filings have dense ordinals from 1 to their row count."""
+    if not lengths:
+        return 0
+    cur.execute("""
+        DELETE FROM cvm_vlmo_movement AS m
+         USING unnest(%s::text[], %s::date[], %s::int[], %s::int[])
+            AS f(cnpj, data_referencia, versao, n)
+         WHERE m.cnpj = f.cnpj AND m.data_referencia = f.data_referencia
+           AND m.versao = f.versao AND m.ordinal > f.n
+    """, (*[list(column) for column in zip(*lengths)], list(lengths.values())))
+    return cur.rowcount
 
 
 def ingest_vlmo_movement(
@@ -333,24 +406,35 @@ def ingest_vlmo_movement(
     # filing shows as an 'error' audit row until the source or the parser is
     # fixed.
     check_years = {year} if year is not None else drops.years
-    stale = sorted(set(stored_vlmo_filings(conn, check_years)) - drops.kept)
-    n = 0
-    if records:
-        n = replace_scoped_rows(
-            conn,
-            _movement.TABLE,
-            records,
-            conflict_columns=",".join(_movement.CONFLICT),
-            nulls_distinct=True,
-            scope_columns=("cnpj", "data_referencia", "versao"),
-            stats=stats,
-        )
+    # The protection decision and all writes share one transaction. A
+    # separate pooled lookup could miss a concurrent first load, even with
+    # SELECT FOR UPDATE, since a new filing has no rows to lock yet.
+    with transaction(conn) as cur:
+        cur.execute("LOCK TABLE cvm_vlmo_movement IN SHARE ROW EXCLUSIVE MODE")
+        stored = set(stored_vlmo_filings(cur, check_years))
+        missing = stored - drops.kept
+        held = _changed_partial_filings(cur, stored & drops.partial, records)
+        if held:
+            records = [r for r in records if _movement_key(r) not in held]
+        lengths = Counter(_movement_key(r) for r in records)
+        for key in drops.partial:
+            lengths.pop(key, None)
+        deleted = _prune_movements(cur, lengths)
+        n = 0
+        for i in range(0, len(records), _UPSERT_CHUNK):
+            n += execute_upsert(cur, _movement.TABLE, records[i:i + _UPSERT_CHUNK], ",".join(_movement.CONFLICT))
+
+    # Only committed rows count. Report the protected filings after commit
+    # so unrelated valid filings remain available.
+    if stats is not None:
+        stats["rows_deleted"] = stats.get("rows_deleted", 0) + deleted
+    stale = sorted(missing | held)
     if stale:
         emptied = sum(1 for k in stale if k in drops.emptied)
         shown = ", ".join(f"{c} {d.isoformat()} v{v}" for c, d, v in stale[:5])
         raise PartialIngestError(
-            f"cia/vlmo_con: {len(stale)} stored filing(s) now have no valid movement row "
-            f"({emptied} with every row invalid, {len(stale) - emptied} absent from the "
+            f"cia/vlmo_con: {len(stale)} stored filing(s) protected from replacement "
+            f"({len(held)} partial, {emptied} with every row invalid, {len(missing) - emptied} absent from the "
             f"file: {shown}{', ...' if len(stale) > 5 else ''}); their stored movements "
             f"were kept, not deleted, and may be stale. Check the dropped-row counts.",
             rows=n,
