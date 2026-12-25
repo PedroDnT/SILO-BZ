@@ -437,9 +437,10 @@ VLMO ZIP (2018 on). Values are stored as filed:
   replaced whole, so a shorter filing keeps no stale ordinal. A stored filing
   whose every re-read row fails validation, or that has no row at all in the
   re-read year file, keeps its rows, and its slice fails
-  with an `error` audit row naming the filing. When only some movements fail
-  validation under a valid filing key, the same protection applies if the
-  accepted rows differ from the stored rows. An unchanged replay succeeds.
+  with an `error` audit row naming the filing. A partial read also holds
+  changed filings. If a key is malformed, only validated fields can rule
+  out a match. With no usable key fields, compare all stored filings in
+  the slice. Never reconstruct a missing key. An unchanged replay succeeds.
   A first read keeps accepted movements with their original ordinals.
 - Each member takes a table-level writer lock in its own transaction.
   Readers still see committed rows. Even writes for different years of

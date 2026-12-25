@@ -126,3 +126,18 @@ def test_concurrent_filing_versions_leave_only_the_latest_current(sessions, monk
         (1, False), (2, True)
     ]
     assert blocked
+
+
+@pytest.mark.parametrize("cell", ["CNPJ_Companhia", "Data_Referencia", "Versao"])
+def test_failed_key_reread_preserves_both_committed_movements(sessions, cell):
+    observer, writers = sessions
+    clean = [r for r in _movements() if r["CNPJ_Companhia"] == "04.370.282/0001-70" and r["Versao"] == "2"]
+    assert vlmo.ingest_vlmo_movement(writers[0], clean, year=2025) == 2
+    read = "SELECT ordinal, quantidade, tipo_movimentacao FROM cvm_vlmo_movement ORDER BY ordinal"
+    before = _fetch(observer, read)
+    assert [r[0] for r in before] == [1, 2]
+    stats = {}
+    with pytest.raises(vlmo.PartialIngestError) as exc:
+        vlmo.ingest_vlmo_movement(writers[1], [dict(clean[0], **{cell: "bad"}), clean[1]], stats, year=2025)
+    assert exc.value.rows == 0 and stats["rows_deleted"] == 0
+    assert _fetch(observer, read) == before

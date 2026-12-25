@@ -18,8 +18,8 @@ Integrity (AGENTS.md):
   published, a CPF in them included (owner decision 2026-12-18, #1474).
 * Movements have no row id: the key ends in ``ordinal``, the row's 1-based
   position within its filing in source order, counted before any drop. A
-  clean re-read replaces a filing whole. When movement cells fail validation
-  under a valid key, a partial read cannot change the stored filing.
+  clean re-read replaces a filing whole. A rejected row protects every
+  stored filing compatible with the valid parts of its key.
 """
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ class _Drops(Counter):
     """Dropped rows by reason, plus withheld free-text cells.
 
     ``emptied`` holds the valid filing keys whose every source row was dropped,
-    ``partial`` those with both good and rejected movement rows,
+    ``partial`` those with a kept movement and a possible rejection,
     ``kept`` the filing keys with at least one kept row, and ``years`` the
     reference years of the valid filing keys in the file.
     """
@@ -250,6 +250,9 @@ def parse_vlmo_movements(raw_rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str,
     records: List[Dict[str, Any]] = []
     valid_keys: set = set()
     kept_keys: set = set()
+    # Group damaged keys by which fields survived validation. At most seven
+    # projections are needed, even when many rows have the same defect.
+    rejected_keys: Dict[tuple, set] = defaultdict(set)
     for row, typed, _residual in map_rows(raw_rows, _movement.FIELD_MAP):
         # Counted before any check, so a dropped row keeps its place and never
         # shifts the rows after it. The filing key is the one stored (CNPJ
@@ -263,6 +266,16 @@ def parse_vlmo_movements(raw_rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str,
         )
         ordinals[ordinal_key] += 1
         if not _key_ok(typed, drops):
+            # A malformed key can move the next row to ordinal 1. Use the
+            # remaining fields only to rule filings out, never to fill a key.
+            cnpj = typed.get("cnpj")
+            parts = (
+                cnpj if cnpj and validate_cnpj(cnpj) else None,
+                typed.get("data_referencia"),
+                versao if ok_v else None,
+            )
+            positions = tuple(i for i, part in enumerate(parts) if part is not None)
+            rejected_keys[positions].add(tuple(parts[i] for i in positions))
             continue
         filing_key = (typed["cnpj"], typed["data_referencia"], typed["versao"])
         valid_keys.add(filing_key)
@@ -288,6 +301,12 @@ def parse_vlmo_movements(raw_rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str,
         kept_keys.add(filing_key)
     drops.emptied = valid_keys - kept_keys
     drops.partial.intersection_update(kept_keys)
+    for positions, signatures in rejected_keys.items():
+        # With no usable field, the empty tuple matches the whole slice.
+        # Only changed, previously stored filings will actually be held.
+        drops.partial.update(
+            key for key in kept_keys if tuple(key[i] for i in positions) in signatures
+        )
     drops.kept = kept_keys
     drops.years = {k[1].year for k in valid_keys}
     return records, drops

@@ -739,3 +739,40 @@ def test_movement_write_failure_rolls_back_pruning_and_stats(store, monkeypatch)
     assert store.tables == before
     assert store.calls[-1] == ("rollback",)
     assert stats["rows_deleted"] == 3
+
+
+@pytest.mark.parametrize("bad_key", [
+    {"CNPJ_Companhia": "00.000.000/0001-92"},
+    {"Data_Referencia": "2025-02-30"},
+    {"Versao": "1.5"},
+    {"CNPJ_Companhia": "", "Data_Referencia": "", "Versao": ""},
+])
+def test_rejected_movement_key_cannot_renumber_or_prune_a_stored_filing(store, bad_key):
+    rows = [r for r in _movements() if r["CNPJ_Companhia"] == "04.370.282/0001-70" and r["Versao"] == "2"]
+    assert ingest_vlmo.ingest_vlmo_movement(object(), rows, year=2025) == 2
+    before = copy.deepcopy(store.tables)
+    # If the first row loses its key, the second can appear to be ordinal 1.
+    damaged = [dict(rows[0], **bad_key), rows[1]]
+    stats = {}
+    with pytest.raises(ingest_vlmo.PartialIngestError) as exc:
+        ingest_vlmo.ingest_vlmo_movement(object(), damaged, stats, year=2025)
+    assert exc.value.rows == 0 and stats["rows_deleted"] == 0
+    assert store.tables == before
+    assert ingest_vlmo.ingest_vlmo_movement(object(), rows, year=2025) == 2
+    assert store.tables == before
+
+
+def test_rejected_version_protects_all_possible_versions_but_allows_unrelated_shrink(store):
+    v2 = [r for r in _movements() if r["CNPJ_Companhia"] == "04.370.282/0001-70" and r["Versao"] == "2"]
+    v1 = [dict(r, Versao="1") for r in v2]
+    other = [dict(r, Data_Referencia="2025-05-01") for r in v2]
+    assert ingest_vlmo.ingest_vlmo_movement(object(), v1 + v2 + other, year=2025) == 6
+    before = copy.deepcopy(store.tables["cvm_vlmo_movement"])
+    # The damaged row might belong to either April version, never to May.
+    reread = [dict(v2[0], Versao="bad"), v1[1], v2[1], other[0]]
+    stats = {}
+    with pytest.raises(ingest_vlmo.PartialIngestError) as exc:
+        ingest_vlmo.ingest_vlmo_movement(object(), reread, stats, year=2025)
+    assert exc.value.rows == 1 and stats["rows_deleted"] == 1
+    del before[(COPEL, date(2025, 5, 1), 2, 2)]
+    assert store.tables["cvm_vlmo_movement"] == before
