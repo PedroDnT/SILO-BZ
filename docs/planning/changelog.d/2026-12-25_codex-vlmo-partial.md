@@ -1,0 +1,1 @@
+| 2026-12-25 | codex/vlmo-partial | **Protect VLMO filings during partial reads and simultaneous writes.** Keep the stored movements of a changed, partly invalid filing and report the error. Serialize writers per table so concurrent versions leave one current filing. |

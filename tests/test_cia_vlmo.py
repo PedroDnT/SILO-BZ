@@ -4,7 +4,7 @@ Offline: the fixtures in tests/fixtures/cia_vlmo follow the 2025 archive
 (vlmo_cia_aberta_2025.zip, header checked 2026-12-17), stored as UTF-8. They
 are parsed by the fetcher's own CSV reader and the pipeline's own parse path.
 No network, no database: the writes go to an in-memory store that applies
-the same key semantics as ON CONFLICT DO UPDATE and replace_scoped_rows.
+the same key semantics as ON CONFLICT DO UPDATE and ordinal pruning.
 
 Rows copied from the source: Banco do Brasil 2025-02 v1, COPEL GeT 2025-04 v1
 and v2, AXIA 2025-01 v1 (the priced trade) and the two negative Equatorial
@@ -66,23 +66,21 @@ class _Store:
             t[tuple(r[k] for k in keys)] = dict(r)
         return len(records)
 
-    def replace(self, conn, table, records, conflict_columns, *, nulls_distinct, scope_columns, stats=None):
-        keys = conflict_columns.split(",")
-        before = len(self.tables.get(table, {}))
-        self.calls.append(("replace", table, conflict_columns, tuple(scope_columns), nulls_distinct))
-        t = self.tables.setdefault(table, {})
-        scopes = {tuple(r[c] for c in scope_columns) for r in records}
-        new_keys = {tuple(r[k] for k in keys) for r in records}
-        for key in list(t):
-            scope = tuple(t[key][c] for c in scope_columns)
-            if scope in scopes and key not in new_keys:
-                del t[key]
-        if stats is not None:
-            stats["rows_deleted"] = stats.get("rows_deleted", 0) + before - (len(t))
-        for r in records:
-            t[tuple(r[k] for k in keys)] = dict(r)
-        return len(records)
+    def execute(self, statement):
+        assert statement in (
+            "LOCK TABLE cvm_vlmo_filing IN SHARE ROW EXCLUSIVE MODE",
+            "LOCK TABLE cvm_vlmo_movement IN SHARE ROW EXCLUSIVE MODE",
+        )
+        self.calls.append(("lock", statement.split()[2]))
 
+    def prune(self, cur, lengths):
+        assert cur is self
+        t = self.tables.get("cvm_vlmo_movement", {})
+        before = len(t)
+        for key in list(t):
+            if key[:3] in lengths and key[3] > lengths[key[:3]]:
+                del t[key]
+        return before - len(t)
 
     @contextlib.contextmanager
     def transaction(self, conn):
@@ -90,7 +88,7 @@ class _Store:
         snapshot = copy.deepcopy(self.tables)
         self.calls.append(("begin",))
         try:
-            yield "cur"
+            yield self
         except BaseException:
             self.tables = snapshot
             self.calls.append(("rollback",))
@@ -98,15 +96,21 @@ class _Store:
         self.calls.append(("commit",))
 
     def execute_upsert(self, cur, table, records, conflict_columns):
-        assert cur == "cur", "the filing upsert must run on the transaction's cursor"
+        assert cur is self, "the upsert must run on the transaction's cursor"
         return self.upsert(None, table, records, conflict_columns)
 
-    def stored_filings(self, conn, years):
+    def stored_filings(self, cur, years):
+        assert cur is self
         t = self.tables.get("cvm_vlmo_movement", {})
         return sorted({k[:3] for k in t if k[1].year in years})
 
+    def stored_movements(self, cur, keys):
+        assert cur is self
+        return [tuple(r[c] for c in ingest_vlmo._MOVEMENT_COLUMNS)
+                for k, r in self.tables["cvm_vlmo_movement"].items() if k[:3] in keys]
+
     def refresh_current(self, cur, records):
-        assert cur == "cur", "the is_current refresh must run on the transaction's cursor"
+        assert cur is self, "the is_current refresh must run on the transaction's cursor"
         """What _REFRESH_CURRENT_SQL does, over the stored filings."""
         t = self.tables.get("cvm_vlmo_filing", {})
         pairs = {(r["cnpj"], r["data_referencia"]) for r in records}
@@ -129,9 +133,10 @@ def store(monkeypatch):
     s = _Store()
     monkeypatch.setattr(ingest_vlmo, "transaction", s.transaction)
     monkeypatch.setattr(ingest_vlmo, "execute_upsert", s.execute_upsert)
-    monkeypatch.setattr(ingest_vlmo, "replace_scoped_rows", s.replace)
+    monkeypatch.setattr(ingest_vlmo, "_prune_movements", s.prune)
     monkeypatch.setattr(ingest_vlmo, "refresh_vlmo_current", s.refresh_current)
     monkeypatch.setattr(ingest_vlmo, "stored_vlmo_filings", s.stored_filings)
+    monkeypatch.setattr(ingest_vlmo, "_stored_movements", s.stored_movements)
     return s
 
 
@@ -300,10 +305,12 @@ def test_a_shrunk_filing_keeps_no_stale_ordinal(store):
     assert (COPEL, date(2025, 4, 1), 2, 2) not in t
     # Other filings are untouched.
     assert (BB, date(2025, 2, 1), 1, 7) in t
-    assert store.calls[-1] == (
-        "replace", "cvm_vlmo_movement", "cnpj,data_referencia,versao,ordinal",
-        ("cnpj", "data_referencia", "versao"), True,
-    )
+    assert store.calls[-4:] == [
+        ("begin",),
+        ("lock", "cvm_vlmo_movement"),
+        ("upsert", "cvm_vlmo_movement", "cnpj,data_referencia,versao,ordinal"),
+        ("commit",),
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -679,3 +686,56 @@ def test_the_pipeline_passes_the_slice_year():
     src = Path("src/pipeline/cvm_pipeline.py").read_text(encoding="utf-8")
     assert "self._store(ingest_vlmo_filing, self._supabase, raw_rows, year)" in src
     assert "self._store(ingest_vlmo_movement, self._supabase, raw_rows, stats, year)" in src
+
+
+@pytest.mark.parametrize("cell", ["Quantidade", "Preco_Unitario", "Volume", "Data_Movimentacao"])
+def test_a_partial_movement_read_preserves_the_entire_stored_version(store, cell):
+    rows = [r for r in _movements() if r["CNPJ_Companhia"] == "04.370.282/0001-70"]
+    ingest_vlmo.ingest_vlmo_movement(object(), rows, year=2025)
+    before = copy.deepcopy(store.tables["cvm_vlmo_movement"])
+    v2 = [r for r in rows if r["Versao"] == "2"]
+    # Another version remains good. Both an update and a deletion in v2 are unsafe.
+    rows[0] = dict(rows[0], Quantidade="123")
+    v2[0]["Quantidade"] = "222"
+    v2[1][cell] = "bad"
+    stats = {}
+    with pytest.raises(ingest_vlmo.PartialIngestError, match="partial") as exc:
+        ingest_vlmo.ingest_vlmo_movement(object(), rows, stats, year=2025)
+    assert exc.value.rows == 1 and stats["rows_deleted"] == 0
+    after = store.tables["cvm_vlmo_movement"]
+    assert after[(COPEL, date(2025, 4, 1), 1, 1)]["quantidade"] == 123
+    assert {k: r for k, r in after.items() if k[2] == 2} == {
+        k: r for k, r in before.items() if k[2] == 2
+    }
+
+
+def test_changed_value_with_the_same_partial_ordinals_is_held(store):
+    rows = [r for r in _movements() if r["CNPJ_Companhia"] == "04.370.282/0001-70" and r["Versao"] == "2"]
+    rows[1]["Quantidade"] = "bad"
+    assert ingest_vlmo.ingest_vlmo_movement(object(), rows, year=2025) == 1
+    assert ingest_vlmo.ingest_vlmo_movement(object(), rows, year=2025) == 1
+    before = copy.deepcopy(store.tables)
+    rows[0]["Quantidade"] = "321"
+    with pytest.raises(ingest_vlmo.PartialIngestError) as exc:
+        ingest_vlmo.ingest_vlmo_movement(object(), rows, year=2025)
+    assert exc.value.rows == 0 and store.tables == before
+    rows[1]["Quantidade"] = "456"
+    assert ingest_vlmo.ingest_vlmo_movement(object(), rows, year=2025) == 2
+
+
+def test_movement_write_failure_rolls_back_pruning_and_stats(store, monkeypatch):
+    rows = [r for r in _movements() if r["CNPJ_Companhia"] == "04.370.282/0001-70" and r["Versao"] == "2"]
+    ingest_vlmo.ingest_vlmo_movement(object(), rows, year=2025)
+    before = copy.deepcopy(store.tables)
+    stats = {"rows_deleted": 3}
+
+    def fail(*args):
+        assert len(store.tables["cvm_vlmo_movement"]) == 1
+        raise RuntimeError("write failed")
+
+    monkeypatch.setattr(ingest_vlmo, "execute_upsert", fail)
+    with pytest.raises(RuntimeError, match="write failed"):
+        ingest_vlmo.ingest_vlmo_movement(object(), rows[:1], stats, year=2025)
+    assert store.tables == before
+    assert store.calls[-1] == ("rollback",)
+    assert stats["rows_deleted"] == 3
