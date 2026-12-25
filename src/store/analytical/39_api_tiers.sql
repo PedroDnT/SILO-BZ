@@ -19,12 +19,11 @@
 --               never a table-wide delete), skipping rows another call holds.
 -- The limits themselves are the gateway's (config.ts TIERS); SQL only counts.
 --
--- These two are plumbing for the gateway, not data: they are published in
--- openapi.json (anything granted to anon is reachable on PostgREST), but not as
--- MCP tools (serve/endpoint_manifest.py GATEWAY_ONLY).
+-- These two are plumbing for the gateway, not data: they are in openapi.json,
+-- the internal contract of schema api.
 --
--- HONEST LIMIT. Anyone holding the publishable key can call rate_hit with any
--- ip: bucket, and the v1 PostgREST paths bypass the gateway entirely (#1065).
+-- HONEST LIMIT. A signed-in caller can call PostgREST directly and skip the
+-- gateway and its limit. anon holds nothing here since v1 was retired (#1065).
 -- The limit protects the v2 surface from ordinary overuse, not from an attacker.
 --
 -- PRIVILEGES. SECURITY DEFINER with an empty pinned search_path, every relation

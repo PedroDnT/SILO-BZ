@@ -1,0 +1,1 @@
+| 2026-12-25 | orchestrator/1065-retire-v1 | **Retire API v1.** Revoke `anon` on schema `api` (migration 100, `schema.sql`, analytical SQL), delete the v1 MCP (`silo-mcp`) and the v1 documentation pages, and make v2 the main docs. Signed-in callers keep `authenticated`; the gateway keeps `api_gateway`. The revoke applies on the first daily run after the merge. |
