@@ -28,8 +28,11 @@ migration 112 appeared in the live schema check on 24 Dec. Verify application,
 grants, receipts and loaded data separately. Committees, pay ranges and both
 management ties start in 2010. Variable pay, share-based pay and delivered shares
 start in 2023. Earlier years for those three are outside scope.
-PR #1487 proposes migration 113 for eight more members under #1472.
-Check its disposition before editing shared files or numbering #1473.
+
+**25 December update.** PR #1487 added migration 113 for eight more members
+under #1472. PR #1500 added the filing index, auditors and signatories in
+migration 114 (#1473). The [service evidence register](docs/reference/DATABASE_MAINTENANCE.md#service-map-gaps-checked-2026-12-25)
+separates the 22 members in code from the four used for freshness.
 
 ## Acceptance criteria by work package
 
@@ -59,11 +62,16 @@ and an isolated database. Never use a schema application script as a help check.
 
 ## Sentinel coverage dependencies
 
-[Issue #1489](https://github.com/PedroDnT/SILO-BZ/issues/1489) is P2 planning work on hold for owner review. It adds no executable phase to the closed [#1413](https://github.com/PedroDnT/SILO-BZ/issues/1413) wave. Do not redispatch it for Sentinel.
+On 25 December the owner [approved step 1 only](https://github.com/PedroDnT/SILO-BZ/issues/1489#issuecomment-8076194937).
+The [service map](docs/reference/DATA_INVENTORY.md#5-which-code-calls-which-service) links interfaces
+to readers, datasets and [evidence gaps](docs/reference/DATABASE_MAINTENANCE.md#service-map-gaps-checked-2026-12-25).
+Track the [existing public reader](docs/planning/OPEN_ITEMS.md#27-api-v2-rollout-and-agent-activation-1061-1065-1079) separately from new monitoring.
+Expansion stays at P2. Steps 2–5, activation and permission changes remain outside
+this decision. Keep [#1413](https://github.com/PedroDnT/SILO-BZ/issues/1413) closed.
 
 | Planning step | Evidence and dependency |
 | --- | --- |
-| Establish the baseline | Reuse [Data inventory §§1–4](docs/reference/DATA_INVENTORY.md) for ingested, excluded, held and served data and [Known gaps §11](docs/reference/DATABASE_MAINTENANCE.md#11-known-gaps-register) for resolution criteria. Their figures date to 2026-08-31 and 2026-08-27 respectively. Updated service mappings remain unverified. |
+| Establish the baseline | Reuse [Data inventory §§1–4](docs/reference/DATA_INVENTORY.md) for ingested, excluded, held and served data and [Known gaps §11](docs/reference/DATABASE_MAINTENANCE.md#11-known-gaps-register) for resolution criteria. Their August figures are historical. The December mapping documents code paths. Live coverage still requires receipts. |
 | Reconcile dataset names | F1 (#1455, merged PR #1461) provides [research metadata](serve/catalog.py). Match [api.coverage()](src/store/analytical/19_api_contract.sql) using the [existing parity check](tests/test_catalog_research.py). Record unserved datasets and unresolved relationships explicitly. |
 | Review the offline case | Use the notice and acceptance criteria in #1489. A fixture replay can proceed independently of live access once authorized. Preserve the actual observation time. |
 | Extend coverage | Before enabling each service, reconcile interface, consumer, dataset, relationship, evidence date and exclusion reason with the inventory and gap register. For #841, [document coverage](src/store/analytical/36_rj_coverage.sql) measures links per court and source. Verify entity linkage separately. |

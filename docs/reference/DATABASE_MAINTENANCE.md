@@ -627,8 +627,7 @@ time a query planner needs it.
 
 ## 11. Known gaps register
 
-Live as of 2026-08-27. Keep this current — it exists so the next person doesn't have to
-rediscover these by querying the warehouse from scratch.
+Historical observations from 2026-08-27. See the [December service review](#service-map-gaps-checked-2026-12-25) below.
 
 | Gap                                                                                                                                                                                                                                                                      | Closes by                                                                        |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
@@ -645,18 +644,27 @@ rediscover these by querying the warehouse from scratch.
 
 ### Service map gaps, checked 2026-12-25
 
-From the code at commit `17a31dd`; the map is `DATA_INVENTORY.md` §5. No provider or
-production check was made. The table above keeps its own date and was not re-checked.
+The [service map](DATA_INVENTORY.md#5-which-code-calls-which-service) links the
+readers reviewed at [17a31dd](https://github.com/PedroDnT/SILO-BZ/tree/17a31ddb59751b4dffc6548e80b886ef9ccfedaf)
+to stored data and aggregate keys. The table above retains its August evidence
+date. Use the [slice checklist](../../plan.md#how-to-record-a-slice) to close a
+gap for one period and version. Preserve reference, publication, first observation
+and ingestion times. An undated observation cannot establish historical availability.
 
-| Gap | Why it is open | Closes by |
-| --- | -------------- | --------- |
-| `TaxaJuros` and the PTAX dollar, single-day and currency-list calls have no consumer | Code in `bacen_fetcher.py` that nothing uses | Wire a consumer, or remove the calls |
-| Certificate filings read from the fund document register reach local files only | Research tooling with no table | A decision to store them, or leave as is |
-| PGFN, QSA, DataJud and originator / debtor edges run only from a command line | No workflow calls them, so their tables are as old as the last manual run (**unverified**) | A dated run recorded from `cvm_ingest_log`, or a schedule |
-| Public offerings are not in the daily scope | Backfill only until the owner approves (`cvm_pipeline.py`) | Owner decision |
-| `DATA_INVENTORY.md` §1 has no grain row for several datasets that §5 names (`b3_credit_*`, `b3_cash_dividend`, IF.data, the ANBIMA bond tables, FRE, VLMO, offerings, PGFN, legal tables) | §1 did not follow the newer fetchers | Add the rows to §1 |
-| `DATA_INVENTORY.md` §1 says "four upstream publishers", and §3 says the RJ collector stopped (#877) | Both are out of date: §5 lists more publishers, and `rj_collect.yml` has a daily schedule again | Correct §1 and §3 |
-| Secrets and variables that switch a source on (`APIFY_TOKEN`, `EIA_API_KEY`, `CBOE_VIX_LICENSED`, the DJEN route and watchlist, `BACEN_SGS_BASE_URL`) | Their values cannot be read from the repository | Check the repository settings and one run log each |
+| Open evidence | What would close it |
+| --- | --- |
+| Unused exchange rate and interest rate calls | Confirm a consumer or retain the exclusion. A method alone establishes no coverage. |
+| Certificate downloads and optional search | Document the evidence bundle and cutoff. Local files currently have no ingest receipt. |
+| Ownership, arrears, restricted process lookup and originator or debtor edges | CLI paths have no verified recurring run. Require separate dated receipts. |
+| Public offerings | Backfill only. Daily collection requires a separate owner decision. |
+| Missing grain in §1 | Add natural keys and verified periods for newer credit, distribution, bank, bond, governance, insider, offering, fiscal and legal tables as receipts become available. |
+| Restricted or optional interfaces | Check the effective route and run outcome for the series base, scraper, commodity and volatility feeds, court relay and watchlist. Never copy credentials into evidence. |
+| Series access and completeness | Confirm the deployed interface without exposing its configuration. For each code and expected publication date, compare source keys and units with accepted, rejected and stored observations. A working sample, a catalog change or another code's newer date cannot settle a missing CDI 12 date. Record discovery access separately. |
+| Archive members and report slices | Compare the 113 [configured entries](../../src/fetchers/cvm_config.py) across eight groups with wired tasks, published members, parser rejects and stored keys. For governance the [reader](../../src/pipeline/ingest_fre_governance.py) lists 22 members, while the [freshness calculation](https://github.com/PedroDnT/SILO-BZ/blob/17a31ddb59751b4dffc6548e80b886ef9ccfedaf/src/store/analytical/19_api_contract.sql#L4721) reads four. Check the other 18 separately. Reconcile bank reports by institution type and quarter, and document bodies and versions against their registers. |
+| Market sessions, independent files and optional feeds | Verify expected sessions, pages, codes and revisions for each file in the map. Reconcile partial and truncated captures against the published universe. Require separate receipts for reference rates, indicative prices and rounded chart values. Leave access or licence exclusions visible. |
+| Court documents and company identity (#841) | Check each of the 73 [`Site.source`](../../src/fetchers/rj/sites.py) identifiers against its own receipt. Keep the three `KNOWN_DEAD` exclusions with reasons. [Document coverage](../../src/store/analytical/36_rj_coverage.sql) groups sites by family and can count a link from another source for the same case. Verify CNJ → CNPJ and party role separately with a dated, attributable filing and exact identifier. Count unmatched and ambiguous cases. A watchlist mention, ownership edge or arrears root alone is insufficient. |
+| Unserved, optional or unverified dependencies | For each entry without its own key, record a dated receipt and target, or the exclusion reason and scope. Verify an actual consumer before adding a helper to the monitored set. Retain internal and research restrictions. A local download does not establish ingestion or serving. |
+| Monitoring coverage | Record each due interface and result against the reviewed service set. Blocked, failed, skipped and missing checks remain gaps. Preserve the last successful checkpoint and actual first observation time. Activation requires separate owner review. |
 
 ---
 

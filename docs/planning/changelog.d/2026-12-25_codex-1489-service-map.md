@@ -1,0 +1,1 @@
+| 2026-12-25 | codex/1489-service-map | **Coverage planning (#1489, step 1).** Connect the service map and gap register to the coverage plan. Track Sentinel’s v2 read verification separately from the proposed monitoring expansion. |
