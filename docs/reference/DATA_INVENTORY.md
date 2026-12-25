@@ -736,7 +736,7 @@ modules unless named.
 | ------------------- | -------- | --------------- | -------------- |
 | `rj/djen.py`: `comunicaapi.pje.jus.br`, only from Brazil (our `djen-relay` function, or `BR_PROXY_URL`) | `ingest_rj_djen.py` | scheduled (`rj_collect.yml`); skipped with no route, and the secrets are **unverified** | `rj_case`, `rj_document` |
 | same service, watched cases and CNPJ mentions | `ingest_djen_watchlist.py` | scheduled, partial: exits when no watchlist secret is set (**unverified**) | `legal_djen_notice` |
-| `rj/client.py`, `rj/sites.py`, `rj/parse.py`: 73 judicial administrator websites; 3 more are listed as known dead and not requested | `ingest_rj.py`, `resolve_rj.py` (`rj/aj_index.py` names the administrator) | scheduled (`rj_collect.yml`) | `rj_case`, `rj_document` (links only) |
+| `rj/client.py`, `rj/sites.py`, `rj/parse.py`: 70 judicial administrator websites; 6 are listed as known dead and not requested | `ingest_rj.py`, `resolve_rj.py` (`rj/aj_index.py` names the administrator) | scheduled (`rj_collect.yml`) | `rj_case`, `rj_document` (links only) |
 | `datajud.py`: `api-publica.datajud.cnj.jus.br` | `ingest_datajud.py` | manual CLI; needs a research authorisation flag and a key; no workflow | `legal_process_enriched` |
 
 The RJ collectors also check that stored document links answer, on whatever host the

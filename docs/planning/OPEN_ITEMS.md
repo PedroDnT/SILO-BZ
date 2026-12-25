@@ -981,7 +981,7 @@ assignments and status. Package numbers refer to the plan.
 
 | Priority | Work and next decision |
 | --- | --- |
-| P0 | #1404 · Verify failing health checks against receipts and the next scheduled run. Separate source outages from adapter failures. |
+| P0 | #1404 · Verify failing health checks against receipts and the next scheduled run. Separate source outages from adapter failures. Three dead RJ sites suspended by the owner on 25 Dec; a green scheduled check is still to confirm. |
 | P1 | #1435 · Reconcile failed daily slices and later recoveries. #1488 is the separate P2 archive retry proposal. Any retry must account for the affected session. |
 | P1 | Packages 0 and 3 · Reconcile expected and observed slices and estimate historical load cost in parallel. For #841 verify collection health and document coverage by court before expanding. Track case-to-company evidence separately. |
 | P1 | Package 1 · #1486 blocks governance replay. Reconcile the three affected members by year and filing. Verify the seven tables in 112 separately. |
