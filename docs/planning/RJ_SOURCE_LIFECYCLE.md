@@ -29,8 +29,10 @@ The handoff of 2026-12-25 was written on `1efde616`. `main` is now `24568599`.
   this repo's inventory gave no official new domain. `ecconsultoria.com` resolves, but nothing
   shows who owns it, so it is not used. The archive query for Fator Fiscal failed (archive offline).
 - **EC.** The first failure was a 404 on the list page. The 525 came later.
-- **Fator Fiscal.** The site stopped about 2.6 hours after the registry change. This fits a
-  lapsed registration. The cause is not confirmed. A third party can register the name later.
+- **Fator Fiscal.** Last good read 2026-12-16 08:54, registry change 11:32, first failed run
+  2026-12-17 04:30. The exact stop time is unknown. This fits a lapsed registration, but the
+  cause is not confirmed. A third party can register the name later.
+- **FLY was already unstable.** It timed out on 2026-10-14, 10-15, 10-16 and 12-08.
 - **Our own gap.** No RJ site was read from 2026-10-19 to 2026-12-06 (#877). That period says
   nothing about any site. All three were first read on 2026-10-13, so there is no older history.
 - `http_status` is one undated check. It does not show that a link works today.
@@ -43,14 +45,15 @@ The handoff of 2026-12-25 was written on `1efde616`. `main` is now `24568599`.
 | --- | --- | --- | --- |
 | `active` | last run `ok` | `ok` | no |
 | `grace` | down, 7 days or less since the last `ok` (#1376) | `skipped` | no |
-| `down` | down for longer, or past a review date | `error` | yes |
+| `down` | no answer or a 5xx, for longer than that or past a review date | `error` | yes |
 | `failing` | it answers, but the run failed (4xx, robots, lost cases or links) | `error` | yes |
-| `suspended` | a decision is in force | `skipped` | until `review_by` |
+| `suspended` | the row names a decision | `skipped` | no; an `OUTAGE` one returns after `review_by` |
 | `unobserved` | no receipt for 2 days | none | staleness check |
 
 - **Decisions** are entries of `DECISIONS` in `src/fetchers/rj/sites.py`: who, when, why, which
   issue. The list is append-only; `ended_on` ends an entry. Git and review are the audit trail.
-  `ACCESS` holds the three existing exclusions, unchanged, with no request sent.
+  `ACCESS` holds the three existing exclusions, unchanged, with no request sent. Two pull
+  requests by agents added them (#953, #1349). Their issues record no owner decision.
   `OUTAGE` needs a `review_by` of 30 days or less. It has no entry today.
 - **A suspended site is still tried.** Down: `skipped`, then `error` after `review_by`.
   Answering: `error` with the count of known cases, and nothing is written. It never logs `ok`,
@@ -60,8 +63,9 @@ The handoff of 2026-12-25 was written on `1efde616`. `main` is now `24568599`.
   before any write. The link guard of #1492 is now on for these three sites.
 - **History.** Nothing is deleted or re-keyed. A new domain is a new `Site` with its own
   `source`; the old rows keep theirs.
-- **Point in time.** `state_at(domain, receipts, as_of)` reads only receipts and decisions up to
-  `as_of`. `first_seen_at` is the day we learned of a link, not its publication date.
+- **Point in time.** `state_at(receipts, as_of)` reads only the receipts up to `as_of`. The row
+  holds the decision the run obeyed, so a decision added or dated later changes no past day.
+  `first_seen_at` is the day we learned of a link, not its publication date.
   `last_seen_at` is overwritten on each run, so it cannot describe the past.
 - **#1376 is unchanged**: 7 days, robots obeyed, `health.yml` not touched.
 - `PARSER_VERSION` stays 8: no stored value changes its meaning.
@@ -70,7 +74,9 @@ Known limits:
 
 1. A copy of the old site on a re-registered domain, or a redirect to another host, would pass
    as a recovery of an active site. Check the owner by hand when Fator Fiscal answers again.
-2. `active` repeats the receipt. ARZ logged `ok` with 0 documents on 2026-12-15, before its guard.
+2. FLY's errors of 2026-12-09 and 12-10 read `failing`, although #1334 shows a robots HTTP 500.
+   Rows from before #1376 do not separate that from a real robots bar.
+3. `active` repeats the receipt. ARZ logged `ok` with 0 documents on 2026-12-15, before its guard.
 
 ## 4. Coverage manifesto and #1489
 
@@ -88,7 +94,7 @@ Known limits:
 Only after the owner decides, with the issue number:
 
 ```python
-Decision("<domain>", OUTAGE, date(2027, 1, 4), "#1404", "<reason>", review_by=date(2027, 2, 3)),
+Decision("<domain>", OUTAGE, date(2027, 1, 4), "#1404", "<reason>", "owner", review_by=date(2027, 2, 3)),
 ```
 
 DB Health becomes green for that site until `review_by`. The outage itself does not end.

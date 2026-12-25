@@ -667,10 +667,10 @@ class Decision:
     """One dated decision to suspend a source. In force from ``decided_on`` until ``ended_on``."""
     domain: str
     kind: str                         # ACCESS or OUTAGE
-    decided_on: date
+    decided_on: date                  # the day it took effect here, never earlier than its record
     evidence: str                     # the issue that records the decision, e.g. "#1334"
     reason: str                       # written to the audit row
-    decided_by: str = "owner"
+    decided_by: str                   # as recorded in ``evidence``; never assumed
     review_by: Optional[date] = None  # OUTAGE only: after this day the site is an error again
     ended_on: Optional[date] = None
 
@@ -691,11 +691,13 @@ class Decision:
 _RUNNER_403 = ("known dead since 2026-10-13: HTTP 403 to the GitHub runners on every run; "
                "it answers 200 to the same User-Agent from another network (#943)")
 DECISIONS: Tuple[Decision, ...] = (
-    Decision("mdse.com.br", ACCESS, date(2026, 10, 13), "#943", _RUNNER_403),
-    Decision("administracaojudicialrs.com.br", ACCESS, date(2026, 10, 13), "#943", _RUNNER_403),
-    Decision("ativosajce.com.br", ACCESS, date(2026, 12, 8), "#1334",
+    # Dated by the merge. The issues record no owner comment that decides these.
+    Decision("mdse.com.br", ACCESS, date(2026, 10, 13), "#943", _RUNNER_403, "orchestrator, #953"),
+    Decision("administracaojudicialrs.com.br", ACCESS, date(2026, 10, 13), "#943", _RUNNER_403,
+             "orchestrator, #953"),
+    Decision("ativosajce.com.br", ACCESS, date(2026, 12, 9), "#1334",
              "document collection suspended since 2026-12-08: public case links "
-             "redirect to the access screen without case documents (#1334)"),
+             "redirect to the access screen without case documents (#1334)", "codex, #1349"),
 )
 
 

@@ -89,7 +89,7 @@ def collect(site, routes, days_down, decisions=()):
 
 def outage(domain=FLY.domain, decided=-1, review=10, **kw):
     today = datetime.now(ingest_rj.BRT).date()
-    return Decision(domain, OUTAGE, today + timedelta(days=decided), "#1404", "site down",
+    return Decision(domain, OUTAGE, today + timedelta(days=decided), "#1404", "site down", "owner",
                     review_by=today + timedelta(days=review), **kw)
 
 
@@ -107,6 +107,7 @@ def test_the_register_holds_only_the_three_access_decisions_already_in_force():
         ("mdse.com.br", ACCESS, "#943"), ("administracaojudicialrs.com.br", ACCESS, "#943"),
         ("ativosajce.com.br", ACCESS, "#1334")}
     assert KNOWN_DEAD == {d.domain: d.reason for d in DECISIONS}
+    assert not any("owner" in d.decided_by for d in DECISIONS)  # no owner decision is recorded for them
 
 
 def test_an_outage_decision_names_a_collected_site():
@@ -186,64 +187,94 @@ def test_an_ended_decision_returns_the_site_to_the_normal_policy():
     {"review_by": None}, {"review_by": date(2027, 2, 1)}, {"review_by": date(2026, 12, 25)},
     {"evidence": ""}, {"reason": ""}, {"decided_by": ""}, {"kind": "dead"}])
 def test_a_decision_without_evidence_or_a_near_review_date_is_refused(change):
-    good = Decision(FLY.domain, OUTAGE, date(2026, 12, 25), "#1404", "site down", review_by=date(2027, 1, 24))
+    good = Decision(FLY.domain, OUTAGE, date(2026, 12, 25), "#1404", "site down", "owner", review_by=date(2027, 1, 24))
     with pytest.raises(ValueError):
         replace(good, **change)
 
 
 # --- State on a past date ---------------------------------------------------------
 
-def at(day, hour=12):
-    return datetime(2026, 12, day, hour, tzinfo=timezone.utc)
-
-
 OK = "cases=2 documents=2 checked=0 no_number=0 failed=0"
 UNREACHABLE = "site unreachable: robots.txt HTTP 500"
-# The real shape of the outage: ok, seven days skipped, then error (cvm_ingest_log, December 2026).
-RECEIPTS = ([Receipt(at(d), "ok", OK) for d in (8, 9)]
-            + [Receipt(at(d), "skipped", UNREACHABLE) for d in range(10, 16)]
-            + [Receipt(at(d), "error", f"SiteDownTooLongError: x: {UNREACHABLE}") for d in range(16, 26)])
+TOO_LONG = "SiteDownTooLongError: flyrec.com.br: " + UNREACHABLE + "; last ok run 2026-12-09"
+TIMEOUT = "FetchError: https://flyrec.com.br/robots.txt: HTTP None (ConnectTimeout: timed out)"
+BARRED = "RobotsDisallowed: https://flyrec.com.br/processos/"
 
 
-@pytest.mark.parametrize("day, state", [(9, ACTIVE), (12, GRACE), (20, DOWN)])
-def test_the_state_follows_the_receipts(day, state):
-    s = state_at(FLY.domain, RECEIPTS, at(day, 13))
-    assert s.state == state and s.last_ok == at(min(day, 9))
-    assert s.failing_since == (None if state == ACTIVE else at(10))
+def r(stamp, status, message=OK):
+    return Receipt(datetime.fromisoformat(stamp + "+00:00"), status, message)
+
+
+# Rows of cvm_ingest_log for one site, copied on 2026-12-25 (UTC; not every row).
+RECEIPTS = [
+    r("2026-10-14T07:41:38", "ok"), r("2026-10-14T11:04:56", "error", TIMEOUT), r("2026-10-14T12:09:42", "ok"),
+    r("2026-10-18T12:05:08", "ok"),
+    # no row from 2026-10-19 to 2026-12-06: the collector was stopped (#877)
+    r("2026-12-07T11:33:02", "ok"), r("2026-12-08T11:53:16", "error", TIMEOUT), r("2026-12-09T07:36:29", "ok"),
+    r("2026-12-09T12:27:13", "error", BARRED), r("2026-12-10T11:32:59", "error", BARRED),
+    r("2026-12-10T18:52:43", "skipped", UNREACHABLE), r("2026-12-12T12:08:06", "skipped", UNREACHABLE),
+    r("2026-12-14T11:33:18", "skipped", UNREACHABLE), r("2026-12-15T12:14:10", "skipped", UNREACHABLE),
+    r("2026-12-16T11:58:07", "error", TOO_LONG), r("2026-12-20T11:29:46", "error", TOO_LONG),
+    r("2026-12-25T11:31:23", "error", TOO_LONG)]
+
+
+def when(stamp):
+    return datetime.fromisoformat(stamp + "+00:00")
+
+
+@pytest.mark.parametrize("as_of, state, last_ok", [
+    ("2026-10-14T11:30:00", DOWN, "2026-10-14T07:41:38"),       # logged as an error before #1376
+    ("2026-10-14T13:00:00", ACTIVE, "2026-10-14T12:09:42"),
+    ("2026-11-15T12:00:00", UNOBSERVED, "2026-10-18T12:05:08"),  # our gap, not the site's
+    ("2026-12-09T08:00:00", ACTIVE, "2026-12-09T07:36:29"),
+    ("2026-12-10T12:00:00", FAILING, "2026-12-09T07:36:29"),     # the documented limit of the old rows
+    ("2026-12-14T12:00:00", GRACE, "2026-12-09T07:36:29"),
+    ("2026-12-20T12:00:00", DOWN, "2026-12-09T07:36:29"),
+    ("2026-12-25T12:00:00", DOWN, "2026-12-09T07:36:29")])
+def test_the_state_on_a_date_from_the_real_receipts(as_of, state, last_ok):
+    s = state_at(RECEIPTS, when(as_of))
+    assert (s.state, s.last_ok) == (state, when(last_ok))
 
 
 def test_recovery_is_the_first_ok_after_a_failure_and_later_runs_do_not_move_it():
-    back = RECEIPTS + [Receipt(at(26), "ok", OK), Receipt(at(27), "ok", OK)]
-    s = state_at(FLY.domain, back, at(27, 13))
-    assert (s.state, s.recovered_at, s.failing_since, s.last_ok) == (ACTIVE, at(26), None, at(27))
+    s = state_at(RECEIPTS, when("2026-12-14T12:00:00"))
+    assert (s.failing_since, s.recovered_at) == (when("2026-12-09T12:27:13"), when("2026-12-09T07:36:29"))
+    back = RECEIPTS + [r("2026-12-26T11:00:00", "ok"), r("2026-12-27T11:00:00", "ok")]
+    s = state_at(back, when("2026-12-27T12:00:00"))
+    assert (s.state, s.recovered_at, s.failing_since, s.last_ok) == (
+        ACTIVE, when("2026-12-26T11:00:00"), None, when("2026-12-27T11:00:00"))
 
 
-def test_later_receipts_and_decisions_do_not_change_an_earlier_state():
-    decision = Decision(FLY.domain, OUTAGE, date(2026, 12, 26), "#1404", "site down", review_by=date(2027, 1, 20))
-    before = state_at(FLY.domain, RECEIPTS, at(20, 13), ())
-    later = RECEIPTS + [Receipt(at(26), "skipped", "suspended by owner: " + UNREACHABLE)]
-    assert state_at(FLY.domain, later, at(20, 13), (decision,)) == before
-    assert state_at(FLY.domain, later, at(26, 13), (decision,)).state == SUSPENDED
-    # Ending the decision keeps the entry, so the day it was in force still reads suspended.
-    ended = replace(decision, ended_on=date(2026, 12, 28))
-    assert state_at(FLY.domain, later, at(26, 13), (ended,)).state == SUSPENDED
+def test_a_later_receipt_does_not_change_an_earlier_state():
+    then = when("2026-12-14T12:00:00")
+    later = RECEIPTS + [r("2026-12-26T11:00:00", "skipped", "suspended by owner on 2026-12-26: " + UNREACHABLE)]
+    assert state_at(later, then) == state_at([x for x in RECEIPTS if x.finished_at <= then], then)
+    assert state_at(later, when("2026-12-26T12:00:00")).state == SUSPENDED
 
 
-def test_an_alarm_is_not_hidden_by_a_decision():
-    decision = Decision(FLY.domain, OUTAGE, date(2026, 12, 19), "#1404", "site down", review_by=date(2027, 1, 10))
-    answers = [Receipt(at(20), "error", "SuspendedSiteAnswersError: x: answers again")]
-    assert state_at(FLY.domain, answers, at(20, 13), (decision,)).state == FAILING
+def test_a_backdated_decision_cannot_rewrite_a_past_day(monkeypatch):
+    then = when("2026-12-14T12:00:00")
+    before = state_at(RECEIPTS, then)
+    backdated = Decision(FLY.domain, OUTAGE, date(2026, 12, 10), "#1404", "site down", "owner",
+                         review_by=date(2027, 1, 5))
+    monkeypatch.setattr("src.fetchers.rj.sites.DECISIONS", (backdated,))
+    assert state_at(RECEIPTS, then) == before and before.state == GRACE
 
 
-def test_our_own_gap_is_unobserved_not_an_outage():
-    assert state_at(FLY.domain, [], at(9)).state == UNOBSERVED
-    s = state_at(FLY.domain, RECEIPTS[:2], at(12, 13))
-    assert (s.state, s.failing_since) == (UNOBSERVED, None)
+@pytest.mark.parametrize("status, message, state", [
+    ("skipped", "known dead since 2026-10-13: HTTP 403 to the GitHub runners on every run", SUSPENDED),
+    ("skipped", "site unreachable: robots.txt (ConnectError: [Errno -2] Name or service not known)", GRACE),
+    ("error", "EmptySiteError: x: no case found (0 case pages read, 0 failed) but 8 cases are stored", FAILING),
+    ("error", "FetchError: https://x.example/recuperacoes-judiciais/: HTTP 404", FAILING),
+    ("error", "FetchError: https://x.example/processos: HTTP None (TooManyRedirects: loop)", FAILING),
+    ("error", "SuspendedSiteAnswersError: x: answers again: cases=2", FAILING),
+    ("error", "ReviewOverdueError: x: site unreachable: robots.txt HTTP 500; the decision", DOWN)])
+def test_the_state_of_each_kind_of_receipt(status, message, state):
+    assert state_at([r("2026-12-16T11:00:00", status, message)], when("2026-12-16T12:00:00")).state == state
 
 
-def test_a_parser_failure_is_not_reported_as_an_outage():
-    broken = [Receipt(at(16), "error", "EmptySiteError: x: no case found but 8 cases are stored")]
-    assert state_at(FLY.domain, broken, at(16, 13)).state == FAILING
+def test_no_receipt_is_unobserved():
+    assert state_at([], when("2026-12-16T12:00:00")).state == UNOBSERVED
 
 
 def test_read_receipts_only_reads_and_stops_at_the_date():
@@ -260,15 +291,16 @@ def test_read_receipts_only_reads_and_stops_at_the_date():
             seen.append((sql % tuple("?" for _ in params), params))
 
         def fetchall(self):
-            return [("aj_site:flyrec.com.br", at(9), "ok", OK)]
+            return [("aj_site:flyrec.com.br", when("2026-12-09T07:36:29"), "ok", OK)]
 
     class Pg:
         def cursor(self):
             return Cur()
 
-    assert read_receipts(Pg(), at(10)) == {FLY.domain: [Receipt(at(9), "ok", OK)]}
+    as_of = when("2026-12-10T00:00:00")
+    assert read_receipts(Pg(), as_of) == {FLY.domain: [r("2026-12-09T07:36:29", "ok")]}
     (sql, params), = seen
-    assert sql.startswith("SELECT") and "finished_at <= ?" in sql and params == (at(10),)
+    assert sql.startswith("SELECT") and "finished_at <= ?" in sql and params == (as_of,)
 
 
 # --- The internal view ---------------------------------------------------------------

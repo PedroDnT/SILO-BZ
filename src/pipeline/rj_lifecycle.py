@@ -3,26 +3,27 @@
     python -m src.pipeline.rj_lifecycle                       # now
     python -m src.pipeline.rj_lifecycle --as-of 2026-12-14    # as known at the end of that day, UTC-3
 
-Read-only. ``state_at`` uses only ``cvm_ingest_log`` rows finished by ``as_of`` and
-decisions of ``sites.DECISIONS`` in force that day, so a later receipt or decision
-never changes an earlier answer.
+Read-only. ``state_at`` uses only ``cvm_ingest_log`` rows finished by ``as_of``. The
+collector writes the decision it obeyed into the row, so this module does not read
+``sites.DECISIONS``: a decision added or dated later never changes an earlier answer.
 
-Two limits. ``rj_case.last_seen_at`` is overwritten on every run, so this module
-does not read it: the past is in the receipts and in ``first_seen_at``. And a
-receipt is reported as it was logged: an ``ok`` run that found no document
-reads ``active``.
+Limits. ``rj_case.last_seen_at`` is overwritten on every run, so it is not read: the
+past is in the receipts and in ``first_seen_at``. A receipt is reported as it was
+logged: an ``ok`` run that found no document reads ``active``, and a robots.txt 5xx
+logged as ``RobotsDisallowed`` before #1376 reads ``failing``, because that row cannot
+be told apart from a real robots.txt bar.
 """
 
 from __future__ import annotations
 
 import argparse
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence
 from zoneinfo import ZoneInfo
 
-from src.fetchers.rj.sites import DECISIONS, Decision, decision_at
 from src.store.pg_client import get_pg_client
 
 BRT = ZoneInfo("America/Sao_Paulo")
@@ -31,10 +32,14 @@ UNOBSERVED_AFTER = timedelta(days=2)
 
 ACTIVE = "active"              # the last run read it
 GRACE = "grace"                # down, inside the grace period: skipped (#1376)
-DOWN = "down"                  # down past the grace period, or past a review date: error
+DOWN = "down"                  # no answer or a 5xx, logged as an error
 FAILING = "failing"            # it answers, but the run failed: adapter, robots.txt, 4xx, lost links
-SUSPENDED = "suspended"        # a person decided so, and the decision is in force
+SUSPENDED = "suspended"        # skipped because of a recorded decision
 UNOBSERVED = "unobserved"      # we did not try: says nothing about the site
+
+_UNREACHABLE = "site unreachable:"
+# How the same outage was logged before #1376.
+_OLD_OUTAGE = re.compile(r"^FetchError: \S+: HTTP (5\d\d|None \((\w*Timeout|ConnectError|ReadError|RemoteProtocolError))")
 
 
 @dataclass(frozen=True)
@@ -53,9 +58,8 @@ class SourceState:
     reason: str = ""
 
 
-def state_at(domain: str, receipts: Iterable[Receipt], as_of: datetime,
-             decisions: Tuple[Decision, ...] = DECISIONS) -> SourceState:
-    """What was known about ``domain`` at ``as_of``."""
+def state_at(receipts: Iterable[Receipt], as_of: datetime) -> SourceState:
+    """What the receipts of one source said at ``as_of``."""
     last_ok = failing_since = recovered_at = None
     last: Optional[Receipt] = None
     for r in sorted((r for r in receipts if r.finished_at <= as_of), key=lambda r: r.finished_at):
@@ -72,11 +76,11 @@ def state_at(domain: str, receipts: Iterable[Receipt], as_of: datetime,
 
     if last is None or as_of - last.finished_at > UNOBSERVED_AFTER:
         return as_state(UNOBSERVED)
-    if last.status == "error":  # before the decision: an overdue review or a site that answers must show
-        return as_state(DOWN if "site unreachable:" in last.message else FAILING)
-    if decision_at(domain, as_of.astimezone(BRT).date(), decisions) is not None:
-        return as_state(SUSPENDED)
-    return as_state(ACTIVE if last.status == "ok" else GRACE)
+    if last.status == "ok":
+        return as_state(ACTIVE)
+    if last.status == "skipped":
+        return as_state(GRACE if last.message.startswith(_UNREACHABLE) else SUSPENDED)
+    return as_state(DOWN if _UNREACHABLE in last.message or _OLD_OUTAGE.match(last.message) else FAILING)
 
 
 def read_receipts(pg, as_of: datetime) -> Dict[str, List[Receipt]]:
@@ -103,7 +107,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     print("domain\tstate\tlast_ok\tfailing_since\trecovered_at\treason")
     for domain, receipts in sorted(read_receipts(get_pg_client(), as_of).items()):
-        s = state_at(domain, receipts, as_of)
+        s = state_at(receipts, as_of)
         print("\t".join((domain, s.state, shown(s.last_ok), shown(s.failing_since),
                          shown(s.recovered_at), "" if s.state == ACTIVE else s.reason)))
     return 0
