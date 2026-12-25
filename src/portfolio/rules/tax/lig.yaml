@@ -6,12 +6,12 @@
 schema: silo.tax_rule/0.1
 instrument: lig
 label: LIG
-version: 2
+version: 3
 # art. 168, V: art. 90 is in force from the law's publication, DOU of 20.1.2015
 valid_from: "2015-01-20"
 valid_from_source: l13097_art168_v
 valid_to: null
-position_date_checked: "2026-12-10"
+position_date_checked: "2026-12-25"
 sources:
   - id: l13097_art90_i
     act: Lei 13.097/2015
@@ -25,6 +25,26 @@ sources:
     url: https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2015/lei/l13097.htm
     accessed: "2026-12-10"
     quote: "Esta Lei entra em vigor: ... V - a partir da data de sua publicação, em relação aos demais artigos. ... Este texto não substitui o publicado no D.O.U. de 20.1.2015."
+  - id: l15588_art36
+    act: Lei 15.588/2026 (texto com a retificação de 17/12/2026)
+    article: art. 36, IV
+    url: https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2026/lei/l15588.htm
+    accessed: "2026-12-25"
+    quote: "Os rendimentos dos seguintes títulos e valores mobiliários auferidos por pessoas físicas ficam sujeitos ao Imposto de Renda Retido na Fonte - IRRF à alíquota de 5% (cinco por cento): ... IV - a Letra Imobiliária Garantida (LIG), de que trata o art. 63 da Lei nº 13.097, de 19 de janeiro de 2015."
+  - id: l15588_art38
+    act: Lei 15.588/2026 (texto com a retificação de 17/12/2026)
+    article: art. 38
+    url: https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2026/lei/l15588.htm
+    accessed: "2026-12-25"
+    quote: "O disposto nos arts. 36 e 37 não se aplica aos títulos e valores mobiliários emitidos e integralizados até 31 de dezembro de 2026, que continuarão sendo regidos de acordo com as regras que lhes eram aplicáveis antes da sua produção de efeitos, inclusive se alienados posteriormente em mercado secundário."
+  - id: l15588_art40_iv
+    act: Lei 15.588/2026 (texto com a retificação de 17/12/2026)
+    article: art. 40, IV
+    url: https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2026/lei/l15588.htm
+    accessed: "2026-12-25"
+    quote: "Esta lei entra em vigor na data de sua publicação e produzirá efeitos: ... IV - a partir do dia 1° de janeiro de 2027, quanto ao disposto nas Seções I e II do Capítulo V"
+# The ir.events row below is the exemption of a title issued and paid in by 2026-12-31 (Lei 15.588/2026, art. 38).
+# From 2027-01-01 the ir regimes decide, lot by lot, and tax.py follows them on the report line (#1371).
 ir:
   events:
     - event: redemption
@@ -47,7 +67,7 @@ regimes:
     tax: ir
     version: 1
     valid_from: "2015-01-20"
-    valid_to: null
+    valid_to: "2026-12-31"
     events: [redemption, assignment, repricing, coupon]
     conditions:
       profile: [pf]
@@ -57,7 +77,51 @@ regimes:
     cap: null
     transition: null
     source: l13097_art90_i
+  # Lei 15.588/2026 (#1371), from 2027-01-01 (art. 40, IV). art. 38: a title issued AND paid in (integralizado, the
+  # title's first payment by an investor) by 2026-12-31 keeps the earlier rule, also when bought later on the secondary
+  # market. Any other title pays art. 36's 5% at source: either date from 2027-01-01 is enough to decide it.
+  - id: lig_ir_lei15588_estoque_isento
+    tax: ir
+    version: 1
+    valid_from: "2027-01-01"
+    valid_to: null
+    events: [redemption, assignment, repricing, coupon]
+    conditions:
+      profile: [pf]
+      issue_date_before: "2027-01-01"
+      settlement_date_before: "2027-01-01"
+    base: rendimentos_e_ganhos_de_capital
+    rate: 0.0
+    exempt: true
+    cap: null
+    transition:
+      text: "título emitido e integralizado até 31/12/2026 segue a regra anterior (isento), também se vendido depois no secundário"
+      source: l13097_art90_i
+    source: l15588_art38
+  - id: lig_ir_lei15588_5pct
+    tax: ir
+    version: 1
+    valid_from: "2027-01-01"
+    valid_to: null
+    # art. 36 taxes "rendimentos" only and does not amend Lei 13.097/2015, art. 90, I, which also exempts capital
+    # gains, so no regime is claimed for the sale (assignment) of a new LIG (not_verified)
+    events: [redemption, repricing, coupon]
+    conditions:
+      profile: [pf]
+      any_of:
+        - {issue_date_from: "2027-01-01"}
+        - {settlement_date_from: "2027-01-01"}
+    base: rendimentos
+    rate: 0.05
+    exempt: false
+    cap: null
+    transition:
+      text: "IR de 5% na fonte para título emitido ou integralizado a partir de 2027-01-01"
+      source: l15588_art40_iv
+    source: l15588_art36
 engine_cannot_observe: []
 not_verified:
   - "IOF da LIG: o Decreto 6.306/2007 (texto compilado, lido em 2026-12-11) não nomeia a LIG: ela não está na alíquota zero do art. 32 § 2º, e nenhum texto lido diz se a LIG é operação do mercado de renda fixa do § 1º, I; sem regime de IOF registrado (nota #611, adendo de 2026-12-11, #1402)"
   - "Residente no exterior (art. 90, II e parágrafo único): não registrado; o motor cobre só a pessoa física residente"
+  - "Lei 15.588/2026, art. 36: regulamentação da Receita Federal não lida; o engine aplica só o texto da lei"
+  - "LIG nova, alienação ou cessão no secundário: o art. 36 da Lei 15.588 tributa os rendimentos e não altera o art. 90, I da Lei 13.097, que também isenta ganhos de capital; sem regime registrado"

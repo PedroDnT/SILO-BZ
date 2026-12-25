@@ -736,7 +736,9 @@ of the line's rule files, plus `data_aplicacao` when the rate depends on a date 
 - `tax`: `status` `aliquota_hoje` (one rule, one rate, no hidden condition), `condicional` (one rule whose rate a
   condition the statement cannot show decides: `outcomes`), `faixa` (`bracket.text` is "alíquota entre X% e Y%
   conforme o prazo; data de aplicação não informada, a conferir", or the ETF repricing-term bracket), `candidatos`
-  (more than one rule file applies: `candidates[]`, `bracket`), `isento`, `previdencia` or `sem_regra`;
+  (more than one rule file applies: `candidates[]`, `bracket`), `isento`, `previdencia` or `sem_regra`. From a
+  2027-01-01 position date an LCI, LCA, CRI or CRA line is `condicional` with `bracket` 0% to 5% (Lei 15.588/2026:
+  the statement has no issue or integralização date), and has no `equivalencia_bruta`;
   `selection_reason`, `instrument`, `rules_file`, `candidates[]` (`instrument`, `label`,
   `rules_file`, `event`, `base`, `exempt`, `table`, `unit`, `rates_pct`, `rate_today_pct`,
   `article`, `rule_source`), `rate_today_pct` (0 when `isento`), `exempt`, `article`, `rule_source` (`rules_file`,

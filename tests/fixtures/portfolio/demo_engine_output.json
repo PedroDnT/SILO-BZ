@@ -20507,24 +20507,27 @@
       {
         "file": "src/portfolio/rules/tax/cra.yaml",
         "instrument": "cra",
-        "version": 2,
+        "version": 3,
         "valid_from": "2006",
         "valid_to": null,
         "in_force": true,
-        "sha256": "57f2e9f92684b829d4787e35b7483c30beb738ca0d2d17618be21061bbdca2cc",
+        "sha256": "ccef1ef8631517efefe1c1cc96be0e86e3267915880c82b07560d70955ade0f6",
         "not_verified": [
-          "valid_from: a nota dá só o ano (2006, Lei 11.311)"
+          "valid_from: a nota dá só o ano (2006, Lei 11.311)",
+          "Lei 15.588/2026, art. 36: regulamentação da Receita Federal não lida; o engine aplica só o texto da lei"
         ]
       },
       {
         "file": "src/portfolio/rules/tax/cri.yaml",
         "instrument": "cri",
-        "version": 2,
+        "version": 3,
         "valid_from": "2005-01-01",
         "valid_to": null,
         "in_force": true,
-        "sha256": "fc0307ca1679d573ce3325a3548a146ab4d6107b7b505424cd6e4f79fc4c7790",
-        "not_verified": []
+        "sha256": "8a6e255f770239397ddf992f3d67a5fa96fc2f73dcf85d46f3bc279a8138b567",
+        "not_verified": [
+          "Lei 15.588/2026, art. 36: regulamentação da Receita Federal não lida; o engine aplica só o texto da lei"
+        ]
       },
       {
         "file": "src/portfolio/rules/tax/debenture.yaml",
@@ -20630,39 +20633,43 @@
       {
         "file": "src/portfolio/rules/tax/lca.yaml",
         "instrument": "lca",
-        "version": 3,
+        "version": 4,
         "valid_from": "2006",
         "valid_to": null,
         "in_force": true,
-        "sha256": "6ee0a94436afc45718b6746df02fd5ddb96528007062df64e3d2046a372ee753",
+        "sha256": "58aabb54ad48e5b34dc8a46faa4b9dd7cdcf998e395ffd34f0d95563d4127281",
         "not_verified": [
-          "valid_from: a nota dá só o ano (2006, Lei 11.311)"
+          "valid_from: a nota dá só o ano (2006, Lei 11.311)",
+          "Lei 15.588/2026, art. 36: regulamentação da Receita Federal não lida; o engine aplica só o texto da lei"
         ]
       },
       {
         "file": "src/portfolio/rules/tax/lci.yaml",
         "instrument": "lci",
-        "version": 3,
+        "version": 4,
         "valid_from": "2005-01-01",
         "valid_to": null,
         "in_force": true,
-        "sha256": "c2ea668ccd8c2bbbe33b0020e75bae86c0e8b0796cc407f808860bd07122cd8a",
+        "sha256": "daca92e58f3c3cfdf6347d029aa696698ff66b39585bd13bfff403b21a62cff8",
         "not_verified": [
           "IOF: a LCI não está na lista de alíquota zero do art. 32 §2º, então a tabela de 30 dias se aplica pelo texto; um prazo mínimo do CMN que torne isso irrelevante não foi verificado (nota #611, seção 6)",
-          "IOF de aplicação anterior a 2011-05-25: o § 1º, I teve outras redações (a de 2007; a do Decreto 7.412/2010, só títulos públicos), não estudadas; sem regime registrado"
+          "IOF de aplicação anterior a 2011-05-25: o § 1º, I teve outras redações (a de 2007; a do Decreto 7.412/2010, só títulos públicos), não estudadas; sem regime registrado",
+          "Lei 15.588/2026, art. 36: regulamentação da Receita Federal não lida; o engine aplica só o texto da lei"
         ]
       },
       {
         "file": "src/portfolio/rules/tax/lig.yaml",
         "instrument": "lig",
-        "version": 2,
+        "version": 3,
         "valid_from": "2015-01-20",
         "valid_to": null,
         "in_force": true,
-        "sha256": "3350b03063db26a7468efd0ec1a36b90443839d6977376fdb7f59fa1c28a056a",
+        "sha256": "6f37a2c0603dc1049c08f337591147813c766e3420f35eed36567c557be43d47",
         "not_verified": [
           "IOF da LIG: o Decreto 6.306/2007 (texto compilado, lido em 2026-12-11) não nomeia a LIG: ela não está na alíquota zero do art. 32 § 2º, e nenhum texto lido diz se a LIG é operação do mercado de renda fixa do § 1º, I; sem regime de IOF registrado (nota #611, adendo de 2026-12-11, #1402)",
-          "Residente no exterior (art. 90, II e parágrafo único): não registrado; o motor cobre só a pessoa física residente"
+          "Residente no exterior (art. 90, II e parágrafo único): não registrado; o motor cobre só a pessoa física residente",
+          "Lei 15.588/2026, art. 36: regulamentação da Receita Federal não lida; o engine aplica só o texto da lei",
+          "LIG nova, alienação ou cessão no secundário: o art. 36 da Lei 15.588 tributa os rendimentos e não altera o art. 90, I da Lei 13.097, que também isenta ganhos de capital; sem regime registrado"
         ]
       },
       {
@@ -22319,9 +22326,9 @@
               "regime": "lca_ir_isencao_pf",
               "version": 1,
               "valid_from": "2006",
-              "valid_to": null,
+              "valid_to": "2026-12-31",
               "rules_file": "src/portfolio/rules/tax/lca.yaml",
-              "rules_version": 3,
+              "rules_version": 4,
               "base": "remuneracao",
               "rate_pct": 0.0,
               "exempt": true,
@@ -22355,7 +22362,7 @@
               "valid_from": "2011-05-25",
               "valid_to": null,
               "rules_file": "src/portfolio/rules/tax/lca.yaml",
-              "rules_version": 3,
+              "rules_version": 4,
               "base": "valor_resgate_cessao_repactuacao",
               "rate_pct": null,
               "exempt": null,
@@ -22551,9 +22558,9 @@
               "regime": "cra_ir_isencao_pf",
               "version": 1,
               "valid_from": "2006",
-              "valid_to": null,
+              "valid_to": "2026-12-31",
               "rules_file": "src/portfolio/rules/tax/cra.yaml",
-              "rules_version": 2,
+              "rules_version": 3,
               "base": "remuneracao",
               "rate_pct": 0.0,
               "exempt": true,
@@ -22587,7 +22594,7 @@
               "valid_from": "2011-05-25",
               "valid_to": null,
               "rules_file": "src/portfolio/rules/tax/cra.yaml",
-              "rules_version": 2,
+              "rules_version": 3,
               "base": "valor_resgate_cessao_repactuacao",
               "rate_pct": null,
               "exempt": null,

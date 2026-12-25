@@ -8,7 +8,9 @@ Position date: **2026-09-30**. Researched 2026-10-05 about 09:20 to 09:50 UTC-3
 read and nothing was written anywhere. No real portfolio data is used. This is a
 research note: the YAML files in section 5 are a draft and are not added to `src/`.
 An addendum at the end (2026-10-05, about 10:00 to 10:15 UTC-3) closes five items of
-section 6 from primary sources and corrects one row of section 4.
+section 6 from primary sources and corrects one row of section 4. The last addendum
+(2026-12-25) records Lei 15.588/2026, which changes the LCI, LCA, CRI, CRA and LIG rows
+from 2027-01-01.
 
 Scope: an individual resident in Brazil (pessoa física residente), income tax (IR)
 and IOF only. Not covered: IBS/CBS, ITCMD, non-residents, companies.
@@ -618,6 +620,9 @@ issue asks for it; the other reading would move the cutoff to the date of public
 | Cutoff at publication        | "O texto preserva a isenção para papéis emitidos até a publicação da lei, inclusive no mercado secundário."                                                                                                                                         | [Agência Brasil](https://agenciabrasil.ebc.com.br/politica/noticia/2026-12/relator-exclui-taxacao-de-alta-renda-do-agro-de-pacote-fiscal), 2026-12-09 |
 | Cutoff at publication        | "Proposta preserva a isenção para títulos e valores mobiliários emitidos antes da publicação da nova lei."                                                                                                                                          | [Times Brasil](https://timesbrasil.com.br/brasil/pl-fiscal-estabelecemos-5-de-ir-sobre-lcis-cris-lcas-e-cras-diz-cajado/), 2026-12-09                  |
 
+**Superseded on 2026-12-25** (last addendum): the bill is now Lei 15.588/2026, its rules are in
+the registry, and the research scenario was removed. The history below is kept.
+
 **The research scenario.** `tests/fixtures/portfolio/tax_scenarios/pl_6155_2026/`
 (`cri.yaml`, `cra.yaml`, `lci.yaml`, `lca.yaml`), schema `silo.tax_scenario/0.1`,
 `hypothetical: true`, version "PL 6.155/2026, texto da Câmara de 09/12/2026". It lives
@@ -693,3 +698,47 @@ stays under `not_verified`.
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
 | IOF, caput and §1º I     | "O IOF será cobrado à alíquota de um por cento ao dia sobre o valor do resgate, cessão ou repactuação, limitado ao rendimento da operação, em função do prazo, conforme tabela constante do Anexo. § 1o O disposto neste artigo aplica-se: I - às operações realizadas no mercado de renda fixa;" | Decreto 6.306 art. 32 caput e §1º I   |
 | LIG, nature              | "A Letra Imobiliária Garantida - LIG é título de crédito nominativo, transferível e de livre negociação, garantido por Carteira de Ativos submetida ao regime fiduciário disciplinado na forma desta Lei."                                                                              | Lei 13.097/2015 art. 63               |
+
+## Addendum 2026-12-25 (UTC-3): Lei 15.588/2026, 5% on LCI, LCA, CRI, CRA and LIG (#1371)
+
+Read on 2026-12-25 from the official text on planalto.gov.br
+([l15588.htm](https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2026/lei/l15588.htm)), Lei 15.588 of 2026-12-15, and its
+[rectification](https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2026/ret/lei15588-26-ret.doc) of 2026-12-17, which only fixes "CO2" in the vehicle articles and
+changes nothing below. The page's footer gives the DOU of 16.12.2026 and the rectification
+names the DOU of 15/12/2026; no rule here depends on that date.
+
+| Item | Quote | Article |
+| --- | --- | --- |
+| 5%, LCI | "Os rendimentos dos seguintes títulos e valores mobiliários auferidos por pessoas físicas ficam sujeitos ao Imposto de Renda Retido na Fonte - IRRF à alíquota de 5% (cinco por cento): ... I - a Letra de Crédito Imobiliário (LCI), de que tratam os arts. 12 a 17 da Lei nº 10.931, de 2 de agosto de 2004;" | Lei 15.588/2026 art. 36, I |
+| 5%, CRI | "Os rendimentos dos seguintes títulos e valores mobiliários auferidos por pessoas físicas ficam sujeitos ao Imposto de Renda Retido na Fonte - IRRF à alíquota de 5% (cinco por cento): ... II - Certificado de Recebíveis Imobiliários (CRI), de que trata o art. 6º da Lei nº 9.514, de 20 de novembro de 1997;" | Lei 15.588/2026 art. 36, II |
+| 5%, LCA and CRA | "Os rendimentos dos seguintes títulos e valores mobiliários auferidos por pessoas físicas ficam sujeitos ao Imposto de Renda Retido na Fonte - IRRF à alíquota de 5% (cinco por cento): ... III - a Letra de Crédito do Agronegócio (LCA) e o Certificado de Recebíveis do Agronegócio (CRA), de que tratam os arts. 1º e 23 da Lei nº 11.076, de 30 de dezembro de 2004; e" | Lei 15.588/2026 art. 36, III |
+| 5%, LIG | "Os rendimentos dos seguintes títulos e valores mobiliários auferidos por pessoas físicas ficam sujeitos ao Imposto de Renda Retido na Fonte - IRRF à alíquota de 5% (cinco por cento): ... IV - a Letra Imobiliária Garantida (LIG), de que trata o art. 63 da Lei nº 13.097, de 19 de janeiro de 2015." | Lei 15.588/2026 art. 36, IV |
+| FII and Fiagro | "Os rendimentos auferidos pelos Fundos de Investimento Imobiliário (FII) e pelos Fundos de Investimento nas Cadeias Produtivas Agroindustriais (Fiagro) em aplicações nos títulos de que trata este artigo sujeitam-se ao imposto de renda na fonte à alíquota de 5% (cinco por cento), de forma definitiva, afastado o disposto no caput e nos §§ 2º a 4º do art. 16-A da Lei nº 8.668, de 25 de junho de 1993, sem prejuízo do disposto no inciso III do art. 3º da Lei nº 11.033, de 21 de dezembro de 2004." | Lei 15.588/2026 art. 36, parágrafo único |
+| The stock | "O disposto nos arts. 36 e 37 não se aplica aos títulos e valores mobiliários emitidos e integralizados até 31 de dezembro de 2026, que continuarão sendo regidos de acordo com as regras que lhes eram aplicáveis antes da sua produção de efeitos, inclusive se alienados posteriormente em mercado secundário." | Lei 15.588/2026 art. 38 |
+| Effect | "Esta lei entra em vigor na data de sua publicação e produzirá efeitos: ... IV - a partir do dia 1° de janeiro de 2027, quanto ao disposto nas Seções I e II do Capítulo V" | Lei 15.588/2026 art. 40, IV |
+
+Art. 37 rewrites Lei 11.033 art. 3º II to name only letras hipotecárias, and IV to name only
+CDA, WA and CDCA. So the exemption of LCI, CRI, LCA and CRA ends for new titles.
+
+**In the rule files** (`cri.yaml`, `cra.yaml`, `lci.yaml`, `lca.yaml`, `lig.yaml`), for an
+individual, on a reference date from 2027-01-01:
+
+- A title issued **and** paid in by 2026-12-31 stays exempt, also when sold or bought later
+  on the secondary market (art. 38).
+- A title issued **or** paid in from 2027-01-01 pays 5% at source (art. 36). One of the two
+  dates is enough to decide it.
+- Otherwise the result is `condicional` and names the missing date. The statement carries
+  neither date, so a report line is "a conferir" from a 2027 position date. The application
+  date is not used in their place.
+- A reference date before 2027-01-01 gives the same result as before.
+
+**Against the PL 6.155/2026 scenario:** the law's cutoff is "emitidos e integralizados até
+31 de dezembro de 2026", not "until the publication of the law". Art. 36 taxes
+"rendimentos" and does not amend Lei 13.097 art. 90, I, which exempts the LIG's income
+**and capital gains**: no regime is claimed for the sale of a new LIG on the secondary market.
+The bill reports said FII and Fiagro holdings stayed exempt; the law keeps the exemption of
+their distributions (Lei 11.033 art. 3º III) but taxes at 5%, definitively, what a FII or
+Fiagro earns on these titles (art. 36, parágrafo único; the art. 38 stock is out).
+
+**Not implemented:** that FII and Fiagro charge (it needs its own issue). **Not read:** any
+Receita Federal regulation of art. 36.

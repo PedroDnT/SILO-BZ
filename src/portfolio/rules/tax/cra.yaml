@@ -4,10 +4,10 @@
 schema: silo.tax_rule/0.1
 instrument: cra
 label: CRA
-version: 2
+version: 3
 valid_from: "2006"
 valid_to: null
-position_date_checked: "2026-12-09"
+position_date_checked: "2026-12-25"
 sources:
   - id: l11033_art3_iv
     act: Lei 11.033/2004
@@ -27,6 +27,26 @@ sources:
     url: https://www.planalto.gov.br/ccivil_03/_Ato2011-2014/2011/Decreto/D7487.htm
     accessed: "2026-12-09"
     quote: 'Este Decreto entra em vigor na data de sua publicação, produzindo efeitos em relação às alterações introduzidas no art. 32 do Decreto no 6.306, de 2007, para as aplicações contratadas a partir do primeiro dia útil subsequente à data da publicação deste ato. ... Este texto não substitui o publicado no DOU de 24.5.2011'
+  - id: l15588_art36
+    act: Lei 15.588/2026 (texto com a retificação de 17/12/2026)
+    article: art. 36, III
+    url: https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2026/lei/l15588.htm
+    accessed: "2026-12-25"
+    quote: "Os rendimentos dos seguintes títulos e valores mobiliários auferidos por pessoas físicas ficam sujeitos ao Imposto de Renda Retido na Fonte - IRRF à alíquota de 5% (cinco por cento): ... III - a Letra de Crédito do Agronegócio (LCA) e o Certificado de Recebíveis do Agronegócio (CRA), de que tratam os arts. 1º e 23 da Lei nº 11.076, de 30 de dezembro de 2004; e"
+  - id: l15588_art38
+    act: Lei 15.588/2026 (texto com a retificação de 17/12/2026)
+    article: art. 38
+    url: https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2026/lei/l15588.htm
+    accessed: "2026-12-25"
+    quote: "O disposto nos arts. 36 e 37 não se aplica aos títulos e valores mobiliários emitidos e integralizados até 31 de dezembro de 2026, que continuarão sendo regidos de acordo com as regras que lhes eram aplicáveis antes da sua produção de efeitos, inclusive se alienados posteriormente em mercado secundário."
+  - id: l15588_art40_iv
+    act: Lei 15.588/2026 (texto com a retificação de 17/12/2026)
+    article: art. 40, IV
+    url: https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2026/lei/l15588.htm
+    accessed: "2026-12-25"
+    quote: "Esta lei entra em vigor na data de sua publicação e produzirá efeitos: ... IV - a partir do dia 1° de janeiro de 2027, quanto ao disposto nas Seções I e II do Capítulo V"
+# The ir.events row below is the exemption of a title issued and paid in by 2026-12-31 (Lei 15.588/2026, art. 38).
+# From 2027-01-01 the ir regimes decide, lot by lot, and tax.py follows them on the report line (#1371).
 ir:
   events:
     - event: redemption
@@ -50,7 +70,7 @@ regimes:
     tax: ir
     version: 1
     valid_from: "2006"
-    valid_to: null
+    valid_to: "2026-12-31"
     events: [redemption, assignment, repricing, coupon]
     conditions:
       profile: [pf]
@@ -60,6 +80,46 @@ regimes:
     cap: null
     transition: null
     source: l11033_art3_iv
+  # Lei 15.588/2026 (#1371), from 2027-01-01 (art. 40, IV). art. 38: a title issued AND paid in (integralizado, the
+  # title's first payment by an investor) by 2026-12-31 keeps the earlier rule, also when bought later on the secondary
+  # market. Any other title pays art. 36's 5% at source: either date from 2027-01-01 is enough to decide it.
+  - id: cra_ir_lei15588_estoque_isento
+    tax: ir
+    version: 1
+    valid_from: "2027-01-01"
+    valid_to: null
+    events: [redemption, assignment, repricing, coupon]
+    conditions:
+      profile: [pf]
+      issue_date_before: "2027-01-01"
+      settlement_date_before: "2027-01-01"
+    base: remuneracao
+    rate: 0.0
+    exempt: true
+    cap: null
+    transition:
+      text: "título emitido e integralizado até 31/12/2026 segue a regra anterior (isento), também se vendido depois no secundário"
+      source: l11033_art3_iv
+    source: l15588_art38
+  - id: cra_ir_lei15588_5pct
+    tax: ir
+    version: 1
+    valid_from: "2027-01-01"
+    valid_to: null
+    events: [redemption, assignment, repricing, coupon]
+    conditions:
+      profile: [pf]
+      any_of:
+        - {issue_date_from: "2027-01-01"}
+        - {settlement_date_from: "2027-01-01"}
+    base: rendimentos
+    rate: 0.05
+    exempt: false
+    cap: null
+    transition:
+      text: "IR de 5% na fonte para título emitido ou integralizado a partir de 2027-01-01"
+      source: l15588_art40_iv
+    source: l15588_art36
   - id: cra_iof_aliquota_zero
     tax: iof
     version: 1
@@ -80,3 +140,4 @@ regimes:
 engine_cannot_observe: []
 not_verified:
   - "valid_from: a nota dá só o ano (2006, Lei 11.311)"
+  - "Lei 15.588/2026, art. 36: regulamentação da Receita Federal não lida; o engine aplica só o texto da lei"
