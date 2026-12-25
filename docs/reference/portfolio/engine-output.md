@@ -968,7 +968,7 @@ is catalog v65, merged in #632 and live once the analytical SQL and the MCP are 
 rows follow their documented columns and have not been run against the live functions), and the
 existing `lookup`, `quote_latest`, `company_financials`, `short_interest`, `fidc_portfolio`,
 `fund_restatements`, `fund_restatement_diff` and the `screen_*` tools. Default client: the public
-read-only MCP `silo-mcp`; fallback `PostgrestClient`. Neither was exercised over a network from the
+read-only MCP `silo-mcp`; fallback `PostgrestClient` (both are API v1, retired by #1065: these anonymous calls now fail). Neither was exercised over a network from the
 build sandbox.
 
 ## Brief and client constraints

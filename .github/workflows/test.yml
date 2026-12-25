@@ -1048,7 +1048,7 @@ jobs:
             tests/test_bacen_sgs_soft_version.py::test_real_sgs_upgrade_concurrency_and_audit
 
   # The Edge Functions' own offline Deno tests (#1054). Before this job no
-  # workflow ran supabase/functions/silo-mcp/silo_mcp_test.ts. Every function
+  # workflow ran the Edge functions' Deno tests. Every function
   # directory holding a *_test.ts is tested from inside it, so its deno.json
   # import map applies. The tests stub fetch and pass env in, so no secret is
   # needed; --allow-env covers the npm MCP SDK reading process.env.

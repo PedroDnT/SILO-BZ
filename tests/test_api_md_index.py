@@ -1,7 +1,6 @@
 """Pin docs/reference/API.md to the catalog's postgrest set, offline (#889).
 
-``tests/test_mcp_contract.py`` and ``tests/test_endpoint_manifest.py`` pin the
-MCP tools and the catalog's ``postgrest`` map to the granted ``api.*`` surface.
+``tests/test_endpoint_manifest.py`` pins the catalog's ``postgrest`` map to the granted ``api.*`` surface.
 Nothing pinned the human reference: API.md named 46 of 81 endpoints. Its
 "Endpoint index" section lists every route of that map; this test fails while
 one is missing, so a new endpoint cannot ship without its API.md line.
