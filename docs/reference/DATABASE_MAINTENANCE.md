@@ -643,6 +643,21 @@ rediscover these by querying the warehouse from scratch.
 | `cvm_fii_mensal` starts 2021                                                                                                                                                                                                                                             | Undiagnosed — 2019–2020 never landed                                             |
 | RLS off on 52 tables                                                                                                                                                                                                                                                     | Apply §8 when ready                                                              |
 
+### Service map gaps, checked 2026-12-25
+
+From the code at commit `17a31dd`; the map is `DATA_INVENTORY.md` §5. No provider or
+production check was made. The table above keeps its own date and was not re-checked.
+
+| Gap | Why it is open | Closes by |
+| --- | -------------- | --------- |
+| `TaxaJuros` and the PTAX dollar, single-day and currency-list calls have no consumer | Code in `bacen_fetcher.py` that nothing uses | Wire a consumer, or remove the calls |
+| Certificate filings read from the fund document register reach local files only | Research tooling with no table | A decision to store them, or leave as is |
+| PGFN, QSA, DataJud and originator / debtor edges run only from a command line | No workflow calls them, so their tables are as old as the last manual run (**unverified**) | A dated run recorded from `cvm_ingest_log`, or a schedule |
+| Public offerings are not in the daily scope | Backfill only until the owner approves (`cvm_pipeline.py`) | Owner decision |
+| `DATA_INVENTORY.md` §1 has no grain row for several datasets that §5 names (`b3_credit_*`, `b3_cash_dividend`, IF.data, the ANBIMA bond tables, FRE, VLMO, offerings, PGFN, legal tables) | §1 did not follow the newer fetchers | Add the rows to §1 |
+| `DATA_INVENTORY.md` §1 says "four upstream publishers", and §3 says the RJ collector stopped (#877) | Both are out of date: §5 lists more publishers, and `rj_collect.yml` has a daily schedule again | Correct §1 and §3 |
+| Secrets and variables that switch a source on (`APIFY_TOKEN`, `EIA_API_KEY`, `CBOE_VIX_LICENSED`, the DJEN route and watchlist, `BACEN_SGS_BASE_URL`) | Their values cannot be read from the repository | Check the repository settings and one run log each |
+
 ---
 
 ## 12. Troubleshooting

@@ -3,7 +3,7 @@
 What this warehouse ingests, what it deliberately does not, what it holds but
 does not serve, and at what grain each thing is served.
 
-This is the map the rest of the planning hangs off. Four questions, in order:
+This is the map the rest of the planning hangs off. Five questions, in order:
 
 1. [What we ingest](#1-what-we-ingest) — source → table → grain → coverage
 2. [What we could ingest and don't](#2-what-we-could-ingest-and-dont) — and why
@@ -11,6 +11,8 @@ This is the map the rest of the planning hangs off. Four questions, in order:
    between the warehouse and the API
 4. [How it is served](#4-how-it-is-served) — grain by grain, and how `api.*`
    reflects it
+5. [Which code calls which service](#5-which-code-calls-which-service) — service →
+   consuming code → dataset or gap
 
 Coverage figures are as of 2026-08-31. `docs/reference/DATABASE_MAINTENANCE.md` §11 keeps
 the live gap register; this file is the shape, not the meter reading.
@@ -641,9 +643,115 @@ stored data match.
 
 ---
 
+## 5. Which code calls which service
+
+Every external service that code in `src/fetchers/` calls, read from the code at
+commit `17a31dd`. **Evidence date for every row: 2026-12-25.** No provider was
+called and production was not read, so no row says that a service answers today or
+that a table holds rows. It says what the code and the workflow files would do.
+
+**Status** is about wiring: **scheduled** (a workflow with a `schedule:` reaches it),
+**manual** (only `workflow_dispatch` or a command line), **unused** (the fetcher has
+the call and nothing in `src/`, `scripts/` or `serve/` uses it). Gaps are in
+`DATABASE_MAINTENANCE.md` §11, under "Service map gaps".
+
+Short names: `daily` is `daily_ingest.yml`, `backfill` is `backfill.yml`. Fetchers
+are in `src/fetchers/`, consumers in `src/pipeline/`.
+
+### CVM open data (`dados.cvm.gov.br/dados`)
+
+`cvm_fetcher.py` with the URL matrix in `cvm_config.py`; `cia_fetcher.py` reads the
+multi-member ITR / DFP ZIPs. The consumer is `cvm_pipeline.py` and its `ingest_*`
+modules unless named.
+
+| Interface (path under the base) | Status, and why | Dataset or gap |
+| ------------------------------- | --------------- | -------------- |
+| `FI/DOC/INF_DIARIO` | scheduled (`daily`); `HIST/` by backfill | `cvm_fi_diario`; `cvm_fi_month_end_hist` from `HIST/` |
+| `FI/DOC/CDA`, blocks 1, 2, 4, 6 | scheduled; `HIST/` by backfill | `cvm_fi_cda`, `_acoes`, `_cotas`, `_debentures`, `cvm_fi_cda_fund_name`. Other blocks: §2 |
+| `FI/DOC/PERFIL_MENSAL`, `LAMINA`, `EXTRATO`, `BALANCETE` | scheduled; yearly Extrato by backfill | `cvm_fi_perfil`, `cvm_fi_lamina`, `cvm_fi_extrato`, `cvm_fi_balancete_resumo` |
+| `FI/CAD`: `cad_fi.csv`, `cad_fi_hist.zip`, `registro_fundo_classe.zip` | scheduled | `cvm_fund_registry`, `cvm_etf_registry` (fields from `cad_fi`, also `ingest_etf.py`), `cvm_fi_cad_hist`. CVM 175 level tables stopped (#877); the subclass member is not fetched |
+| `FIDC/DOC/INF_MENSAL` and `HIST/` | scheduled; `HIST/` by backfill | `cvm_fidc_mensal`, `_tranche`, `_tranche_flows`, `_aging`, `_setor`, `_scr`, `_sacado`, `_cedente`. Tab X_7 (`cvm_fidc_garantia`) stopped (#877); other tabs: §2 |
+| `FII/DOC/INF_MENSAL`, `INF_TRIMESTRAL`, `INF_ANUAL`, `DFIN` | scheduled for monthly and the property member | `cvm_fii_mensal`, `cvm_fii_imovel`. The other quarterly members, annual and `DFIN` (`cvm_fii_periodic`) stopped (#877) |
+| `FIP/DOC/INF_TRIMESTRAL`, `INF_QUADRIMESTRAL` | scheduled | `cvm_fip_periodic` |
+| `FIAGRO/DOC/INF_MENSAL` | scheduled | `cvm_fiagro_mensal` |
+| `SECURIT/DOC/INF_MENSAL_{CRA,CRI,OTS}`: class and flow members; `DFIN_{CRA,CRI}` | scheduled | `cvm_securit_serie`, `cvm_securit_fluxo`, `cvm_securit_dfin`. Header member (`cvm_securit_mensal`) stopped (#877) |
+| same archives, originator / debtor members | manual CLI (`ingest_credit_entities.py`) | `credit_entity_graph`. `capture_cri_registry.py` saves the CRI archive to local files; no table |
+| `CIA_ABERTA/CAD`, `DOC/IPE`, `FCA`, `ITR`, `DFP` | scheduled | `cia_company`, `cia_event`, `cia_ticker`, `cia_filing`, `cia_account`, `cia_share_count` |
+| `CIA_ABERTA/DOC/FRE` (also `fre_filings.py`) | scheduled | `cia_fre_capital`, `cia_fre_free_float` and the `cvm_fre_*` tables |
+| `CIA_ABERTA/DOC/VLMO` | scheduled | `cvm_vlmo_filing`, `cvm_vlmo_movement` |
+| `OFERTA/DISTRIB` | manual: backfill only, not in the daily scope | `cvm_oferta_distrib_160`, `cvm_oferta_distrib_400` |
+
+### CVM document host (`www.rad.cvm.gov.br`)
+
+| Fetcher → consumer | Status, and why | Dataset or gap |
+| ------------------ | --------------- | -------------- |
+| `rad_fetcher.py` → `escritura_debt_terms_pipeline.py` (downloader shared through `debt_terms_runner.py`), following `cia_event.link_download` | manual (`fre_debt_terms.yml`, dispatch only) | `cia_escritura_debt_terms_extracted`, `cia_escritura_debt_terms_run` |
+
+### Banco Central (`bacen_fetcher.py`, `bcb_ifdata_fetcher.py`)
+
+| Service and interface | Consumer | Status, and why | Dataset or gap |
+| --------------------- | -------- | --------------- | -------------- |
+| SGS REST, `api.bcb.gov.br/dados/serie` (base can be overridden by `BACEN_SGS_BASE_URL`; the deployed value is **unverified**) | `bacen_pipeline.py` | scheduled (`daily`, through `run_daily`) | `bacen_sgs` |
+| Olinda PTAX, per-currency period query, through the `python-bcb` library | `bacen_pipeline.py` | scheduled | `bacen_ptax`. The service path is built by the library and was not verified |
+| Olinda PTAX, the dollar, single-day and currency-list calls | none | unused | **gap** |
+| Olinda OData `Expectativas` | `bacen_pipeline.py` | scheduled | `bacen_expectativas` |
+| Olinda `TaxaJuros` (`get_taxas_juros`), through `python-bcb` | none | unused | **gap** |
+| Olinda OData `IFDATA` | `ingest_ifdata.py` | scheduled (`daily`) | `bcb_ifdata_institution`, `_account`, `_value` |
+
+### B3
+
+| Fetcher and interface | Consumer | Status, and why | Dataset or gap |
+| --------------------- | -------- | --------------- | -------------- |
+| `b3_fetcher.py`: COTAHIST ZIPs, `bvmf.bmfbovespa.com.br` | `b3_pipeline.py`; `market_pipeline.py` (session check) | scheduled; yearly by backfill | `b3_cotahist` |
+| `b3_bdi_fetcher.py`: BDI table export, `arquivos.b3.com.br` | `b3_pipeline.py` | scheduled; history cannot be refetched (§1) | `b3_lending_open_position`, `_rate`, `_trade`, `b3_investor_participation`, `_monthly`, `b3_instrument_registry` |
+| same export, OTC credit table | `b3_credit_pipeline.py` | scheduled (`run_b3_events`); window by backfill | the `b3_credit_*` capture and row tables |
+| `b3_bdi_fetcher.py`: index portfolio, `sistemaswebb3-listados.b3.com.br/indexProxy` | `b3_pipeline.py` | scheduled | `b3_index_portfolio` |
+| `b3_index_fetcher.py`: `indexStatisticsProxy`, same host | `b3_pipeline.py`, `ingest_b3_index.py` | scheduled (`run_b3_events`) | `b3_index_level` |
+| `b3_corporate_events_fetcher.py`: `listedCompaniesProxy`, same host | `b3_pipeline.py`, `ingest_b3_events.py`, `ingest_b3_cash_dividends.py` | scheduled (`run_b3_events`) | `b3_corporate_event`, `b3_corporate_event_sweep`, `b3_cash_dividend` |
+| `b3_trade_consolidated_fetcher.py`: file download, `arquivos.b3.com.br` | `b3_pipeline.py` | scheduled (`run_b3_events`) | `b3_trade_consolidated` |
+| `b3_pesquisapregao_fetcher.py`: price report and reference rates, `www.b3.com.br/pesquisapregao` | `market_pipeline.py` | scheduled; history by `market_backfill.yml` | `b3_futures_settlement`, `b3_reference_rate` |
+| `fnet_fetcher.py`: Fundos.NET register, `fnet.bmfbovespa.com.br/fnet/publico` | `fnet_pipeline.py`, `fnet_diff.py`, `fnet_distribution.py` | scheduled; history by backfill | `fnet_document`, `_filter`, `_body`, `_pair`, `_diff`, `fnet_distribution`, `_body` |
+| same register, certificate pages and bodies | `capture_filing_evidence.py`, `filing_certificate_sources.py`, the `cri_shadow_*` modules | manual CLI; no workflow runs them (a scheduler outside this repository is **unverified**) | local evidence files; **no table** |
+
+### Other public sources
+
+| Fetcher and service | Consumer | Status, and why | Dataset or gap |
+| ------------------- | -------- | --------------- | -------------- |
+| `ibge_sidra_fetcher.py`: `apisidra.ibge.gov.br` | `ibge_pipeline.py` | scheduled (`daily`) | `ibge_ipca_item_monthly` |
+| `tesouro_direto_fetcher.py`: one CSV, `tesourotransparente.gov.br`; fallback through our `tesouro-relay` function | `tesouro_pipeline.py` | scheduled (`daily`) | `tesouro_direto_daily` |
+| `global_market_fetcher.py`: `home.treasury.gov` par curve | `market_pipeline.py` | scheduled | `mkt_series` |
+| same: `api.eia.gov` spot prices (public demo key when `EIA_API_KEY` is unset; which key runs is **unverified**) | `market_pipeline.py` | scheduled | `mkt_series` |
+| same: `financialresearch.gov` stress index and its revision file (the file name carries a fixed date) | `market_pipeline.py` | scheduled | `mkt_series` |
+| same: `nefin.com.br` monthly factors | `market_pipeline.py` | scheduled | `mkt_series` |
+| same: `cdn.cboe.com` VIX | `market_pipeline.py` | off unless `CBOE_VIX_LICENSED=1` (licence required); the variable's value is **unverified** | **gap** by decision |
+| `anbima_debenture_fetcher.py`: `data.anbima.com.br` pages in a headless browser | `anbima_debenture_pipeline.py` | scheduled (`daily` prices; `anbima_capture.yml` weekly) | `anbima_debenture*`, `anbima_cri_cra*` |
+| `anbima_chart_fetcher.py`: the price chart of the same pages | `anbima_gap_backfill.py` | manual (`indicative_gap.yml`) | `anbima_indicative_gap_pu` |
+| `apify_etf_fetcher.py` + `etfsbrasil_scraper.js`: `api.apify.com` running a scraper over `etfsbrasil.com.br` | `ingest_etf_market.py` | scheduled, partial: skipped without `APIFY_TOKEN`, on a timeout, abort or usage limit; the token is **unverified** | `etf_market_snapshot` |
+| `pgfn.py`: `dadosabertos.pgfn.gov.br` | `ingest_pgfn.py` | manual CLI; no workflow | `pgfn_group_arrears`, `pgfn_archive_editions` |
+| `receita_qsa.py`: `arquivos.receitafederal.gov.br` | `ingest_qsa.py` | manual CLI; no workflow. The share path is fixed in the code | `credit_entity_graph` |
+
+### Judicial sources (the CNJ–CNPJ link, #841)
+
+| Fetcher and service | Consumer | Status, and why | Dataset or gap |
+| ------------------- | -------- | --------------- | -------------- |
+| `rj/djen.py`: `comunicaapi.pje.jus.br`, only from Brazil (our `djen-relay` function, or `BR_PROXY_URL`) | `ingest_rj_djen.py` | scheduled (`rj_collect.yml`); skipped with no route, and the secrets are **unverified** | `rj_case`, `rj_document` |
+| same service, watched cases and CNPJ mentions | `ingest_djen_watchlist.py` | scheduled, partial: exits when no watchlist secret is set (**unverified**) | `legal_djen_notice` |
+| `rj/client.py`, `rj/sites.py`, `rj/parse.py`: 73 judicial administrator websites; 3 more are listed as known dead and not requested | `ingest_rj.py`, `resolve_rj.py` (`rj/aj_index.py` names the administrator) | scheduled (`rj_collect.yml`) | `rj_case`, `rj_document` (links only) |
+| `datajud.py`: `api-publica.datajud.cnj.jus.br` | `ingest_datajud.py` | manual CLI; needs a research authorisation flag and a key; no workflow | `legal_process_enriched` |
+
+The RJ collectors also check that stored document links answer, on whatever host the
+link names. That is a status check, not a dataset.
+
+**Outside this map:** services that code outside `src/fetchers/` calls, for example
+the ANBIMA boletim in `anbima_pipeline.py` (§1) and the ANBIMA holiday list. They
+were not reviewed here.
+
+---
+
 ## Keeping this honest
 
 If you add a dataset, add a row to §1. If you decide against one, add a row to
 §2 with the reason. If you ingest something the API does not expose, it belongs
 in §3 until it does — a table that appears in none of the three sections is the
 thing this document exists to prevent.
+A new fetcher or a new endpoint adds a row to §5.
