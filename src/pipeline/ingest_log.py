@@ -88,7 +88,9 @@ TABLE = "cvm_ingest_log"
 #: debenture layout omitting only % PU Par.
 #: "7" accepts revised inline recovery cards and rejects complete link loss
 #: on the guarded site when documents were previously observed.
-PARSER_VERSION = "7"
+#: "8" = literal quotes preserve individual pay, related-party and director
+#: records and their source ordinals in the yearly governance files (#1486).
+PARSER_VERSION = "8"
 
 # A git object name: SHA-1 (40 hex) or SHA-256 (64 hex). Abbreviated names
 # are accepted from 7 so a locally exported short sha is not thrown away.
