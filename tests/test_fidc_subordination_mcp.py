@@ -2,15 +2,12 @@
 
 Covers:
   * Python SDK (`SiloClient.get_fidc_subordination_tracker` + `fidc_subordination.py`)
-  * TypeScript MCP (`tools.ts`, `safe_tool_error.ts`, `fidc_screens.ts`) via Deno
-  * OpenAPI, SDK contract.json, MCP contract.generated.ts, and serve/catalog.py
+  * OpenAPI, SDK contract.json, and serve/catalog.py
 """
 
 from __future__ import annotations
 
 import json
-import shutil
-import subprocess
 import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -33,10 +30,6 @@ from silo_client.fidc_subordination import (  # noqa: E402
     normalize_cnpj,
     safe_tool_error,
 )
-
-MCP_DIR = ROOT / "supabase" / "functions" / "silo-mcp"
-DENO_BIN = shutil.which("deno")
-
 
 def _sample_row(**overrides: Any) -> Dict[str, Any]:
     row: Dict[str, Any] = {
@@ -89,24 +82,12 @@ def _mock_client(
     return client, sent
 
 
-def _run_deno_eval(script: str) -> Dict[str, Any]:
-    assert DENO_BIN is not None, "deno binary not found"
-    proc = subprocess.run(
-        [DENO_BIN, "eval", "--no-lock", script],
-        cwd=str(MCP_DIR),
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return json.loads(proc.stdout.strip().splitlines()[-1])
-
-
 # ---------------------------------------------------------------------------
 # 1. Contract & catalog wiring
 # ---------------------------------------------------------------------------
 
 
-def test_catalog_openapi_sdk_and_mcp_contracts_include_tracker():
+def test_catalog_openapi_sdk_contracts_include_tracker():
     payload = catalog_payload()
     assert payload["version"] == CATALOG_VERSION >= 92
     assert (
@@ -127,10 +108,6 @@ def test_catalog_openapi_sdk_and_mcp_contracts_include_tracker():
         "p_include_restatement_meta",
         "p_limit",
     }
-
-    mcp_contract_ts = (MCP_DIR / "contract.generated.ts").read_text(encoding="utf-8")
-    assert '"get_fidc_subordination_tracker"' in mcp_contract_ts
-
 
 # ---------------------------------------------------------------------------
 # 2. Invalid CNPJ rejection (Python SDK)
@@ -335,158 +312,3 @@ def test_python_safe_tool_error_redacts_postgres_jwt_bearer_apikey_and_supabase(
     assert "[REDACTED_POSTGRES_URL]" in msg
     assert "[REDACTED_SUPABASE_URL]" in msg
     assert "[REDACTED_JWT]" in msg
-
-
-# ---------------------------------------------------------------------------
-# 7. TypeScript MCP tests via Deno (validation, row cap, screens, redaction)
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.skipif(DENO_BIN is None, reason="deno is required for TS MCP runtime checks")
-def test_ts_mcp_rejects_invalid_cnpj_and_limit_without_fetch():
-    result = _run_deno_eval(
-        """
-        import { callTool } from "./tools.ts";
-        let calls = 0;
-        const stubFetch = () => { calls++; return Promise.resolve(new Response("[]", { status: 200 })); };
-        const cfg = { restUrl: "https://example.supabase.co/rest/v1", anonKey: "test-key" };
-
-        const rBadCnpj = await callTool("get_fidc_subordination_tracker", { p_cnpjs: ["12345678901"] }, cfg, stubFetch);
-        const rHighLimit = await callTool("get_fidc_subordination_tracker", { p_cnpjs: ["05754060000113"], p_limit: 1001 }, cfg, stubFetch);
-        const rLowLimit = await callTool("get_fidc_subordination_tracker", { p_cnpjs: ["05754060000113"], p_limit: 0 }, cfg, stubFetch);
-
-        console.log(JSON.stringify({ calls, rBadCnpj, rHighLimit, rLowLimit }));
-        """
-    )
-    assert result["calls"] == 0
-    assert result["rBadCnpj"]["isError"] is True
-    assert "Invalid CNPJ" in result["rBadCnpj"]["content"][0]["text"]
-    assert result["rHighLimit"]["isError"] is True
-    assert "p_limit" in result["rHighLimit"]["content"][0]["text"]
-    assert result["rLowLimit"]["isError"] is True
-    assert "p_limit" in result["rLowLimit"]["content"][0]["text"]
-
-
-@pytest.mark.skipif(DENO_BIN is None, reason="deno is required for TS MCP runtime checks")
-def test_ts_mcp_defense_in_depth_row_cap_and_null_preserving_screens():
-    result = _run_deno_eval(
-        """
-        import { callTool } from "./tools.ts";
-        const cfg = { restUrl: "https://example.supabase.co/rest/v1", anonKey: "test-key" };
-
-        const overCapRows = Array.from({ length: 1001 }, (_, i) => ({
-          cnpj: "05754060000113",
-          period: "2026-01-01",
-          classe_serie: `S${i}`,
-          tranche_tier: "subordinada",
-          subordination_ratio_pct: 20.0,
-        }));
-        const overCapRes = await callTool(
-          "get_fidc_subordination_tracker",
-          { p_cnpjs: ["05.754.060/0001-13"], p_limit: 1000 },
-          cfg,
-          () => Promise.resolve(new Response(JSON.stringify(overCapRows), { status: 200 })),
-        );
-
-        const screenRows = [
-          {
-            cnpj: "05754060000113",
-            period: "2026-01-01",
-            classe_serie: "Subordinada Junior",
-            tranche_tier: "subordinada",
-            qt_cota: 100,
-            vl_cota: 10,
-            implied_tranche_pl: 1000,
-            fund_vl_patrim_liq: 5000,
-            fund_vl_total: 5000,
-            fund_vl_inadimpl: null,
-            subordination_ratio_pct: 25.0,
-            subordinated_plus_mezz_ratio_pct: 25.0,
-            cushion_vs_min_bps: null,
-            vl_rentab_mes: 1.0,
-            pr_desemp_esperado: null,
-            pr_desemp_real: null,
-            fetched_at: "2026-02-01T00:00:00Z",
-            restatement_count: 0,
-            latest_restatement_delivered_at: null,
-            latest_restatement_version: null,
-            has_fnet_diff: false,
-            missing_source_fields: ["min_subordination_pct"],
-          },
-          {
-            cnpj: "05754060000113",
-            period: "2026-02-01",
-            classe_serie: "Subordinada Junior",
-            tranche_tier: "subordinada",
-            qt_cota: null,
-            vl_cota: 10,
-            implied_tranche_pl: null,
-            fund_vl_patrim_liq: 5000,
-            fund_vl_total: 5000,
-            fund_vl_inadimpl: null,
-            subordination_ratio_pct: 14.0,
-            subordinated_plus_mezz_ratio_pct: 14.0,
-            cushion_vs_min_bps: null,
-            vl_rentab_mes: -3.5,
-            pr_desemp_esperado: null,
-            pr_desemp_real: null,
-            fetched_at: "2026-03-01T00:00:00Z",
-            restatement_count: 2,
-            latest_restatement_delivered_at: "2026-03-05T12:00:00Z",
-            latest_restatement_version: 3,
-            has_fnet_diff: true,
-            missing_source_fields: ["min_subordination_pct", "qt_cota"],
-          },
-        ];
-        const okRes = await callTool(
-          "get_fidc_subordination_tracker",
-          { p_cnpjs: ["05.754.060/0001-13"], run_screens: true },
-          cfg,
-          () => Promise.resolve(new Response(JSON.stringify(screenRows), { status: 200 })),
-        );
-
-        const bodyLine = okRes.content[0].text.split("\\n").slice(2).join("\\n");
-        console.log(JSON.stringify({ overCapRes, envelope: JSON.parse(bodyLine) }));
-        """
-    )
-    assert result["overCapRes"]["isError"] is True
-    assert ROW_CAP_ERROR_CODE in result["overCapRes"]["content"][0]["text"]
-
-    env = result["envelope"]
-    assert env["meta"]["row_count"] == 2
-    assert env["meta"]["row_cap"] == 1000
-    assert env["rows"][1]["qt_cota"] is None
-    assert env["rows"][1]["cushion_vs_min_bps"] is None
-    screens_hit = {lead["detector"] for lead in env["review_leads"]}
-    assert "structural_subordination_drop" in screens_hit
-    assert "restatement_or_missing_field_jump" in screens_hit
-    assert all(lead["framing"] == "analyst_review_lead" for lead in env["review_leads"])
-    assert all(lead["severity"] in {"LOW", "MEDIUM", "HIGH"} for lead in env["review_leads"])
-
-
-@pytest.mark.skipif(DENO_BIN is None, reason="deno is required for TS MCP runtime checks")
-def test_ts_safe_tool_error_redacts_credentials_urls_and_jwts():
-    result = _run_deno_eval(
-        """
-        import { safeToolError } from "./safe_tool_error.ts";
-        const jwt = [
-          "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
-          "eyJyb2xlIjoic2VydmljZV9yb2xlIn0",
-          "SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
-        ].join(".");
-        const pgUrl = "postgres://" + "user:myPass99" + "@db.example.internal:5432/silo";
-        const err = new Error(
-          `connect failed ${pgUrl} ` +
-          `https://zcjbtpxuhdekpwcxmepn.supabase.co/rest/v1/rpc/x ` +
-          `Authorization: Bearer ${jwt} apikey=sb_secret_xyz987 raw ${jwt}`
-        );
-        console.log(JSON.stringify(safeToolError(err)));
-        """
-    )
-    assert result["isError"] is True
-    text = result["content"][0]["text"]
-    for leaked in ("myPass99", "db.example.internal", "zcjbtpxuhdekpwcxmepn.supabase.co", "eyJhbGci", "sb_secret_xyz987"):
-        assert leaked not in text, f"Leaked secret in TS safeToolError: {leaked}"
-    assert "[REDACTED_POSTGRES_URL]" in text
-    assert "[REDACTED_SUPABASE_URL]" in text
-    assert "[REDACTED_JWT]" in text

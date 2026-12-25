@@ -92,7 +92,7 @@ def test_definer_hygiene_and_grants_follow_fidc_tranches():
         head = _body(fn)[: _body(fn).index("AS $fn$")]
         assert "SECURITY DEFINER" in head and "SET search_path = ''" in head
         assert f"REVOKE ALL ON FUNCTION api.{fn}({sig}) FROM PUBLIC;" in SQL
-        assert f"GRANT EXECUTE ON FUNCTION api.{fn}({sig})\n    TO anon, authenticated;" in SQL
+        assert f"GRANT EXECUTE ON FUNCTION api.{fn}({sig})\n    TO authenticated;" in SQL
         assert re.search(rf"GRANT EXECUTE ON FUNCTION api\.{fn}\({re.escape(sig)}\)\s+TO silo_api;", SQL)
         assert f"COMMENT ON FUNCTION api.{fn}({sig}) IS" in SQL
 

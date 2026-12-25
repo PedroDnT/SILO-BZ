@@ -143,8 +143,8 @@ BEGIN
 EXCEPTION WHEN invalid_parameter_value THEN NULL;
 END $$;
 
--- anon can call it.
-SET LOCAL ROLE anon;
+-- api_gateway (anonymous v2) can call it.
+SET LOCAL ROLE api_gateway;
 SELECT count(*) FROM api.dividends('DIVA4', '2026-01-01', '2026-12-31');
 RESET ROLE;
 

@@ -888,7 +888,7 @@ jobs:
             rebuild=$!
             sleep 2
             psql "$POSTGRES_URL" -X -q -v ON_ERROR_STOP=1 <<'SQL'
-          SET ROLE anon;
+          SET ROLE api_gateway;
           SET statement_timeout = '3s';
           SELECT count(*) AS search_funds_rows FROM api.search_funds('via parque', 'fii');
           SELECT count(*) AS coverage_rows FROM api.coverage();

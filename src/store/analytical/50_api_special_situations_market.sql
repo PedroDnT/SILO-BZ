@@ -228,7 +228,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.signal_carveout_events(TEXT, INTEGER, INTEGER) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION api.signal_carveout_events(TEXT, INTEGER, INTEGER) TO anon, authenticated, silo_api;
+GRANT EXECUTE ON FUNCTION api.signal_carveout_events(TEXT, INTEGER, INTEGER) TO authenticated, silo_api;
 GRANT EXECUTE ON FUNCTION api.signal_carveout_events(TEXT, INTEGER, INTEGER) TO api_gateway;
 
 COMMENT ON FUNCTION api.signal_carveout_events(TEXT, INTEGER, INTEGER) IS
@@ -533,7 +533,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.signal_forced_sellers(TEXT, NUMERIC, INTEGER) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION api.signal_forced_sellers(TEXT, NUMERIC, INTEGER) TO anon, authenticated, silo_api;
+GRANT EXECUTE ON FUNCTION api.signal_forced_sellers(TEXT, NUMERIC, INTEGER) TO authenticated, silo_api;
 GRANT EXECUTE ON FUNCTION api.signal_forced_sellers(TEXT, NUMERIC, INTEGER) TO api_gateway;
 
 COMMENT ON FUNCTION api.signal_forced_sellers(TEXT, NUMERIC, INTEGER) IS
@@ -643,7 +643,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.signal_mark_dispersion(TEXT, NUMERIC, INTEGER, TEXT) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION api.signal_mark_dispersion(TEXT, NUMERIC, INTEGER, TEXT) TO anon, authenticated, silo_api;
+GRANT EXECUTE ON FUNCTION api.signal_mark_dispersion(TEXT, NUMERIC, INTEGER, TEXT) TO authenticated, silo_api;
 GRANT EXECUTE ON FUNCTION api.signal_mark_dispersion(TEXT, NUMERIC, INTEGER, TEXT) TO api_gateway;
 
 COMMENT ON FUNCTION api.signal_mark_dispersion(TEXT, NUMERIC, INTEGER, TEXT) IS

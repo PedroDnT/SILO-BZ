@@ -47,7 +47,7 @@ def test_view_is_internal_and_function_is_granted():
     head = head[: head.index("AS $fn$")]
     assert "SECURITY DEFINER" in head and "SET search_path = ''" in head
     assert f"REVOKE ALL ON FUNCTION {SIG} FROM PUBLIC;" in body
-    assert f"GRANT EXECUTE ON FUNCTION {SIG} TO anon, authenticated;" in body
+    assert f"GRANT EXECUTE ON FUNCTION {SIG} TO authenticated;" in body
     assert f"GRANT EXECUTE ON FUNCTION {SIG} TO silo_api;" in body
 
 

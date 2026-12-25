@@ -197,9 +197,9 @@ RESET ROLE;
 
 DO $privileges$
 BEGIN
-    IF NOT has_function_privilege('anon', 'api.signal_forced_sellers(text,numeric,integer)', 'EXECUTE')
-       OR NOT has_function_privilege('anon', 'api.signal_mark_dispersion(text,numeric,integer,text)', 'EXECUTE')
-       OR NOT has_function_privilege('anon', 'api.signal_carveout_events(text,integer,integer)', 'EXECUTE') THEN
+    IF NOT has_function_privilege('api_gateway', 'api.signal_forced_sellers(text,numeric,integer)', 'EXECUTE')
+       OR NOT has_function_privilege('api_gateway', 'api.signal_mark_dispersion(text,numeric,integer,text)', 'EXECUTE')
+       OR NOT has_function_privilege('api_gateway', 'api.signal_carveout_events(text,integer,integer)', 'EXECUTE') THEN
         RAISE EXCEPTION 'Read-only market signal RPC grants are missing';
     END IF;
     IF has_table_privilege('anon', 'public.special_situations_positions_cache', 'SELECT')

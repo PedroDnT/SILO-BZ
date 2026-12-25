@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_check_passes_on_the_committed_artifacts(capsys):
     assert gen_contracts.main(["--check"]) == 0
-    assert "5 contract targets current" in capsys.readouterr().out
+    assert "4 contract targets current" in capsys.readouterr().out
 
 
 def test_check_runs_one_target():

@@ -246,8 +246,8 @@ BEGIN
     END;
 END $$;
 
--- anon can call both.
-SET LOCAL ROLE anon;
+-- api_gateway (anonymous v2) can call both.
+SET LOCAL ROLE api_gateway;
 SELECT count(*) FROM api.share_counts('SHRA3', '2025-01-01', '2025-12-31');
 SELECT count(*) FROM api.free_float('SHRA3', '2025-01-01', '2025-12-31');
 RESET ROLE;

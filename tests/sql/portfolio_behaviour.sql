@@ -987,10 +987,10 @@ BEGIN
     SELECT count(*) INTO n FROM api.portfolio_movement(ARRAY(SELECT lpad(i::text, 14, '0') FROM generate_series(1, 200) i), DATE '2020-01-01');
     IF n <> 200 THEN RAISE EXCEPTION '200 CNPJs expected to be served, got %', n; END IF;
 
-    -- anon can call it and cannot call the internal threshold helper.
-    SET LOCAL ROLE anon;
+    -- api_gateway (anonymous v2) can call it and cannot call the internal threshold helper.
+    SET LOCAL ROLE api_gateway;
     SELECT count(*) INTO n FROM api.portfolio_movement(ARRAY['82000000000001'], DATE '2020-01-20');
-    IF n <> 1 THEN RAISE EXCEPTION 'anon portfolio_movement: %', n; END IF;
+    IF n <> 1 THEN RAISE EXCEPTION 'api_gateway portfolio_movement: %', n; END IF;
     IF has_function_privilege('anon', 'public.portfolio_movement_level(numeric)', 'EXECUTE') THEN
         RAISE EXCEPTION 'anon can execute the internal threshold helper';
     END IF;
@@ -1285,17 +1285,17 @@ DO $$
 DECLARE
     n INT;
 BEGIN
-    SET LOCAL ROLE anon;
+    SET LOCAL ROLE api_gateway;
     SELECT count(*) INTO n FROM api.portfolio_resolve(ARRAY['Alfa Renda Fixa FI']);
-    IF n < 1 THEN RAISE EXCEPTION 'anon portfolio_resolve returned nothing'; END IF;
+    IF n < 1 THEN RAISE EXCEPTION 'api_gateway portfolio_resolve returned nothing'; END IF;
     SELECT count(*) INTO n FROM api.portfolio_fees(ARRAY['61000000000191']);
-    IF n <> 1 THEN RAISE EXCEPTION 'anon portfolio_fees: %', n; END IF;
+    IF n <> 1 THEN RAISE EXCEPTION 'api_gateway portfolio_fees: %', n; END IF;
     SELECT count(*) INTO n FROM api.portfolio_lookthrough(ARRAY['55555555000191'], DATE '2026-05-01');
-    IF n <> 1 THEN RAISE EXCEPTION 'anon portfolio_lookthrough: %', n; END IF;
+    IF n <> 1 THEN RAISE EXCEPTION 'api_gateway portfolio_lookthrough: %', n; END IF;
     SELECT count(*) INTO n FROM api.portfolio_instruments(ARRAY['CRAZZ00001T', 'ZZDB11']);
-    IF n <> 2 THEN RAISE EXCEPTION 'anon portfolio_instruments: %', n; END IF;
+    IF n <> 2 THEN RAISE EXCEPTION 'api_gateway portfolio_instruments: %', n; END IF;
     SELECT count(*) INTO n FROM api.portfolio_fund_terms(ARRAY['87000000000302']);
-    IF n <> 1 THEN RAISE EXCEPTION 'anon portfolio_fund_terms: %', n; END IF;
+    IF n <> 1 THEN RAISE EXCEPTION 'api_gateway portfolio_fund_terms: %', n; END IF;
     IF has_table_privilege('anon', 'public.mv_fund_name_history', 'SELECT') THEN
         RAISE EXCEPTION 'anon can read mv_fund_name_history';
     END IF;
@@ -1355,9 +1355,9 @@ BEGIN
         RAISE EXCEPTION 'fee peers accepted invalid CNPJ';
     EXCEPTION WHEN SQLSTATE '22023' THEN NULL; END;
     -- The function can read; the caller cannot read its source table.
-    SET LOCAL ROLE anon;
+    SET LOCAL ROLE api_gateway;
     SELECT * INTO r FROM api.portfolio_fee_peers(ARRAY['98000000000001'], DATE '2026-10-05');
-    IF r.status <> 'compared' THEN RAISE EXCEPTION 'anon fee peers cannot compare'; END IF;
+    IF r.status <> 'compared' THEN RAISE EXCEPTION 'api_gateway fee peers cannot compare'; END IF;
     IF has_table_privilege('anon','public.cvm_fi_extrato','SELECT') THEN
         RAISE EXCEPTION 'anon can read raw Extrato'; END IF;
     RESET ROLE;
@@ -1428,9 +1428,9 @@ BEGIN
     IF r.n_etf_peers <> 0 OR r.n_etf_excluded <> 0 OR r.n_fund_peers <> r.n_peers THEN
         RAISE EXCEPTION 'an unmapped class got ETF peers: %', row_to_json(r);
     END IF;
-    SET LOCAL ROLE anon;
+    SET LOCAL ROLE api_gateway;
     SELECT * INTO r FROM api.portfolio_fee_peers(ARRAY['98000000000061'], DATE '2026-10-05');
-    IF r.n_etf_peers <> 1 THEN RAISE EXCEPTION 'anon cannot see ETF peers'; END IF;
+    IF r.n_etf_peers <> 1 THEN RAISE EXCEPTION 'api_gateway cannot see ETF peers'; END IF;
     RESET ROLE;
     RAISE NOTICE 'portfolio_fee_peers ETF peers OK';
 END $$;
@@ -1514,9 +1514,9 @@ BEGIN
         PERFORM * FROM api.class_return_distribution('  ', 'N');
         RAISE EXCEPTION 'class returns accepted a blank class';
     EXCEPTION WHEN SQLSTATE '22023' THEN NULL; END;
-    SET LOCAL ROLE anon;
+    SET LOCAL ROLE api_gateway;
     SELECT * INTO r FROM api.class_return_distribution('TESTE RET', 'N', DATE '2022-06-15') WHERE window_months = 12;
-    IF r.status <> 'evaluated' THEN RAISE EXCEPTION 'anon cannot read class returns'; END IF;
+    IF r.status <> 'evaluated' THEN RAISE EXCEPTION 'api_gateway cannot read class returns'; END IF;
     RESET ROLE;
     RAISE NOTICE 'class_return_distribution behavior OK';
 END $$;
@@ -1665,9 +1665,9 @@ BEGIN
         PERFORM * FROM api.portfolio_equivalents(ARRAY['EQ CLASS', ' ']);
         RAISE EXCEPTION 'equivalents accepted a blank class';
     EXCEPTION WHEN SQLSTATE '22023' THEN NULL; END;
-    SET LOCAL ROLE anon;
+    SET LOCAL ROLE api_gateway;
     SELECT * INTO r FROM api.portfolio_equivalents(ARRAY['EQ CLASS'], DATE '2026-10-05') WHERE is_equivalent;
-    IF r.ticker IS DISTINCT FROM 'EQBB11' THEN RAISE EXCEPTION 'anon cannot read equivalents'; END IF;
+    IF r.ticker IS DISTINCT FROM 'EQBB11' THEN RAISE EXCEPTION 'api_gateway cannot read equivalents'; END IF;
     IF has_table_privilege('anon', 'public.etf_market_snapshot', 'SELECT') THEN
         RAISE EXCEPTION 'anon can read etf_market_snapshot';
     END IF;
@@ -1795,9 +1795,9 @@ BEGIN
         PERFORM * FROM api.portfolio_credit_returns(ARRAY['ZZCRV00001C'], NULL);
         RAISE EXCEPTION 'credit returns accepted no end month';
     EXCEPTION WHEN SQLSTATE '22023' THEN NULL; END;
-    SET LOCAL ROLE anon;
+    SET LOCAL ROLE api_gateway;
     SELECT count(*) INTO n FROM api.portfolio_credit_returns(ARRAY['ZZCRV00001C'], DATE '2026-08-01');
-    IF n <> 13 THEN RAISE EXCEPTION 'anon cannot read credit returns'; END IF;
+    IF n <> 13 THEN RAISE EXCEPTION 'api_gateway cannot read credit returns'; END IF;
     RESET ROLE;
     RAISE NOTICE 'portfolio_credit_returns behavior OK';
 END $$;

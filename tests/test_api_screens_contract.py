@@ -165,7 +165,7 @@ def test_wrapper_is_definer_with_an_empty_pinned_search_path(name):
 def test_wrapper_is_revoked_from_public_then_granted_to_the_client_roles(name):
     sig = f"api.{name}({_arg_types(name)})"
     assert f"REVOKE ALL ON FUNCTION {sig} FROM PUBLIC;" in SQL23, sig
-    assert f"GRANT EXECUTE ON FUNCTION {sig} TO anon, authenticated;" in SQL23, sig
+    assert f"GRANT EXECUTE ON FUNCTION {sig} TO authenticated;" in SQL23, sig
 
 
 def test_silo_api_gets_no_screen_grant():

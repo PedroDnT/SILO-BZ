@@ -169,7 +169,7 @@ def test_every_relation_is_schema_qualified(name):
 def test_revoked_from_public_then_granted_to_the_client_roles(name):
     sig = f"api.{name}({_arg_types(name)})"
     assert f"REVOKE ALL ON FUNCTION {sig} FROM PUBLIC;" in SQL25, sig
-    assert f"GRANT EXECUTE ON FUNCTION {sig} TO anon, authenticated;" in SQL25, sig
+    assert f"GRANT EXECUTE ON FUNCTION {sig} TO authenticated;" in SQL25, sig
 
 
 def test_silo_api_gets_no_screen_grant():

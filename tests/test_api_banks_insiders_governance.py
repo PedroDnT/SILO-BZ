@@ -107,7 +107,7 @@ def test_function_is_declared_granted_and_refuses_above_one_page(name):
     ep = manifest()[name]
     assert ep.refuses, f"{name} must call api.assert_row_cap"
     assert list(ep.params) == FUNCTIONS[name][1]
-    assert name in granted_functions(), f"{name} must be granted to anon and authenticated"
+    assert name in granted_functions(), f"{name} must be granted to authenticated"
     body = _function_body(name)
     # Every branch reads at most 1001 rows and caps at 1000 after the check.
     n_check = len(re.findall(rf"api\.assert_row_cap\(\(SELECT count\(\*\) FROM page\), FALSE, '{name}'\)", body))
@@ -115,7 +115,7 @@ def test_function_is_declared_granted_and_refuses_above_one_page(name):
     assert body.count("LIMIT 1001") == n_check
     assert body.count("LIMIT 1000;") == n_check
     sig = FUNCTIONS[name][0]
-    for grantee in ("anon, authenticated", "api_gateway", "silo_api"):
+    for grantee in ("authenticated", "api_gateway", "silo_api"):
         assert f"GRANT EXECUTE ON FUNCTION api.{name}({sig}) TO {grantee};" in CODE
     assert f"REVOKE ALL ON FUNCTION api.{name}({sig}) FROM PUBLIC;" in CODE
 

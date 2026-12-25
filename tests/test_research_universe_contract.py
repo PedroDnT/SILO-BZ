@@ -75,7 +75,7 @@ def test_definer_empty_search_path_and_grants():
     assert "SECURITY DEFINER" in head and "SET search_path = ''" in head
     sig = "api.research_universe()"
     assert f"REVOKE ALL ON FUNCTION {sig} FROM PUBLIC;" in SQL28
-    assert f"GRANT EXECUTE ON FUNCTION {sig} TO anon, authenticated;" in SQL28
+    assert f"GRANT EXECUTE ON FUNCTION {sig} TO authenticated;" in SQL28
     assert f"GRANT EXECUTE ON FUNCTION {sig} TO silo_api;" in SQL28
 
 
@@ -205,7 +205,7 @@ def test_the_comment_states_the_rules_a_research_caller_needs():
 # ---------------------------------------------------------------------------
 
 
-def test_the_catalog_and_the_mcp_tool_list_name_the_function():
+def test_the_catalog_names_the_function():
     from serve.catalog import CATALOG_VERSION, catalog_payload
 
     assert CATALOG_VERSION >= 43
@@ -214,5 +214,3 @@ def test_the_catalog_and_the_mcp_tool_list_name_the_function():
     page = payload["limits"]["page"]
     assert "research_universe" in page["all"]
     assert "research_universe" in page["functions"]["raise_only"]
-    tools = (ROOT / "supabase" / "functions" / "silo-mcp" / "tools.ts").read_text(encoding="utf-8")
-    assert 't("research_universe"' in tools

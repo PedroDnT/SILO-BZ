@@ -137,5 +137,5 @@ def test_class_return_distribution_contract():
     flat = re.sub(r"\s+", " ", SQL31)
     sig = "api.class_return_distribution(TEXT, TEXT, DATE)"
     assert f"REVOKE ALL ON FUNCTION {sig} FROM PUBLIC;" in flat
-    assert f"GRANT EXECUTE ON FUNCTION {sig} TO anon, authenticated;" in flat
+    assert f"GRANT EXECUTE ON FUNCTION {sig} TO authenticated;" in flat
     assert f"GRANT EXECUTE ON FUNCTION {sig} TO silo_api;" in flat

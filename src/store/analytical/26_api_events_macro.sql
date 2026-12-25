@@ -66,7 +66,7 @@
 --
 -- PRIVILEGES, ROW CAP: 19's and 24's. SECURITY DEFINER with an empty pinned
 -- search_path, every relation schema-qualified; EXECUTE revoked from PUBLIC,
--- granted to anon / authenticated and to silo_api (the read bundle serve/
+-- granted to api_gateway / authenticated and to silo_api (the read bundle serve/
 -- connects through), as api.fund_documents is. The landing tables carry no
 -- client grant. One page plus one row, then api.assert_row_cap REFUSES with
 -- 22023 above 1000 — never trimmed, no cursor: narrow the window.
@@ -190,7 +190,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.company_events(TEXT, DATE, DATE, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.company_events(TEXT, DATE, DATE, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.company_events(TEXT, DATE, DATE, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.company_events(TEXT, DATE, DATE, TEXT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.company_events(TEXT, DATE, DATE, TEXT) TO silo_api;
 
@@ -315,7 +315,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.macro_series(TEXT, DATE, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.macro_series(TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.macro_series(TEXT, DATE, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.macro_series(TEXT, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.macro_series(TEXT, DATE, DATE) TO silo_api;
 
@@ -384,7 +384,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.ptax(TEXT, DATE, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.ptax(TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.ptax(TEXT, DATE, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.ptax(TEXT, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.ptax(TEXT, DATE, DATE) TO silo_api;
 
@@ -409,7 +409,7 @@ COMMENT ON VIEW api.ptax_daily IS
     'BACEN''s PTAX buy and sell rate per business day and currency (bacen_ptax), BRL per ONE unit of the currency, as published. The same rows as api.ptax, for every currency at once, filtered with PostgREST syntax (?currency=eq.USD&date=gte.2026-01-01). Nothing is derived or filled. A GET returns at most 1000 rows, the OLDEST first: filter on currency and date and read Content-Range.';
 
 ALTER VIEW api.ptax_daily SET (security_invoker = false);
-GRANT SELECT ON api.ptax_daily TO anon, authenticated;
+GRANT SELECT ON api.ptax_daily TO authenticated;
 GRANT SELECT ON api.ptax_daily TO api_gateway;
 
 COMMIT;

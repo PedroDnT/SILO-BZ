@@ -17,6 +17,19 @@ DO $$
 BEGIN
     ASSERT has_schema_privilege('api_gateway', 'api', 'USAGE');
     ASSERT NOT has_schema_privilege('api_gateway', 'api', 'CREATE');
+    -- API v1 is retired (#1065): anon holds nothing in schema api, directly or
+    -- through PUBLIC, and a signed-in caller keeps the schema.
+    ASSERT NOT has_schema_privilege('anon', 'api', 'USAGE');
+    ASSERT NOT EXISTS (
+        SELECT 1 FROM pg_proc p, LATERAL aclexplode(p.proacl) a
+        WHERE p.pronamespace = 'api'::regnamespace AND a.grantee = 'anon'::regrole
+    );
+    ASSERT NOT EXISTS (
+        SELECT 1 FROM pg_class c, LATERAL aclexplode(c.relacl) a
+        WHERE c.relnamespace = 'api'::regnamespace AND a.grantee = 'anon'::regrole
+    );
+    ASSERT has_schema_privilege('authenticated', 'api', 'USAGE');
+    ASSERT has_function_privilege('authenticated', 'api.my_tier()', 'EXECUTE');
     ASSERT NOT has_table_privilege('api_gateway', 'api.quotes', 'INSERT,UPDATE,DELETE');
     ASSERT NOT has_table_privilege('api_gateway', 'public.b3_cotahist', 'SELECT');
     ASSERT NOT has_function_privilege(

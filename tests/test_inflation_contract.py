@@ -194,7 +194,7 @@ def test_inflation_items_refuses_unknown_level_and_item_and_defaults_to_groups()
 
 def test_granted_to_every_client_role():
     for sig in (r"api\.inflation\(TEXT, TEXT, DATE, DATE\)", r"api\.inflation_items\(INT, TEXT, DATE, DATE\)"):
-        assert re.search(rf"GRANT EXECUTE ON FUNCTION {sig}\s+TO anon, authenticated;", SQL), sig
+        assert re.search(rf"GRANT EXECUTE ON FUNCTION {sig}\s+TO authenticated;", SQL), sig
         assert re.search(rf"GRANT EXECUTE ON FUNCTION {sig}\s+TO silo_api;", SQL), sig
 
 

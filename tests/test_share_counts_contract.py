@@ -49,7 +49,7 @@ def test_function_is_granted_and_the_tables_are_not(name):
     head = head[: head.index("AS $fn$")]
     assert "SECURITY DEFINER" in head and "SET search_path = ''" in head
     assert f"REVOKE ALL ON FUNCTION {sig} FROM PUBLIC;" in body
-    assert f"GRANT EXECUTE ON FUNCTION {sig} TO anon, authenticated;" in body
+    assert f"GRANT EXECUTE ON FUNCTION {sig} TO authenticated;" in body
     assert f"GRANT EXECUTE ON FUNCTION {sig} TO silo_api;" in body
     assert not re.search(r"GRANT\s+\w+\s+ON\s+(TABLE\s+)?public\.", body)
 

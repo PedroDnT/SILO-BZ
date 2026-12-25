@@ -92,13 +92,13 @@ BEGIN
     RAISE NOTICE 'rj_listed_documents OK';
 END $$;
 
--- anon can call it; the view stays private.
-SET LOCAL ROLE anon;
+-- api_gateway (anonymous v2) can call it; the view stays private.
+SET LOCAL ROLE api_gateway;
 SELECT count(*) FROM api.rj_listed_documents(NULL, '2026-01-01', '2026-12-31');
 DO $$
 BEGIN
     PERFORM 1 FROM public.rj_listed_documents LIMIT 1;
-    RAISE EXCEPTION 'anon read the internal view';
+    RAISE EXCEPTION 'api_gateway read the internal view';
 EXCEPTION WHEN insufficient_privilege THEN NULL;
 END $$;
 RESET ROLE;

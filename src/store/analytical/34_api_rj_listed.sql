@@ -42,7 +42,7 @@
 -- PRIVILEGES, ROW CAP: 26's. The view carries no client grant (it reads
 -- landing tables). The function is SECURITY DEFINER with an empty pinned
 -- search_path, every relation schema-qualified; EXECUTE revoked from PUBLIC,
--- granted to anon / authenticated and to silo_api. One page plus one row, then
+-- granted to api_gateway / authenticated and to silo_api. One page plus one row, then
 -- api.assert_row_cap REFUSES with 22023 above 1000 — never trimmed, no cursor:
 -- narrow the window, pin a company or a doc_type.
 --
@@ -190,7 +190,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.rj_listed_documents(TEXT, DATE, DATE, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.rj_listed_documents(TEXT, DATE, DATE, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.rj_listed_documents(TEXT, DATE, DATE, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.rj_listed_documents(TEXT, DATE, DATE, TEXT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.rj_listed_documents(TEXT, DATE, DATE, TEXT) TO silo_api;
 

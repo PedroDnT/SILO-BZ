@@ -141,9 +141,9 @@ BEGIN
     IF has_table_privilege('anon', 'public.fund_perf_trailing', 'SELECT') THEN
         RAISE EXCEPTION 'anon can read fund_perf_trailing';
     END IF;
-    IF NOT has_function_privilege('anon', 'api.fund_performance(text)', 'EXECUTE')
-       OR NOT has_function_privilege('anon', 'api.fund_scorecard(text)', 'EXECUTE') THEN
-        RAISE EXCEPTION 'anon cannot execute the fund performance functions';
+    IF NOT has_function_privilege('api_gateway', 'api.fund_performance(text)', 'EXECUTE')
+       OR NOT has_function_privilege('api_gateway', 'api.fund_scorecard(text)', 'EXECUTE') THEN
+        RAISE EXCEPTION 'api_gateway cannot execute the fund performance functions';
     END IF;
     IF has_function_privilege('public', 'api.fund_scorecard(text)', 'EXECUTE') THEN
         RAISE EXCEPTION 'PUBLIC can execute api.fund_scorecard';

@@ -64,7 +64,7 @@ BEGIN
         WHERE linkage_type = 'exact_process_number' AND matched_cnpj IS NULL) <> 2 THEN
         RAISE EXCEPTION 'exact case lookup did not return archived and watchlist evidence';
     END IF;
-    IF has_function_privilege('anon', 'api.signal_legal_escalations(text,integer,integer)', 'EXECUTE')
+    IF has_function_privilege('api_gateway', 'api.signal_legal_escalations(text,integer,integer)', 'EXECUTE')
        OR has_table_privilege('silo_api', 'public.legal_process_enriched', 'SELECT') THEN
         RAISE EXCEPTION 'legal source privileges loosened';
     END IF;

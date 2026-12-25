@@ -39,7 +39,7 @@
 -- not served.
 --
 -- PRIVILEGES, ROW CAP: 47's. SECURITY DEFINER, empty pinned search_path, every
--- relation schema-qualified; EXECUTE revoked from PUBLIC, granted to anon /
+-- relation schema-qualified; EXECUTE revoked from PUBLIC, granted to api_gateway /
 -- authenticated and silo_api; the fund_perf_* tables are never granted. One
 -- page plus one row, then api.assert_row_cap REFUSES with 22023 above 1000
 -- rows. A strategy has at most 5 rows; the whole scorecard has at most 100.
@@ -136,7 +136,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.fund_performance(TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.fund_performance(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.fund_performance(TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.fund_performance(TEXT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.fund_performance(TEXT) TO silo_api;
 
@@ -207,7 +207,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.fund_scorecard(TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.fund_scorecard(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.fund_scorecard(TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.fund_scorecard(TEXT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.fund_scorecard(TEXT) TO silo_api;
 

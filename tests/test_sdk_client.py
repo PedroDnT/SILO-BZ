@@ -296,10 +296,10 @@ def test_every_published_function_has_a_wrapper():
            / "src/store/analytical/19_api_contract.sql").read_text()
     # "Published" is not the same as "defined": an internal helper is CREATEd
     # exactly like a public function and then REVOKEd from PUBLIC. The client
-    # surface is precisely what anon may EXECUTE, so read the grants rather
+    # surface is precisely what authenticated may EXECUTE, so read the grants rather
     # than maintaining a second hand-written list of helpers that drifts.
     published = set(
-        re.findall(r"GRANT EXECUTE ON FUNCTION api\.(\w+)\([^)]*\)\s*TO anon", sql)
+        re.findall(r"GRANT EXECUTE ON FUNCTION api\.(\w+)\([^)]*\)\s*TO authenticated", sql)
     )
     assert len(published) >= 14, f"grant scan found too few functions: {published}"
 

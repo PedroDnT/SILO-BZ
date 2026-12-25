@@ -55,7 +55,7 @@ BEGIN
   RAISE NOTICE 'trade_consolidated_history OK: % rows in % pages', total, pages;
 END $$;
 
-SET ROLE anon;
+SET ROLE api_gateway;
 SELECT count(*) AS anon_rows FROM api.trade_consolidated_history('ZZTC11', '2023-12-01', '2023-12-05');
 RESET ROLE;
 SELECT dataset, as_of, complete_through, left(notes, 60) AS notes, newest_period

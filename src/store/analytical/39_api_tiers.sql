@@ -28,7 +28,7 @@
 -- The limit protects the v2 surface from ordinary overuse, not from an attacker.
 --
 -- PRIVILEGES. SECURITY DEFINER with an empty pinned search_path, every relation
--- schema-qualified. EXECUTE revoked from PUBLIC, granted to anon and
+-- schema-qualified. EXECUTE revoked from PUBLIC, granted to api_gateway and
 -- authenticated only: not to silo_api, whose transactions are read-only and
 -- which never calls the gateway. The tables (migration 84) have no client grant.
 --
@@ -81,7 +81,7 @@ COMMENT ON FUNCTION api.my_tier() IS
     'The caller''s API v2 tier: pro when the signed-in user has a row in the private api_user_tier table, signed_in for any other signed-in user, anonymous otherwise (no token, the publishable key, or a Supabase anonymous sign-in). The v2 gateway calls it once per token and applies that tier''s limits (supabase/functions/silo-api/config.ts). Gateway plumbing: not an MCP tool. Returns one value, never a row set.';
 
 REVOKE ALL ON FUNCTION api.my_tier() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.my_tier() TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.my_tier() TO authenticated;
 GRANT EXECUTE ON FUNCTION api.my_tier() TO api_gateway;
 
 CREATE OR REPLACE FUNCTION api.rate_hit(p_bucket TEXT DEFAULT NULL)
@@ -131,7 +131,7 @@ COMMENT ON FUNCTION api.rate_hit(TEXT) IS
     'Counts one API v2 request in the current minute and returns the bucket''s hits so far this minute. A signed-in caller''s bucket is u:<user id> and p_bucket is ignored, so no user can charge another''s; an anonymous caller''s bucket is p_bucket, which must be ip:<address> (22023 otherwise). Deletes at most 100 rows older than one hour on each call. The v2 gateway compares the count with the tier''s requests per minute and answers 429 above it. Gateway plumbing: not an MCP tool. It writes a counter row and nothing else.';
 
 REVOKE ALL ON FUNCTION api.rate_hit(TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.rate_hit(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.rate_hit(TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.rate_hit(TEXT) TO api_gateway;
 
 COMMIT;

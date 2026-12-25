@@ -584,7 +584,7 @@ def test_a_new_table_outside_the_migrations_is_not_held(repo):
 
 
 @pytest.mark.parametrize("path,page", [
-    ("src/store/pg_client.py", "SYSTEM"), ("supabase/functions/silo-mcp/tools.ts", "SYSTEM"),
+    ("src/store/pg_client.py", "SYSTEM"), ("supabase/functions/silo-mcp-v2/tools.ts", "SYSTEM"),
     ("serve/app.py", "DATA_FLOW"), ("scripts/apply_analytical.sh", "DATA_FLOW"),
     ("vercel.json", "OPERATIONS"), ("scripts/promote_dashboard.sh", "OPERATIONS"),
     ("docs/adr/0002-x.md", "DECISIONS"),

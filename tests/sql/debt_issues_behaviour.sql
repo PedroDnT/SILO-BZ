@@ -111,8 +111,8 @@ BEGIN
     END;
 END $$;
 
--- anon can call it.
-SET LOCAL ROLE anon;
+-- api_gateway (anonymous v2) can call it.
+SET LOCAL ROLE api_gateway;
 SELECT count(*) FROM api.debt_issues('DEBT3', '2010-01-01', '2020-12-31');
 RESET ROLE;
 

@@ -97,7 +97,7 @@ def test_definer_empty_search_path_and_grants(name):
     assert "SECURITY DEFINER" in head and "SET search_path = ''" in head
     sig = f"api.{name}({SIGNATURES[name]})"
     assert f"REVOKE ALL ON FUNCTION {sig} FROM PUBLIC;" in SQL27
-    assert f"GRANT EXECUTE ON FUNCTION {sig} TO anon, authenticated;" in SQL27
+    assert f"GRANT EXECUTE ON FUNCTION {sig} TO authenticated;" in SQL27
     assert f"GRANT EXECUTE ON FUNCTION {sig} TO silo_api;" in SQL27
 
 

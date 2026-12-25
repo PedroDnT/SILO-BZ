@@ -54,7 +54,7 @@
 -- PETR4 return the same rows. An id that resolves to nothing returns no rows.
 --
 -- PRIVILEGES, ROW CAP: 26's. SECURITY DEFINER, empty pinned search_path, every
--- relation schema-qualified; EXECUTE revoked from PUBLIC, granted to anon /
+-- relation schema-qualified; EXECUTE revoked from PUBLIC, granted to api_gateway /
 -- authenticated and silo_api. One page plus one row, then api.assert_row_cap
 -- REFUSES with 22023 above 1000 rows. One company holds far fewer.
 --
@@ -287,7 +287,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.share_counts(TEXT, DATE, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.share_counts(TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.share_counts(TEXT, DATE, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.share_counts(TEXT, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.share_counts(TEXT, DATE, DATE) TO silo_api;
 
@@ -371,7 +371,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.free_float(TEXT, DATE, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.free_float(TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.free_float(TEXT, DATE, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.free_float(TEXT, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.free_float(TEXT, DATE, DATE) TO silo_api;
 

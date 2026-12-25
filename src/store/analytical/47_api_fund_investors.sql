@@ -46,7 +46,7 @@
 -- row is the newest file ingested for that month.
 --
 -- PRIVILEGES, ROW CAP: 43's. SECURITY DEFINER, empty pinned search_path, every
--- relation schema-qualified; EXECUTE revoked from PUBLIC, granted to anon /
+-- relation schema-qualified; EXECUTE revoked from PUBLIC, granted to api_gateway /
 -- authenticated and silo_api; the table itself is never granted. One page
 -- plus one row, then api.assert_row_cap REFUSES with 22023 above 1000 rows:
 -- narrow p_from / p_to. One fund holds about 12 rows a year, so a whole
@@ -259,7 +259,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.fund_investors(TEXT, DATE, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.fund_investors(TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.fund_investors(TEXT, DATE, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.fund_investors(TEXT, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.fund_investors(TEXT, DATE, DATE) TO silo_api;
 

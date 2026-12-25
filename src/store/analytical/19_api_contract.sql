@@ -15,11 +15,12 @@
 --   * Every data-reading function is SECURITY DEFINER with an empty pinned
 --     search_path (all relations schema-qualified), because DEFINER is the
 --     mechanism that lets callers read without landing-table grants. INVOKER
---     would force granting anon / silo_api SELECT on the landing tables —
+--     would force granting authenticated / silo_api SELECT on the landing tables —
 --     exactly the door Step 6 closes — so no function that touches a relation
 --     is INVOKER. Sole exception: api.catalog(), which reads nothing (it
 --     returns a constant), so it stays INVOKER — minimal privilege. EXECUTE
---     is revoked from PUBLIC then granted to anon/authenticated and silo_api.
+--     is revoked from PUBLIC then granted to authenticated, api_gateway and
+--     silo_api; never to anon (API v1 is retired, #1065).
 --   * silo_api (created in 12_grants_and_rls.sql, which applies first) is the
 --     read bundle serve/ connects through. It gets schema api only.
 --   * 00_api_gateway_role.sql prepares api_gateway before this file publishes
@@ -61,7 +62,10 @@ BEGIN;
 SET statement_timeout = '30s';
 
 CREATE SCHEMA IF NOT EXISTS api;
-GRANT USAGE ON SCHEMA api TO anon, authenticated;
+-- API v1 is retired (#1065): no anon anywhere in this schema. Anonymous callers
+-- reach it only through the v2 gateway, as api_gateway.
+REVOKE ALL ON SCHEMA api FROM anon;
+GRANT USAGE ON SCHEMA api TO authenticated;
 GRANT USAGE ON SCHEMA api TO api_gateway;
 REVOKE CREATE ON SCHEMA api FROM api_gateway;
 REVOKE GRANT OPTION FOR USAGE ON SCHEMA api FROM api_gateway;
@@ -526,7 +530,7 @@ COMMENT ON VIEW api.quotes IS
 -- future CREATE OR REPLACE cannot silently flip the boundary.
 ALTER VIEW api.quotes SET (security_invoker = false);
 
-GRANT SELECT ON api.quotes TO anon, authenticated;
+GRANT SELECT ON api.quotes TO authenticated;
 GRANT SELECT ON api.quotes TO api_gateway;
 
 -- ---------------------------------------------------------------------------
@@ -614,7 +618,7 @@ COMMENT ON VIEW api.equities IS
     'Unadjusted B3 cash quotes for equity: ordinary and preferred shares (ESPECI ON*/PN*). Grain (ticker, trade_date, board, term_days, lot) — lot is standard (tpmerc 010) or odd (020) or block (021), so filter lot=eq.standard for round lots only. share_class (ON|PN|PNA|PNB|PNC|PND) and governance_segment (NM|N1|N2|MA|M2|MB) are parsed from published ESPECI, never from the ticker suffix. Classified from published TPMERC/ESPECI; never inferred.';
 
 ALTER VIEW api.equities SET (security_invoker = false);
-GRANT SELECT ON api.equities TO anon, authenticated;
+GRANT SELECT ON api.equities TO authenticated;
 GRANT SELECT ON api.equities TO api_gateway;
 
 CREATE OR REPLACE VIEW api.bdrs AS
@@ -665,7 +669,7 @@ COMMENT ON VIEW api.bdrs IS
     'Unadjusted B3 cash quotes for bdr: Brazilian Depositary Receipts (ESPECI DR*). Grain (ticker, trade_date, board, term_days, lot) — lot is standard (tpmerc 010) or odd (020) or block (021), so filter lot=eq.standard for round lots only. Classified from published TPMERC/ESPECI; never inferred.';
 
 ALTER VIEW api.bdrs SET (security_invoker = false);
-GRANT SELECT ON api.bdrs TO anon, authenticated;
+GRANT SELECT ON api.bdrs TO authenticated;
 GRANT SELECT ON api.bdrs TO api_gateway;
 
 CREATE OR REPLACE VIEW api.units AS
@@ -716,7 +720,7 @@ COMMENT ON VIEW api.units IS
     'Unadjusted B3 cash quotes for unit: units — bundled share packages (ESPECI UNT*). Grain (ticker, trade_date, board, term_days, lot) — lot is standard (tpmerc 010) or odd (020) or block (021), so filter lot=eq.standard for round lots only. Classified from published TPMERC/ESPECI; never inferred.';
 
 ALTER VIEW api.units SET (security_invoker = false);
-GRANT SELECT ON api.units TO anon, authenticated;
+GRANT SELECT ON api.units TO authenticated;
 GRANT SELECT ON api.units TO api_gateway;
 
 CREATE OR REPLACE VIEW api.fund_quotas AS
@@ -772,7 +776,7 @@ COMMENT ON VIEW api.fund_quotas IS
     'Unadjusted B3 cash quotes for fund_quota: listed fund quotas (CI*/FIDC* paper). fund_type splits the family from B3''s published CODBDI board code: etf | fii | fidc | fiagro, NULL when the board carries no signal (odd lot) — filter fund_type=eq.etf for ETFs only. Grain (ticker, trade_date, board, term_days, lot) — lot is standard (tpmerc 010) or odd (020) or block (021), so filter lot=eq.standard for round lots only. Classified from published TPMERC/CODBDI/ESPECI; never inferred.';
 
 ALTER VIEW api.fund_quotas SET (security_invoker = false);
-GRANT SELECT ON api.fund_quotas TO anon, authenticated;
+GRANT SELECT ON api.fund_quotas TO authenticated;
 GRANT SELECT ON api.fund_quotas TO api_gateway;
 
 CREATE OR REPLACE VIEW api.cash_securities AS
@@ -823,7 +827,7 @@ COMMENT ON VIEW api.cash_securities IS
     'Unadjusted B3 cash quotes for cash_security: everything else on the cash board — subscription rights, receipts, and other non-share paper. Grain (ticker, trade_date, board, term_days, lot) — lot is standard (tpmerc 010) or odd (020) or block (021), so filter lot=eq.standard for round lots only. Classified from published TPMERC/ESPECI; never inferred.';
 
 ALTER VIEW api.cash_securities SET (security_invoker = false);
-GRANT SELECT ON api.cash_securities TO anon, authenticated;
+GRANT SELECT ON api.cash_securities TO authenticated;
 GRANT SELECT ON api.cash_securities TO api_gateway;
 
 
@@ -1701,7 +1705,7 @@ COMMENT ON FUNCTION api.quote_history(TEXT, DATE, DATE, TEXT, TEXT, TEXT[]) IS
     'Daily price series for one ticker, oldest first, one JSON object per session holding only the selected fields. Default (p_fields omitted): ticker, trade_date, close_adj. close_adj is the close per single share, backward-adjusted for splits, groupings and bonus shares by B3''s rule and anchored to the instrument''s latest session (past levels change when an event lands; returns do not); no dividend, JCP or subscription-right adjustment; shares and units only; 6 decimal places. It is never null and never the raw close: a window it cannot cover is REFUSED (22023, DETAIL reason=adjustment_unavailable) naming ticker, period and cause. The raw close, OHLC and volume are an explicit selection (p_fields = {close, ...}); fields are listed in catalog(). The series follows the ISIN across boards; p_board restricts it. Refusals (22023, DETAIL reason=...): unknown_ticker; outside_coverage (a window with no coverage, or starting before the instrument''s first session; the tape starts 2019-01-02); isin_change (two ISINs in the window that the ticker''s lineage does not splice); ambiguous_session (two rows on one session); invalid_field; adjustment_unavailable. A session missing inside the coverage is a session with no trade (prior_no_trade_sessions counts them); a field with no value is a null. A ticker whose company changed its trading code or ISIN runs through its older instrument (ticker lineage, #381): an older (ticker, ISIN) is spliced in front only when it is the same company (the same ticker, or one CNPJ in CVM''s FCA map), the same share class (ISIN characters 7-11), its last cash session is the one right before the newer first session with no overlap, no stock event goes ex at the seam, and exactly one candidate qualifies; every row keeps its own ticker and ISIN, close_adj divides older rows by the later instruments'' share ratios too, and close_total_return is NULL before a seam (VIIA3 BRVIIAACNOR7 to BHIA3 BRBHIAACNOR1 on 2023-09-20). close_total_return (with close_total_return_null_reason) is selectable too: close_adj with B3''s cash distributions reinvested at the ex-date close (#418), NULL with a reason wherever a distribution cannot be valued, never the price return in disguise. data_revision (field, and header X-Silo-Data-Revision) identifies the data; do not combine pages with different revisions. Row cap: more than 1000 rows RAISES 22023 unless p_after pages: '''' = first page, then the last row''s trade_date as ''YYYY-MM-DD''; a page shorter than 1000 is the last.';
 
 REVOKE ALL ON FUNCTION api.quote_history(TEXT, DATE, DATE, TEXT, TEXT, TEXT[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.quote_history(TEXT, DATE, DATE, TEXT, TEXT, TEXT[]) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.quote_history(TEXT, DATE, DATE, TEXT, TEXT, TEXT[]) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.quote_history(TEXT, DATE, DATE, TEXT, TEXT, TEXT[]) TO api_gateway;
 
 DROP FUNCTION IF EXISTS api.quote_latest(TEXT, TEXT);
@@ -1785,7 +1789,7 @@ AS $$
 $$;
 
 REVOKE ALL ON FUNCTION api.quote_latest(TEXT, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.quote_latest(TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.quote_latest(TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.quote_latest(TEXT, TEXT) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
@@ -2246,7 +2250,7 @@ COMMENT ON FUNCTION api.option_exercises(TEXT, DATE, DATE, INT) IS
     'Option exercise EVENTS (tpmerc 012 call / 013 put) for a REQUIRED codneg prefix (>= 3 chars). One row per exercise print — these are not quotes and carry no return semantics. underlying_ticker per the published ISIN mapping. p_limit NULL = every exercise in the window, refused (22023) above the tier ceiling (500 anonymous, 1000 signed in); p_limit 1..ceiling = an explicit head. Nothing is cut silently (#1119). Original market, board, term and remaining quote/contract fields are preserved; contract_points_raw retains PTOEXE before six-decimal decoding. fetched_at is warehouse time, not a source-publication vintage.';
 
 REVOKE ALL ON FUNCTION api.option_exercises(TEXT, DATE, DATE, INT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.option_exercises(TEXT, DATE, DATE, INT) TO anon, authenticated, silo_api;
+GRANT EXECUTE ON FUNCTION api.option_exercises(TEXT, DATE, DATE, INT) TO authenticated, silo_api;
 GRANT EXECUTE ON FUNCTION api.option_exercises(TEXT, DATE, DATE, INT) TO api_gateway;
 
 -- Auction prints: tpmerc 017 (leilão). 210 rows over the whole 2019-2026 tape,
@@ -2288,7 +2292,7 @@ COMMENT ON VIEW api.auctions IS
     'Auction prints (tpmerc 017, leilão) — one-off event rows, not a quote series. ~210 rows on the whole 2019-2026 tape. Unadjusted, straight from COTAHIST.';
 
 ALTER VIEW api.auctions SET (security_invoker = false);
-GRANT SELECT ON api.auctions TO anon, authenticated;
+GRANT SELECT ON api.auctions TO authenticated;
 GRANT SELECT ON api.auctions TO api_gateway;
 
 DROP FUNCTION IF EXISTS api.termo_history(TEXT, DATE, DATE);
@@ -2393,11 +2397,11 @@ COMMENT ON FUNCTION api.termo_history(TEXT, DATE, DATE) IS
 REVOKE ALL ON FUNCTION api.option_chain(TEXT, DATE, DATE, INT) FROM PUBLIC;
 REVOKE ALL ON FUNCTION api.option_history(TEXT, DATE, DATE) FROM PUBLIC;
 REVOKE ALL ON FUNCTION api.termo_history(TEXT, DATE, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.option_chain(TEXT, DATE, DATE, INT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.option_chain(TEXT, DATE, DATE, INT) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.option_chain(TEXT, DATE, DATE, INT) TO api_gateway;
-GRANT EXECUTE ON FUNCTION api.option_history(TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.option_history(TEXT, DATE, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.option_history(TEXT, DATE, DATE) TO api_gateway;
-GRANT EXECUTE ON FUNCTION api.termo_history(TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.termo_history(TEXT, DATE, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.termo_history(TEXT, DATE, DATE) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
@@ -2423,7 +2427,7 @@ COMMENT ON VIEW api.funds IS
 -- the registry never requires a client grant on public.dim_fund.
 ALTER VIEW api.funds SET (security_invoker = false);
 
-GRANT SELECT ON api.funds TO anon, authenticated;
+GRANT SELECT ON api.funds TO authenticated;
 GRANT SELECT ON api.funds TO api_gateway;
 
 CREATE OR REPLACE FUNCTION api.fund_profile(p_cnpj TEXT)
@@ -2553,7 +2557,7 @@ COMMENT ON FUNCTION api.fund_nav(TEXT, DATE, DATE, TEXT, TEXT) IS
     'Monthly NAV/flows series for one CNPJ, oldest first. Default window (p_to NULL) ends at the family''s latest COMPLETE period per mv_period_completeness; an explicit p_to serves the window verbatim, partial months included. Row cap: more than 1000 rows RAISES 22023 (never trimmed) unless p_after pages: '''' = first page, then the last row''s period as ''YYYY-MM-DD''. PAGING REQUIRES p_entity_type — one CNPJ can file under two families in the same month (385 do), so a bare period is unique only within one family; whole-result mode serves both and labels each row. period keeps each family''s own date convention: fi, fii and fiagro rows are dated the FIRST of the month (an fi row carries the last daily report filed in that month, so 2026-09-01 holds September''s closing NAV), fidc rows the month-END (2026-08-31), fip rows 31 December of the year; the trailing period_month is the same month as api.panel keys it (first of month), equal to period for fi, fii and fiagro. Columns are per family (fact_fund_monthly arms): fi files quota, quotaholders, inflows, redemptions; fidc and fiagro file delinquency; fii files quotaholders, monthly_yield, assets; fip files nav only — a null outside that list is not applicable, not missing (catalog().applicability). fidc delinquency is filed from 2013-01, null for a fund with no tab VI row before 2020-11 and on every row from 2020-11 (regime break; catalog().regime_breaks).';
 
 REVOKE ALL ON FUNCTION api.fund_nav(TEXT, DATE, DATE, TEXT, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.fund_nav(TEXT, DATE, DATE, TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.fund_nav(TEXT, DATE, DATE, TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.fund_nav(TEXT, DATE, DATE, TEXT, TEXT) TO api_gateway;
 
 -- Internal: the tier row ceiling REFUSES instead of trimming (v81, owner
@@ -2647,9 +2651,9 @@ COMMENT ON FUNCTION api.search_funds(TEXT, TEXT, INT) IS
 
 REVOKE ALL ON FUNCTION api.fund_profile(TEXT) FROM PUBLIC;
 REVOKE ALL ON FUNCTION api.search_funds(TEXT, TEXT, INT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.fund_profile(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.fund_profile(TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.fund_profile(TEXT) TO api_gateway;
-GRANT EXECUTE ON FUNCTION api.search_funds(TEXT, TEXT, INT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.search_funds(TEXT, TEXT, INT) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.search_funds(TEXT, TEXT, INT) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
@@ -2841,7 +2845,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.fund_holdings(TEXT, TEXT, DATE, DATE, TEXT, INT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fund_holdings(TEXT, TEXT, DATE, DATE, TEXT, INT)
-    TO anon, authenticated;
+    TO authenticated;
 GRANT EXECUTE ON FUNCTION api.fund_holdings(TEXT, TEXT, DATE, DATE, TEXT, INT) TO api_gateway;
 
 COMMENT ON FUNCTION api.fund_holdings(TEXT, TEXT, DATE, DATE, TEXT, INT) IS
@@ -3013,7 +3017,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.fund_debentures(TEXT, TEXT, DATE, DATE, INT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fund_debentures(TEXT, TEXT, DATE, DATE, INT)
-    TO anon, authenticated;
+    TO authenticated;
 GRANT EXECUTE ON FUNCTION api.fund_debentures(TEXT, TEXT, DATE, DATE, INT) TO api_gateway;
 
 COMMENT ON FUNCTION api.fund_debentures(TEXT, TEXT, DATE, DATE, INT) IS
@@ -3152,7 +3156,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.fidc_cedentes(TEXT, TEXT, DATE, DATE, INT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fidc_cedentes(TEXT, TEXT, DATE, DATE, INT)
-    TO anon, authenticated;
+    TO authenticated;
 GRANT EXECUTE ON FUNCTION api.fidc_cedentes(TEXT, TEXT, DATE, DATE, INT) TO api_gateway;
 
 COMMENT ON FUNCTION api.fidc_cedentes(TEXT, TEXT, DATE, DATE, INT) IS
@@ -3217,7 +3221,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.fidc_sacados(TEXT, DATE, DATE, INT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fidc_sacados(TEXT, DATE, DATE, INT)
-    TO anon, authenticated;
+    TO authenticated;
 GRANT EXECUTE ON FUNCTION api.fidc_sacados(TEXT, DATE, DATE, INT) TO api_gateway;
 
 COMMENT ON FUNCTION api.fidc_sacados(TEXT, DATE, DATE, INT) IS
@@ -3358,7 +3362,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.fidc_portfolio(TEXT, TEXT, DATE, DATE, INT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fidc_portfolio(TEXT, TEXT, DATE, DATE, INT)
-    TO anon, authenticated;
+    TO authenticated;
 GRANT EXECUTE ON FUNCTION api.fidc_portfolio(TEXT, TEXT, DATE, DATE, INT) TO api_gateway;
 
 COMMENT ON FUNCTION api.fidc_portfolio(TEXT, TEXT, DATE, DATE, INT) IS
@@ -3503,7 +3507,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.fidc_tranches(TEXT, DATE, DATE, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fidc_tranches(TEXT, DATE, DATE, TEXT)
-    TO anon, authenticated;
+    TO authenticated;
 GRANT EXECUTE ON FUNCTION api.fidc_tranches(TEXT, DATE, DATE, TEXT) TO api_gateway;
 
 COMMENT ON FUNCTION api.fidc_tranches(TEXT, DATE, DATE, TEXT) IS
@@ -3584,7 +3588,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.fidc_aging(TEXT, DATE, DATE) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fidc_aging(TEXT, DATE, DATE)
-    TO anon, authenticated;
+    TO authenticated;
 GRANT EXECUTE ON FUNCTION api.fidc_aging(TEXT, DATE, DATE) TO api_gateway;
 
 COMMENT ON FUNCTION api.fidc_aging(TEXT, DATE, DATE) IS
@@ -3713,7 +3717,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.anbima_classes(TEXT, TEXT, TEXT, DATE, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.anbima_classes(TEXT, TEXT, TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.anbima_classes(TEXT, TEXT, TEXT, DATE, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.anbima_classes(TEXT, TEXT, TEXT, DATE, DATE) TO api_gateway;
 
 COMMENT ON FUNCTION api.anbima_classes(TEXT, TEXT, TEXT, DATE, DATE) IS
@@ -3838,7 +3842,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.inflation(TEXT, TEXT, DATE, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.inflation(TEXT, TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.inflation(TEXT, TEXT, DATE, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.inflation(TEXT, TEXT, DATE, DATE) TO api_gateway;
 
 COMMENT ON FUNCTION api.inflation(TEXT, TEXT, DATE, DATE) IS
@@ -4001,7 +4005,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.inflation_items(INT, TEXT, DATE, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.inflation_items(INT, TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.inflation_items(INT, TEXT, DATE, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.inflation_items(INT, TEXT, DATE, DATE) TO api_gateway;
 
 COMMENT ON FUNCTION api.inflation_items(INT, TEXT, DATE, DATE) IS
@@ -4054,7 +4058,7 @@ BEGIN
 END;
 $fn$;
 REVOKE ALL ON FUNCTION api.fii_property_history(TEXT, DATE, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.fii_property_history(TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.fii_property_history(TEXT, DATE, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.fii_property_history(TEXT, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.fii_property_history(TEXT, DATE, DATE) TO silo_api;
 COMMENT ON FUNCTION api.fii_property_history(TEXT, DATE, DATE) IS
@@ -4116,7 +4120,7 @@ BEGIN
 END;
 $fn$;
 REVOKE ALL ON FUNCTION api.focus_expectations(TEXT, TEXT, TEXT, DATE, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.focus_expectations(TEXT, TEXT, TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.focus_expectations(TEXT, TEXT, TEXT, DATE, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.focus_expectations(TEXT, TEXT, TEXT, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.focus_expectations(TEXT, TEXT, TEXT, DATE, DATE) TO silo_api;
 COMMENT ON FUNCTION api.focus_expectations(TEXT, TEXT, TEXT, DATE, DATE) IS
@@ -4745,7 +4749,7 @@ COMMENT ON FUNCTION api.coverage() IS
     'Freshness AND honesty per dataset. as_of = the newest period that has landed and has actually ELAPSED (bounded by today); complete_through = the newest COMPLETE period, which is what default windows serve; newest_period = the newest period KEY present, which can sit in the future when a family files forward-dated (FIP is keyed 31-December); landed_at = when ingest last SUCCEEDED for that source, from cvm_ingest_log (status ok with a finish time, so a later failed run never advances it); landed_git_sha = the git commit of THAT run — which code produced this data — NULL when the run recorded none (before migration 44, or run outside GitHub Actions), never borrowed from an older run. funds_<family> rows report each filing cadence separately. notes carries a caveat the dates cannot: the quotes row states where the cash tape starts (quote_history refuses a window before an instrument''s first session); the funds_fidc row states the 2020-11 delinquency regime break (null for a fund with no tab VI row before, filed on every row after — never read that null as zero); funds_fip states why its newest_period runs ahead; fund_nav points at catalog().applicability and api.metric_coverage(); the fidc_tranches and fidc_aging rows state that those informe tabs come from CVM''s yearly HIST archive through 2024-12 and the monthly informe from 2025-01; the fnet_documents row (the FNET register behind fund_documents and fund_restatements) is keyed on the DELIVERY day, with complete_through the day before as_of, and states that its history begins at first capture / backfill and that fund links come from a fortnightly sweep, so recent documents may have no cnpj yet; the company_events row (IPE filings, keyed on the delivery date, complete_through NULL as on financials) states that history starts in 2015 and that filings CVM published without a protocol number are not held; the macro_series and ptax rows carry their units and cadences (SELIC_META is published ahead, so its newest_period can sit in the future); the di_futures and reference_curves rows (B3 Price Report DI1 contracts from 2018, B3 reference curves from 2008) state where each history starts and that the long curve vertices are B3''s extrapolation, not prices; and the five B3 lending / flow rows (short_interest, short_interest_by_sector, lending_trades, lending_participants, investor_flow) state the RATCHET — B3 keeps ~21 business days and publishes no archive, so their span starts at first capture and no backfill exists — along with the float_basis, brokerage-not-owner and first-difference traps that make those series easy to read wrongly. Their landed_at is split by ingest doc_type, so a COTAHIST run never reports as the lending group''s freshness.';
 
 REVOKE ALL ON FUNCTION api.coverage() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.coverage() TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.coverage() TO authenticated;
 GRANT EXECUTE ON FUNCTION api.coverage() TO api_gateway;
 
 -- ---------------------------------------------------------------------------
@@ -4781,7 +4785,7 @@ COMMENT ON FUNCTION api.metric_coverage() IS
     'Filed span per (entity_type, metric): first_period / last_period are the oldest and newest periods carrying a NON-NULL value, filed_rows / total_rows say how dense it is. A pair absent from this list is one the family never files (catalog().applicability) — not one whose data is late. Use it to read catalog().metrics.<m>.since against the warehouse instead of trusting a note.';
 
 REVOKE ALL ON FUNCTION api.metric_coverage() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.metric_coverage() TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.metric_coverage() TO authenticated;
 GRANT EXECUTE ON FUNCTION api.metric_coverage() TO api_gateway;
 
 -- ---------------------------------------------------------------------------
@@ -5423,7 +5427,7 @@ COMMENT ON FUNCTION api.panel(TEXT[], TEXT[], DATE, DATE, TEXT, TEXT, NUMERIC, I
     'Long panel for correlation/factor work. Mix tickers, option/termo codnegs, B3 futures contract codes (DI1F27) + CNPJs. Grain is (id, asset_class, date, metric): a CNPJ filing under two families yields one row per family unless p_entity_type narrows it. No ffill. p_metrics NULL = each family''s default: close_adj for shares and units, close for other tickers, options and termo, settlement_rate for futures, nav for funds. Futures (b3_price_report, DI1 from 2018-01-02) serve settlement_rate (% a.a., 252 business days), settlement_price (the PU) and open_interest, only for a settlement B3 marks final (F); future_series carries the status. close_adj is quote_history''s adjusted close (splits, groupings, bonus shares; anchored to the latest session) and a window it cannot adjust REFUSES 22023 naming ticker, period and cause; close stays raw. Quotes follow the instrument across boards. close_return is p_t/p_{t-1}-1, cash tickers only, with the previous close divided by the share ratio of any split, grouping or bonus (DESDOBRAMENTO, GRUPAMENTO, BONIFICACAO) between the two prints, so a share-count change never reads as a return (a 1:4 split from 100.00 to 26.00 is +4%). It is NULL across calendar gaps, across a quotation-factor change and across an event whose factor is unreadable or published twice with two factors; it is a price return, not a total return (close_adj holds the adjusted level). Row cap: more than 1000 rows RAISES 22023 (never trimmed) unless p_after pages: '''' = first page, ''date|id|metric|asset_class'' = next; a page shorter than 1000 is the last. Universe mode: p_ids empty + p_entity_type walks a whole family (optionally p_min_nav, p_min_months), signed-in callers only.';
 
 REVOKE ALL ON FUNCTION api.panel(TEXT[], TEXT[], DATE, DATE, TEXT, TEXT, NUMERIC, INT, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.panel(TEXT[], TEXT[], DATE, DATE, TEXT, TEXT, NUMERIC, INT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.panel(TEXT[], TEXT[], DATE, DATE, TEXT, TEXT, NUMERIC, INT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.panel(TEXT[], TEXT[], DATE, DATE, TEXT, TEXT, NUMERIC, INT, TEXT) TO api_gateway;
 
 
@@ -5574,7 +5578,7 @@ COMMENT ON FUNCTION api.lookup(TEXT) IS
     'Resolve ticker / ISIN / CNPJ / CVM code / company or fund name; at most 20 rows. A name matches when every word of the query is in it, in any order, accents and case ignored. Order: exact id matches first, then companies (one with an active B3 listing first), then funds, each by match rank (name prefix before word match). A ticker that CVM''s FCA map publishes for a company also returns the company row with its CNPJ. Company rows carry their B3 tickers from that map (vw_company_ticker) — never a name match, never inferred. truncated is TRUE on every row when more than 20 entries matched: add words to narrow. Does not resolve option/termo codnegs (no names to resolve — use option_chain, which needs a 3-character prefix).';
 
 REVOKE ALL ON FUNCTION api.lookup(TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.lookup(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.lookup(TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.lookup(TEXT) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
@@ -5824,7 +5828,7 @@ AS $$
 $$;
 
 REVOKE ALL ON FUNCTION api.financials(TEXT, TEXT, DATE, DATE, TEXT, TEXT, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.financials(TEXT, TEXT, DATE, DATE, TEXT, TEXT, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.financials(TEXT, TEXT, DATE, DATE, TEXT, TEXT, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.financials(TEXT, TEXT, DATE, DATE, TEXT, TEXT, DATE) TO api_gateway;
 
 COMMENT ON FUNCTION api.financials(TEXT, TEXT, DATE, DATE, TEXT, TEXT, DATE) IS
@@ -5951,7 +5955,7 @@ COMMENT ON FUNCTION api.financial_statement_history(TEXT, TEXT, DATE, DATE, TEXT
     'Filed account lines for one company and one statement, retaining every stored version. `financials` remains the latest-version surface. period_start/period_end preserve the filed span; `filed_currency` and `filed_scale` are source provenance, while `value` already has the filed scale applied at ingest. Filing-header fields are joined only on (cd_cvm, doc_type, dt_refer, versao); `filing_metadata_found=false` means no exact header match and the metadata fields remain NULL. Refuses above 1,000 rows with SQLSTATE 22023; narrow dates or statement. Values are in the filed currency, not converted.';
 
 REVOKE ALL ON FUNCTION api.financial_statement_history(TEXT, TEXT, DATE, DATE, TEXT, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.financial_statement_history(TEXT, TEXT, DATE, DATE, TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.financial_statement_history(TEXT, TEXT, DATE, DATE, TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.financial_statement_history(TEXT, TEXT, DATE, DATE, TEXT, TEXT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.financial_statement_history(TEXT, TEXT, DATE, DATE, TEXT, TEXT) TO silo_api;
 
@@ -6131,7 +6135,7 @@ AS $$
 $$;
 
 REVOKE ALL ON FUNCTION api.company_financials(TEXT, DATE, DATE, TEXT, DATE, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.company_financials(TEXT, DATE, DATE, TEXT, DATE, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.company_financials(TEXT, DATE, DATE, TEXT, DATE, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.company_financials(TEXT, DATE, DATE, TEXT, DATE, TEXT) TO api_gateway;
 
 COMMENT ON FUNCTION api.company_financials(TEXT, DATE, DATE, TEXT, DATE, TEXT) IS
@@ -6311,7 +6315,7 @@ COMMENT ON FUNCTION api.income_statements(TEXT, DATE, DATE, TEXT, TEXT, DATE) IS
     'Income statement, one row per filed period, with named fields. Fields are keyed on the AS-FILED account label, not on cd_conta and not on setor: CVM ships four DRE charts and the same code means different things across them. net_income therefore resolves for the filings that report it on 3.09 (the one bank chart with no 3.11) as well as those on 3.11. A concept a chart does not file reads NULL — operating_income is industrial-only. `chart` says which layout the filing used. Values are absolute reais. p_as_of (a date, default NULL) makes the read point-in-time: only documents CVM had received (cia_filing.dt_receb) BEFORE that date are read, the highest remaining version of each is kept, and a document with no filing header is dropped. NULL reads the latest stored version of every document and is NOT point-in-time: a later filing or a restatement appears as if it had been known. Versions superseded before 2026 are not held, so an as-of read is stale for a restating company, never early.';
 
 REVOKE ALL ON FUNCTION api.income_statements(TEXT, DATE, DATE, TEXT, TEXT, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.income_statements(TEXT, DATE, DATE, TEXT, TEXT, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.income_statements(TEXT, DATE, DATE, TEXT, TEXT, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.income_statements(TEXT, DATE, DATE, TEXT, TEXT, DATE) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
@@ -6463,7 +6467,7 @@ COMMENT ON FUNCTION api.balance_sheets(TEXT, DATE, DATE, TEXT, TEXT, DATE) IS
     'Balance sheet, one row per filed period, with named fields. Fields are keyed on the AS-FILED account label (and, where one label is filed twice, its parent''s label), not on cd_conta and not on setor: CVM ships three balance-sheet charts and equity alone sits on 2.03, 2.07 or 2.08. A concept a chart does not file reads NULL — banks file no current/non-current split and no `Empréstimos e Financiamentos`, so those fields are NULL for them, never zero. `chart` says which layout the filing used. Values are absolute reais. p_as_of (a date, default NULL) makes the read point-in-time: only documents CVM had received (cia_filing.dt_receb) BEFORE that date are read, the highest remaining version of each is kept, and a document with no filing header is dropped. NULL reads the latest stored version of every document and is NOT point-in-time: a later filing or a restatement appears as if it had been known. Versions superseded before 2026 are not held, so an as-of read is stale for a restating company, never early.';
 
 REVOKE ALL ON FUNCTION api.balance_sheets(TEXT, DATE, DATE, TEXT, TEXT, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.balance_sheets(TEXT, DATE, DATE, TEXT, TEXT, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.balance_sheets(TEXT, DATE, DATE, TEXT, TEXT, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.balance_sheets(TEXT, DATE, DATE, TEXT, TEXT, DATE) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
@@ -6598,7 +6602,7 @@ COMMENT ON FUNCTION api.cash_flow_statements(TEXT, DATE, DATE, TEXT, TEXT, DATE)
     'Cash flow statement, one row per filed period, with named TOTALS keyed on the as-filed label. `method` is direct (DFC_MD) or indirect (DFC_MI). Only the section totals and the cash reconciliation are mapped: detail lines such as capex and dividends are free-text per company and are NOT fields — read them from api.financials. operating_cash_generated and working_capital_changes are indirect-method lines and read NULL on a direct-method filing, never zero. Values are absolute reais. p_as_of (a date, default NULL) makes the read point-in-time: only documents CVM had received (cia_filing.dt_receb) BEFORE that date are read, the highest remaining version of each is kept, and a document with no filing header is dropped. NULL reads the latest stored version of every document and is NOT point-in-time: a later filing or a restatement appears as if it had been known. Versions superseded before 2026 are not held, so an as-of read is stale for a restating company, never early.';
 
 REVOKE ALL ON FUNCTION api.cash_flow_statements(TEXT, DATE, DATE, TEXT, TEXT, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.cash_flow_statements(TEXT, DATE, DATE, TEXT, TEXT, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.cash_flow_statements(TEXT, DATE, DATE, TEXT, TEXT, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.cash_flow_statements(TEXT, DATE, DATE, TEXT, TEXT, DATE) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
@@ -8851,7 +8855,7 @@ COMMENT ON FUNCTION api.catalog() IS
     'Machine-readable metric/constraint catalog, identical to serve/ /v1/catalog (pinned by an offline test). Constant jsonb; SECURITY INVOKER because it reads nothing.';
 
 REVOKE ALL ON FUNCTION api.catalog() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.catalog() TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.catalog() TO authenticated;
 GRANT EXECUTE ON FUNCTION api.catalog() TO api_gateway;
 
 

@@ -60,7 +60,7 @@ def test_each_function_takes_a_trailing_nullable_as_of_date(fn: str) -> None:
 @pytest.mark.parametrize("fn,args", sorted(FIVE.items()))
 def test_each_new_signature_is_granted_and_the_old_one_is_dropped(fn: str, args: str) -> None:
     assert f"REVOKE ALL ON FUNCTION api.{fn}({args}) FROM PUBLIC;" in SQL
-    assert f"GRANT EXECUTE ON FUNCTION api.{fn}({args}) TO anon, authenticated;" in SQL
+    assert f"GRANT EXECUTE ON FUNCTION api.{fn}({args}) TO authenticated;" in SQL
     assert f"GRANT EXECUTE ON FUNCTION api.{fn}({args}) TO silo_api;" in SQL
     old = args.rsplit(", DATE", 1)[0]
     # An old overload beside the new one makes the RPC ambiguous for PostgREST.

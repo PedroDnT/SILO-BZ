@@ -51,7 +51,7 @@ def test_definer_empty_search_path_and_grants():
     assert "SECURITY DEFINER" in head and "SET search_path = ''" in head and "STABLE" in head
     flat = _flat(SQL31)
     assert f"REVOKE ALL ON FUNCTION {SIG} FROM PUBLIC;" in flat
-    assert f"GRANT EXECUTE ON FUNCTION {SIG} TO anon, authenticated;" in flat
+    assert f"GRANT EXECUTE ON FUNCTION {SIG} TO authenticated;" in flat
     assert f"GRANT EXECUTE ON FUNCTION {SIG} TO silo_api;" in flat
     # every relation is schema-qualified: the empty search_path would not find a bare one
     body = re.sub(r"'[^']*'", "''", _body())
@@ -173,8 +173,6 @@ def test_catalog_openapi_and_mcp_carry_the_function():
         assert phrase in text, phrase
     spec = json.loads((ROOT / "openapi.json").read_text(encoding="utf-8"))
     assert "/rpc/portfolio_movement" in spec["paths"]
-    tools = (ROOT / "supabase" / "functions" / "silo-mcp" / "tools.ts").read_text(encoding="utf-8")
-    assert 't("portfolio_movement",' in tools
 
 
 def test_the_behaviour_test_executes_the_owners_cases():

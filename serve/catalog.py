@@ -630,7 +630,7 @@ __all__ = [
 # v82: #1064. Two gateway functions for API v2 (39_api_tiers.sql):
 # api.my_tier() (anonymous, signed_in or pro, from the private api_user_tier)
 # and api.rate_hit(p_bucket) (one hit in the caller's per-minute bucket). Not
-# data and not MCP tools (endpoint_manifest.GATEWAY_ONLY); no cap, no cursor.
+# data and not MCP tools; no cap, no cursor.
 # v83: #1094. api.macro_series serves DLSP_PIB (4513), consolidated public
 # sector net debt in % of GDP. Same signature and columns; no function added.
 # v84: #1158. New api.future_nth_series(p_root, p_rank, p_from, p_to): the Nth

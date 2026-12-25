@@ -79,7 +79,7 @@ def test_definer_empty_search_path_and_grants():
         head = head[: head.index("AS $fn$")]
         assert "SECURITY DEFINER" in head and "SET search_path = ''" in head, name
         assert f"REVOKE ALL ON FUNCTION {sig} FROM PUBLIC;" in flat, name
-        assert f"GRANT EXECUTE ON FUNCTION {sig} TO anon, authenticated;" in flat, name
+        assert f"GRANT EXECUTE ON FUNCTION {sig} TO authenticated;" in flat, name
         assert f"GRANT EXECUTE ON FUNCTION {sig} TO silo_api;" in flat, name
 
 
@@ -247,7 +247,7 @@ def test_v52_changes_the_return_type_so_the_function_is_dropped_first():
     body = _strip(SQL31)
     drop = body.index("DROP FUNCTION IF EXISTS api.portfolio_fees(TEXT[], DATE);")
     assert drop < body.index("CREATE OR REPLACE FUNCTION api.portfolio_fees(")
-    assert "GRANT EXECUTE ON FUNCTION api.portfolio_fees(TEXT[], DATE) TO anon, authenticated" in body
+    assert "GRANT EXECUTE ON FUNCTION api.portfolio_fees(TEXT[], DATE) TO authenticated" in body
 
 
 def test_the_extrato_is_read_first_then_the_lamina_then_cad_fi():

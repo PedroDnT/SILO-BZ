@@ -143,7 +143,7 @@ SELECT
 FROM fact_lending_trade_daily d;
 
 ALTER VIEW api.lending_trades SET (security_invoker = false);
-GRANT SELECT ON api.lending_trades TO anon, authenticated;
+GRANT SELECT ON api.lending_trades TO authenticated;
 GRANT SELECT ON api.lending_trades TO api_gateway;
 
 COMMENT ON VIEW api.lending_trades IS
@@ -165,7 +165,7 @@ SELECT
 FROM fact_lending_participant_daily p;
 
 ALTER VIEW api.lending_participants SET (security_invoker = false);
-GRANT SELECT ON api.lending_participants TO anon, authenticated;
+GRANT SELECT ON api.lending_participants TO authenticated;
 GRANT SELECT ON api.lending_participants TO api_gateway;
 
 COMMENT ON VIEW api.lending_participants IS

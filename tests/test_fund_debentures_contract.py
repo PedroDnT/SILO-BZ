@@ -80,7 +80,7 @@ def test_refuses_above_one_page_and_definer_hygiene():
 
 def test_granted_to_every_client_role():
     sig = r"api\.fund_debentures\(TEXT, TEXT, DATE, DATE, INT\)"
-    assert re.search(rf"GRANT EXECUTE ON FUNCTION {sig}\s+TO anon, authenticated;", SQL)
+    assert re.search(rf"GRANT EXECUTE ON FUNCTION {sig}\s+TO authenticated;", SQL)
     assert re.search(rf"GRANT EXECUTE ON FUNCTION {sig}\s+TO silo_api;", SQL)
 
 

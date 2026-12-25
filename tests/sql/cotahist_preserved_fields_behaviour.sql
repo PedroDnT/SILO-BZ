@@ -91,7 +91,7 @@ DO $$ BEGIN
  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
  END;
 END $$;
-SET ROLE anon;
+SET ROLE api_gateway;
 SELECT market,board,contract_price FROM api.termo_history('ZZZATER','2026-01-05','2026-01-05');
 DO $$ BEGIN
  BEGIN

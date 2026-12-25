@@ -263,7 +263,7 @@ def test_api_views_are_owner_privileged_and_granted(view):
     assert f"ALTER VIEW api.{view} SET (security_invoker = false)" in SQL_CODE, (
         f"api.{view} must be owner-privileged so its grant never implies one on the tape"
     )
-    assert re.search(rf"GRANT SELECT ON api\.{view} TO anon, authenticated", SQL_CODE)
+    assert re.search(rf"GRANT SELECT ON api\.{view} TO authenticated", SQL_CODE)
 
 
 # ── idempotent apply ──────────────────────────────────────────────────────
@@ -490,7 +490,7 @@ def test_lending_api_views_drop_and_publish_with_grants_in_one_transaction(sql, 
         drops = re.findall(rf"^DROP VIEW IF EXISTS api\.{view}\s+CASCADE;", sql, re.M)
         assert len(drops) == 1
         create = f"CREATE OR REPLACE VIEW api.{view} AS"
-        anon_grant = f"GRANT SELECT ON api.{view} TO anon, authenticated;"
+        anon_grant = f"GRANT SELECT ON api.{view} TO authenticated;"
         gateway_grant = f"GRANT SELECT ON api.{view} TO api_gateway;"
         assert swap.index(drops[0]) < swap.index(create) < swap.index(anon_grant) < swap.index(gateway_grant)
 
@@ -534,7 +534,7 @@ def test_landing_table_is_revoked_and_api_views_are_owner_privileged():
     assert re.search(r"REVOKE ALL ON TABLE\s+b3_lending_trade\s+FROM anon, authenticated", SQL21_CODE)
     for view in ("lending_trades", "lending_participants"):
         assert f"ALTER VIEW api.{view} SET (security_invoker = false)" in SQL21_CODE
-        assert re.search(rf"GRANT SELECT ON api\.{view} TO anon, authenticated", SQL21_CODE)
+        assert re.search(rf"GRANT SELECT ON api\.{view} TO authenticated", SQL21_CODE)
 
 
 def test_trade_ingest_is_per_session_because_b3_ignores_finaldate():
