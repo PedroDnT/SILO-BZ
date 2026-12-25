@@ -1,33 +1,29 @@
-# `serve/` — the local adapter (this is **not** the public API)
+# Schema `api` and the local `serve/` adapter
 
-> **If you are looking for the read contract, you are in the wrong file.**
+> **If you call SILO, you are in the wrong file.**
 >
-> The public surface is **`POST /rest/v1/rpc/<name>`** and **`GET /rest/v1/<view>`**
-> on Supabase PostgREST:
+> The public API is **v2**, the `silo-api` gateway and MCP v2:
 >
 > ```
-> https://zcjbtpxuhdekpwcxmepn.supabase.co/rest/v1/
+> https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/
 > ```
 >
-> Its documentation is the published site — **[Conventions &
-> limits](https://octo-98895abd.mintlify.site/api-docs/conventions)** is the single
-> source of truth for auth tiers, row caps, null semantics and regime breaks, and
-> **`POST /rpc/catalog`** is the same contract as JSON. Start at
-> [llms.txt](https://octo-98895abd.mintlify.site/llms.txt) or
-> [Quickstart](https://octo-98895abd.mintlify.site/api-docs/quickstart).
+> Its documentation is the published site. Start at
+> [llms.txt](https://octo-98895abd.mintlify.site/llms.txt) or the
+> [quickstart](https://octo-98895abd.mintlify.site/api-docs/v2/quickstart).
 >
-> **Nothing in this file is normative for a caller.** It documents `serve/app.py`,
-> a read-only Flask adapter you can run on your own machine. It is not
-> necessarily deployed anywhere, and its `/v1/*` routes, query-string arguments
-> and `format=wide` envelope exist **only** there.
+> This file describes the layer under it: schema `api` on Postgres, and
+> `serve/app.py`, a read-only Flask adapter you can run on your own machine.
 
-`api.catalog()` says the same thing in its `agent` field: prefer the `postgrest`
-section; the `/v1/*` routes in `endpoints` are this adapter's.
+**API v1 is retired (#1065).** `anon` holds no grant on schema `api`, and the
+v1 MCP server is deleted. The `POST /rest/v1/rpc/<name>` routes below are the
+database routes the gateway calls. Direct access needs a signed-in token
+(`authenticated`). `api.catalog()` lists them in its `postgrest` section; the
+`/v1/*` routes in `endpoints` are the `serve/` adapter's.
 
 ## Newly served held-data RPCs
 
-These endpoints are available on the public PostgREST surface above, not as
-additional `/v1` routes. Discover them through `POST /rest/v1/rpc/catalog`.
+These are database functions of schema `api`, not `serve/` `/v1` routes. Discover them through `POST /rest/v1/rpc/catalog`.
 
 - `financial_statement_history(p_id, p_statement, p_from, p_to, p_scope,
   p_doc_type)` returns raw CIA account lines for one required statement across
@@ -58,7 +54,7 @@ additional `/v1` routes. Discover them through `POST /rest/v1/rpc/catalog`.
 
 ## Why the adapter exists
 
-The design premise, which the public API inherited: the main user is a
+The design premise, which the API inherited: the main user is a
 **researcher** doing correlation tests, factor models and cross-asset
 relationships, mixing market prints with CVM fundamentals. They need a **panel**
 — `(id, date, metric, value)` — not a quote widget. Analysis (corr, OLS, event
@@ -91,8 +87,9 @@ client  →  HTTP /v1/*   (serve/, bind 127.0.0.1 or a gateway)
          public landing + dim_/fact_*     (ingest still writes here)
 ```
 
-The deployed path skips the top box entirely: the browser or agent talks to
-PostgREST as `anon` or `authenticated`, and the same schema `api` answers.
+The deployed path skips the top box entirely: the caller talks to the `silo-api`
+gateway, which calls PostgREST as `api_gateway` (anonymous) or `authenticated`
+(signed in), and the same schema `api` answers.
 
 1. **`api` schema is the product.** English names, ticker/CNPJ keys, an explicit
    unadjusted flag, and automatic selection of each ticker's published BDI board.
@@ -100,7 +97,7 @@ PostgREST as `anon` or `authenticated`, and the same schema `api` answers.
 2. **HTTP is an adapter**, not a second database. Every handler is a single
    `SELECT` / `api.*()` call. No business logic that can invent a price.
 3. **Do not turn on PostgREST for schema `public`.** Schema `api` is the whole
-   public surface; landing tables are revoked from `anon` and `authenticated`, and
+   client surface; landing tables are revoked from `anon` and `authenticated`, and
    `health.yml` asserts it on every run.
 4. **Cache at the edge.** History whose `to` is in the past is immutable
    (`max-age=86400`). Latest quote is short (`max-age=300`). `serve/` also sends
@@ -235,7 +232,7 @@ twin and is reachable only over PostgREST. Read those on the published site.
 `24_api_fnet.sql`) serve B3 Fundos.NET's register (migration 42,
 `src/fetchers/fnet_fetcher.py`) — metadata only, one row per document id, and
 **each version is a new id**. Caller documentation is [Fund documents and
-restatements](https://octo-98895abd.mintlify.site/api-docs/fnet-documents).
+restatements](https://octo-98895abd.mintlify.site/api-docs/v2/resources/events).
 The operator half, which is what a reviewer needs to check:
 
 - **Fund by link, never by name.** FNET rows carry no CNPJ. `fund_documents`
@@ -260,7 +257,7 @@ The operator half, which is what a reviewer needs to check:
   DISTINCT FROM previous_fnet_id`), NULL when not diffed. Needs `p_cnpj` or
   `p_fnet_id`; raise-only.
 - Grants follow `fidc_tranches`: DEFINER with an empty `search_path`, revoked
-  from `PUBLIC`, granted to `anon` / `authenticated` and to `silo_api` (no `/v1`
+  from `PUBLIC`, granted to `authenticated` / `api_gateway` / `silo_api` (no `/v1`
   route yet). Both are raise-only above one page. `coverage()` gains an
   `fnet_documents` row (as_of = newest delivery day, complete_through the day
   before; landed_at from `cvm_ingest_log` entity `fnet`, doc_type `register`).
@@ -270,8 +267,8 @@ The operator half, which is what a reviewer needs to check:
 `api.company_events`, `api.macro_series` and `api.ptax` (`26_api_events_macro.sql`)
 serve three tables that were held and read only by the dashboards (`cia_event`,
 the non-inflation `bacen_sgs` series, `bacen_ptax`). Caller documentation:
-[Company events](https://octo-98895abd.mintlify.site/api-docs/company-events) and
-[Macro series and PTAX](https://octo-98895abd.mintlify.site/api-docs/macro). The
+[Company events](https://octo-98895abd.mintlify.site/api-docs/v2/resources/events) and
+[Macro series and PTAX](https://octo-98895abd.mintlify.site/api-docs/v2/resources/macro). The
 operator half:
 
 - **`company_events`** resolves `p_id` through `api.company_ref` — the resolver
@@ -289,7 +286,7 @@ operator half:
   Olinda returns per day (upsert last-write-wins), which for a completed day is
   the Fechamento PTAX; the bulletin type is not stored.
 - Grants follow `fund_documents`: DEFINER with an empty `search_path`, revoked
-  from `PUBLIC`, granted to `anon` / `authenticated` / `silo_api`. All three are
+  from `PUBLIC`, granted to `authenticated` / `api_gateway` / `silo_api`. All three are
   raise-only above one page. `coverage()` gains `company_events` (landed_at from
   `cia_aberta` / `ipe`), `macro_series` (`bacen` / `sgs`) and `ptax` (`bacen` /
   `ptax`).
@@ -564,7 +561,7 @@ hard-coded ticker list. The operator half:
   reads the universe at a date T as `first_observed <= T <= last_observed`; a
   pair inside a gap still matches.
 - Grants follow `curve_history`: DEFINER with an empty `search_path`, revoked
-  from `PUBLIC`, granted to `anon` / `authenticated` / `silo_api`. Raise-only
+  from `PUBLIC`, granted to `authenticated` / `api_gateway` / `silo_api`. Raise-only
   above one page, and since nothing narrows it the message says it has no
   cursor and one must be added.
 
@@ -651,7 +648,7 @@ serves the daily level of a B3-published index from `b3_index_level` (migration
   tape-start refusal of `quote_history` does not apply. `coverage()` has an
   `index_history` row with the depth of each index in its notes.
 - Grants follow `quote_history`: DEFINER with an empty `search_path`, revoked
-  from `PUBLIC`, granted to `anon` / `authenticated` / `silo_api`. No client
+  from `PUBLIC`, granted to `authenticated` / `api_gateway` / `silo_api`. No client
   role can read `b3_index_level`.
 
 ### Risk decomposition (catalog v90)
@@ -721,7 +718,7 @@ tickers (67 on 2026-09-29), so `quote_history` and `panel` have nothing for them
   `coverage()` has a `trade_consolidated_history` row (first session held, landed
   from the `b3` / `trade_consolidated` audit rows).
 - Grants follow `index_history`: DEFINER with an empty `search_path`, revoked
-  from `PUBLIC`, granted to `anon` / `authenticated` / `silo_api`. No client role
+  from `PUBLIC`, granted to `authenticated` / `api_gateway` / `silo_api`. No client role
   can read `b3_trade_consolidated`. Executed checks:
   `tests/sql/trade_consolidated_history_behaviour.sql`.
 
@@ -733,8 +730,7 @@ map #510, `docs/reference/research/portfolio-diagnosis-phase0.md`): three since 
 since v61 (`portfolio_instruments` serves a CRA or CRI ISIN since v67), `portfolio_fee_peers` since v63,
 `class_return_distribution` since v66, `portfolio_equivalents` since v68 and
 `portfolio_credit_returns` since v71.
-All are raise-only on the one 1000-row page and anon-callable like the rest of
-`api`. Eight take a set of funds, codes or lines; `class_return_distribution` takes
+All are raise-only on the one 1000-row page, like the rest of `api`. Eight take a set of funds, codes or lines; `class_return_distribution` takes
 one ANBIMA class as filed and `portfolio_equivalents` a set of them. None is a name search that guesses.
 
 - **`api.portfolio_resolve(p_names, p_cnpjs, p_quotas, p_quota_dates)`**: one row
@@ -1089,7 +1085,7 @@ years of PETR's consolidated lines.
 (`27_api_rates.sql`) serve the two B3 landing tables of migration 48
 (`b3_futures_settlement`, `b3_reference_rate`; `INSTRUMENTS.md` phases B and C,
 typed endpoints only). Caller documentation:
-[DI futures and B3 reference curves](https://octo-98895abd.mintlify.site/api-docs/rates).
+[DI futures and B3 reference curves](https://octo-98895abd.mintlify.site/api-docs/v2/resources/curves).
 The operator half:
 
 - **Nothing is derived** except `contract_month`, read from the ticker with
@@ -1147,7 +1143,7 @@ The operator half:
   comments, the `coverage()` notes and the docs page say so. Where the tail
   starts is left to research code (`research_examples/dustin_br/`).
 - Grants follow `macro_series`: DEFINER with an empty `search_path`, revoked
-  from `PUBLIC`, granted to `anon` / `authenticated` / `silo_api`. All four are
+  from `PUBLIC`, granted to `authenticated` / `api_gateway` / `silo_api`. All four are
   raise-only above one page. `coverage()` gains `di_futures` (landed_at from
   `market` / `b3_price_report`) and `reference_curves` (`market` /
   `b3_reference_rate`).
@@ -1177,7 +1173,7 @@ landing tables directly), so no page relied on the trim.
 
 `fund_holdings` and `fund_debentures` were the last two functions that trimmed
 **silently** at a tier ceiling (500 rows anonymous, 5,000 signed in). The
-silo-mcp server always calls as anonymous, so a ticker held by more than 500
+v1 MCP server always called as anonymous, so a ticker held by more than 500
 funds, or a fund's full history, reached an agent short and looking complete.
 Since v41 both follow the v34 pattern exactly: the page CTE fetches 1001 rows,
 `api.assert_row_cap` raises `22023` above 1000, `p_limit` is an explicit
@@ -1256,8 +1252,8 @@ column `landed_git_sha`: the `git_sha` of the very run that set `landed_at`
 Five public views — `short_interest`, `short_interest_by_sector`,
 `investor_flow`, `lending_trades` and `lending_participants` — have no `/v1`
 twin either. They are documented on the published site: [Securities
-lending](https://octo-98895abd.mintlify.site/api-docs/lending) and [Investor
-flow](https://octo-98895abd.mintlify.site/api-docs/flows), with first-class SDK
+lending](https://octo-98895abd.mintlify.site/api-docs/v2/resources/positioning) and [Investor
+flow](https://octo-98895abd.mintlify.site/api-docs/v2/resources/positioning), with first-class SDK
 methods since catalog v27.
 
 They were parked in this file while nothing else covered them. That is no longer
@@ -1271,7 +1267,7 @@ lending views. They wrap the public `fraud_screen_*` / `fidc_delinquency_drivers
 functions the dashboard reads (`15_fraud_screens.sql`), so there is one
 definition of each screen. Caller documentation, including the "signals, not
 verdicts" contract and what each screen cannot tell apart, is
-[Forensic screens](https://octo-98895abd.mintlify.site/api-docs/screens).
+[Forensic screens](https://octo-98895abd.mintlify.site/api-docs/v2/resources/screens).
 
 Operator half: the public functions were `GRANT EXECUTE … TO anon,
 authenticated` until v31 and reachable only because `public` is not an exposed
@@ -1294,7 +1290,7 @@ Normativo III, art. 36, I — 15 days after month end; text read 2026-09-25) and
 only from the first full month after each family's adaptation deadline (2024-12
 FIDC, 2025-07 FII); the citation is on every row. `screen_silent_filers` reads
 `dim_fund` against `latest_complete_period`, not FNET. Caller documentation:
-[Filing-behaviour screens](https://octo-98895abd.mintlify.site/api-docs/filing-screens).
+[Filing-behaviour screens](https://octo-98895abd.mintlify.site/api-docs/v2/resources/screens).
 
 ## Run
 
@@ -1313,10 +1309,9 @@ Transaction pooler is correct here; ingest keeps the session pooler / direct URL
 
 ## Operator notes on the deployed surface
 
-Caller-facing versions of everything below live on
-[Conventions & limits](https://octo-98895abd.mintlify.site/api-docs/conventions#row-caps).
-What is kept here is the operator half: the decision, the measurement, and the
-levers that are a dashboard setting rather than a code change.
+The operator half: the decision, the measurement, and the levers that are a
+dashboard setting rather than a code change. Caller-facing limits of the v2
+gateway are on [Pagination and errors](https://octo-98895abd.mintlify.site/api-docs/v2/responses).
 
 ### Enabling it on a fresh project
 
@@ -1324,7 +1319,7 @@ Supabase Dashboard → Settings → API → add `api` to **Exposed schemas**. Th
 generic form is `https://<project-ref>.supabase.co/rest/v1/`; views are read as
 `/rest/v1/quotes?select=...`, functions called as `POST /rest/v1/rpc/<name>` with
 named arguments in the JSON body. The grants in `19_api_contract.sql`
-(`anon`/`authenticated`: `USAGE` on schema `api`, `SELECT` on the api views,
+(`authenticated`, mirrored to `api_gateway` by `54_api_gateway_access.sql`: `USAGE` on schema `api`, `SELECT` on the api views,
 `EXECUTE` on the api functions — and nothing on the `public` landing tables) are
 exactly the surface this exposes.
 
@@ -1375,18 +1370,17 @@ cursor, and `GET` views on schema `api` still truncate silently, so
 Raising `db-max-rows` (Dashboard → Settings → API → Max rows) is an operator
 decision, not a code change.
 
-### 2. The `statement_timeout` that applies is `anon`'s 3s, not `silo_api`'s 15s
+### 2. The `statement_timeout` that applies is the caller role's, not `silo_api`'s 15s
 
 `12_grants_and_rls.sql` sets 15s on `silo_api` — but that role serves only this
-local adapter. The deployed PostgREST surface runs as `anon`, which carries
-Supabase's default 3s (`authenticated` gets 8s). Anything over ~3s returns
+local adapter. A signed-in caller runs as `authenticated` (Supabase default 8s);
+an anonymous gateway call runs as `api_gateway`. Anything over the limit returns
 `57014 canceling statement due to statement timeout`.
 
 Cold calls are the practical consequence: on a warehouse this size the first call
-after idle can take 16–43s and is cancelled at the ceiling, so a first-time caller
-meets an API that looks comprehensively down. Warm, the same calls return in
-0.3–1.9s. Warming the endpoints, or raising the `anon` timeout, is an operator
-decision.
+after idle can take 16–43s and is cancelled at the ceiling. Warm, the same calls
+return in 0.3–1.9s. Warming the endpoints, or raising a role's timeout, is an
+operator decision.
 
 ## Why not the alternatives
 
@@ -1496,8 +1490,8 @@ without trimming: narrow the window. Executed check:
 `api.my_tier()` and `api.rate_hit(p_bucket)` (`39_api_tiers.sql`, catalog v82,
 #1064) are what the API v2 gateway (`supabase/functions/silo-api`) calls on
 every data request, with the caller's own token. They are not data and not MCP
-tools (`GATEWAY_ONLY` in `serve/endpoint_manifest.py`); they are listed because
-anything granted to `anon` is reachable on PostgREST.
+tools; they are listed because anything granted to `authenticated` is reachable
+on PostgREST.
 
 - `my_tier()` returns `pro` when the signed-in user has a row in the private
   `public.api_user_tier`, `signed_in` for any other signed-in user, and
@@ -1508,15 +1502,15 @@ anything granted to `anon` is reachable on PostgREST.
   (`22023` otherwise). Each call deletes at most 100 rows older than one hour.
 
 The limits (10, 30 and 300 requests a minute) live in the gateway's
-`config.ts`, not in SQL. The v1 paths below do not pass through the gateway, so
-they are not counted (`docs/planning/API_V2.md`, section on tiers).
+`config.ts`, not in SQL. Direct PostgREST calls do not pass through the gateway,
+so they are not counted (`docs/planning/API_V2.md`, section on tiers).
 
 ## Endpoint index
 
 Every route in the `postgrest` section of `api.catalog()` (`serve/catalog.py`),
-the same set as the MCP's `ENDPOINT_NAMES` less `catalog` itself, which is
-`POST /rest/v1/rpc/catalog` and returns this map, and less the two gateway
-functions `my_tier` and `rate_hit`, which are not MCP tools. `tests/test_api_md_index.py`
+less `catalog` itself, which is `POST /rest/v1/rpc/catalog` and returns this map,
+and less the two gateway functions `my_tier` and `rate_hit`. These are database
+routes: direct access needs a signed-in token. `tests/test_api_md_index.py`
 fails while a route in that section is missing here, so a new endpoint ships
 with its line. The prose above covers a subset in depth; the catalog's own
 entry is the description of record.

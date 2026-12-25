@@ -9,8 +9,8 @@ It is built for financial accountability, not for choosing investments: there is
 | Start here  | Link                                                                                                                                  |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | Dashboard   | [silo-bz-deloslabs.vercel.app](https://silo-bz-deloslabs.vercel.app/) (rebuilt every Monday after the ingest; the page header says when) |
-| Read API    | `https://zcjbtpxuhdekpwcxmepn.supabase.co/rest/v1/` (schema `api`, anon key, open read)                                               |
-| Caller docs | [Mintlify](https://octo-98895abd.mintlify.site/) — v2 REST/MCP guides, interactive operations and the v1 reference, built from `docs.json` and `api-docs/`                                        |
+| Read API    | `https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/` (the v2 gateway; anonymous calls need no key)                  |
+| Caller docs | [Mintlify](https://octo-98895abd.mintlify.site/) — REST/MCP guides and interactive operations, built from `docs.json` and `api-docs/` |
 | For agents  | [`skill.md`](skill.md), [`llms.txt`](llms.txt)                                                                                        |
 
 ## The five rules
@@ -70,10 +70,9 @@ Where every doc lives: [docs/README.md](docs/README.md).
 
 | Surface    | What it is                                                                                                                                                                                          | Link                                                                                                                                  |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Read API   | Schema `api` over PostgREST: `rpc/catalog` and `rpc/coverage` first, then typed functions and the `api.panel` primitive. A request over one 1,000-row page is refused with `22023`, never truncated | [`api-docs/`](api-docs/quickstart.mdx)                                                                          |
+| Read API   | The `silo-api` v2 gateway (14 resources) over schema `api`: resolve with `search`, check `coverage`, then read. A result over a limit is refused or marked partial, never silently truncated | [`api-docs/v2/`](api-docs/v2/quickstart.mdx) |
 | `serve/`   | Local read-only Flask adapter over schema `api`; not the public API                                                                                                                                 | [docs/reference/API.md](docs/reference/API.md)                                                                                        |
-| MCP server | Read-only remote MCP, one tool per `api` endpoint, live since 2026-09-25 at `https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-mcp`                                                        | [`api-docs/mcp.mdx`](api-docs/mcp.mdx), [`supabase/functions/silo-mcp/`](supabase/functions/silo-mcp/)                                |
-| API v2 | Live. The original v1 API stays up until #1065 retires it. The `silo-api` gateway (14 resources) and MCP v2 (`silo-mcp-v2`, 14 tools `silo_<resource>`), with a Mintlify "try it" playground generated from the registry | [`api-docs/v2/`](api-docs/v2/quickstart.mdx), [docs/planning/API_V2.md](docs/planning/API_V2.md) |
+| MCP server | MCP v2 (`silo-mcp-v2`, 14 tools `silo_<resource>`) at `https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-mcp-v2`. API v1 (anonymous PostgREST and the `silo-mcp` server) is retired (#1065) | [`api-docs/v2/mcp.mdx`](api-docs/v2/mcp.mdx), [docs/planning/API_V2.md](docs/planning/API_V2.md) |
 | Dashboard  | `dashboard/`, Evidence.dev static snapshot (22 pages, including `/dormant`, `/filings`, `/options` and `/recent`), rebuilt every Monday after the ingest by the deploy hook                                                                                  | [live site](https://silo-bz-deloslabs.vercel.app/), [page list](dashboard/pages/index.md), [dashboard/README.md](dashboard/README.md) |
 | Webapp     | `webapp/`, Evidence.dev site over the CIA Aberta tables (financials, Fato Relevante feed)                                                                                                           | [webapp/README.md](webapp/README.md)                                                                                                  |
 | Notebooks  | Runnable end-to-end examples                                                                                                                                                                        | [`notebooks/`](notebooks/)                                                                                                            |
@@ -102,7 +101,7 @@ CI, agents, deploy and one-off checks:
 | --- | --- | --- |
 | `market_backfill.yml` | on dispatch | historical fill of the market-data series (`sources`, `start_year`, `end_year`), one year per job, in the ingest writer group; applies the schema first |
 | `research_build.yml` | on dispatch | read-only build of the DUSTIN-BR research matrix and its walk-forward regime model, uploaded as an artifact with the quality and model reports |
-| `deploy_mcp.yml` | on dispatch | deploys the read-only remote MCP (`target` `silo-mcp`, or `v2` for the v2 gateway and MCP v2) and checks the live endpoint; apply analytics first |
+| `deploy_mcp.yml` | on dispatch | deploys the v2 gateway and MCP v2 (`target` `v2`) or `silo-billing` (`billing`) and checks the live gateway; apply analytics first |
 | `deploy_cloudflare.yml` | on dispatch | deploys the portfolio-diagnosis demo (Worker and engine container) and checks it end to end with the synthetic statement template |
 | `engine_image.yml` | PRs that touch the engine, `src/portfolio/` or its tests; on dispatch | builds the portfolio-diagnosis engine image and smoke-tests the running container; publishes nothing |
 | `portfolio_effort_ab.yml` | on dispatch | measures report time and cost at several reasoning efforts on one synthetic engine JSON; reads no database, deploys nothing |
@@ -181,4 +180,4 @@ Open work, known defects and pending operator actions are in [docs/planning/OPEN
 Build-out history is in [docs/planning/CHANGELOG.md](docs/planning/CHANGELOG.md).
 The serving roadmap is [docs/planning/SERVING.md](docs/planning/SERVING.md).
 
-The v2 operation reference provides explicit routes such as `/macro/series?series=CDI`. The Python SDK adds `silo.v2` results with local pandas/Polars conversion and explicit bounded pagination. The existing SDK methods keep their signatures; a function call goes through the v2 gateway, and its tier limits, whenever a v2 operation answers it unchanged, and the rest stay on v1 (`sdk/README.md`, #1398).
+The v2 operation reference provides explicit routes such as `/macro/series?series=CDI`. The Python SDK adds `silo.v2` results with local pandas/Polars conversion and explicit bounded pagination. The existing SDK methods keep their signatures; a function call goes through the v2 gateway, and its tier limits, whenever a v2 operation answers it unchanged, and the rest go to PostgREST and need a signed-in token (`sdk/README.md`, #1398, #1065).

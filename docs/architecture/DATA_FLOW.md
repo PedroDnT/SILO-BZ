@@ -68,7 +68,7 @@ Credit history and status use audited captures.
 
 | Path | Reads | Fresh as of |
 | --- | --- | --- |
-| PostgREST, SDK, `silo-mcp`, `silo-api` (counts calls, 84) | `api.*` | live database |
+| `silo-api` (counts calls, 84), `silo-mcp-v2`, SDK | `api.*` | live database |
 | `serve/` (local only) | `api.*` | live database |
 | dashboard | `public`, at build | last successful build |
 | research job | landing tables | when dispatched |

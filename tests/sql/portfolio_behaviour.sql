@@ -1278,7 +1278,7 @@ BEGIN
 END $$;
 
 -- ===========================================================================
--- Privileges: anon can call all three (the public silo-mcp reads as anon) and
+-- Privileges: api_gateway can call all three (the anonymous gateway reads as api_gateway) and
 -- cannot read the resolver's internal matview.
 -- ===========================================================================
 DO $$

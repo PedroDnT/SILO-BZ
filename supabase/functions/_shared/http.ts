@@ -1,6 +1,6 @@
 // Shared HTTP and PostgREST environment helpers for SILO Edge Functions.
 //
-// Imported via relative paths (`../_shared/http.ts`) by silo-api, silo-mcp,
+// Imported via relative paths (`../_shared/http.ts`) by silo-api,
 // and silo-mcp-v2; Supabase's CLI bundles `_shared/` automatically on deploy.
 // Public, read-only: only SUPABASE_URL and the public anon / publishable key
 // are ever read; a secret key is refused outright.
