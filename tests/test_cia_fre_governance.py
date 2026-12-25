@@ -21,10 +21,13 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import io
 import re
+import zipfile
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -42,12 +45,13 @@ MOTIVA = "02846056000197"
 POS, REM, TPR, ADM = F4_MEMBERS = tuple(gov.MEMBERS)[:4]
 
 
-def _rows(doc_type: str, *, flag_ragged: bool = True):
+def _rows(doc_type: str, *, use_config: bool = True):
     fetcher = CVMFetcher.__new__(CVMFetcher)
     fetcher.separator = ";"
     text = (FIXTURES / f"fre_cia_aberta_{doc_type[4:]}_2025.csv").read_text(encoding="utf-8")
-    quote_none = dataset_config.get_dataset_config("cia_aberta", doc_type).get("quote_none", False)
-    return fetcher._parse_csv(text, quote_none=quote_none, flag_ragged=flag_ragged)
+    ds = dataset_config.get_dataset_config("cia_aberta", doc_type) if use_config else {}
+    return fetcher._parse_csv(text, quote_none=ds.get("quote_none", False),
+                              flag_ragged=ds.get("flag_ragged", False))
 
 
 def _table(doc_type: str) -> str:
@@ -199,11 +203,44 @@ def test_records_carry_exactly_the_table_columns(doc_type):
 
 
 # ---------------------------------------------------------------------------
-# Ragged rows: a lost quote shifts the cells, so the row is dropped
+# Literal quotes and genuinely short rows (#1486)
 # ---------------------------------------------------------------------------
 
+@pytest.mark.parametrize("doc_type", [REM, TPR, ADM])
+async def test_lone_quote_keeps_the_next_row_and_its_ordinal(doc_type, monkeypatch, store):
+    name = f"fre_cia_aberta_{doc_type[4:]}_2025.csv"
+    header, *lines = (FIXTURES / name).read_text(encoding="utf-8").splitlines()
+    # Two distinct rows of the same filing. Only the first text cell changes.
+    first, second = [line for line in lines if ";151564;" in line][:2]
+    fields = first.split(";")
+    fields[header.split(";").index("Nome_Companhia")] = '"Companhia teste'
+    text = "\r\n".join([header, ";".join(fields), second, ""])
+    fetcher = CVMFetcher()
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr(name, text.encode(fetcher.encoding))
+    monkeypatch.setattr(fetcher, "_download", AsyncMock(return_value=archive.getvalue()))
+
+    rows = await fetcher.fetch("cia_aberta", doc_type, 2025)
+    assert len(rows) == 2
+    assert not any(row.get(RAGGED_ROW) for row in rows)
+    assert _ingest(doc_type, rows) == 2
+    stored = store.rows(doc_type, GP)
+    assert [(r["id_documento"], r["versao"], r["ordinal"]) for r in stored] == [
+        (151564, 2, 1), (151564, 2, 2),
+    ]
+    assert stored[0]["nome_companhia"] == '"Companhia teste'
+    assert stored[1]["nome_companhia"] == "GP INVESTMENTS, LTD."
+    assert _ingest(doc_type, rows) == 2
+    assert store.rows(doc_type, GP) == stored
+
+
+def test_shareholder_quoting_is_unchanged():
+    assert not dataset_config.get_dataset_config("cia_aberta", POS).get("quote_none", False)
+
+
 def test_without_the_flag_a_short_row_looks_whole_and_shifted():
-    rows = _rows(TPR, flag_ragged=False)
+    rows = _rows(TPR, use_config=False)
     short = [r for r in rows if r["Rescisao"] == "Devedor"]
     assert len(short) == 1 and RAGGED_ROW not in short[0]
     assert short[0]["Taxa_Juros"] is None

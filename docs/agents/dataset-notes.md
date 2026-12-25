@@ -479,10 +479,13 @@ members of the yearly FRE ZIP (2010 on), one slice each. Values are stored as fi
   any dropped row is only upserted, so a stored row whose new version was
   rejected is never deleted. Upsert and delete commit in one transaction.
 - Every mapped column must be in the header. A placeholder in a number or date
-  column drops the row. Rows with more or fewer fields than the header (a lost
-  quote, about 25 transaction rows over 2010-2026) are flagged by the fetcher
-  (`flag_ragged`) and dropped. A file with another year's reference dates is
-  refused before any write.
+  column drops the row. Pay, related-party and director files use literal
+  quotes (`quote_none`, #1486). A leading quote used to consume later rows
+  and could shift ordinals. Shareholder parsing is unchanged. The fetcher
+  flags rows whose width differs from the header. The ingest counts and
+  drops them and refuses a file with reference dates in another year.
+  For a replay, compare complete document versions and their ordinals.
+  A partial read cannot repair an existing ordinal document.
 - CPF is stored, by owner decision (2026-12-18, #1470); birth date is not: the
   directors' `Data_Nascimento` is not mapped and no table has a column for it.
   The directors' `CPF` goes to `cpf`. A shareholder, related-party or

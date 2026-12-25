@@ -598,15 +598,20 @@ class DatasetConfig:
         # FRE governance members (#1458): shareholder positions, pay per body,
         # related-party transactions, directors and fiscal council. Headers
         # identical in every archive 2010 to 2026 (checked 2026-12-18).
-        # flag_ragged: about 25 transaction rows and 2 pay rows over those
-        # years have fewer fields than the header (a lost quote shifts the
-        # cells); the fetcher marks them and the ingest drops and counts them.
+        # The three ordinal members use literal quotes (#1486). Otherwise a
+        # leading quote in a text field can consume the following records.
+        # Keep the existing shareholder dialect and flag genuine width errors.
         **{
             f"fre_{member}": {
                 "url_pattern": "{base_url}/CIA_ABERTA/DOC/FRE/DADOS/fre_cia_aberta_{year}.zip",
                 "is_zip": True,
                 "multi_csv": False,
                 "csv_name_pattern": f"fre_cia_aberta_{member}_{{year}}.csv",
+                "quote_none": member in (
+                    "remuneracao_total_orgao",
+                    "transacao_parte_relacionada",
+                    "administrador_membro_conselho_fiscal",
+                ),
                 "flag_ragged": True,
                 "description": f"FRE {label} (2010 on)",
             }
