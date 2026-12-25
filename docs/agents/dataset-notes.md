@@ -425,3 +425,103 @@ table, read from the escritura PDFs filed on IPE (`cia_event`, category
 - `prompt_version` is the FRE version plus `-escritura.N`. The suffix advances when
   window selection or escritura-specific gates change a reading. A new version
   can read a filing again and preserves earlier versions.
+
+## VLMO insider positions and trades (#1457)
+
+`cvm_vlmo_filing` and `cvm_vlmo_movement` come from the two members of the yearly
+VLMO ZIP (2018 on). Values are stored as filed:
+
+- The movement file has no row id. `ordinal` is the row's 1-based position within
+  its filing `(cnpj, data_referencia, versao)` in source order, counted before any
+  dropped row. Exact repeats are real trades and are kept. A re-read filing is
+  replaced whole, so a shorter filing keeps no stale ordinal. A stored filing
+  whose every re-read row fails validation, or that has no row at all in the
+  re-read year file, keeps its rows, and its slice fails
+  with an `error` audit row naming the filing. Nothing is deleted on a bad read.
+- The filing upsert and the `is_current` refresh commit in one transaction.
+- Every mapped column must be in the CSV header, or the slice fails. A missing
+  or renamed column never reads as NULL. A present but empty cell is NULL. A
+  placeholder (`-`, `N/A`, `NA`, `NULL`, `NÃO INFORMADO`) in a date or number
+  column is invalid: its row is dropped and counted.
+- A file with a reference month outside its slice year is refused before any
+  write, and the stale-filing check reads the slice year only.
+- The source repeats a few filing keys. The last row is kept, and
+  `protocolos_entrega` lists every distinct protocol.
+- `is_current` marks the newest stored `versao` of each company and month. It is
+  set again from the table after each upsert, so a version that a later file no
+  longer holds still counts. Every version of a month is in that year's file.
+  Older versions stay. Restatements arrive for
+  years: the daily run reads the current and the previous year, so an older
+  month's new version lands only with a backfill.
+- `quantidade` can be negative (lent or sold options). Balance rows have no date,
+  price or volume. These are NULL, not zero.
+- There is no CPF or birth-date column. Two free-text columns,
+  `motivo_reapresentacao` and `descricao_movimentacao`, can name a person and are
+  stored as published, a CPF included (owner decision 2026-12-18, #1474).
+
+## FRE governance: shareholders, pay, related parties, directors (#1458)
+
+`cvm_fre_posicao_acionaria`, `cvm_fre_remuneracao_orgao`,
+`cvm_fre_transacao_parte_relacionada` and `cvm_fre_administrador` come from four
+members of the yearly FRE ZIP (2010 on), one slice each. Values are stored as filed:
+
+- The key is the document `(cnpj_companhia, id_documento, versao)` plus a row key:
+  `id_acionista` for shareholders, `ordinal` (1-based position in the document,
+  source order, counted before any drop) for the other three, which have no row id.
+- Each version of a form has its own `id_documento`; `versao` counts per company
+  and `data_referencia`. The ZIP holds only the newest version, so older stored
+  versions stay as history. A stored document that a read neither carries (rows
+  all invalid count as absent) nor supersedes with a higher `versao` for the same
+  company and reference date keeps its rows, and the slice fails with an `error`
+  audit row naming it. A row whose document key does not parse stops every prune
+  of that read, and refuses the read outright in the three ordinal tables.
+- A document whose every row is valid replaces its stored rows. A document with
+  any dropped row is only upserted, so a stored row whose new version was
+  rejected is never deleted. Upsert and delete commit in one transaction.
+- Every mapped column must be in the header. A placeholder in a number or date
+  column drops the row. Rows with more or fewer fields than the header (a lost
+  quote, about 25 transaction rows over 2010-2026) are flagged by the fetcher
+  (`flag_ragged`) and dropped. A file with another year's reference dates is
+  refused before any write.
+- CPF is stored, by owner decision (2026-12-18, #1470); birth date is not: the
+  directors' `Data_Nascimento` is not mapped and no table has a column for it.
+  The directors' `CPF` goes to `cpf`. A shareholder, related-party or
+  representative document is split by person type: a `PJ` cell with 14 digits
+  and valid check digits goes to its `cnpj_*` column, a `PF` cell with 11 digits
+  and valid check digits (only `.`, `-` and spaces stripped) to its `cpf_*`
+  column (migration 111, `text`, never padded). Anything else is NULL and
+  counted: 900 to 1,200 PJ cells a year in 2023-2025 hold placeholder or foreign
+  numbers such as `00.000.000/0000-00`. Measured 2026-12-18 on the PF and
+  director cells: 2025 stores 8,742 director, 9,840 shareholder, 30
+  related-shareholder and 1,185 representative CPFs and drops 36 (all
+  `00.000.000/0000-00` filed under PF); 2020 drops 42 placeholders
+  (`000.000.000-00`) and 48 related-party cells, 47 of them 11 digits with bad
+  check digits (27 distinct values, 17 companies), and stores 182 related-party
+  CPFs; 2012 drops 55 placeholders. The 2012 and 2025 related-party files carry
+  no person type or document. Free text is stored as published. Rows stored before #1470 get
+  their CPFs only when their year is read again; the daily run reads the current
+  and the previous year.
+- `saldo_existente`, `montante_interesse_parte_relacionada` and `taxa_juros` are
+  free text in the source ("R$ 1.234,56", "100% CDI") and stay text. Pay rows
+  repeat the company total in `total_remuneracao`; exact repeat rows are kept.
+
+### Committees, pay detail and management ties (#1471)
+
+Seven more members of the same ZIP, same ingest and same rules, migration 112, all
+keyed on the document plus `ordinal` (none has a row id): `cvm_fre_membro_comite`,
+`cvm_fre_remuneracao_maxima_minima_media`, `cvm_fre_relacao_familiar` and
+`cvm_fre_relacao_subordinacao` from 2010; `cvm_fre_remuneracao_variavel`,
+`cvm_fre_remuneracao_acao` and `cvm_fre_acao_entregue` from 2023 (`FIRST_YEAR` in
+the field map: earlier archives do not have the member, so no slice is planned).
+Checked 2026-12-24 on every archive, 2010 to 2026:
+
+- They are read with `quote_none`. The source does not quote its cells, and under
+  default CSV quoting a cell that opens with a lone quote swallows the rows after
+  it: `relacao_familiar` 2020-2022 lost 1,071 of 3,851 rows that way, `membro_comite`
+  2025 lost 15. With it, all 306,189 rows have the header's field count and none is
+  dropped. Quotes stay in the text as filed.
+- CPF is stored, birth date is not (`membro_comite` has `Data_Nascimento`, not
+  mapped). A CPF cell that is no CPF (passport and foreign numbers, 14 digits, bad
+  check digits) is NULL and counted. The two `cnpj_emissor*` columns of
+  `relacao_familiar` have no person type and take a valid CNPJ only.
+- Pay member counts are annual averages with decimals, so `NUMERIC`.

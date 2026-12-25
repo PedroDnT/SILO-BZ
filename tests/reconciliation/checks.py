@@ -119,13 +119,15 @@ FI_W = f"dt_comptc >= {SINCE}"
 B3_W = f"trade_date >= {SINCE}"
 
 # Latest complete capture per session: B3 revisions replace, they do not add.
+# fact_credit_market_full reads both storage layouts: legacy fact_credit_market rows
+# and the fact_credit_observation rows a newer capture links to (migration 103).
 OTC_LATEST = f"""
     (SELECT DISTINCT ON (trade_date) trade_date, capture_id FROM (
         SELECT DISTINCT f.trade_date, f.capture_id, c.observed_at
-          FROM fact_credit_market f JOIN b3_credit_capture c USING (capture_id)
+          FROM fact_credit_market_full f JOIN b3_credit_capture c USING (capture_id)
          WHERE c.status = 'complete' AND f.trade_date >= {SINCE}) z
       ORDER BY trade_date, observed_at DESC)"""
-OTC_FROM = f"fact_credit_market f JOIN {OTC_LATEST} l USING (trade_date, capture_id)"
+OTC_FROM = f"fact_credit_market_full f JOIN {OTC_LATEST} l USING (trade_date, capture_id)"
 
 # COTAHIST publishes open/high/low/close = 0 with an average on some fractional
 # rows (checked in COTAHIST_D08092026, BDLL3F). Stored as published.

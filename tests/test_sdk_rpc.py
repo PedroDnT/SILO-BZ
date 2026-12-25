@@ -297,15 +297,16 @@ def test_the_v2_routes_cover_every_function_but_the_named_ones():
     v1 call that breaks when v1 is revoked (#1065); a new one must be named."""
     contract = json.loads(gen_sdk_contract.OUT.read_text(encoding="utf-8"))
     assert sorted(set(contract["rpc"]) - set(contract["v2"])) == [
-        "anbima_classes", "balance_sheets", "cash_flow_statements", "class_return_distribution",
-        "company_financials", "coverage", "credit_implied_rate", "credit_market_history",
+        "anbima_classes", "balance_sheets", "bank_financials", "cash_flow_statements", "class_return_distribution",
+        "company_financials", "company_governance", "coverage", "credit_implied_rate", "credit_market_history",
         "credit_market_session_status", "curve", "curve_history", "financial_statement_history",
         "financials", "get_fidc_subordination_tracker", "income_statements", "index_history", "inflation_items", "my_tier", "panel",
         "portfolio_credit_returns", "quote_history", "quote_latest", "rate_hit",
         "trade_consolidated_history",
     ]
-    # The nine that need an enum argument (p_scope, p_curve, p_freq) route nowhere.
-    assert (len(contract["rpc"]), len(contract["v2"])) == (88, 64)
+    # Those that need an enum argument (p_scope, p_curve, p_freq, and
+    # p_report / p_section since #1459) route nowhere.
+    assert (len(contract["rpc"]), len(contract["v2"])) == (91, 65)
 
 
 def silo_contract(fn):

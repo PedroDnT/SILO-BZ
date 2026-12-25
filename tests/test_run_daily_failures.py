@@ -61,6 +61,9 @@ def _patches(cvm_totals=None, bacen=None, anbima=None, b3=None):
     # Tesouro Direto is its own guarded block after IBGE, for the same reason.
     tesouro_ing = MagicMock()
     tesouro_ing.daily_update = AsyncMock(return_value={"tesouro_direto_daily": 59})
+    # BCB IF.data (#1456) is its own guarded block after Tesouro, same reason.
+    ifdata_ing = MagicMock()
+    ifdata_ing.daily_update = AsyncMock(return_value={"bcb_ifdata": 0})
 
     return (
         patch.object(rd, "CVMIngestor", return_value=cvm),
@@ -70,6 +73,7 @@ def _patches(cvm_totals=None, bacen=None, anbima=None, b3=None):
             patch.object(rd, "B3Ingestor", return_value=b3_ing),
             patch.object(rd, "IbgeIngestor", return_value=ibge_ing),
             patch.object(rd, "TesouroIngestor", return_value=tesouro_ing),
+            patch.object(rd, "IfDataIngestor", return_value=ifdata_ing),
         ),
         cvm, bacen_ing, anbima_ing, b3_ing,
     )

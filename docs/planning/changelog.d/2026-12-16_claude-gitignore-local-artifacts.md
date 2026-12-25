@@ -1,0 +1,1 @@
+| 2026-12-16 | claude/gitignore-local-artifacts | `.gitignore` adds `.archify/` (diagram runs), `supabase/.temp/` (Supabase CLI state) and `/SILO-BZ/` (a nested clone at the repo root). All three were staged on main by accident. |

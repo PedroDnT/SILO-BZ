@@ -21,6 +21,7 @@ __all__ = [
     "CONSTRAINTS",
     "LIMITS",
     "METRICS",
+    "RESEARCH",
     "SCREENS",
     "catalog_payload",
     "tool_specs",
@@ -694,7 +695,21 @@ __all__ = [
 # public.cvm_fidc_mensal and optional FNET restatement metadata, computes
 # implied tranche PL and subordination ratios without silent zero-imputation,
 # supports point-in-time cutoff via p_as_of_date, and enforces a 1000-row cap.
-CATALOG_VERSION = 99
+# v100: #1455 (F1 of #1413). New catalog section `research`: frequency,
+# survivorship_bias_free, point_in_time and gotchas for every dataset name of
+# api.coverage(). Metadata only; no served data changes.
+# v101: #1459 (F5 of #1413). New api.bank_financials(p_id, p_report, p_from,
+# p_to), api.insider_trades(p_id, p_from, p_to) and
+# api.company_governance(p_id, p_section, p_from, p_to)
+# (56_api_banks_insiders_governance.sql) over BCB IF.data (migration 108),
+# CVM VLMO (109) and the FRE governance tables (110, 111). No CPF, birth date
+# or narrative free-text column is served. Three coverage rows and their
+# research entries. Capped count +3.
+# v102: #1478. api.company_governance serves the FRE names (owner decision
+# 2026-12-21): three new output columns, name (shareholder, related party or
+# board member), related_name and legal_representative_name, as filed, except
+# that a cell holding 11 or more digits in total is NULL. Free text stays out.
+CATALOG_VERSION = 102
 
 B3_CASH_ASSET_CLASSES = [
     "equity",
@@ -1078,6 +1093,8 @@ _CAPPED_FUNCTIONS: List[str] = [
     "fund_scorecard",
     # v97: market signals, narrowed by asset type, focus, window or thresholds.
     "signal_forced_sellers", "signal_mark_dispersion", "signal_carveout_events",
+    # v101: a bank's IF.data reports, a company's VLMO form and FRE governance.
+    "bank_financials", "insider_trades", "company_governance",
 ]
 
 _NUMBER_WORDS = (
@@ -1138,6 +1155,7 @@ CONSTRAINTS = [
     "RISK DECOMPOSITION IS REALIZED, ONE FIXED METHOD, AND NOT ADVICE. api.risk_decompose (v90) returns one row for one B3 share or unit: the shares of its daily return variance explained by IBOV (market_share), by a B3 sector index made orthogonal to IBOV (sector_share) and by neither (residual_share), which add to 1, with annualized volatilities, beta_market, beta_sector, gamma (the sector index's beta to IBOV) and hedge ratios per R$ 1 long. Method: OLS cascade on daily simple returns from the inner join of the stock's close_total_return and the total-return index levels on trade_date, so a session with no trade never makes one series span two sessions while another spans one. Default window: 252 returns to the last IBOV session; at most 1000 sessions. The sector leg is SILO's map from today's CVM setor (IFNC financials, IMAT materials, IEEX electric, UTIL sanitation, IMOB construction, ICON consumer), not index membership; a setor with no index gets two parts (flag no_sector_index), and p_sector overrides it ('none' or an index code). More than 10% of sessions without a total return switches the whole stock leg to close_adj (stock_series price_only, no dividends). Fewer than 120 returns: status insufficient_sample and no split. Shock sessions (|IBOV return - median| > 4 x 1.4826 x MAD) are listed and the ex_shock_* columns repeat the split without them. illiquid flags stale prices, which bias betas to 0 (beta_dimson is the check). A stock that is a large member of its sector index puts its own risk in sector_share: the residual is then understated.",
     "FUND INVESTOR PROFILES ARE FILED COUNTS AND SHARES, NOT INVESTORS. api.fund_investors (v92, #1090) serves one FI fund's monthly PERFIL_MENSAL from 2019-01, oldest first, one row per stored (cnpj, period), period being the month's last day. For CVM's 16 investor types (pf_pb, pf_varejo, pj_nao_financ_pb, pj_nao_financ_varejo, banco, corretora_distrib, pj_financ, invnr, eapc, efpc, rpps, segur, capitaliz, fi_clube, distrib, outro), holders_<type> is a HEADCOUNT and pl_pct_<type> is that type's share of the fund's PL in PERCENT as filed: one private-banking holder can own more PL than thousands of retail ones, so never read one family for the other. Nothing is merged, totalled or normalised to 100, and no investor is identified. largest_holder_pl_pct is the largest single holder's share of PL as filed; CVM files 0 for most funds (97% of a 2025-06 sample, funds with hundreds of thousands of holders among them), so a 0 is not evidence of dispersion. NULL is a blank or an invalid legacy value, never zero. Months ingested before the typed columns existed are read from the raw source row, validated, else NULL. FI only, not point-in-time.",
     "FUND PERFORMANCE IS ONE JOB'S RESULT, NOT A FILING. api.fund_performance (v96) and api.fund_scorecard (v96) read the newest COMPLETE run of SILO's monthly fund performance job; run_end_month and method_version on every row say which run. All returns are FRACTIONS (0.12 = 12%), compound annual, net of all fees (CVM quotas). fund_performance(p_cnpj) gives one fund class one row per trailing horizon (1, 3, 5, 10, 15 years) with a full window: ret_ann, the category benchmark's bench_ann (IBOV for Ações, CDI for Multimercado and Renda Fixa, USD for Cambial), excess_ann, and rank (1 = best) among n_ranked strategies of the category, precomputed by the job. Clone classes (one manager, one category, returns that move together) form one strategy_id and return the same numbers. Alpha columns repeat on each row: C4+IML (NEFIN factors) for Ações, MM4 for Multimercado, NULL elsewhere or under 36 months; alpha_ann is 12 x the monthly alpha, t_alpha_nw is Newey-West, bh_skilled is Benjamini-Hochberg at q = 10% with positive alpha; raw factors are never served. A class outside the universe or not alive at the run's end returns no rows. fund_scorecard(p_category) is the SPIVA-style table per category, horizon, benchmark_kind (category or declared) and fee_basis (net or gross_mgmt_fee): pct_underperform counts a dead fund as not beating the benchmark, survivorship and style_consistency are fractions, ew_ann / aw_ann / q75 / q50 / q25 are compound annual. A past result is not a forecast.",
+    "BANKS, INSIDERS AND GOVERNANCE ARE SERVED AS FILED, AND NO CPF IS SERVED. api.bank_financials (v101, #1459) serves one institution's quarterly BCB IF.data report values from 2014Q1: one row per quarter, institution type, report (1 Resumo .. 16), account and group, with that quarter's labels; value is the published saldo, NULL when IF.data gave none, never 0, and institution types (1 prudential conglomerates and independent institutions, 2 financial conglomerates and independent institutions, 3 individual institutions, 4 institutions with FX operations) are never merged. Its p_id is an IF.data code as published (8 digits for an institution, C + 7 digits for a conglomerate); no CNPJ is mapped to a code. api.insider_trades (v101) serves one listed company's CVM VLMO form from 2018, the positions and trades of its controllers, directors, board, fiscal council and related people CONSOLIDATED BY GROUP (insider_group); quantity can be negative; a balance row has NULL date, price and volume. api.company_governance (v101) serves one FRE section per call (p_section shareholders, pay, related_party or board) yearly from 2010, in one row shape: a column the section does not file is NULL on its rows, and section says which you have. Names are served as filed (v102, #1478): name (the shareholder, related party or board member), related_name and legal_representative_name, except that a name cell holding 11 or more digits in total (a CPF in any punctuation, or a CNPJ) is NULL. No CPF, birth date or free text is served from the FRE: every other text column is a code or a closed vocabulary, and a shareholder's or related party's document is served only when it is a legal entity's CNPJ. VLMO descriptions and re-filing reasons are not served either. Both CVM functions serve the current or newest stored version of each reference date, which is NOT point-in-time.",
     "DEBT ISSUES ARE THE COMPANY'S FRE TEXT, PER ISSUE, LISTED ISSUERS ONLY, RATE NOT PARSED. api.debt_issues (v88, #1164) serves the debt issues (debentures, commercial notes, CRI, CRA, ...) a company describes in its CVM FRE, item outros valores mobiliários, yearly from 2010: issue name as filed, issue date, maturity, quantity, value issued and outstanding balance. One row is one issue as the company wrote it, often several series; CVM publishes no ticker, ISIN or series code, so a row does NOT join to a traded debenture or to credit_market_history. Only companies that file an FRE are covered: a closed company's debentures are not there (about 46% of the active debenture series belong to FRE filers, measured 2026-11-16). Rate and indexer exist ONLY in terms_text, free text served as filed and never parsed: read it, do not treat it as structured. The newest version of each reference date is served, which is NOT point-in-time.",
     "pct_float IS TWO DIFFERENT METRICS AND float_basis SAYS WHICH ONE YOU HAVE. api.short_interest divides the balance on loan by whichever denominator exists for that ticker. float_basis = 'index_free_float' means B3's published free float (theoretical_qty from the broadest index portfolio carrying the ticker) and exists for index constituents only, ~149 tickers; float_basis = 'shares_outstanding' means capital social from the cash instrument registry, a LARGER denominator that yields a SMALLER percentage for the same position. They are not the same measure and are never comparable: ANY ranking, screen or cross-section on pct_float must filter to ONE basis first, or it sorts index members against non-members on an axis they do not share. float_denominator carries the number actually used. pct_float and days_to_cover are NULL — never 0 — when their denominator is missing or the name did not trade; 0 would sort an unknown to exactly the wrong end.",
     "IN THE LENDING TAPE, doador AND tomador ARE BROKERAGES, NOT BENEFICIAL OWNERS. lending_participants' broker_code / broker_name and lending_trades' lender_brokers / borrower_brokers identify the B3 PARTICIPANT intermediating a trade, never who ends up long or short. B3 names ~33 participants in a whole session, and about three quarters of trades carry the SAME code on both legs (measured 2026-09-10: 32,197 of 43,165, 74.6%) — a broker crossing its own client book. So a large borrow through a broker is its clients' position, not the broker's view, and 'the biggest short' read off this tape is a statement about order flow routing. internal_legs / internal_qty (lending_participants) and internal_trades (lending_trades) are what tell the two apart: high internal share is client churn, low internal share is flow that actually crossed the market. They are published beside the totals rather than netted away, because dropping them makes the remainder look like conviction and keeping them silently makes churn look like demand.",
@@ -1243,7 +1261,7 @@ CONSTRAINTS = [
     "fidc_tranches, fidc_aging, fund_holdings, fund_debentures, fund_documents, "
     "fund_restatements, fund_restatement_diff, company_events, macro_series, "
     "ptax, future_curve, future_series, future_nth_series, curve, curve_history, research_universe, index_history, trade_consolidated_history, portfolio_resolve, portfolio_fees, portfolio_lookthrough, portfolio_movement, portfolio_instruments, portfolio_fund_terms, portfolio_fee_peers, class_return_distribution, portfolio_equivalents, portfolio_credit_returns, portfolio_debenture_returns, credit_market_history, credit_market_session_status, credit_implied_rate, rj_listed_documents, dividends, share_counts, free_float, treasury_direct, debt_issues, fund_investors, fund_performance, fund_scorecard, "
-    "signal_forced_sellers, signal_mark_dispersion, signal_carveout_events and the "
+    "signal_forced_sellers, signal_mark_dispersion, signal_carveout_events, bank_financials, insider_trades, company_governance and the "
     f"{_number_word(_N_SCREENS)} screen_* functions "
     "(`limits.page.all`). "
     f"{_number_word(len(_PAGED_CURSORS)).upper()} OF THEM PAGE with p_after: panel, quote_history, fund_nav, index_history and trade_consolidated_history. Send "
@@ -1844,6 +1862,414 @@ REGIME_BREAKS = [
 ]
 
 
+# Research metadata per dataset (v100, #1455, spec docs/waves/specs/F1.md):
+# one entry for every dataset name api.coverage() reports, so an agent knows
+# before it pulls a series how it is sampled, whether dead entities stay and
+# whether a re-filing replaced what was there. tests/test_catalog_research.py
+# reads the names from the coverage() SQL and fails on a missing or extra key.
+#
+#   frequency               list of day, week, month, quarter, year, event, snapshot
+#   survivorship_bias_free  true only where the landing table keeps every entity
+#                           of each published file (upsert only, nothing deleted
+#                           on re-ingest, migration 07) and the served route
+#                           applies no current-status filter. null = not
+#                           measured, including every series with no entity
+#                           universe (rates, inflation, FX, aggregates) and the
+#                           B3 ratchet tables. Never a guess.
+#   point_in_time           about STORAGE: true when SILO keeps each filed
+#                           version or capture beside the earlier one (a key
+#                           with versao, SGS `ativo`, one fnet_id per version,
+#                           retained captures), false when a re-filing or
+#                           refetch overwrites the stored row, null when the
+#                           families of one dataset disagree or no version order
+#                           exists. A gotcha says when the served route shows
+#                           only the newest version.
+#   gotchas                 0 to 5 traps, each restated from coverage().notes,
+#                           REGIME_BREAKS, CONSTRAINTS or docs/agents/dataset-notes.md.
+RESEARCH_FREQUENCIES = ("day", "week", "month", "quarter", "year", "event", "snapshot")
+
+_RATCHET = "RATCHET: B3 keeps ~21 business days and publishes no archive; history starts at SILO's first capture"
+_FIDC_HIST = "CVM's yearly HIST archive through 2024-12, the monthly informe from 2025-01"
+_FII_VERSIONS = "FII keeps every filed version (versao) and serves the newest; FI, FIDC and FIAGRO overwrite on re-filing"
+
+RESEARCH: Dict[str, Dict[str, Any]] = {
+    "quotes": {
+        "frequency": ["day"],
+        "survivorship_bias_free": True,
+        "point_in_time": False,
+        "gotchas": [
+            "COTAHIST prices are unadjusted for splits and distributions; close_adj needs the issuer's corporate-event sweep proof",
+            "quote_history refuses a window that starts before an instrument's first session; a session missing inside the coverage is a session with no trade",
+            "fixed income ETFs trade in segment FORWARD, which COTAHIST does not carry: read trade_consolidated_history",
+        ],
+    },
+    "derivatives": {
+        "frequency": ["day"],
+        "survivorship_bias_free": True,
+        "point_in_time": False,
+        "gotchas": [
+            "options (tpmerc 070/080) and termo (030) from the COTAHIST file, prices as published, unadjusted",
+            "COTAHIST has no futures: its DOL* codes are ETFs and a BDR; futures are di_futures and dollar_futures",
+        ],
+    },
+    "funds": {
+        "frequency": ["snapshot"],
+        "survivorship_bias_free": True,
+        "point_in_time": None,
+        "gotchas": [
+            "one row per (cnpj, family), built from the filings themselves and rebuilt on every analytical apply",
+            "ETFs in cvm_etf_registry are carved out of the FI universe",
+            _FII_VERSIONS,
+        ],
+    },
+    "fund_nav": {
+        "frequency": ["month", "year"],
+        "survivorship_bias_free": True,
+        "point_in_time": None,
+        "gotchas": [
+            "a null outside the family's column list in catalog().applicability is not applicable, not missing",
+            "period convention differs by family: fi, fii and fiagro the first of the month, fidc the month-end, fip 31-December",
+            _FII_VERSIONS,
+        ],
+    },
+    "funds_fi": {
+        "frequency": ["month"],
+        "survivorship_bias_free": True,
+        "point_in_time": False,
+        "gotchas": [
+            "the monthly row reduces the daily informe (cvm_fi_diario, from 2019)",
+            "ETFs in cvm_etf_registry are excluded",
+        ],
+    },
+    "funds_fidc": {
+        "frequency": ["month"],
+        "survivorship_bias_free": True,
+        "point_in_time": False,
+        "gotchas": [
+            "delinquency regime break at 2020-11-30: a null before it is not zero (catalog().regime_breaks)",
+            "CVM's FIDC files carry no version; a restatement is visible only through fund_restatements (FNET)",
+            "nav is tab IV's filed PL; a month with no valid filed PL is NULL",
+        ],
+    },
+    "funds_fiagro": {
+        "frequency": ["month"],
+        "survivorship_bias_free": True,
+        "point_in_time": False,
+        "gotchas": [
+            "history starts 2025-05",
+        ],
+    },
+    "funds_fii": {
+        "frequency": ["month"],
+        "survivorship_bias_free": True,
+        "point_in_time": True,
+        "gotchas": [
+            "every filed version is kept (versao); readers get the newest through vw_fii_mensal_latest",
+            "quotaholders, monthly_yield and assets come from the complemento subtype only",
+        ],
+    },
+    "funds_fip": {
+        "frequency": ["year"],
+        "survivorship_bias_free": True,
+        "point_in_time": None,
+        "gotchas": [
+            "files annually, keyed to 31-December: newest_period can sit in the future, so never read it as freshness",
+            "a restated (fund, date, class) is stored beside the original, told apart only by a row hash, with no version order",
+        ],
+    },
+    "financials": {
+        "frequency": ["quarter", "year"],
+        "survivorship_bias_free": True,
+        "point_in_time": True,
+        "gotchas": [
+            "ITR and DFP print the prior-year comparative (ordem_exerc PENÚLTIMO) beside the period; the api serves ÚLTIMO only",
+            "api.financials serves the newest version; api.financial_statement_history serves every stored version",
+            "net income is conta 3.11 only, never a 3.09 fallback",
+            "money lines are absolute reais (the published value times escala_moeda); EPS (3.99) is reais per share, unscaled",
+            "a ticker resolves only through an active listing; reach a delisted company by cnpj or cd_cvm",
+        ],
+    },
+    "fii_property_history": {
+        "frequency": ["quarter"],
+        "survivorship_bias_free": True,
+        "point_in_time": True,
+        "gotchas": [
+            "CVM publishes no stable property id; row_hash is source-row identity only",
+            "NULL measurements stay missing, never zero",
+        ],
+    },
+    "focus_expectations": {
+        "frequency": ["week"],
+        "survivorship_bias_free": None,
+        "point_in_time": False,
+        "gotchas": [
+            "not a vintage archive: a correction outside the daily 30-day refresh is not kept",
+            "baseCalculo=0 and unsmoothed 12-month inflation are pinned",
+        ],
+    },
+    "anbima_classes": {
+        "frequency": ["month"],
+        "survivorship_bias_free": None,
+        "point_in_time": False,
+        "gotchas": [],
+    },
+    "fidc_cedentes": {
+        "frequency": ["month"],
+        "survivorship_bias_free": True,
+        "point_in_time": False,
+        "gotchas": [
+            "tab I exists from 2019-11",
+            "share_pct is a percent of the block, not of the fund",
+            "cedente_id is checksum-verified at ingest; placeholders are dropped, never coerced",
+        ],
+    },
+    "fidc_sacados": {
+        "frequency": ["month"],
+        "survivorship_bias_free": True,
+        "point_in_time": False,
+        "gotchas": [
+            "the 25 largest debtors, anonymized as (rank, value); seq is CVM's rank as filed, never recomputed",
+        ],
+    },
+    "fidc_sectors": {
+        "frequency": ["month"],
+        "survivorship_bias_free": True,
+        "point_in_time": False,
+        "gotchas": [
+            "receivables by sector are a hierarchy (fidc_portfolio.parent); TOTAL is the panel metric receivables",
+        ],
+    },
+    "fidc_scr": {
+        "frequency": ["month"],
+        "survivorship_bias_free": True,
+        "point_in_time": False,
+        "gotchas": [
+            "tab X exists from 2023-10: an earlier month has no rows, not zero-graded ones",
+        ],
+    },
+    "fidc_tranches": {
+        "frequency": ["month"],
+        "survivorship_bias_free": True,
+        "point_in_time": False,
+        "gotchas": [
+            "percent fields carry CVM's outliers (1e14 and more), never rescaled",
+            "flows keep CVM's TP_OPER labels verbatim",
+            _FIDC_HIST,
+        ],
+    },
+    "fidc_aging": {
+        "frequency": ["month"],
+        "survivorship_bias_free": True,
+        "point_in_time": False,
+        "gotchas": [
+            "overdue_total is CVM's filed total, not a sum of the bands",
+            _FIDC_HIST,
+        ],
+    },
+    "short_interest": {
+        "frequency": ["day"],
+        "survivorship_bias_free": None,
+        "point_in_time": False,
+        "gotchas": [
+            _RATCHET,
+            "read pct_float with float_basis: index_free_float and shares_outstanding are different denominators",
+            "pct_float and days_to_cover are NULL, never 0, when the denominator is missing or the name did not trade",
+        ],
+    },
+    "short_interest_by_sector": {
+        "frequency": ["day"],
+        "survivorship_bias_free": None,
+        "point_in_time": False,
+        "gotchas": [
+            _RATCHET,
+            "tickers with no B3 sector are bucketed as Não classificado, not dropped",
+        ],
+    },
+    "lending_trades": {
+        "frequency": ["day"],
+        "survivorship_bias_free": None,
+        "point_in_time": False,
+        "gotchas": [
+            _RATCHET,
+            "rate_pct is quantity-weighted; B3's own published average weights by number of trades",
+            "about three quarters of the tape is a broker crossing with itself (internal_trades)",
+        ],
+    },
+    "lending_participants": {
+        "frequency": ["day"],
+        "survivorship_bias_free": None,
+        "point_in_time": False,
+        "gotchas": [
+            _RATCHET,
+            "broker_code is the intermediating participant, never the beneficial owner",
+        ],
+    },
+    "investor_flow": {
+        "frequency": ["day"],
+        "survivorship_bias_free": None,
+        "point_in_time": False,
+        "gotchas": [
+            _RATCHET,
+            "daily figures are a first difference of a month-to-date snapshot, never across a month boundary",
+            "unknown_opening_snapshot rows are NULL by construction; never read or sum them as zeros",
+            "values are R$ thousands, published T+2",
+        ],
+    },
+    "inflation": {
+        "frequency": ["month"],
+        "survivorship_bias_free": None,
+        "point_in_time": True,
+        "gotchas": [
+            "superseded SGS values are retained only since migration 96 (#1304), earlier revisions were overwritten; the api serves the active value",
+            "acc_12m is derived: the trailing twelve changes chained, NULL unless all twelve are present and consecutive",
+            "IPCA-15 is the mid-month preview, not a revision",
+            "group codes 1640..1643 are Comunicação, Saúde, Despesas pessoais, Educação",
+        ],
+    },
+    "inflation_items": {
+        "frequency": ["month"],
+        "survivorship_bias_free": None,
+        "point_in_time": False,
+        "gotchas": [
+            "SIDRA item codes changed with the 2020-01 structure; item_number and names are the continuity",
+            "sum contributions within one level only",
+            "no item tree exists before 2012-01",
+        ],
+    },
+    "fnet_documents": {
+        "frequency": ["event"],
+        "survivorship_bias_free": None,
+        "point_in_time": True,
+        "gotchas": [
+            "each version is its own fnet_id; status (AC/IC/CC) is as of fetched_at",
+            "history begins at first capture or backfill, not at FNET's own start",
+            "fund links come from a periodic per-fund sweep, so recent documents may have no cnpj yet",
+        ],
+    },
+    "company_events": {
+        "frequency": ["event"],
+        "survivorship_bias_free": None,
+        "point_in_time": True,
+        "gotchas": [
+            "a filing without a protocol number is not held, so no year is complete and nothing before 2015 is held",
+            "the api serves each protocol at its newest version",
+            "the period is the delivery date",
+        ],
+    },
+    "macro_series": {
+        "frequency": ["day", "month"],
+        "survivorship_bias_free": None,
+        "point_in_time": True,
+        "gotchas": [
+            "superseded SGS values are retained only since migration 96 (#1304), earlier revisions were overwritten; the api serves the active value",
+            "SELIC_META is published ahead to the next Copom date, so newest_period can sit in the future",
+            "cadences differ by series: read a series' own last row before calling it late",
+            "NFSP positive = deficit",
+        ],
+    },
+    "ptax": {
+        "frequency": ["day"],
+        "survivorship_bias_free": None,
+        "point_in_time": False,
+        "gotchas": [
+            "the last bulletin of the day received is kept; the bulletin type is not stored",
+            "BRL per one unit of the currency",
+        ],
+    },
+    "di_futures": {
+        "frequency": ["day"],
+        "survivorship_bias_free": None,
+        "point_in_time": False,
+        "gotchas": [
+            "DI1 is quoted in rate (% a.a. on 252 business days); settlement_price is the PU",
+            "from 2018-01-02: B3's older reports are empty",
+        ],
+    },
+    "dollar_futures": {
+        "frequency": ["day"],
+        "survivorship_bias_free": None,
+        "point_in_time": False,
+        "gotchas": [
+            "quoted in price, BRL per USD 1,000; settlement_rate is NULL",
+            "2021-01-04 and 2021-06-10 hold no session",
+        ],
+    },
+    "reference_curves": {
+        "frequency": ["day"],
+        "survivorship_bias_free": None,
+        "point_in_time": False,
+        "gotchas": [
+            "past the anchoring contract's last maturity B3 extrapolates the last forward rate: those vertices are not prices",
+            "DOC is linear on 360 days; DPL is a real rate",
+        ],
+    },
+    "index_history": {
+        "frequency": ["day"],
+        "survivorship_bias_free": None,
+        "point_in_time": False,
+        "gotchas": [
+            "levels as published, total-return per B3, not adjusted: compare with close_total_return, never close_adj",
+            "divisor_step marks a re-scaling session, where a level ratio is not a return",
+        ],
+    },
+    "trade_consolidated_history": {
+        "frequency": ["day"],
+        "survivorship_bias_free": None,
+        "point_in_time": False,
+        "gotchas": [
+            "the close is last_price; ref_price is a reference, never a close",
+            "no opening price in the source",
+            "prices are not adjusted for distributions, so a return from last_price is price-only",
+            "the source's retention edge was 2025-06-10, so history cannot start earlier",
+        ],
+    },
+    "credit_market_history": {
+        "frequency": ["day"],
+        "survivorship_bias_free": None,
+        "point_in_time": True,
+        "gotchas": [
+            "captures are retained and p_as_of selects by SILO's capture time, not B3's original publication time",
+            "the span does not certify gap-free history",
+            "reference prices are not trades; no yield, outstanding or coupon-adjusted return",
+        ],
+    },
+    # v101 (#1459): the three datasets of 56_api_banks_insiders_governance.sql.
+    "bank_financials": {
+        "frequency": ["quarter"],
+        "survivorship_bias_free": None,
+        "point_in_time": False,
+        "gotchas": [
+            "values as IF.data publishes them; a refetched quarter overwrites the stored one, and NULL is a value IF.data did not give, never 0",
+            "institution types are never merged: 1 and 2 hold conglomerates and independent institutions, 3 individual institutions, 4 institutions with FX operations",
+            "the id is an IF.data code (8 digits, or C + 7 digits for a conglomerate); no CNPJ is mapped to a code",
+            "labels (report, column) are per quarter and can change between quarters",
+        ],
+    },
+    "insider_trades": {
+        "frequency": ["month"],
+        "survivorship_bias_free": None,
+        "point_in_time": True,
+        "gotchas": [
+            "CONSOLIDATED BY GROUP (controllers, directors, board, fiscal council, related people): no person is identified",
+            "every filed version is stored; insider_trades serves only the current (newest) version of each month",
+            "quantity can be negative (lent or sold options); a balance row has NULL date, price and volume",
+            "the daily run reads the current and previous year, so an older month's new version lands only with a backfill",
+        ],
+    },
+    "company_governance": {
+        "frequency": ["year"],
+        "survivorship_bias_free": None,
+        "point_in_time": True,
+        "gotchas": [
+            "CVM's ZIP holds only the newest version of each FRE; older versions exist only where SILO stored them, and the api serves the newest",
+            "one row shape for four sections: a column the section does not file is NULL on its rows",
+            "pay rows repeat the company total in company_total_pay; exact repeat rows are kept as filed",
+            "names are served as filed, but a name cell holding 11 or more digits (a CPF or a CNPJ) is NULL; no CPF, birth date or free text is served; a legal entity's CNPJ is served, a person's document never",
+        ],
+    },
+}
+
+
 # The forensic screens (v31), served by 23_api_screens.sql. SIGNALS, NOT
 # VERDICTS: `meaning` says what crossing the threshold measures AND what else
 # produces the same pattern, because a screen that only says the first half is
@@ -2183,6 +2609,7 @@ def catalog_payload() -> Dict[str, Any]:
         "limits": LIMITS,
         "applicability": APPLICABILITY,
         "regime_breaks": REGIME_BREAKS,
+        "research": RESEARCH,
         "screens": SCREENS,
         "examples": EXAMPLES,
         "id_types": ["ticker", "cnpj", "cd_cvm", "option", "termo", "future"],
@@ -2318,6 +2745,10 @@ def catalog_payload() -> Dict[str, Any]:
             # The newest complete fund performance run (v96, #1286).
             "fund_performance": "POST /rest/v1/rpc/fund_performance",
             "fund_scorecard": "POST /rest/v1/rpc/fund_scorecard",
+            # A bank's IF.data reports, a company's VLMO form and FRE governance (v101, #1459).
+            "bank_financials": "POST /rest/v1/rpc/bank_financials",
+            "insider_trades": "POST /rest/v1/rpc/insider_trades",
+            "company_governance": "POST /rest/v1/rpc/company_governance",
             "portfolio_resolve": "POST /rest/v1/rpc/portfolio_resolve",
             "portfolio_fees": "POST /rest/v1/rpc/portfolio_fees",
             "portfolio_lookthrough": "POST /rest/v1/rpc/portfolio_lookthrough",

@@ -87,7 +87,8 @@ def _norm_key(k: str) -> str:
 # `tests/test_raw_cnpj_keys.py` pins these defaults to `src/parsers/field_maps`.
 _TYPED_CNPJ_COLUMNS = ("cnpj", "cnpj_securit")
 _DEFAULT_TYPED_CNPJ_SOURCE_KEYS: Dict[str, frozenset] = {
-    "cnpj": frozenset({"cnpjclasse", "cnpjfundo", "cnpjfundoclasse"}),
+    # cnpjcompanhia: the VLMO tables (#1457), which key listed companies on cnpj.
+    "cnpj": frozenset({"cnpjclasse", "cnpjcompanhia", "cnpjfundo", "cnpjfundoclasse"}),
     "cnpj_securit": frozenset({
         "cnpj", "cnpjemissora", "cnpjfundo", "cnpjsecurit", "cnpjsecuritizadora",
     }),
@@ -570,7 +571,11 @@ def _execute_values_upsert(
 
 
 def upsert_compact_debenture_prices(client: Any, rows: List[Dict[str, Any]]) -> int:
-    """Keep detailed observations intact when the incoming table omits their fields."""
+    """Keep detailed observations intact when the incoming table omits their fields.
+
+    A reduced table can also omit fields present in another reduced layout.
+    Never attach a new receipt to old, non-NULL values from omitted columns.
+    """
     if not rows:
         return 0
     table = "anbima_debenture_indicative"
@@ -588,6 +593,12 @@ def upsert_compact_debenture_prices(client: Any, rows: List[Dict[str, Any]]) -> 
         )
         AND anbima_debenture_indicative.observed_at <= EXCLUDED.observed_at
     """
+    # Both reduced layouts use compact_prices. Block a narrower observation
+    # from updating a richer one when it would leave values from its receipt.
+    for col in ("intervalo_min_pct", "intervalo_max_pct", "taxa_compra_pct",
+                "taxa_venda_pct", "desvio_padrao", "pct_pu_par"):
+        if col not in cols:
+            sql += f" AND anbima_debenture_indicative.{col} IS NULL"
     return _execute_values_upsert(client, table, rows, cols, sql, count_affected=True)
 
 

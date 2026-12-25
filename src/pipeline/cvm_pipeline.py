@@ -102,6 +102,16 @@ from src.pipeline.ingest_cia import (
     ingest_cia_fre_outro_valor_mobiliario,
 )
 from src.fetchers.cia_fetcher import CIAFetcher
+from src.pipeline.ingest_fre_governance import (
+    MEMBERS as _FRE_GOVERNANCE_MEMBERS,
+    first_year as _fre_member_first_year,
+    ingest_fre_member,
+)
+from src.pipeline.ingest_vlmo import (
+    FIRST_YEAR as _CIA_VLMO_FIRST_YEAR,
+    ingest_vlmo_filing,
+    ingest_vlmo_movement,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -201,6 +211,13 @@ _ALL_TABLES: List[str] = [
     "cvm_fre_outro_valor_mobiliario",
     "cvm_fund_registry", "cvm_etf_registry", "cvm_fi_cad_hist", "cvm_fi_month_end_hist",
     "cvm_oferta_distrib_160", "cvm_oferta_distrib_400",
+    "cvm_vlmo_filing", "cvm_vlmo_movement",
+    "cvm_fre_posicao_acionaria", "cvm_fre_remuneracao_orgao",
+    "cvm_fre_transacao_parte_relacionada", "cvm_fre_administrador",
+    "cvm_fre_membro_comite", "cvm_fre_remuneracao_maxima_minima_media",
+    "cvm_fre_remuneracao_variavel", "cvm_fre_remuneracao_acao",
+    "cvm_fre_acao_entregue", "cvm_fre_relacao_familiar",
+    "cvm_fre_relacao_subordinacao",
 ]
 # The daily scope. oferta (#1005) is backfill-only until the owner approves it
 # for the daily run, so it is not here.
@@ -1898,6 +1915,72 @@ class CVMIngestor:
             return n, len(raw_rows)
         return await self._audited("cia_aberta", doc_type, year, None, work)
 
+    # ------------------------------------------------------------------
+    # CIA_ABERTA — VLMO insider positions and trades (#1457)
+    # ------------------------------------------------------------------
+
+    async def ingest_cia_vlmo(self, doc_type: str, year: int) -> int:
+        """Ingest one year of a VLMO member: vlmo (filings) or vlmo_con (movements)."""
+        if doc_type not in ("vlmo", "vlmo_con"):
+            raise ValueError(f"unsupported VLMO doc_type: {doc_type!r}")
+        # Movements replace each re-read filing whole: the rows that removed go
+        # in the slice's rows_deleted. Filings are upserted only (NULL there).
+        stats: Optional[Dict[str, int]] = {"rows_deleted": 0} if doc_type == "vlmo_con" else None
+
+        async def work():
+            raw_rows = await self._fetch_all_pages("cia_aberta", doc_type, year, None)
+            if stats is None:
+                n = await self._store(ingest_vlmo_filing, self._supabase, raw_rows, year)
+            else:
+                n = await self._store(ingest_vlmo_movement, self._supabase, raw_rows, stats, year)
+            return n, len(raw_rows)
+        return await self._audited("cia_aberta", doc_type, year, None, work, stats=stats)
+
+    def _cia_vlmo_tasks(self, years: List[int]) -> List[IngestTask]:
+        """The VLMO filing and movement slices for these years (2018 on)."""
+        tasks: List[IngestTask] = []
+        for y in years:
+            if y < _CIA_VLMO_FIRST_YEAR:
+                continue
+            tasks.append(IngestTask(
+                "cvm_vlmo_filing", f"cia_aberta/vlmo {y}", self.ingest_cia_vlmo("vlmo", y),
+            ))
+            tasks.append(IngestTask(
+                "cvm_vlmo_movement", f"cia_aberta/vlmo_con {y}", self.ingest_cia_vlmo("vlmo_con", y),
+            ))
+        return tasks
+
+    # ------------------------------------------------------------------
+    # CIA_ABERTA — FRE governance members (#1458, #1471)
+    # ------------------------------------------------------------------
+
+    async def ingest_cia_fre_governance(self, doc_type: str, year: int) -> int:
+        """Ingest one year of an FRE governance member (shareholders, pay,
+        directors, committees, ties; see ``MEMBERS``). Fully valid documents
+        replace their stored rows: the rows that removed go in rows_deleted."""
+        if doc_type not in _FRE_GOVERNANCE_MEMBERS:
+            raise ValueError(f"unsupported FRE governance doc_type: {doc_type!r}")
+        stats: Dict[str, int] = {"rows_deleted": 0}
+
+        async def work():
+            raw_rows = await self._fetch_all_pages("cia_aberta", doc_type, year, None)
+            n = await self._store(ingest_fre_member, self._supabase, doc_type, raw_rows, year, stats)
+            return n, len(raw_rows)
+        return await self._audited("cia_aberta", doc_type, year, None, work, stats=stats)
+
+    def _cia_fre_governance_tasks(self, years: List[int]) -> List[IngestTask]:
+        """The FRE governance slices for these years, each from its first year."""
+        tasks: List[IngestTask] = []
+        for y in years:
+            for doc_type, fm in _FRE_GOVERNANCE_MEMBERS.items():
+                if y < _fre_member_first_year(doc_type):
+                    continue
+                tasks.append(IngestTask(
+                    fm.TABLE, f"cia_aberta/{doc_type} {y}",
+                    self.ingest_cia_fre_governance(doc_type, y),
+                ))
+        return tasks
+
     def _cia_share_count_tasks(self, years: List[int]) -> List[IngestTask]:
         """The share-count and free-float slices for these years (#1161)."""
         tasks: List[IngestTask] = []
@@ -2559,6 +2642,10 @@ class CVMIngestor:
                 )
                 for year in cia_years
             ]
+            # VLMO insider positions and trades (#1457), 2018 on.
+            cia_tasks += self._cia_vlmo_tasks(years)
+            # FRE governance members (#1458, #1471), 2010 on (three from 2023).
+            cia_tasks += self._cia_fre_governance_tasks(years)
             await self._run_task_batches(
                 cia_tasks,
                 _get_concurrency("cia_aberta", 3),
@@ -2741,6 +2828,15 @@ class CVMIngestor:
                 f"cia_aberta/fre_outro_valor_mobiliario {year}",
                 self.ingest_cia_fre_ovm(year),
             ))
+            # VLMO (#1457): the current year and the previous one, always. A
+            # month's filing and every later version of it land in the ZIP of
+            # the month's year, and restatements keep coming long after Q1
+            # (2024 ZIP: 130 filings delivered after March 2025). Older years
+            # are re-read by a backfill.
+            tasks += self._cia_vlmo_tasks([year - 1, year])
+            # FRE governance members (#1458, #1471): the same years as the FRE share
+            # counts, the current one plus the previous in Q1.
+            tasks += self._cia_fre_governance_tasks(yearly_years)
             # The current year: a full read on the weekly full-read day (the
             # first run after CVM regenerates the ZIPs), otherwise only the
             # documents SILO does not hold (#961). No `today` keeps the full read.

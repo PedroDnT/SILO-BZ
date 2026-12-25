@@ -49,7 +49,7 @@ DEFAULT_ANON_KEY = "sb_publishable__yfFQsykAglrvc9GS6_PYw_B24ex437"
 #: differ the client warns once — a newer server has endpoints, metrics or
 #: limits this client does not know, an older one lacks some this client
 #: wraps. Neither is an error, both are worth knowing before a long run.
-KNOWN_CATALOG_VERSION = 99  # v99: api.get_fidc_subordination_tracker; history in serve.catalog.py.
+KNOWN_CATALOG_VERSION = 102  # v102: FRE names in company_governance, cells with 11+ digits NULL (#1478); history in serve.catalog.py.
 
 #: How many times prices() / quote_history_all() restart a retrieval whose
 #: pages came back with different data revisions before giving up.
@@ -722,6 +722,55 @@ class SiloClient:
         """
         return self.rpc(
             "fund_investors", p_cnpj=cnpj, p_from=_iso(start), p_to=_iso(end),
+        )
+
+    def bank_financials(self, id: str, report: Optional[str] = "1",
+                        start: Datish = None, end: Datish = None) -> List[Dict[str, Any]]:
+        """One institution's BCB IF.data report values per quarter (2014Q1 on), newest first.
+
+            silo.bank_financials("28195667", report="1", start="2023-01-01")
+
+        `id` is an IF.data code as published: 8 digits, or C + 7 digits for a
+        conglomerate; no CNPJ is mapped to a code. One row per quarter,
+        institution type, report, account and group, as published; `value` is
+        None when IF.data gave none, never zero. Institution types are never
+        merged. `report=None` reads every report. No cursor: narrow the window.
+        """
+        return self.rpc(
+            "bank_financials", p_id=id, p_report=report,
+            p_from=_iso(start), p_to=_iso(end),
+        )
+
+    def insider_trades(self, id: str, start: Datish = None,
+                       end: Datish = None) -> List[Dict[str, Any]]:
+        """A listed company's CVM VLMO form (2018 on), newest month first.
+
+            silo.insider_trades("PETR4", start="2026-01-01")
+
+        Positions and trades of its controllers, directors, board, fiscal
+        council and related people, consolidated by group (`insider_group`),
+        so no person is identified. The current version of each month, which
+        is not point in time. No cursor: narrow the window.
+        """
+        return self.rpc(
+            "insider_trades", p_id=id, p_from=_iso(start), p_to=_iso(end),
+        )
+
+    def company_governance(self, id: str, section: str = "shareholders",
+                           start: Datish = None, end: Datish = None) -> List[Dict[str, Any]]:
+        """One FRE governance section of a listed company (2010 on), newest first.
+
+            silo.company_governance("PETR4", section="board")
+
+        `section` is shareholders, pay, related_party or board. One row shape
+        for all four: a column the section does not file is None. Names as
+        filed (`name`, `related_name`, `legal_representative_name`), None where
+        the cell holds 11 or more digits; no CPF, birth date or free text. The newest stored
+        version of each reference date, not point in time. No cursor.
+        """
+        return self.rpc(
+            "company_governance", p_id=id, p_section=section,
+            p_from=_iso(start), p_to=_iso(end),
         )
 
     def fund_performance(self, cnpj: str) -> List[Dict[str, Any]]:

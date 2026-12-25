@@ -185,16 +185,18 @@ class AnbimaDebentureIngestor:
             return row["status"], 0
         try:
             records = parse(cap)
-            if expect_prices and page == "precos" and not records:
-                raise P.AnbimaParseError("listing showed an indicative PU but price page returned no rows")
+            if expect_prices and page == "precos" and not any(
+                    r.get("pu_indicativo_brl") is not None for r in records):
+                raise P.AnbimaParseError("listing showed an indicative PU but price page returned no published PU")
         except P.AnbimaParseError as exc:
+            logger.warning("ANBIMA %s/%s: parse_error: %s", code, page, exc)
             row.update(status="parse_error", error=str(exc), raw_text=cap.text)
             await asyncio.to_thread(self._write_capture, row)
             return row["status"], 0
         # Evidence first: a capture row exists before any data row cites it.
         row.update(status="parsed" if records else "no_data", rows_parsed=len(records))
         compact_prices = (
-            bool(records) and table == "anbima_debenture_indicative" and "intervalo_min_pct" not in records[0]
+            bool(records) and table == "anbima_debenture_indicative" and "pct_pu_par" not in records[0]
         )
         if compact_prices:
             row["compact_prices"] = True

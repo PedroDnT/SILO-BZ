@@ -1,12 +1,12 @@
 ---
 title: "/v2/positioning"
-description: "Who is short, lending or flowing in? Short interest, lending trades and brokers, investor flow."
+description: "Who is short, lending, flowing in or trading inside? Short interest, lending trades and brokers, investor flow, insider (VLMO) trades."
 keywords: ["positioning", "resource", "API", "MCP"]
 ---
 
-Who is short, lending or flowing in? Short interest, lending trades and brokers, investor flow.
+Who is short, lending, flowing in or trading inside? Short interest, lending trades and brokers, investor flow, insider (VLMO) trades.
 
-`GET /v2/positioning` serves 5 kinds; the default is `short_interest`.
+`GET /v2/positioning` serves 6 kinds; the default is `short_interest`.
 Every parameter, kind and default: `GET /v2/positioning?help=all`.
 
 ## What it returns
@@ -18,13 +18,14 @@ Every parameter, kind and default: `GET /v2/positioning?help=all`.
 | `lending` | api.lending_trades (a GET view): count, quantity, rates and how many brokers stood on each leg, newest first. | [Lending](/api-docs/v2/operations/positioning/lending) |
 | `lending_brokers` | api.lending_participants (a GET view): per broker, quantity lent, borrowed and net, and how much it crossed its own clients, newest first. | [Lending brokers](/api-docs/v2/operations/positioning/lending_brokers) |
 | `investor_flow` | api.investor_flow (a GET view): buy, sell and net by investor type, newest first. | [Investor flow](/api-docs/v2/operations/positioning/investor_flow) |
+| `insiders` | api.insider_trades: a listed company's CVM VLMO form from 2018, newest reference month first, current version (not point in time): positions and trades of its controllers, directors, board, fiscal council and related people, consolidated by group, so no person is identified. quantity can be negative; a balance row has no date, price or volume. id is a ticker, a 14-digit CNPJ or a CVM code. Paged by date windows. | [Insider trades (VLMO)](/api-docs/v2/operations/positioning/insiders) |
 
 ## Main parameters
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
-| `id` | none | By kind: short_interest takes a B3 ticker (none: every ticker); lending, lending_brokers take a B3 ticker. Kinds short_by_sector, investor_flow take no id. |
-| `kind` | short_interest | short_interest: the short balance per ticker and session, with % of float and days to cover. short_by_sector: the short balance by B3 sector. lending: daily lending trades per ticker. lending_brokers: per ticker, session and broker, quantity lent and borrowed. investor_flow: daily net flow by investor type. |
+| `id` | none | By kind: short_interest takes a B3 ticker (none: every ticker); lending, lending_brokers take a B3 ticker; insiders takes a listed company's ticker, 14-digit CNPJ or CVM code. Required for kind insiders. Kinds short_by_sector, investor_flow take no id. |
+| `kind` | short_interest | short_interest: the short balance per ticker and session, with % of float and days to cover. short_by_sector: the short balance by B3 sector. lending: daily lending trades per ticker. lending_brokers: per ticker, session and broker, quantity lent and borrowed. investor_flow: daily net flow by investor type. insiders: a listed company's monthly CVM VLMO positions and trades, consolidated by group (controllers, directors, board, fiscal council). |
 
 With no `from`, a windowed kind reads the 3 months up to `to`.
 

@@ -79,7 +79,20 @@ def test_daily_annual_plan_keeps_fip_and_cia_slices_separate_from_execution():
         # #1161: share counts (ITR and DFP composição) and the two FRE members.
         assert {"cia_aberta/itr_composicao_capital 2026", "cia_aberta/dfp_composicao_capital 2026",
                 "cia_aberta/fre_capital_social 2026", "cia_aberta/fre_distribuicao_capital 2026"} <= descriptions
-        assert len(tasks) == len(FIP_PERIODIC_CONFIGS) + 11
+        # #1457: the VLMO filing index and movements.
+        assert {"cia_aberta/vlmo 2026", "cia_aberta/vlmo_con 2026",
+                "cia_aberta/vlmo 2025", "cia_aberta/vlmo_con 2025"} <= descriptions
+        # #1458: the four FRE governance members.
+        assert {"cia_aberta/fre_posicao_acionaria 2026",
+                "cia_aberta/fre_remuneracao_total_orgao 2026",
+                "cia_aberta/fre_transacao_parte_relacionada 2026",
+                "cia_aberta/fre_administrador_membro_conselho_fiscal 2026"} <= descriptions
+        # #1471: seven more of them.
+        assert {f"cia_aberta/fre_{member} 2026" for member in (
+            "membro_comite", "remuneracao_maxima_minima_media", "remuneracao_variavel",
+            "remuneracao_acao", "acao_entregue", "relacao_familiar", "relacao_subordinacao",
+        )} <= descriptions
+        assert len(tasks) == len(FIP_PERIODIC_CONFIGS) + 26
     finally:
         for task in tasks:
             task.operation.close()
@@ -207,6 +220,8 @@ class TestCiaItrDfpDailyDispatch:
         ingestor.ingest_cia_share_counts = lambda doc_type, year: _zero()
         ingestor.ingest_cia_fre = lambda doc_type, year: _zero()
         ingestor.ingest_cia_fre_ovm = lambda year: _zero()
+        ingestor.ingest_cia_vlmo = lambda doc_type, year: _zero()
+        ingestor.ingest_cia_fre_governance = lambda doc_type, year: _zero()
         ingestor.ingest_cia_itr_dfp = full
         ingestor.ingest_cia_itr_dfp_new_versions = new_versions
         await ingestor.backfill(start_year=2025, end_year=2026, entity_filter="cia_aberta")

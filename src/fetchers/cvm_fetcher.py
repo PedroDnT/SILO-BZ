@@ -582,9 +582,14 @@ class CVMFetcher:
             csv_file = self._select_zip_member(zf.namelist(), expected)
             return strict_decode(zf.read(csv_file), self.encoding)
 
-    def _parse_csv(self, csv_content: str, *, quote_none: bool = False) -> List[Dict[str, Any]]:
+    def _parse_csv(
+        self, csv_content: str, *, quote_none: bool = False, flag_ragged: bool = False,
+    ) -> List[Dict[str, Any]]:
         return list(
-            iter_csv_rows(io.StringIO(csv_content), separator=self.separator, quote_none=quote_none)
+            iter_csv_rows(
+                io.StringIO(csv_content), separator=self.separator, quote_none=quote_none,
+                flag_ragged=flag_ragged,
+            )
         )
 
     # ---------------------------------------------------------------- public API
@@ -609,6 +614,9 @@ class CVMFetcher:
         content = await self._download(url)
 
         quote_none = ds.get("quote_none", False)
+        # Opt-in per dataset: mark rows whose field count differs from the
+        # header (RAGGED_ROW) under default quoting too, for the ingest to drop.
+        flag_ragged = ds.get("flag_ragged", False)
         if ds["is_zip"]:
             expected = ds["csv_name_pattern"].format(year=year or "", month=month or "")
             with zipfile.ZipFile(io.BytesIO(content)) as zf:
@@ -620,6 +628,7 @@ class CVMFetcher:
                     encoding=self.encoding,
                     separator=self.separator,
                     quote_none=quote_none,
+                    flag_ragged=flag_ragged,
                 )
             )
         else:
@@ -629,6 +638,7 @@ class CVMFetcher:
                     encoding=self.encoding,
                     separator=self.separator,
                     quote_none=quote_none,
+                    flag_ragged=flag_ragged,
                 )
             )
         logger.info(f"CVM parse: {entity}/{doc_type} -> {len(rows)} rows in {time.time() - started:.1f}s")

@@ -490,6 +490,30 @@ def _check_compact_receipts_in_postgres(client):
         cur.execute(f"SELECT data_referencia, capture_id::text, pu_indicativo_brl FROM {indicative} ORDER BY 1")
         assert cur.fetchall() == [(first, old_id, Decimal("1031")), (second, revision_id, Decimal("1033"))]
 
+    # A new 11-column observation can replace a prior six-column observation.
+    # But a subsequent six-column read must not combine old extra values with
+    # a new receipt. A full observation remains protected even when a reduced
+    # observation is newer, and stale reduced captures cannot replace newer ones.
+    rich_id = "10000000-0000-4000-8000-000000000004"
+    narrow_id = "10000000-0000-4000-8000-000000000005"
+    receipt(rich_id, compact_prices=True)
+    receipt(narrow_id, compact_prices=True)
+    rich_cells = NO_PAR_ROW.copy()
+    rich_cells[1] = "7,25"
+    [rich] = P.parse_precos(no_par([rich_cells]))
+    rich.update(data_referencia=second, capture_id=rich_id,
+                observed_at=NOW + timedelta(minutes=2))
+    assert pg_client.upsert_compact_debenture_prices(client, [rich]) == 1
+    narrow = quote(second, narrow_id, NOW + timedelta(minutes=3), "1234")
+    assert pg_client.upsert_compact_debenture_prices(client, [narrow]) == 0
+    assert pg_client.upsert_compact_debenture_prices(client, [revised]) == 0
+    assert pg_client.upsert_compact_debenture_prices(client, [rich]) == 0
+    with client.cursor() as cur:
+        cur.execute(f"SELECT capture_id::text, observed_at, intervalo_min_pct "
+                    f"FROM {indicative} WHERE codigo=%s AND data_referencia=%s",
+                    ("TEST11", second))
+        assert cur.fetchone() == (rich_id, rich["observed_at"], Decimal("7.25"))
+
 
 def test_listed_price_missing_from_price_page_is_an_audited_error():
     pages = {("TEST11", "precos"): cap("precos", "", [HIST])}
@@ -516,3 +540,157 @@ def test_migration_and_schema_declare_the_four_private_tables():
                  "uq_anbima_debenture_indicative"):
         assert name in mig and name in schema
     assert "GRANT SELECT" not in mig
+
+
+# ── 2026-12-23 incident regressions ──────────────────────────────────────────
+# Synthetic prices, actual incident header shape: 11 columns, no % PU Par.
+NO_PAR_HEADERS = [h for h in RATE_HEADERS if h != "% PU Par"]
+NO_PAR_ROW = ["22/12/2026", "-", "-", "-", "-", "-", "-", "-",
+              "R$ 39,123456", "40%", "-"]
+
+
+def no_par(rows, headers=NO_PAR_HEADERS):
+    return cap("precos", "Preços", [{"headers": headers, "rows": rows}, HIST])
+
+
+def test_no_par_layout_preserves_published_values_and_dated_nulls():
+    blank = ["21/12/2026", *(["-"] * 10)]
+    rows = P.parse_precos(no_par([NO_PAR_ROW, blank]))
+    assert len(rows) == 2
+    assert rows[0]["pu_indicativo_brl"] == Decimal("39.123456")
+    assert rows[0]["pct_reune"] == Decimal("40")
+    assert rows[0]["taxa_indicativa_pct"] is None
+    assert rows[1]["data_referencia"] == date(2026, 12, 21)
+    assert rows[1]["pu_indicativo_brl"] is None
+    assert all("pct_pu_par" not in row for row in rows)
+    assert P.parse_precos(no_par([NO_PAR_ROW[::-1]], NO_PAR_HEADERS[::-1])) == rows[:1]
+    with pytest.raises(P.AnbimaParseError):
+        C.parse_precos(no_par([NO_PAR_ROW]))
+
+
+@pytest.mark.parametrize("headers", [
+    NO_PAR_HEADERS[:-1],
+    [*NO_PAR_HEADERS, "Coluna desconhecida"],
+    [*NO_PAR_HEADERS, "Taxa indicativa"],
+])
+def test_no_par_layout_does_not_accept_unrecognized_or_duplicate_headers(headers):
+    with pytest.raises(P.AnbimaParseError):
+        P.parse_precos(no_par([NO_PAR_ROW], headers))
+
+
+@pytest.mark.parametrize("rows", [
+    [NO_PAR_ROW[:-1]],
+    [NO_PAR_ROW + ["-"]],
+    [NO_PAR_ROW, NO_PAR_ROW],
+    [["31/02/2026", *NO_PAR_ROW[1:]]],
+])
+def test_no_par_layout_rejects_malformed_or_duplicate_rows(rows):
+    with pytest.raises(P.AnbimaParseError):
+        P.parse_precos(no_par(rows))
+
+
+def test_no_par_layout_uses_guarded_write_and_its_own_receipt():
+    with patch.object(A, "upsert_compact_debenture_prices", return_value=1) as guarded:
+        result, written, log = run({("TEST11", "precos"): no_par([NO_PAR_ROW])},
+                                   codes=None, page_names=("precos",))
+    assert result == 1 and log["status"] == "ok"
+    [(table, [receipt], _)] = written
+    assert table == A.CAPTURE_TABLE and receipt["compact_prices"] is True
+    [row] = guarded.call_args.args[1]
+    assert row["capture_id"] == receipt["capture_id"]
+    assert row["observed_at"] == receipt["observed_at"]
+    assert "pct_pu_par" not in row
+    assert row["intervalo_min_pct"] is None
+
+
+@pytest.mark.parametrize("capture,omits", [
+    (compact_rates([COMPACT_RATE_ROW]), ("intervalo_min_pct", "intervalo_max_pct",
+                                        "taxa_compra_pct", "taxa_venda_pct",
+                                        "desvio_padrao", "pct_pu_par")),
+    (no_par([NO_PAR_ROW]), ("pct_pu_par",)),
+])
+def test_reduced_upsert_guards_omitted_fields_across_layouts(capture, omits):
+    [row] = P.parse_precos(capture)
+    row.update(capture_id="10000000-0000-4000-8000-000000000001", observed_at=NOW)
+    client = MagicMock()
+    client.cursor.return_value.__enter__.return_value.rowcount = 0
+    with patch.object(pg_client.psycopg2.extras, "execute_values") as write:
+        pg_client.upsert_compact_debenture_prices(client, [row])
+    sql = " ".join(write.call_args.args[1].split())
+    for col in omits:
+        assert f"anbima_debenture_indicative.{col} IS NULL" in sql
+        assert f"{col}=EXCLUDED.{col}" not in sql
+    assert "receipt.compact_prices" in sql
+    assert "anbima_debenture_indicative.observed_at <= EXCLUDED.observed_at" in sql
+
+
+def test_listed_price_page_with_only_published_dashes_remains_error():
+    blank = ["22/12/2026", *(["-"] * 10)]
+    result, written, log = run({("TEST11", "precos"): no_par([blank])},
+                               codes=None, page_names=("precos",))
+    assert isinstance(result, A.ingest_log.PartialIngestError)
+    assert log["status"] == "error" and log["rows"] == 0
+    [(table, [receipt], _)] = written
+    assert table == A.CAPTURE_TABLE and receipt["status"] == "parse_error"
+
+
+@pytest.mark.parametrize("table", [
+    {"headers": [""] * 12, "rows": [[""] * 12] * 5},
+    {"headers": HIST_HEADERS, "rows": [[""] * 4] * 5},
+    {"headers": RATE_HEADERS, "rows": []},
+])
+def test_skeleton_is_never_no_data_even_for_manual_capture(table):
+    capture = cap("precos", "skeleton", [table])
+    result, written, log = run({("TEST11", "precos"): capture}, page_names=("precos",))
+    assert isinstance(result, A.ingest_log.PartialIngestError)
+    assert log["status"] == "error" and log["rows"] == 0
+    [(name, [receipt], _)] = written
+    assert name == A.CAPTURE_TABLE and receipt["status"] == "parse_error"
+    assert receipt["raw_text"] == "skeleton"
+
+
+@pytest.mark.parametrize("code", ["ESAM14", "ESCEA3", "ESCEA5"])
+def test_loading_skeleton_is_retried_then_uses_real_observation(code):
+    import asyncio
+    from unittest.mock import AsyncMock
+    from src.fetchers.anbima_debenture_fetcher import AnbimaDebentureFetcher
+    skeleton = cap("precos", "skeleton", [{"headers": [""] * 12,
+                                            "rows": [[""] * 12] * 5}], code=code)
+    rendered = cap("precos", "rendered", rates([RATE_ROW]).tables, code=code)
+    rendered.observed_at = NOW + timedelta(seconds=12)
+    fetcher = AnbimaDebentureFetcher(max_retries=2)
+    with patch.object(fetcher, "_fetch_once", new=AsyncMock(side_effect=[skeleton, rendered])) as read, \
+         patch("src.fetchers.anbima_debenture_fetcher.asyncio.sleep", new=AsyncMock()):
+        got = asyncio.run(fetcher.fetch(code, "precos"))
+    assert read.await_count == 2
+    assert got is rendered and got.observed_at > skeleton.observed_at
+    assert len(P.parse_precos(got)) == 1
+
+
+def test_exhausted_skeleton_retries_keep_last_raw_evidence():
+    import asyncio
+    from unittest.mock import AsyncMock
+    from src.fetchers.anbima_debenture_fetcher import AnbimaDebentureFetcher
+    captures = [cap("precos", f"skeleton {i}", [{"headers": [""], "rows": [[""]]}])
+                for i in range(3)]
+    fetcher = AnbimaDebentureFetcher(max_retries=2)
+    with patch.object(fetcher, "_fetch_once", new=AsyncMock(side_effect=captures)) as read, \
+         patch("src.fetchers.anbima_debenture_fetcher.asyncio.sleep", new=AsyncMock()):
+        got = asyncio.run(fetcher.fetch("TEST11", "precos"))
+    assert read.await_count == 3 and got is captures[-1]
+    result, written, log = run({("TEST11", "precos"): got}, codes=None, page_names=("precos",))
+    assert isinstance(result, A.ingest_log.PartialIngestError) and log["status"] == "error"
+    [(table, [receipt], _)] = written
+    assert table == A.CAPTURE_TABLE and receipt["raw_text"] == "skeleton 2"
+
+
+def test_historical_only_page_does_not_retry_or_invent_prices():
+    import asyncio
+    from unittest.mock import AsyncMock
+    from src.fetchers.anbima_debenture_fetcher import AnbimaDebentureFetcher
+    capture = cap("precos", "no indicative quote", [HIST])
+    fetcher = AnbimaDebentureFetcher(max_retries=2)
+    with patch.object(fetcher, "_fetch_once", new=AsyncMock(return_value=capture)) as read:
+        got = asyncio.run(fetcher.fetch("TEST11", "precos"))
+    assert read.await_count == 1
+    assert P.parse_precos(got) == []

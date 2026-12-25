@@ -417,6 +417,57 @@ through time, as filed with CVM. v2: `/v2/statements?kind=shares&id=PETR4` and
 - `p_from` / `p_to` bound the reference date; NULL is unbounded. Raise-only above
   one page. Executed check: `tests/sql/debt_issues_behaviour.sql`.
 
+### Banks, insiders and FRE governance (catalog v101)
+
+`56_api_banks_insiders_governance.sql` (#1459) serves three landing groups. No
+function returns a CPF, a birth date, or a free-text column that can carry a CPF
+as published: migration 111 stores CPFs and VLMO stores its free text as
+published, but this API is public. Every output column is named, never a whole
+landing row.
+
+- `api.bank_financials(p_id, p_report, p_from, p_to)`: one institution's BCB
+  IF.data report values per quarter from 2014Q1, newest first, as published,
+  with that quarter's report and column labels. `value` is NULL when IF.data
+  gave none, never 0. Institution types are never merged (1 prudential
+  conglomerates and independent institutions, 2 financial conglomerates and
+  independent institutions, 3 individual institutions, 4 institutions with FX
+  operations). `p_id` is an IF.data code as published (8 digits, or C + 7
+  digits for a conglomerate); no CNPJ is mapped to a code. `p_report` is
+  `1`..`16`, NULL for every report. The read probes the value key per quarter,
+  type and report, so it never scans a quarter. v2:
+  `/v2/statements?kind=bank&id=<code>&report=<n>`.
+- `api.insider_trades(p_id, p_from, p_to)`: a listed company's CVM VLMO form
+  from 2018, the current version of each month, newest first. Positions and
+  trades are consolidated by group (`insider_group`), so no person is
+  identified. `quantity` can be negative; a balance row has NULL date, price
+  and volume. Not served: `motivo_reapresentacao`, `descricao_movimentacao`.
+  v2: `/v2/positioning?kind=insiders&id=PETR4`.
+- `api.company_governance(p_id, p_section, p_from, p_to)`: one FRE section per
+  call (`shareholders`, `pay`, `related_party`, `board`), yearly from 2010, the
+  newest stored version of each reference date (not point-in-time). One row
+  shape for the four sections; a column the section does not file is NULL, and
+  `section` says which you have. Names are served as filed (v102, #1478):
+  `name` (`acionista`, `parte_relacionada` or the board's `nome`),
+  `related_name` (`acionista_relacionado`) and `legal_representative_name`
+  (`representante_legal`), except that a name cell holding 11 or more digits
+  in total is NULL: any CPF in any punctuation, and also a CNPJ (one rule, no
+  separator logic; a real name does not carry that many digits). The stored
+  cell is unchanged. Every other text column served is a code or a
+  closed vocabulary (PF / PJ, S / N, body, coded office, country, UF, Credor /
+  Devedor); a shareholder's or party's document only when it is a legal
+  entity's CNPJ. Not served: every `cpf*` column; the board's `profissao`, `complemento_cargo`,
+  `prazo_mandato`, `outro_cargo_funcao` and `experiencia_profissional`; the pay
+  descriptions and `observacao`; and the related-party contract terms
+  (`relacao_emissor`, `objeto_contrato`, `saldo_existente`,
+  `montante_interesse_parte_relacionada`, `garantia_seguro`,
+  `duracao_transacao`, `emprestimo_divida`, `rescisao`,
+  `natureza_razao_operacao`, `taxa_juros`, `especificacao_posicao_contratual`).
+  v2: `/v2/statements?kind=governance&id=PETR4&section=board`.
+- `p_id` of the two CVM functions resolves as `api.financials` resolves it. All
+  three bound their dates with `p_from` / `p_to` (NULL is unbounded) and are
+  raise-only above one page. Offline check:
+  `tests/test_api_banks_insiders_governance.py`.
+
 ### FI fund investor profile (catalog v92)
 
 `api.fund_investors(p_cnpj, p_from, p_to)` (`47_api_fund_investors.sql`, #1090)
@@ -1470,15 +1521,17 @@ fails while a route in that section is missing here, so a new endpoint ships
 with its line. The prose above covers a subset in depth; the catalog's own
 entry is the description of record.
 
-Functions (86), called with `POST`:
+Functions (90), called with `POST`:
 
 ```
 POST /rest/v1/rpc/anbima_classes
 POST /rest/v1/rpc/balance_sheets
+POST /rest/v1/rpc/bank_financials
 POST /rest/v1/rpc/cash_flow_statements
 POST /rest/v1/rpc/class_return_distribution
 POST /rest/v1/rpc/company_events
 POST /rest/v1/rpc/company_financials
+POST /rest/v1/rpc/company_governance
 POST /rest/v1/rpc/coverage
 POST /rest/v1/rpc/credit_implied_rate
 POST /rest/v1/rpc/credit_market_history
@@ -1515,6 +1568,7 @@ POST /rest/v1/rpc/income_statements
 POST /rest/v1/rpc/index_history
 POST /rest/v1/rpc/inflation
 POST /rest/v1/rpc/inflation_items
+POST /rest/v1/rpc/insider_trades
 POST /rest/v1/rpc/lookup
 POST /rest/v1/rpc/macro_series
 POST /rest/v1/rpc/metric_coverage

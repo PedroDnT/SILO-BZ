@@ -2,6 +2,10 @@
 
 ## Live
 
+[Coverage and data integrity](../../plan.md) records the F1–F5 baseline and
+acceptance criteria. [Open items §29](OPEN_ITEMS.md#29-coverage-and-data-integrity)
+tracks the work and owner decisions.
+
 [Filing source graph](FILING_SOURCE_GRAPH.md) covers public acquisition, replay and the evaluation gates for credit-document extraction. The [filing reader benchmark](FILING_READER_BENCHMARK.md) documents the blind comparison, evidence requirements and replay commands.
 [Prospective CRI filing trial](CRI_SHADOW_TRIAL.md) records the frozen cohort, comparison, and recovery procedure.
 

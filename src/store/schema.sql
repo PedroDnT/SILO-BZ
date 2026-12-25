@@ -4530,3 +4530,565 @@ BEGIN
     END LOOP;
 END
 $grants$;
+
+-- BCB IF.data quarterly bank data (migration 108, #1456).
+-- bcb_ifdata_institution — IfDataCadastro(AnoMes): the institution register.
+--   Grain: (cod_inst, ano_mes). cod_inst is the 8-character code as published.
+--   ano_mes is the quarter-end YYYYMM as published (text, never a date).
+--   cnpj_instituicao_lider is the 8-digit CNPJ root IF.data gives, never padded
+--   to 14 digits and never completed; NULL when IF.data gives none.
+CREATE TABLE IF NOT EXISTS bcb_ifdata_institution (
+    id                           BIGSERIAL    PRIMARY KEY,
+    cod_inst                     TEXT         NOT NULL CHECK (cod_inst ~ '^[A-Z0-9]{8}$'),
+    ano_mes                      TEXT         NOT NULL CHECK (ano_mes ~ '^[0-9]{4}(03|06|09|12)$'),
+    nome_instituicao             TEXT,
+    data_inicio_atividade        INT,
+    tcb                          TEXT,
+    td                           TEXT,
+    tc                           INT,
+    segmento_tb                  TEXT,
+    atividade                    TEXT,
+    uf                           TEXT,
+    municipio                    TEXT,
+    sr                           TEXT,
+    cod_conglomerado_financeiro  TEXT,
+    cod_conglomerado_prudencial  TEXT,
+    cnpj_instituicao_lider       TEXT         CHECK (cnpj_instituicao_lider ~ '^[0-9]{8}$'),
+    situacao                     TEXT,
+    fetched_at                   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_bcb_ifdata_institution UNIQUE (cod_inst, ano_mes)
+);
+
+-- bcb_ifdata_account — the labels of each report column, per quarter.
+--   Grain: (ano_mes, tipo_instituicao, relatorio, conta, grupo). nome_relatorio,
+--   nome_coluna and descricao_coluna as published; the same on every
+--   institution's row of a slice (measured on every slice of 2024Q2), so they
+--   live here once instead of on ~800k fact rows per quarter. Kept per quarter
+--   because a column's label can change between quarters.
+CREATE TABLE IF NOT EXISTS bcb_ifdata_account (
+    id                 BIGSERIAL    PRIMARY KEY,
+    ano_mes            TEXT         NOT NULL CHECK (ano_mes ~ '^[0-9]{4}(03|06|09|12)$'),
+    tipo_instituicao   SMALLINT     NOT NULL CHECK (tipo_instituicao BETWEEN 1 AND 4),
+    relatorio          TEXT         NOT NULL CHECK (relatorio ~ '^[0-9]{1,2}$'),
+    conta              TEXT         NOT NULL,
+    grupo              TEXT,
+    nome_relatorio     TEXT,
+    nome_coluna        TEXT,
+    descricao_coluna   TEXT,
+    fetched_at         TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_bcb_ifdata_account UNIQUE NULLS NOT DISTINCT
+        (ano_mes, tipo_instituicao, relatorio, conta, grupo)
+);
+
+-- bcb_ifdata_value — IfDataValores(AnoMes, TipoInstituicao, Relatorio): long fact.
+--   Grain: (ano_mes, tipo_instituicao, relatorio, cod_inst, conta, grupo); keys
+--   and saldo only, the labels are in bcb_ifdata_account (same key less
+--   cod_inst). cod_inst holds institution codes (8 digits) and conglomerate
+--   codes ("C" + 7 digits) as published, so there is no foreign key to
+--   bcb_ifdata_institution. relatorio is NumeroRelatorio ('1'..'16'). grupo is
+--   part of the key because report 2 (Ativo) publishes account 78196 twice per
+--   institution, once with no group and once under "Arrendamento Mercantil"
+--   (measured 2014Q1 and 2024Q2); NULLS NOT DISTINCT makes the NULL group one
+--   key. saldo is NULL when IF.data publishes no value: never 0. No surrogate
+--   id and no second index: the key leads with the slice, so its one index also
+--   answers "which slices of a quarter are stored".
+CREATE TABLE IF NOT EXISTS bcb_ifdata_value (
+    ano_mes            TEXT         NOT NULL CHECK (ano_mes ~ '^[0-9]{4}(03|06|09|12)$'),
+    tipo_instituicao   SMALLINT     NOT NULL CHECK (tipo_instituicao BETWEEN 1 AND 4),
+    relatorio          TEXT         NOT NULL CHECK (relatorio ~ '^[0-9]{1,2}$'),
+    cod_inst           TEXT         NOT NULL CHECK (cod_inst ~ '^[A-Z0-9]{8}$'),
+    conta              TEXT         NOT NULL,
+    grupo              TEXT,
+    saldo              NUMERIC,
+    CONSTRAINT uq_bcb_ifdata_value UNIQUE NULLS NOT DISTINCT
+        (ano_mes, tipo_instituicao, relatorio, cod_inst, conta, grupo)
+);
+
+ALTER TABLE bcb_ifdata_institution ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bcb_ifdata_value ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bcb_ifdata_account ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON bcb_ifdata_institution, bcb_ifdata_value, bcb_ifdata_account FROM PUBLIC;
+DO $grants$
+DECLARE role_name TEXT;
+BEGIN
+    FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'silo_api'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+            EXECUTE format('REVOKE ALL ON bcb_ifdata_institution, bcb_ifdata_value, bcb_ifdata_account FROM %I', role_name);
+        END IF;
+    END LOOP;
+END
+$grants$;
+
+-- ---------------------------------------------------------------------------
+-- CVM VLMO insider positions and trades (#1457, migration 109). Filing index
+-- and consolidated movements of CIA_ABERTA/DOC/VLMO, 2018 on, as filed.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS cvm_vlmo_filing (
+    cnpj                  TEXT    NOT NULL CHECK (cnpj ~ '^[0-9]{14}$'),
+    data_referencia       DATE    NOT NULL,
+    versao                INT     NOT NULL CHECK (versao >= 1),
+    nome_companhia        TEXT,
+    cd_cvm                TEXT,
+    categoria             TEXT,
+    tipo                  TEXT,
+    data_entrega          DATE,
+    tipo_apresentacao     TEXT,
+    motivo_reapresentacao TEXT,
+    protocolo_entrega     TEXT,
+    protocolos_entrega    JSONB,
+    link_download         TEXT,
+    is_current            BOOLEAN NOT NULL,
+    fetched_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_cvm_vlmo_filing UNIQUE (cnpj, data_referencia, versao)
+);
+CREATE INDEX IF NOT EXISTS idx_cvm_vlmo_filing_current
+    ON cvm_vlmo_filing (cnpj, data_referencia DESC) WHERE is_current;
+COMMENT ON TABLE cvm_vlmo_filing IS
+    'CVM VLMO filing index (vlmo_cia_aberta_<year>.csv, 2018 on): one row per monthly insider-holdings filing of a listed company and version, as filed. is_current marks the newest versao of each cnpj and data_referencia; older versions stay. The source repeats a few keys: the last row is kept and every distinct protocol is in protocolos_entrega (a JSON array, source order). No CPF or birth date; a free-text cell holding a CPF-shaped number is stored NULL. Landing table, no client grant.';
+
+CREATE TABLE IF NOT EXISTS cvm_vlmo_movement (
+    cnpj                            TEXT    NOT NULL CHECK (cnpj ~ '^[0-9]{14}$'),
+    data_referencia                 DATE    NOT NULL,
+    versao                          INT     NOT NULL CHECK (versao >= 1),
+    ordinal                         INT     NOT NULL CHECK (ordinal >= 1),
+    nome_companhia                  TEXT,
+    tipo_empresa                    TEXT,
+    empresa                         TEXT,
+    tipo_cargo                      TEXT,
+    tipo_movimentacao               TEXT,
+    descricao_movimentacao          TEXT,
+    tipo_operacao                   TEXT,
+    tipo_ativo                      TEXT,
+    caracteristica_valor_mobiliario TEXT,
+    intermediario                   TEXT,
+    data_movimentacao               DATE,
+    quantidade                      NUMERIC,
+    preco_unitario                  NUMERIC,
+    volume                          NUMERIC,
+    fetched_at                      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_cvm_vlmo_movement UNIQUE (cnpj, data_referencia, versao, ordinal)
+);
+CREATE INDEX IF NOT EXISTS idx_cvm_vlmo_movement_ref
+    ON cvm_vlmo_movement (data_referencia, cnpj, versao);
+COMMENT ON TABLE cvm_vlmo_movement IS
+    'CVM VLMO consolidated movements (vlmo_cia_aberta_con_<year>.csv, 2018 on): positions and trades of controllers, directors, board, fiscal council and related people, consolidated by group, every filing version, as filed (quantidade can be negative). The file has no row id: ordinal is the 1-based position of the row within its filing (cnpj, data_referencia, versao) in source order, counted before any dropped row. A re-read filing is replaced whole. Join to cvm_vlmo_filing on (cnpj, data_referencia, versao). Landing table, no client grant.';
+
+ALTER TABLE cvm_vlmo_filing ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cvm_vlmo_movement ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON cvm_vlmo_filing, cvm_vlmo_movement FROM PUBLIC;
+DO $grants$
+DECLARE role_name TEXT;
+BEGIN
+    FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'silo_api'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+            EXECUTE format('REVOKE ALL ON cvm_vlmo_filing, cvm_vlmo_movement FROM %I', role_name);
+        END IF;
+    END LOOP;
+END
+$grants$;
+
+-- ---------------------------------------------------------------------------
+-- CVM FRE governance (#1458, migration 110): shareholder positions, pay per
+-- management body, related-party transactions, directors and fiscal council,
+-- from the yearly FRE ZIP, 2010 on, as filed. No birth date stored; CPF columns
+-- are added by migration 111 (below).
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS cvm_fre_posicao_acionaria (
+    cnpj_companhia                    TEXT    NOT NULL CHECK (cnpj_companhia ~ '^[0-9]{14}$'),
+    data_referencia                   DATE    NOT NULL,
+    versao                            INT     NOT NULL CHECK (versao >= 1),
+    id_documento                      BIGINT  NOT NULL CHECK (id_documento >= 1),
+    nome_companhia                    TEXT,
+    id_acionista                      BIGINT  NOT NULL CHECK (id_acionista >= 1),
+    acionista                         TEXT,
+    tipo_pessoa_acionista             TEXT,
+    cnpj_acionista                    TEXT    CHECK (cnpj_acionista ~ '^[0-9]{14}$'),
+    id_acionista_relacionado          BIGINT,
+    acionista_relacionado             TEXT,
+    tipo_pessoa_acionista_relacionado TEXT,
+    cnpj_acionista_relacionado        TEXT    CHECK (cnpj_acionista_relacionado ~ '^[0-9]{14}$'),
+    qt_acao_ordinaria                 NUMERIC,
+    pct_acao_ordinaria                NUMERIC,
+    qt_acao_preferencial              NUMERIC,
+    pct_acao_preferencial             NUMERIC,
+    qt_total_acoes                    NUMERIC,
+    pct_total_acoes                   NUMERIC,
+    nacionalidade                     TEXT,
+    sigla_uf                          TEXT,
+    residente_exterior                TEXT,
+    representante_legal               TEXT,
+    tipo_pessoa_representante_legal   TEXT,
+    cnpj_representante_legal          TEXT    CHECK (cnpj_representante_legal ~ '^[0-9]{14}$'),
+    data_composicao_capital_social    DATE,
+    data_ultima_alteracao             DATE,
+    acionista_controlador             TEXT,
+    participante_acordo_acionistas    TEXT,
+    fetched_at                        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_cvm_fre_posicao_acionaria UNIQUE (cnpj_companhia, id_documento, versao, id_acionista)
+);
+CREATE INDEX IF NOT EXISTS idx_cvm_fre_posicao_acionaria_ref
+    ON cvm_fre_posicao_acionaria (data_referencia, cnpj_companhia, id_documento, versao);
+COMMENT ON TABLE cvm_fre_posicao_acionaria IS
+    'CVM FRE posição acionária (fre_cia_aberta_posicao_acionaria_<year>.csv, 2010 on): shareholders of listed companies and their positions, one row per ID_Acionista of a document version, as filed. id_acionista_relacionado points one level up the control chain within the document. cnpj_* holds a legal entity''s CNPJ only (valid check digits); a natural person''s CPF is never stored. The archive keeps the newest version of each document; older versions stay here. Landing table, no client grant.';
+
+CREATE TABLE IF NOT EXISTS cvm_fre_remuneracao_orgao (
+    cnpj_companhia               TEXT    NOT NULL CHECK (cnpj_companhia ~ '^[0-9]{14}$'),
+    data_referencia              DATE    NOT NULL,
+    versao                       INT     NOT NULL CHECK (versao >= 1),
+    id_documento                 BIGINT  NOT NULL CHECK (id_documento >= 1),
+    ordinal                      INT     NOT NULL CHECK (ordinal >= 1),
+    nome_companhia               TEXT,
+    data_inicio_exercicio_social DATE,
+    data_fim_exercicio_social    DATE,
+    total_remuneracao            NUMERIC,
+    orgao_administracao          TEXT,
+    numero_membros               NUMERIC,
+    total_remuneracao_orgao      NUMERIC,
+    numero_membros_remunerados   NUMERIC,
+    salario                      NUMERIC,
+    beneficios_diretos_indiretos NUMERIC,
+    participacoes_comites        NUMERIC,
+    outros_valores_fixos         NUMERIC,
+    descricao_outros_fixos       TEXT,
+    bonus                        NUMERIC,
+    participacao_resultados      NUMERIC,
+    participacao_reunioes        NUMERIC,
+    outros_valores_variaveis     NUMERIC,
+    comissoes                    NUMERIC,
+    descricao_outros_variaveis   TEXT,
+    pos_emprego                  NUMERIC,
+    cessacao_cargo               NUMERIC,
+    baseada_acoes                NUMERIC,
+    observacao                   TEXT,
+    fetched_at                   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_cvm_fre_remuneracao_orgao UNIQUE (cnpj_companhia, id_documento, versao, ordinal)
+);
+CREATE INDEX IF NOT EXISTS idx_cvm_fre_remuneracao_orgao_ref
+    ON cvm_fre_remuneracao_orgao (data_referencia, cnpj_companhia, id_documento, versao);
+COMMENT ON TABLE cvm_fre_remuneracao_orgao IS
+    'CVM FRE remuneração total por órgão (fre_cia_aberta_remuneracao_total_orgao_<year>.csv, 2010 on): pay per management body (board, statutory executives, fiscal council) and fiscal year, as filed; a document carries the last three fiscal years and the current one. total_remuneracao repeats the company total on each row of a year. No row id: ordinal is the 1-based position of the row within its document version in source order, counted before any dropped row; exact repeats are kept as filed. Landing table, no client grant.';
+
+CREATE TABLE IF NOT EXISTS cvm_fre_transacao_parte_relacionada (
+    cnpj_companhia                       TEXT    NOT NULL CHECK (cnpj_companhia ~ '^[0-9]{14}$'),
+    data_referencia                      DATE    NOT NULL,
+    versao                               INT     NOT NULL CHECK (versao >= 1),
+    id_documento                         BIGINT  NOT NULL CHECK (id_documento >= 1),
+    ordinal                              INT     NOT NULL CHECK (ordinal >= 1),
+    nome_companhia                       TEXT,
+    parte_relacionada                    TEXT,
+    tipo_pessoa                          TEXT,
+    cnpj_parte_relacionada               TEXT    CHECK (cnpj_parte_relacionada ~ '^[0-9]{14}$'),
+    relacao_emissor                      TEXT,
+    data_transacao                       DATE,
+    objeto_contrato                      TEXT,
+    montante_envolvido                   NUMERIC,
+    saldo_existente                      TEXT,
+    montante_interesse_parte_relacionada TEXT,
+    garantia_seguro                      TEXT,
+    duracao_transacao                    TEXT,
+    emprestimo_divida                    TEXT,
+    rescisao                             TEXT,
+    natureza_razao_operacao              TEXT,
+    taxa_juros                           TEXT,
+    posicao_contratual_emissor           TEXT,
+    especificacao_posicao_contratual     TEXT,
+    fetched_at                           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_cvm_fre_transacao_parte_relacionada UNIQUE (cnpj_companhia, id_documento, versao, ordinal)
+);
+CREATE INDEX IF NOT EXISTS idx_cvm_fre_transacao_parte_relacionada_ref
+    ON cvm_fre_transacao_parte_relacionada (data_referencia, cnpj_companhia, id_documento, versao);
+COMMENT ON TABLE cvm_fre_transacao_parte_relacionada IS
+    'CVM FRE transações com partes relacionadas (fre_cia_aberta_transacao_parte_relacionada_<year>.csv, 2010 on): related-party transactions of listed companies, as filed. montante_envolvido is a number; saldo_existente, montante_interesse_parte_relacionada and taxa_juros are free text in the source and kept as text. cnpj_parte_relacionada holds a legal entity''s CNPJ only; a CPF is never stored. No row id: ordinal is the 1-based position of the row within its document version in source order, counted before any dropped row. Landing table, no client grant.';
+
+CREATE TABLE IF NOT EXISTS cvm_fre_administrador (
+    cnpj_companhia               TEXT    NOT NULL CHECK (cnpj_companhia ~ '^[0-9]{14}$'),
+    data_referencia              DATE    NOT NULL,
+    versao                       INT     NOT NULL CHECK (versao >= 1),
+    id_documento                 BIGINT  NOT NULL CHECK (id_documento >= 1),
+    ordinal                      INT     NOT NULL CHECK (ordinal >= 1),
+    nome_companhia               TEXT,
+    orgao_administracao          TEXT,
+    nome                         TEXT,
+    profissao                    TEXT,
+    cargo_eletivo_ocupado        TEXT,
+    complemento_cargo            TEXT,
+    data_eleicao                 DATE,
+    data_posse                   DATE,
+    data_inicio_primeiro_mandato DATE,
+    prazo_mandato                TEXT,
+    eleito_controlador           TEXT,
+    outro_cargo_funcao           TEXT,
+    experiencia_profissional     TEXT,
+    numero_mandatos_consecutivos NUMERIC,
+    pct_participacao_reunioes    NUMERIC,
+    fetched_at                   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_cvm_fre_administrador UNIQUE (cnpj_companhia, id_documento, versao, ordinal)
+);
+CREATE INDEX IF NOT EXISTS idx_cvm_fre_administrador_ref
+    ON cvm_fre_administrador (data_referencia, cnpj_companhia, id_documento, versao);
+COMMENT ON TABLE cvm_fre_administrador IS
+    'CVM FRE administradores e membros do conselho fiscal (fre_cia_aberta_administrador_membro_conselho_fiscal_<year>.csv, 2010 on): directors, board and fiscal council members of listed companies, as filed. The source CPF and birth date are not stored; names are, as filed (public in the FRE). A free-text cell holding a CPF-shaped number is stored NULL. No row id: ordinal is the 1-based position of the row within its document version in source order, counted before any dropped row. Landing table, no client grant.';
+
+ALTER TABLE cvm_fre_posicao_acionaria ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cvm_fre_remuneracao_orgao ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cvm_fre_transacao_parte_relacionada ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cvm_fre_administrador ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON cvm_fre_posicao_acionaria, cvm_fre_remuneracao_orgao,
+    cvm_fre_transacao_parte_relacionada, cvm_fre_administrador FROM PUBLIC;
+DO $grants$
+DECLARE role_name TEXT;
+BEGIN
+    FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'silo_api'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+            EXECUTE format('REVOKE ALL ON cvm_fre_posicao_acionaria, cvm_fre_remuneracao_orgao, '
+                           'cvm_fre_transacao_parte_relacionada, cvm_fre_administrador FROM %I',
+                           role_name);
+        END IF;
+    END LOOP;
+END
+$grants$;
+
+-- CVM FRE governance CPF columns (#1470, migration 111): a natural person's CPF,
+-- by owner decision (2026-12-18). Birth date is not stored.
+ALTER TABLE cvm_fre_administrador
+    ADD COLUMN IF NOT EXISTS cpf TEXT CHECK (cpf ~ '^[0-9]{11}$');
+ALTER TABLE cvm_fre_posicao_acionaria
+    ADD COLUMN IF NOT EXISTS cpf_acionista TEXT CHECK (cpf_acionista ~ '^[0-9]{11}$'),
+    ADD COLUMN IF NOT EXISTS cpf_acionista_relacionado TEXT CHECK (cpf_acionista_relacionado ~ '^[0-9]{11}$'),
+    ADD COLUMN IF NOT EXISTS cpf_representante_legal TEXT CHECK (cpf_representante_legal ~ '^[0-9]{11}$');
+ALTER TABLE cvm_fre_transacao_parte_relacionada
+    ADD COLUMN IF NOT EXISTS cpf_parte_relacionada TEXT CHECK (cpf_parte_relacionada ~ '^[0-9]{11}$');
+COMMENT ON TABLE cvm_fre_posicao_acionaria IS
+    'CVM FRE posição acionária (fre_cia_aberta_posicao_acionaria_<year>.csv, 2010 on): shareholders of listed companies and their positions, one row per ID_Acionista of a document version, as filed. id_acionista_relacionado points one level up the control chain within the document. Each CPF_CNPJ cell is split by person type: a PJ''s CNPJ with valid check digits in cnpj_*, a PF''s CPF with 11 digits and valid check digits in cpf_* (owner decision 2026-12-18, #1470); anything else is NULL. The archive keeps the newest version of each document; older versions stay here. Landing table, no client grant.';
+COMMENT ON TABLE cvm_fre_transacao_parte_relacionada IS
+    'CVM FRE transações com partes relacionadas (fre_cia_aberta_transacao_parte_relacionada_<year>.csv, 2010 on): related-party transactions of listed companies, as filed. montante_envolvido is a number; saldo_existente, montante_interesse_parte_relacionada and taxa_juros are free text in the source and kept as text. Documento_Parte_Relacionada is split by person type: a PJ''s CNPJ with valid check digits in cnpj_parte_relacionada, a PF''s CPF with 11 digits and valid check digits in cpf_parte_relacionada (owner decision 2026-12-18, #1470). No row id: ordinal is the 1-based position of the row within its document version in source order, counted before any dropped row. Landing table, no client grant.';
+COMMENT ON TABLE cvm_fre_administrador IS
+    'CVM FRE administradores e membros do conselho fiscal (fre_cia_aberta_administrador_membro_conselho_fiscal_<year>.csv, 2010 on): directors, board and fiscal council members of listed companies, as filed. cpf holds the CPF when it has 11 digits and valid check digits (owner decision 2026-12-18, #1470), else NULL; the source birth date is not stored. Names and free text are stored as filed (public in the FRE). No row id: ordinal is the 1-based position of the row within its document version in source order, counted before any dropped row. Landing table, no client grant.';
+
+-- ---------------------------------------------------------------------------
+-- CVM FRE governance (#1471, migration 112): committees, pay range, variable
+-- and share-based pay, shares delivered, family and subordination ties, from
+-- the yearly FRE ZIP, as filed. CPF stored (#1470), no birth date.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS cvm_fre_membro_comite (
+    cnpj_companhia                TEXT    NOT NULL CHECK (cnpj_companhia ~ '^[0-9]{14}$'),
+    data_referencia               DATE    NOT NULL,
+    versao                        INT     NOT NULL CHECK (versao >= 1),
+    id_documento                  BIGINT  NOT NULL CHECK (id_documento >= 1),
+    ordinal                       INT     NOT NULL CHECK (ordinal >= 1),
+    nome_companhia                TEXT,
+    nome                          TEXT,
+    cpf                           TEXT    CHECK (cpf ~ '^[0-9]{11}$'),
+    profissao                     TEXT,
+    tipo_comite                   TEXT,
+    descricao_outros_comites      TEXT,
+    cargo_ocupado                 TEXT,
+    descricao_outro_cargo_ocupado TEXT,
+    data_eleicao                  DATE,
+    data_posse                    DATE,
+    data_inicio_primeiro_mandato  DATE,
+    prazo_mandato                 TEXT,
+    outro_cargo_funcao            TEXT,
+    experiencia_profissional      TEXT,
+    numero_mandatos_consecutivos  NUMERIC,
+    pct_participacao_reunioes     NUMERIC,
+    fetched_at                    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_cvm_fre_membro_comite UNIQUE (cnpj_companhia, id_documento, versao, ordinal)
+);
+CREATE INDEX IF NOT EXISTS idx_cvm_fre_membro_comite_ref
+    ON cvm_fre_membro_comite (data_referencia, cnpj_companhia, id_documento, versao);
+COMMENT ON TABLE cvm_fre_membro_comite IS
+    'CVM FRE membros de comitês (fre_cia_aberta_membro_comite_<year>.csv, 2010 on): members of the audit, risk, pay, finance and other committees of listed companies, as filed. cpf holds the CPF when it has 11 digits and valid check digits (owner decision 2026-12-18, #1470), else NULL; the source birth date is not stored. Names and free text are stored as filed (public in the FRE). No row id: ordinal is the 1-based position of the row within its document version in source order, counted before any dropped row; exact repeats are kept as filed. Landing table, no client grant.';
+
+CREATE TABLE IF NOT EXISTS cvm_fre_remuneracao_maxima_minima_media (
+    cnpj_companhia               TEXT    NOT NULL CHECK (cnpj_companhia ~ '^[0-9]{14}$'),
+    data_referencia              DATE    NOT NULL,
+    versao                       INT     NOT NULL CHECK (versao >= 1),
+    id_documento                 BIGINT  NOT NULL CHECK (id_documento >= 1),
+    ordinal                      INT     NOT NULL CHECK (ordinal >= 1),
+    nome_companhia               TEXT,
+    data_inicio_exercicio_social DATE,
+    data_fim_exercicio_social    DATE,
+    orgao_administracao          TEXT,
+    numero_membros               NUMERIC,
+    numero_membros_remunerados   NUMERIC,
+    valor_maior_remuneracao      NUMERIC,
+    valor_menor_remuneracao      NUMERIC,
+    valor_medio_remuneracao      NUMERIC,
+    observacao                   TEXT,
+    fetched_at                   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_cvm_fre_remuneracao_maxima_minima_media UNIQUE (cnpj_companhia, id_documento, versao, ordinal)
+);
+CREATE INDEX IF NOT EXISTS idx_cvm_fre_remuneracao_maxima_minima_media_ref
+    ON cvm_fre_remuneracao_maxima_minima_media (data_referencia, cnpj_companhia, id_documento, versao);
+COMMENT ON TABLE cvm_fre_remuneracao_maxima_minima_media IS
+    'CVM FRE remuneração máxima, mínima e média (fre_cia_aberta_remuneracao_maxima_minima_media_<year>.csv, 2010 on): highest, lowest and average individual pay per management body and fiscal year, as filed. No row id: ordinal is the 1-based position of the row within its document version in source order, counted before any dropped row; exact repeats are kept as filed. Landing table, no client grant.';
+
+CREATE TABLE IF NOT EXISTS cvm_fre_remuneracao_variavel (
+    cnpj_companhia                     TEXT    NOT NULL CHECK (cnpj_companhia ~ '^[0-9]{14}$'),
+    data_referencia                    DATE    NOT NULL,
+    versao                             INT     NOT NULL CHECK (versao >= 1),
+    id_documento                       BIGINT  NOT NULL CHECK (id_documento >= 1),
+    ordinal                            INT     NOT NULL CHECK (ordinal >= 1),
+    nome_companhia                     TEXT,
+    data_inicio_exercicio_social       DATE,
+    data_fim_exercicio_social          DATE,
+    orgao_administracao                TEXT,
+    qt_total_membros                   NUMERIC,
+    qt_membros_remunerados             NUMERIC,
+    bonus_valor_minimo                 NUMERIC,
+    bonus_valor_maximo                 NUMERIC,
+    bonus_valor_metas_atingidas        NUMERIC,
+    bonus_valor_efetivo                NUMERIC,
+    participacao_valor_minimo          NUMERIC,
+    participacao_valor_maximo          NUMERIC,
+    participacao_valor_metas_atingidas NUMERIC,
+    participacao_valor_efetivo         NUMERIC,
+    fetched_at                         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_cvm_fre_remuneracao_variavel UNIQUE (cnpj_companhia, id_documento, versao, ordinal)
+);
+CREATE INDEX IF NOT EXISTS idx_cvm_fre_remuneracao_variavel_ref
+    ON cvm_fre_remuneracao_variavel (data_referencia, cnpj_companhia, id_documento, versao);
+COMMENT ON TABLE cvm_fre_remuneracao_variavel IS
+    'CVM FRE remuneração variável (fre_cia_aberta_remuneracao_variavel_<year>.csv, 2023 on): bonus and profit sharing (participacao_*) per management body and fiscal year: minimum, maximum, on target and effective, as filed. No row id: ordinal is the 1-based position of the row within its document version in source order, counted before any dropped row; exact repeats are kept as filed. Landing table, no client grant.';
+
+CREATE TABLE IF NOT EXISTS cvm_fre_remuneracao_acao (
+    cnpj_companhia               TEXT    NOT NULL CHECK (cnpj_companhia ~ '^[0-9]{14}$'),
+    data_referencia              DATE    NOT NULL,
+    versao                       INT     NOT NULL CHECK (versao >= 1),
+    id_documento                 BIGINT  NOT NULL CHECK (id_documento >= 1),
+    ordinal                      INT     NOT NULL CHECK (ordinal >= 1),
+    nome_companhia               TEXT,
+    data_inicio_exercicio_social DATE,
+    data_fim_exercicio_social    DATE,
+    orgao_administracao          TEXT,
+    qt_total_membros             NUMERIC,
+    qt_membros_remunerados       NUMERIC,
+    diluicao_potencial           NUMERIC,
+    preco_medio_opcoes_em_aberto NUMERIC,
+    preco_medio_opcoes_perdidas  NUMERIC,
+    preco_medio_opcoes_exercidas NUMERIC,
+    fetched_at                   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_cvm_fre_remuneracao_acao UNIQUE (cnpj_companhia, id_documento, versao, ordinal)
+);
+CREATE INDEX IF NOT EXISTS idx_cvm_fre_remuneracao_acao_ref
+    ON cvm_fre_remuneracao_acao (data_referencia, cnpj_companhia, id_documento, versao);
+COMMENT ON TABLE cvm_fre_remuneracao_acao IS
+    'CVM FRE remuneração baseada em ações (fre_cia_aberta_remuneracao_acao_<year>.csv, 2023 on): potential dilution and weighted average option prices per management body and fiscal year, as filed. No row id: ordinal is the 1-based position of the row within its document version in source order, counted before any dropped row; exact repeats are kept as filed. Landing table, no client grant.';
+
+CREATE TABLE IF NOT EXISTS cvm_fre_acao_entregue (
+    cnpj_companhia                    TEXT    NOT NULL CHECK (cnpj_companhia ~ '^[0-9]{14}$'),
+    data_referencia                   DATE    NOT NULL,
+    versao                            INT     NOT NULL CHECK (versao >= 1),
+    id_documento                      BIGINT  NOT NULL CHECK (id_documento >= 1),
+    ordinal                           INT     NOT NULL CHECK (ordinal >= 1),
+    nome_companhia                    TEXT,
+    data_inicio_exercicio_social      DATE,
+    data_fim_exercicio_social         DATE,
+    orgao_administracao               TEXT,
+    qt_total_membros                  NUMERIC,
+    qt_membros_remunerados            NUMERIC,
+    qt_acoes                          NUMERIC,
+    preco_medio_aquisicao             NUMERIC,
+    preco_medio_mercado               NUMERIC,
+    valor_diferenca_aquisicao_mercado NUMERIC,
+    fetched_at                        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_cvm_fre_acao_entregue UNIQUE (cnpj_companhia, id_documento, versao, ordinal)
+);
+CREATE INDEX IF NOT EXISTS idx_cvm_fre_acao_entregue_ref
+    ON cvm_fre_acao_entregue (data_referencia, cnpj_companhia, id_documento, versao);
+COMMENT ON TABLE cvm_fre_acao_entregue IS
+    'CVM FRE ações entregues (fre_cia_aberta_acao_entregue_<year>.csv, 2023 on): shares delivered to management per body and fiscal year, with the acquisition and market weighted average prices, as filed. No row id: ordinal is the 1-based position of the row within its document version in source order, counted before any dropped row; exact repeats are kept as filed. Landing table, no client grant.';
+
+CREATE TABLE IF NOT EXISTS cvm_fre_relacao_familiar (
+    cnpj_companhia                  TEXT    NOT NULL CHECK (cnpj_companhia ~ '^[0-9]{14}$'),
+    data_referencia                 DATE    NOT NULL,
+    versao                          INT     NOT NULL CHECK (versao >= 1),
+    id_documento                    BIGINT  NOT NULL CHECK (id_documento >= 1),
+    ordinal                         INT     NOT NULL CHECK (ordinal >= 1),
+    nome_companhia                  TEXT,
+    nome_administrador              TEXT,
+    cpf_administrador               TEXT    CHECK (cpf_administrador ~ '^[0-9]{11}$'),
+    nome_emissor                    TEXT,
+    cnpj_emissor                    TEXT    CHECK (cnpj_emissor ~ '^[0-9]{14}$'),
+    cargo_administrador             TEXT,
+    nome_pessoa_relacionada         TEXT,
+    cpf_pessoa_relacionada          TEXT    CHECK (cpf_pessoa_relacionada ~ '^[0-9]{11}$'),
+    nome_emissor_pessoa_relacionada TEXT,
+    cnpj_emissor_pessoa_relacionada TEXT    CHECK (cnpj_emissor_pessoa_relacionada ~ '^[0-9]{14}$'),
+    cargo_pessoa_relacionada        TEXT,
+    tipo_parentesco                 TEXT,
+    observacao                      TEXT,
+    fetched_at                      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_cvm_fre_relacao_familiar UNIQUE (cnpj_companhia, id_documento, versao, ordinal)
+);
+CREATE INDEX IF NOT EXISTS idx_cvm_fre_relacao_familiar_ref
+    ON cvm_fre_relacao_familiar (data_referencia, cnpj_companhia, id_documento, versao);
+COMMENT ON TABLE cvm_fre_relacao_familiar IS
+    'CVM FRE relações familiares (fre_cia_aberta_relacao_familiar_<year>.csv, 2010 on): family ties of the managers of listed companies, as filed. cpf_* hold a CPF with 11 digits and valid check digits (owner decision 2026-12-18, #1470), cnpj_emissor* the company where each person holds the post, with valid check digits; anything else is NULL. No row id: ordinal is the 1-based position of the row within its document version in source order, counted before any dropped row; exact repeats are kept as filed. Landing table, no client grant.';
+
+CREATE TABLE IF NOT EXISTS cvm_fre_relacao_subordinacao (
+    cnpj_companhia               TEXT    NOT NULL CHECK (cnpj_companhia ~ '^[0-9]{14}$'),
+    data_referencia              DATE    NOT NULL,
+    versao                       INT     NOT NULL CHECK (versao >= 1),
+    id_documento                 BIGINT  NOT NULL CHECK (id_documento >= 1),
+    ordinal                      INT     NOT NULL CHECK (ordinal >= 1),
+    nome_companhia               TEXT,
+    data_inicio_exercicio_social DATE,
+    data_fim_exercicio_social    DATE,
+    nome_administrador           TEXT,
+    cpf_administrador            TEXT    CHECK (cpf_administrador ~ '^[0-9]{11}$'),
+    cargo_administrador          TEXT,
+    nome_pessoa_relacionada      TEXT,
+    tipo_pessoa_relacionada      TEXT,
+    cnpj_pessoa_relacionada      TEXT    CHECK (cnpj_pessoa_relacionada ~ '^[0-9]{14}$'),
+    cpf_pessoa_relacionada       TEXT    CHECK (cpf_pessoa_relacionada ~ '^[0-9]{11}$'),
+    cargo_pessoa_relacionada     TEXT,
+    categoria_pessoa_relacionada TEXT,
+    tipo_relacao                 TEXT,
+    observacao                   TEXT,
+    fetched_at                   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_cvm_fre_relacao_subordinacao UNIQUE (cnpj_companhia, id_documento, versao, ordinal)
+);
+CREATE INDEX IF NOT EXISTS idx_cvm_fre_relacao_subordinacao_ref
+    ON cvm_fre_relacao_subordinacao (data_referencia, cnpj_companhia, id_documento, versao);
+COMMENT ON TABLE cvm_fre_relacao_subordinacao IS
+    'CVM FRE relações de subordinação, prestação de serviço ou controle (fre_cia_aberta_relacao_subordinacao_<year>.csv, 2010 on): ties between managers and controlled, controlling, supplier, client, creditor or debtor persons, per fiscal year, as filed. cpf_administrador holds a CPF with 11 digits and valid check digits (owner decision 2026-12-18, #1470). Documento_Pessoa_Relacionada is split by person type: a PJ''s CNPJ with valid check digits in cnpj_pessoa_relacionada, a PF''s valid CPF in cpf_pessoa_relacionada; anything else is NULL. No row id: ordinal is the 1-based position of the row within its document version in source order, counted before any dropped row; exact repeats are kept as filed. Landing table, no client grant.';
+
+ALTER TABLE cvm_fre_membro_comite ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cvm_fre_remuneracao_maxima_minima_media ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cvm_fre_remuneracao_variavel ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cvm_fre_remuneracao_acao ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cvm_fre_acao_entregue ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cvm_fre_relacao_familiar ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cvm_fre_relacao_subordinacao ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON cvm_fre_membro_comite,
+    cvm_fre_remuneracao_maxima_minima_media,
+    cvm_fre_remuneracao_variavel,
+    cvm_fre_remuneracao_acao,
+    cvm_fre_acao_entregue,
+    cvm_fre_relacao_familiar,
+    cvm_fre_relacao_subordinacao FROM PUBLIC;
+DO $grants$
+DECLARE
+    role_name TEXT;
+    tbl TEXT;
+    tables CONSTANT TEXT[] := ARRAY[
+        'cvm_fre_membro_comite',
+        'cvm_fre_remuneracao_maxima_minima_media',
+        'cvm_fre_remuneracao_variavel',
+        'cvm_fre_remuneracao_acao',
+        'cvm_fre_acao_entregue',
+        'cvm_fre_relacao_familiar',
+        'cvm_fre_relacao_subordinacao'
+    ];
+BEGIN
+    FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'silo_api'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+            FOREACH tbl IN ARRAY tables LOOP
+                EXECUTE format('REVOKE ALL ON %I FROM %I', tbl, role_name);
+            END LOOP;
+        END IF;
+    END LOOP;
+END
+$grants$;

@@ -11,7 +11,7 @@ Without a backend the live checks skip, so CI runs only the offline harness test
 | `cvm_history` | `cvm_fi_diario` only | latest substantially complete `cvm_fi_perfil` month (a separate file) | 3 |
 | `b3_cotahist` | `b3_cotahist` | each IBOV portfolio (member, date) has a cash quote | 0 |
 | `b3_trade_consolidated` | `b3_trade_consolidated` | active `fixed_income_br` ETFs, each seen at least once. Not COTAHIST: it lacks this segment (migration 57) | 0 |
-| `otc_prices` | `fact_credit_market`, latest complete capture per date | each capture's source rows (rows not dropped) | 2 |
+| `otc_prices` | `fact_credit_market_full` (both storage layouts), latest complete capture per date | each capture's source rows (rows not dropped) | 2 |
 | `fund_cotistas` | `cvm_fi_diario`, `cvm_fi_perfil`, `cvm_fii_mensal`, `cvm_fiagro_mensal` | perfil filers with a `nr_cotst` in the same month | 3 (FI daily counts) |
 
 (b) counts duplicate natural keys inside the window. (c) checks values and dates.

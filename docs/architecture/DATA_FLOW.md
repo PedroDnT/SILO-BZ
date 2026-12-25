@@ -27,14 +27,15 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
 - The daily run sends the ETag / Last-Modified an ok slice stored (`cvm_source_validator`, 7 days) for CDA, FII, FIP, SECURIT, CIA IPE/FCA/FRE; a
   304 is `skipped`, `unchanged:`, fresh to `check_staleness.py`.
 - Daily windows heal late publication: CVM 4 months (gap-aware), the four CDA
-  blocks monthly through M+5 (~90 days late), last year's FII/FIP/SECURIT files in Jan-Mar, COTAHIST and B3's consolidated trade file
-  7 days, BACEN, Tesouro Direto 30 days, fiscal SGS 150 (failed held research SGS series: `error`). Current-year ITR/DFP: full on
+  blocks monthly through M+5 (~90 days late), last year's FII/FIP/SECURIT files in Jan-Mar, COTAHIST and B3 consolidated trade file
+  7 days, BACEN, Tesouro Direto 30 days, IF.data 2 quarters, fiscal SGS 150 (failed held research SGS series: `error`). Current-year ITR/DFP: full on
   Monday (regenerated Sunday), new documents and lineless headers
   otherwise. Deep history: `backfill.yml`, `market_backfill.yml`,
   `daily_ingest` modes `b3-backfill`, `b3-trade-consolidated` (kept from
   2025-06-10), `b3-credit`, `b3-corporate-events-full`.
-- A re-read CDA month replaces each filed fund's rows (`rows_deleted`); absent funds keep theirs.
-- B3 BDI (lending, investor flow): a ratchet, no backfill ([SYSTEM](SYSTEM.md)).
+- A re-read CDA month replaces each filed fund's rows (`rows_deleted`), an all-valid
+  FRE doc (110, 112) its own; absent ones stay.
+- B3 BDI (lending, flow): ratchet, no backfill ([SYSTEM](SYSTEM.md)).
 - OTC DEB (74, 102-3): raw, facts once by hash, knowledge time; gaps fail it.
 - ANBIMA debentures, CRI/CRA (80, 82): terms, agenda, 5-session rates; gap
   (105): rounded PU only. CVM
@@ -45,12 +46,11 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
 
 ## Analytical
 
-- Views follow new rows. `scripts/apply_analytical.sh` recreates matviews.
-- API rebuilds commit definitions and gateway grants together. ADTV builds before its swap.
-- `mv_b3_isin_subtype` and `mv_b3_monthly_activity` are in `schema.sql`. The same apply refreshes them
-  (`22_b3_tape_matviews.sql`) and `mv_b3_cash_event` (migration 56; it reads
+- Views follow new rows; `apply_analytical.sh` recreates matviews. API rebuilds commit definitions and gateway grants together; ADTV builds before swap.
+- `mv_b3_isin_subtype`, `mv_b3_monthly_activity` are in `schema.sql`; the same apply refreshes them
+  (`22_b3_tape_matviews.sql`) and `mv_b3_cash_event` (56; reads
   `cia_ticker`): the cash events behind `close_total_return`.
-- `mv_fund_holdings_monthly` (`30_fund_holdings.sql`) is the one daily pass over
+- `mv_fund_holdings_monthly` (`30_fund_holdings.sql`): one daily pass over
   the CDA holdings tables (no period index); `/holdings` reads it.
 - `mv_fund_name_history` (`31_api_portfolio.sql`): every filed name, trigram-indexed
   for `api.portfolio_resolve`. `portfolio_lookthrough` reads the CDA tables
@@ -59,13 +59,13 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
 - `api.portfolio_fee_peers` (same file) groups the latest FI Extrato
   fees of active funds by class, FUNDO_COTAS and scope (30-peer minimum), plus
   ETFs via `portfolio_class_index` (reviewed YAML) and `etf_market_snapshot`. `class_return_distribution` reads `fact_fund_monthly`;
-  `portfolio_equivalents` also reads it (approved pairs), `cvm_etf_registry`
-  and `etf_market_snapshot`.
+  `portfolio_equivalents` also reads it (approved pairs), `cvm_etf_registry`,
+  `etf_market_snapshot`.
 
 ## Serving
 
 Credit history and status use audited captures.
-`api.panel`: check ticker/ISIN once.
+`api.panel` checks ticker/ISIN once.
 
 | Path | Reads | Fresh as of |
 | --- | --- | --- |

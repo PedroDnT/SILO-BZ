@@ -95,3 +95,8 @@ evi/
 
 # A .venv symlink (not only a directory) must never be tracked (#719 committed one).
 .venv
+
+# Local tool output and a stray nested clone, staged on main by accident on 2026-12-16.
+.archify/
+supabase/.temp/
+/SILO-BZ/
