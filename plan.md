@@ -13,6 +13,18 @@ max_wave_width: 4
 
 Before wave 1 (orchestrator, per AGENTS.md "Working beside other agents"): open one issue per feature, assign it, post the claim line, and compare owned files with open PRs. Known overlap: PR #1392 (contract compiler) touches the generators F5 uses; wave 4 waits for it to merge or close. Migration numbers 104, 105, 106 are reserved here; recheck before wave 2.
 
+## Sentinel coverage dependencies
+
+[Issue #1489](https://github.com/PedroDnT/SILO-BZ/issues/1489) is P2 planning work on hold for owner review. It adds no executable phase to the closed [#1413](https://github.com/PedroDnT/SILO-BZ/issues/1413) wave. The original wave status below is historical. Do not redispatch it for Sentinel.
+
+| Planning step | Evidence and dependency |
+| --- | --- |
+| Establish the baseline | Reuse [Data inventory §§1–4](docs/reference/DATA_INVENTORY.md) for ingested, excluded, held and served data and [Known gaps §11](docs/reference/DATABASE_MAINTENANCE.md#11-known-gaps-register) for resolution criteria. Their figures date to 2026-08-31 and 2026-08-27 respectively. Updated service mappings remain unverified. |
+| Reconcile dataset names | F1 (#1455, merged PR #1461) provides [research metadata](serve/catalog.py). Match [api.coverage()](src/store/analytical/19_api_contract.sql) using the [existing parity check](tests/test_catalog_research.py). Record unserved datasets and unresolved relationships explicitly. |
+| Review the offline case | Use the notice and acceptance criteria in #1489. A fixture replay can proceed independently of live access once authorized. Preserve the actual observation time. |
+| Extend coverage | Before enabling each service, reconcile interface, consumer, dataset, relationship, evidence date and exclusion reason with the inventory and gap register. For #841, [document coverage](src/store/analytical/36_rj_coverage.sql) measures links per court and source. Verify entity linkage separately. |
+| Review activation | Verify [Sentinel](.claude/agents/sentinel.md) against the [registry](docs/planning/AGENTS.md) and current provider evidence. #1079 records historical execution. Require explicit outcomes for every due critical check and owner review before activation. |
+
 ## Feature index
 
 | Feature | Spec |
