@@ -45,7 +45,7 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
   `engine_image.yml` (build, smoke, no publish).
 - A merge deploys nothing to the DB. Migrations apply on the next
   workflow run, analytical SQL on the next scheduled run or `analytics-only`.
-  MCP and v2 need `deploy_mcp.yml`; the Cloudflare demo
+  v2 needs `deploy_mcp.yml`; the Cloudflare demo
   `deploy_cloudflare.yml`, with a paid e2e report.
 - Dashboard merges do not publish (`vercel.json`); the deploy hook does, after a weekday scheduled apply or
   `rebuild_dashboard=true`.
