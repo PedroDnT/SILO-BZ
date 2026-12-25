@@ -254,9 +254,16 @@ _TYPE_PREFIX = re.compile(r"^(recupera[cç][aã]o (judicial|extrajudicial)|fal[e
 
 
 def _debtor_at(tree, xpath: str) -> Optional[str]:
-    """The debtor from an element the site config names, minus a leading case type."""
+    """The debtor from an element or text node the site config names.
+
+    A text node lets an adapter read the printed name without decorative child
+    icons (e.g. the arrow in an inline summary).
+    """
     found = tree.xpath(xpath)
-    text = _text(found[0]) if found else ""
+    if not found:
+        return None
+    node = found[0]
+    text = re.sub(r"\s+", " ", node).strip() if isinstance(node, str) else _text(node)
     text = _TYPE_PREFIX.sub("", text).strip()
     return text or None
 

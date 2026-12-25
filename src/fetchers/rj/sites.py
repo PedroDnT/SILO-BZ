@@ -33,6 +33,7 @@ class Site:
     doc_title_xpath: str = ""      # optional XPath, from a "Download" button, to the element holding its title
     case_anchors_xpath: str = ""   # optional XPath narrowing the list anchors (type kept as a class on the card)
     inline_blocks_xpath: str = ""  # optional XPath of the case blocks when the list page itself holds every case
+    guard_document_loss: bool = False  # reject zero links if this source has stored documents
 
     @property
     def source(self) -> str:
@@ -576,16 +577,21 @@ SITES += (
          platform="WordPress (custom theme)",
          inline_blocks_xpath="//div[@id='accordion']/div[@class='panel']"),
     # Elementor tabs (Recuperações Extrajudiciais, Recuperações Judiciais, Falências, ...);
-    # each case is a toggle item in a "Recupera..." tab.
+    # Legacy toggle items and (observed 2026-12-22) nested details cards.
+    # The latter use source-published /arquivo.php?id=N anchors, not upload URLs.
     Site(domain="arzadministradorajudicial.com.br", aj_name="ARZ Rodrigues & Zanchetta Administração Judicial",
          list_urls=("https://arzadministradorajudicial.com.br/processos/",),
+         guard_document_loss=True,
          case_pattern="",
-         doc_pattern=r"^https://arzadministradorajudicial\.com\.br/wp-content/uploads/",
+         doc_pattern=(r"^https://arzadministradorajudicial\.com\.br/"
+                      r"(?:wp-content/uploads/[^?#]+(?:\?[^#]*)?$|arquivo\.php\?id=[0-9]+$)"),
          platform="WordPress + Elementor",
-         debtor_xpath="//*[contains(@class, 'elementor-toggle-title')]",
+         debtor_xpath="//*[contains(@class, 'elementor-toggle-title')] | //summary/text()[normalize-space()][1]",
          inline_blocks_xpath="//div[@role='tabpanel'][@aria-labelledby = //*[@role='tab']"
                              "[starts-with(normalize-space(), 'Recupera')]/@id]"
-                             "//div[contains(concat(' ', @class, ' '), ' elementor-toggle-item ')]"),
+                             "//*[self::div[contains(concat(' ', normalize-space(@class), ' '), ' elementor-toggle-item ')]"
+                             " or self::details[contains(concat(' ', normalize-space(@class), ' '), ' arz-process ')]"
+                             "[parent::div[contains(concat(' ', normalize-space(@class), ' '), ' arz-process-list ')]] ]"),
     # Elementor nested accordions under section headings; the RCE, falência and
     # intervenção judicial sections are left out.
     Site(domain="carapetcovaj.com.br", aj_name="Carapetcov Administração Judicial",
