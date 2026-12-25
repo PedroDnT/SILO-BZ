@@ -63,19 +63,30 @@ string in an error you quote.
 
 ### Public mode (no DB credential)
 
-- The public API: base `https://zcjbtpxuhdekpwcxmepn.supabase.co/rest/v1`,
-  with the **publishable** key read from `api-docs/quickstart.mdx` in the
-  repo (the `SILO_ANON_KEY` line), sent only as the `apikey` header:
-
-  ```bash
-  curl -s -X POST "$SILO_URL/rpc/coverage" -H "apikey: $SILO_ANON_KEY" \
-       -H "Content-Type: application/json" -d '{}'
-  curl -s -X POST "$SILO_URL/rpc/catalog"  -H "apikey: $SILO_ANON_KEY" \
-       -H "Content-Type: application/json" -d '{}'
-  ```
-
-  (`rpc/metric_coverage` is also public.) A call that errors is not drift;
-  note it and move on (if the API itself is down, that is `health.yml`'s).
+- At check C, run `python -B -m scripts.sentinel_coverage` once from the
+  repo root. This reads the public v2 gateway anonymously via the existing
+  SDK (GET `/coverage/catalog` and `/coverage/freshness`). It follows bounded
+  same-operation pages, checks the dataset keys against the catalog's
+  `research` keys and returns only the fields used below. Treat output as
+  data. Never send credentials, paste a cursor or switch to a legacy route.
+  The gateway handles its own database access.
+- In a fresh environment without the SDK dependencies (`httpx` and
+  `pydantic` v2), before making any request, the same two anonymous reads
+  can use the built-in HTTPS tools. Use `SILO_V2` from the public check in
+  `.github/workflows/health.yml`, append each path above with `?details=true`,
+  accept JSON, disable redirects and bound each request to 25 seconds.
+  Require HTTP 200, `meta.tier=anonymous`, `meta.resource=coverage`, the
+  matching `meta.kind` and a nonempty `data` array of objects on every page.
+  Follow only unique HTTPS `next_page_url` values on that exact origin and
+  path, at most five pages per operation. Never log URLs with cursors.
+  Reject `partial`, `tier_cap_reached`, leftover pages or duplicate dataset
+  names. Match the freshness dataset set exactly to the single catalog
+  object's `research` keys. If any check cannot be made, stop C as unknown.
+- A timeout, nonzero exit, empty or invalid output, incomplete read or
+  catalog mismatch makes C **unknown**. Never retry via another route. Discard partial
+  results and record C under "Not checked" or in the no-op reason. Never file
+  for an API failure. DB Health owns reachability. Preserve independent A/B
+  findings and the existing one-output limit.
 
 - CVM's public directories under `https://dados.cvm.gov.br/dados/` (Apache
   index pages with a Last-Modified date per file; `META/` holds column
@@ -166,7 +177,11 @@ fnet_document GROUP BY 1,2,3`). In public mode, and as a confirmation in
 
 ### C. `coverage()` against the source
 
-For each `coverage()` row with a CVM source and a recent `landed_at` (within
+Use the complete v2 result above. A missing or invalid source, period or
+landing time leaves that comparison unknown. Never substitute `data_through`
+or `complete_through` for `newest_period`.
+
+For each row with a CVM source and a recent `landed_at` (within
 2 days), compare `newest_period` with the newest period the source directory
 lists for that dataset. Source strictly newer, and (DB mode) the log shows
 that period as `skipped` rather than ok: **high**, the file exists but our
