@@ -56,7 +56,7 @@
 --
 -- PRIVILEGES, ROW CAP: 26's. SECURITY DEFINER with an empty pinned
 -- search_path, every relation schema-qualified; EXECUTE revoked from PUBLIC,
--- granted to anon / authenticated and to silo_api. One page plus one row,
+-- granted to api_gateway / authenticated and to silo_api. One page plus one row,
 -- then api.assert_row_cap REFUSES with 22023 above 1000 — never trimmed, no
 -- cursor: narrow the window.
 --
@@ -188,7 +188,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.future_curve(TEXT, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.future_curve(TEXT, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.future_curve(TEXT, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.future_curve(TEXT, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.future_curve(TEXT, DATE) TO silo_api;
 
@@ -274,7 +274,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.future_series(TEXT, DATE, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.future_series(TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.future_series(TEXT, DATE, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.future_series(TEXT, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.future_series(TEXT, DATE, DATE) TO silo_api;
 
@@ -383,7 +383,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.future_nth_series(TEXT, INTEGER, DATE, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.future_nth_series(TEXT, INTEGER, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.future_nth_series(TEXT, INTEGER, DATE, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.future_nth_series(TEXT, INTEGER, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.future_nth_series(TEXT, INTEGER, DATE, DATE) TO silo_api;
 
@@ -456,7 +456,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.curve(TEXT, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.curve(TEXT, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.curve(TEXT, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.curve(TEXT, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.curve(TEXT, DATE) TO silo_api;
 
@@ -559,7 +559,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.curve_history(TEXT, INT, DATE, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.curve_history(TEXT, INT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.curve_history(TEXT, INT, DATE, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.curve_history(TEXT, INT, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.curve_history(TEXT, INT, DATE, DATE) TO silo_api;
 
@@ -588,7 +588,7 @@ COMMENT ON VIEW api.di_settlement IS
     'DI1 futures settlement per B3 session and contract (b3_futures_settlement, B3 Price Report, from 2018-01-02): rate_pct and prev_rate_pct are B3''s settlement rate today and the session before, % a.a. on 252 business days, with open interest, contracts and trades. DI1 only; the dollar futures are api.future_curve / api.future_series. Nothing is derived. A GET returns at most 1000 rows, the OLDEST first: filter on trade_date or ticker and read Content-Range.';
 
 ALTER VIEW api.di_settlement SET (security_invoker = false);
-GRANT SELECT ON api.di_settlement TO anon, authenticated;
+GRANT SELECT ON api.di_settlement TO authenticated;
 GRANT SELECT ON api.di_settlement TO api_gateway;
 
 CREATE OR REPLACE VIEW api.reference_rate AS
@@ -605,7 +605,7 @@ COMMENT ON VIEW api.reference_rate IS
     'B3 reference-rate curves per session and vertex (b3_reference_rate, TaxaSwap.txt, from 2008-01-02), fixed and moving vertices together. rate_pct is as B3 publishes it, and its basis differs by curve: PRE and DPL are % a.a. on 252 business days, DOC is % a.a. linear on 360 calendar days (api.curve carries rate_basis on every row). The ingest holds PRE, DOC and DPL only. Long vertices are B3''s extrapolation. A GET returns at most 1000 rows, the OLDEST first: filter on curve and trade_date and read Content-Range.';
 
 ALTER VIEW api.reference_rate SET (security_invoker = false);
-GRANT SELECT ON api.reference_rate TO anon, authenticated;
+GRANT SELECT ON api.reference_rate TO authenticated;
 GRANT SELECT ON api.reference_rate TO api_gateway;
 
 COMMIT;

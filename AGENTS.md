@@ -196,16 +196,19 @@ Monthly datasets use a gap-aware daily lookback (`CVM_DAILY_LOOKBACK_MONTHS`, de
 ### Adding an API endpoint
 
 Every capped function **refuses** above one 1,000-row page (`22023`, with a why/how
-message built by `assert_row_cap`) — none trims silently. A new endpoint also needs a
-catalog entry, a regenerated `openapi.json` (`scripts/gen_openapi.py`) and a regenerated
-MCP contract (`scripts/gen_mcp_contract.py` + a `t()` line in
-`supabase/functions/silo-mcp/tools.ts`); `tests/test_mcp_contract.py` fails until all
-three agree. A new or changed signature also regenerates the SDK's
-`sdk/silo_client/contract.json` (`scripts/gen_sdk_contract.py`), which `SiloClient.rpc()`
-checks calls against; `tests/test_sdk_rpc.py` fails while it is stale.
+message built by `assert_row_cap`) — none trims silently. Callers reach schema `api`
+through the v2 gateway (`supabase/functions/silo-api/`); `anon` holds no grant on it
+(API v1 is retired, #1065). Grant a new function to `authenticated`, `api_gateway` and
+`silo_api`, never to `anon` or `PUBLIC`. A new endpoint also needs a catalog entry, a
+regenerated `openapi.json` (`scripts/gen_openapi.py`, the internal contract of schema
+`api`), a plan and operation in `silo-api/registry.ts` when v2 serves it (MCP v2 reads
+that registry), and then `python scripts/gen_contracts.py --write`. A new or changed
+signature also regenerates the SDK's `sdk/silo_client/contract.json`
+(`scripts/gen_sdk_contract.py`), which `SiloClient.rpc()` checks calls against;
+`tests/test_sdk_rpc.py` fails while it is stale.
 
 A change to an API surface ships as **one pull request** (owner's rule): SQL, catalog,
-`openapi.json`, MCP contract, SDK, tests and docs together. A catalog change bumps
+`openapi.json`, v2 registry, SDK, tests and docs together. A catalog change bumps
 `CATALOG_VERSION` in `serve/catalog.py` and reruns `python scripts/gen_catalog_sql.py`.
 Run the full suite (`pytest tests/ -v`) before you open the PR.
 
@@ -350,14 +353,13 @@ project `silo-bz` in team `deloslabs`; any static host also works).
   (`rebuild_dashboard=true` also republishes the site). The dashboard build's preflight
   refuses to build while a view it reads is missing, so a PR that adds a view its pages
   use fails its Vercel preview until the migration is applied — expected, not a bug.
-- `supabase/functions/silo-mcp/` — the read-only remote MCP (Supabase Edge Function, public
-  anon key only), live since 2026-09-25 at
-  `https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-mcp` (one tool per `t()`
-  line in `tools.ts`, `verify_jwt` off). Like analytical SQL, a merge does not redeploy
-  it. Apply analytics first, then dispatch `deploy_mcp.yml` (needs the
-  `SUPABASE_ACCESS_TOKEN` secret; it checks the live `tools/list` against `tools.ts`),
-  or run `supabase functions deploy silo-mcp --project-ref zcjbtpxuhdekpwcxmepn --no-verify-jwt`
-  locally; never `supabase config push`.
+- `supabase/functions/silo-api/` and `silo-mcp-v2/` — the v2 REST gateway and MCP server
+  (Supabase Edge Functions, `verify_jwt` off). Like analytical SQL, a merge does not
+  redeploy them. Apply analytics first, then dispatch `deploy_mcp.yml` target `v2` (needs
+  the `SUPABASE_ACCESS_TOKEN` secret; it checks that `/v2/` answers), or run
+  `supabase functions deploy <name> --project-ref zcjbtpxuhdekpwcxmepn --no-verify-jwt`
+  locally; never `supabase config push`. Anonymous calls need the `SILO_GATEWAY_JWT`
+  function secret: without it the gateway falls back to `anon`, which reads nothing.
 
 Schema rollout = commit `schema.sql` + a new `migrations/NNN_*.sql`, then either let CI apply it
 or run `scripts/apply_schema.py` against Supabase. Idempotent via `CREATE TABLE IF NOT EXISTS` +

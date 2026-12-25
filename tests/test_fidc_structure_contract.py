@@ -160,7 +160,7 @@ def test_definer_hygiene_and_grants():
         head = _body(fn)[: _body(fn).index("AS $fn$")]
         assert "SECURITY DEFINER" in head and "SET search_path = ''" in head
         assert f"REVOKE ALL ON FUNCTION api.{fn}({sig}) FROM PUBLIC;" in SQL
-        assert f"GRANT EXECUTE ON FUNCTION api.{fn}({sig})\n    TO anon, authenticated;" in SQL
+        assert f"GRANT EXECUTE ON FUNCTION api.{fn}({sig})\n    TO authenticated;" in SQL
         assert re.search(rf"GRANT EXECUTE ON FUNCTION api\.{fn}\({re.escape(sig)}\)\s+TO silo_api;", SQL)
         assert f"COMMENT ON FUNCTION api.{fn}({sig}) IS" in SQL
 
@@ -248,14 +248,7 @@ def test_openapi_publishes_both_with_p_cnpj_required():
         assert op["tags"] == ["FIDC"]
 
 
-def test_docs_register_the_page_and_the_inventory_moves_the_rows():
-    page = ROOT / "api-docs/fidc-structure.mdx"
-    assert page.exists()
-    text = page.read_text(encoding="utf-8")
-    assert "fidc_tranches" in text and "fidc_aging" in text and "2025" in text
-    nav = json.loads((ROOT / "docs.json").read_text(encoding="utf-8"))
-    assert "api-docs/fidc-structure" in json.dumps(nav)
-    assert "api-docs/fidc-structure.md" in (ROOT / "llms.txt").read_text(encoding="utf-8")
+def test_the_inventory_moves_the_rows():
     inv = (ROOT / "docs/reference/DATA_INVENTORY.md").read_text(encoding="utf-8")
     served = inv[inv.index("### Served"):inv.index("### Held and not served")]
     held = inv[inv.index("### Held and not served"):inv.index("### Not served by design")]

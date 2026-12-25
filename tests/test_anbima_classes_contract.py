@@ -84,7 +84,7 @@ def test_the_cap_and_definer_hygiene():
 
 def test_granted_to_every_client_role():
     sig = r"api\.anbima_classes\(TEXT, TEXT, TEXT, DATE, DATE\)"
-    assert re.search(rf"GRANT EXECUTE ON FUNCTION {sig}\s+TO anon, authenticated;", SQL)
+    assert re.search(rf"GRANT EXECUTE ON FUNCTION {sig}\s+TO authenticated;", SQL)
     assert re.search(rf"GRANT EXECUTE ON FUNCTION {sig}\s+TO silo_api;", SQL)
 
 

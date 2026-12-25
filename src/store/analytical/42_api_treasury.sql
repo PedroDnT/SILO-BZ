@@ -104,7 +104,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.treasury_direct(TEXT, DATE, DATE, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.treasury_direct(TEXT, DATE, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.treasury_direct(TEXT, DATE, DATE, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.treasury_direct(TEXT, DATE, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.treasury_direct(TEXT, DATE, DATE, DATE) TO silo_api;
 

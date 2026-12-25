@@ -15,24 +15,27 @@ GRANT = re.compile(r"^grant\s+(.+?)\s+to\s+([\w,\s]+);", re.I | re.M | re.S)
 TRANSACTION = re.compile(r"^(begin|commit);\s*$", re.I | re.M)
 
 
-def test_gateway_grants_match_direct_anon_grants_within_each_transaction():
+def test_gateway_grants_match_authenticated_grants_within_each_transaction():
     covered_files = set()
     for path in sorted(ANALYTICAL.glob("[0-9][0-9]_*.sql")):
         if path in {BOOTSTRAP, RECONCILIATION}:
             continue
         pieces = TRANSACTION.split(path.read_text(encoding="utf-8"))
         for idx in range(0, len(pieces), 2):
-            anon, gateway = set(), set()
+            signed_in, gateway = set(), set()
             for privilege, role_list in GRANT.findall(pieces[idx]):
                 scope = " ".join(privilege.lower().split())
                 roles = {role.strip().lower() for role in role_list.split(",")}
                 if "api_gateway" in roles and scope != "usage on schema api":
                     assert GATEWAY_OBJECT.fullmatch(scope), (path.name, scope)
                     gateway.add(scope)
-                if "anon" in roles and API_OBJECT.match(scope):
-                    anon.add(scope)
-            assert anon == gateway, (path.name, anon - gateway, gateway - anon)
-            if anon:
+                if "anon" in roles:
+                    # API v1 is retired (#1065): nothing in schema api goes to anon.
+                    assert not API_OBJECT.match(scope) and "schema api" not in scope, (path.name, scope)
+                if "authenticated" in roles and API_OBJECT.match(scope):
+                    signed_in.add(scope)
+            assert signed_in == gateway, (path.name, signed_in - gateway, gateway - signed_in)
+            if signed_in:
                 assert idx and pieces[idx - 1].lower() == "begin", path.name
                 assert idx + 1 < len(pieces) and pieces[idx + 1].lower() == "commit", path.name
                 covered_files.add(path.name)
@@ -49,3 +52,17 @@ def test_bootstrap_and_standalone_reconciliation_require_the_same_safe_role():
     assert check.search(bootstrap).group() == check.search(reconcile).group()
     first_definition = ANALYTICAL / "19_api_contract.sql"
     assert BOOTSTRAP.name < first_definition.name
+
+
+def test_api_v1_revoke_is_in_the_migration_and_the_schema_snapshot():
+    store = ANALYTICAL.parent
+    for path in (store / "migrations/100_retire_api_v1_anon.sql", store / "schema.sql"):
+        sql = path.read_text(encoding="utf-8")
+        for stmt in (
+            "REVOKE ALL ON ALL TABLES IN SCHEMA api FROM anon;",
+            "REVOKE ALL ON ALL ROUTINES IN SCHEMA api FROM anon;",
+            "REVOKE ALL ON SCHEMA api FROM anon;",
+        ):
+            assert stmt in sql, (path.name, stmt)
+        # authenticated is the gateway's signed-in path and must keep its grants.
+        assert not re.search(r"IN SCHEMA api FROM[^;]*authenticated|ON SCHEMA api FROM[^;]*authenticated", sql)

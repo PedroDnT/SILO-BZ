@@ -139,8 +139,7 @@ def test_deno_test_sits_next_to_the_function_so_ci_runs_it():
     assert tests, "the CI deno job runs only function directories holding a *_test.ts"
     assert (V2 / "deno.json").is_file(), "deno test runs inside the directory, with its own import map"
     imports = json.loads((V2 / "deno.json").read_text(encoding="utf-8"))["imports"]
-    v1 = json.loads((FN / "silo-mcp" / "deno.json").read_text(encoding="utf-8"))["imports"]
-    assert imports["@modelcontextprotocol/server"] == v1["@modelcontextprotocol/server"], "one MCP SDK version"
+    assert imports["@modelcontextprotocol/server"].startswith("npm:@modelcontextprotocol/server@"), "a pinned MCP SDK"
 
 
 def test_config_disables_jwt_verification_for_the_function():

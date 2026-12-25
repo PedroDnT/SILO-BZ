@@ -32,13 +32,13 @@ issue, and the work must be one of exactly two shapes:
    pattern (in 19 itself or a new numbered `NN_api_*.sql` file like
    `24_api_fnet.sql`): `SECURITY DEFINER`, `SET search_path = ''`, raise-only
    row caps through `api.assert_row_cap` (SQLSTATE `22023`, never a silent
-   trim), `REVOKE ALL … FROM PUBLIC` then `GRANT EXECUTE` to `anon,
-authenticated` and `silo_api`, a `COMMENT` that says what NULL means. Then
+   trim), `REVOKE ALL … FROM PUBLIC` then `GRANT EXECUTE` to
+`authenticated`, `api_gateway` and `silo_api` (never `anon`), a `COMMENT` that says what NULL means. Then
    everything the root `AGENTS.md` says a new endpoint needs: the catalog entry (SQL
    `api.catalog()` and `serve/catalog.py`, with `CATALOG_VERSION` bumped),
-   a regenerated `openapi.json` (`python3 scripts/gen_openapi.py`), a
-   regenerated MCP contract (`python3 scripts/gen_mcp_contract.py`) plus a
-   `t()` line in `supabase/functions/silo-mcp/tools.ts`, the SDK method in
+   a regenerated `openapi.json` (`python3 scripts/gen_openapi.py`), the v2
+   registry entry in `supabase/functions/silo-api/registry.ts` when v2 serves
+   it, regenerated contracts (`python3 scripts/gen_contracts.py --write`), the SDK method in
    `sdk/silo_client/client.py`, `docs/reference/API.md`, the `api-docs/` page(s), and
    offline contract tests. Commit `5162e28` + `686e32f` (FNET endpoints) is
    the worked example of the full set.

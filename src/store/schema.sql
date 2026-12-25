@@ -5320,3 +5320,17 @@ BEGIN
     END LOOP;
 END
 $grants$;
+
+-- API v1 is retired (#1065, migration 100): anon holds nothing in schema api.
+-- The analytical layer creates that schema and grants it to authenticated and
+-- api_gateway only; this revoke converges a database that had the old grants.
+DO $retire_v1$
+BEGIN
+    IF to_regnamespace('api') IS NOT NULL
+       AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+        REVOKE ALL ON ALL TABLES IN SCHEMA api FROM anon;
+        REVOKE ALL ON ALL ROUTINES IN SCHEMA api FROM anon;
+        REVOKE ALL ON SCHEMA api FROM anon;
+    END IF;
+END
+$retire_v1$;

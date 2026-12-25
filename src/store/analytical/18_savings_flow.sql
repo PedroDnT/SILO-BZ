@@ -179,7 +179,7 @@ FROM mv_savings_flow_monthly;
 --
 -- If this matview should be public, add it to 19_api_contract.sql with the rest
 -- of the contract and document it in api-docs/ — not here.
-GRANT USAGE ON SCHEMA api TO anon, authenticated;
+GRANT USAGE ON SCHEMA api TO authenticated;
 REVOKE ALL ON mv_savings_flow_monthly     FROM anon, authenticated;
 REVOKE ALL ON api.mv_savings_flow_monthly FROM anon, authenticated;
 

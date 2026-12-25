@@ -4,7 +4,7 @@
 (`api-docs/v2/resources/<name>.mdx`) from the gateway registry, the tier numbers
 of `config.ts` and the recorded responses, plus one llms.txt line per resource.
 An agent reads one page instead of the whole catalog, so a page that no longer
-says what the gateway serves is worse than none. Like `test_mcp_contract.py`,
+says what the gateway serves is worse than none. Like the other generated-contract tests,
 this fails until the committed files are what the generator emits: run
 `python -m scripts.gen_v2_operation_docs`.
 

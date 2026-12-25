@@ -43,7 +43,7 @@
 --
 -- PRIVILEGES, ROW CAP: as 34. SECURITY DEFINER with an empty pinned
 -- search_path, every relation schema-qualified; EXECUTE revoked from PUBLIC,
--- granted to anon / authenticated and to silo_api. More than 1000 rows REFUSES
+-- granted to api_gateway / authenticated and to silo_api. More than 1000 rows REFUSES
 -- (22023 through api.assert_row_cap), never trimmed: narrow p_from / p_to.
 --
 -- Ordering: after 19 (api.assert_row_cap, api.ticker_lineage).
@@ -218,7 +218,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.dividends(TEXT, DATE, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.dividends(TEXT, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.dividends(TEXT, DATE, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.dividends(TEXT, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.dividends(TEXT, DATE, DATE) TO silo_api;
 

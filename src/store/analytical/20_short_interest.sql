@@ -580,7 +580,7 @@ SELECT
 FROM fact_short_interest_daily s;
 
 ALTER VIEW api.short_interest SET (security_invoker = false);
-GRANT SELECT ON api.short_interest TO anon, authenticated;
+GRANT SELECT ON api.short_interest TO authenticated;
 GRANT SELECT ON api.short_interest TO api_gateway;
 
 COMMENT ON VIEW api.short_interest IS
@@ -597,7 +597,7 @@ SELECT
 FROM vw_short_by_sector v;
 
 ALTER VIEW api.short_interest_by_sector SET (security_invoker = false);
-GRANT SELECT ON api.short_interest_by_sector TO anon, authenticated;
+GRANT SELECT ON api.short_interest_by_sector TO authenticated;
 GRANT SELECT ON api.short_interest_by_sector TO api_gateway;
 
 COMMENT ON VIEW api.short_interest_by_sector IS
@@ -616,7 +616,7 @@ SELECT
 FROM fact_investor_flow_daily f;
 
 ALTER VIEW api.investor_flow SET (security_invoker = false);
-GRANT SELECT ON api.investor_flow TO anon, authenticated;
+GRANT SELECT ON api.investor_flow TO authenticated;
 GRANT SELECT ON api.investor_flow TO api_gateway;
 
 COMMENT ON VIEW api.investor_flow IS

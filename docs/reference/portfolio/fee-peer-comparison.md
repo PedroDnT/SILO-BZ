@@ -119,7 +119,7 @@ coverage, batches and report/narrative integration. `tests/sql/portfolio_behavio
 checks cohort separation, minimum count, exclusions, tie percentiles,
 normalization, input refusal and anon privileges with synthetic rows.
 
-Apply analytical SQL before deploying `silo-mcp`; then redeploy the Python engine.
+Apply analytical SQL before deploying `silo-api`; then redeploy the Python engine.
 The catalog is version 68 (`portfolio_equivalents` and the filed benchmark on
 `portfolio_fees`), with regenerated OpenAPI and MCP contracts. A merge
 alone does not deploy analytical SQL or the remote MCP. Until the RPC is available,

@@ -197,7 +197,7 @@ finish() {
 #   GitHub secret             POSTGRES_URL, the session-pooler URL (this script)
 #   Vercel, silo-bz           EVIDENCE_SOURCE__supabase__password, one variable
 #                             for production and preview (stage 4, by hand)
-# Not affected: the Sentinel (its own role and password), the silo-mcp edge
+# Not affected: the Sentinel (its own role and password), the silo-api edge
 # function and the Cloudflare engine (public anon key), SUPABASE_ACCESS_TOKEN.
 #
 # Neither GitHub secrets nor Vercel "sensitive" variables can be read back, so

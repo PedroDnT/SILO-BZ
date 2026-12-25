@@ -498,7 +498,7 @@ Settings), then run `bash scripts/rotate_db_password.sh`. The owner's password l
 session-pooler URL) and in one Vercel variable, `EVIDENCE_SOURCE__supabase__password`
 (production and preview together, edited by hand). The script tests the new login on the
 pooler before it writes anything. Nothing else holds it: the Sentinel has its own role, and
-the `silo-mcp` function and the Cloudflare engine use the public anon key. Afterwards run
+the `silo-api` function and the Cloudflare engine use the public anon key. Afterwards run
 `health.yml` (it exercises the GitHub secret) and a dashboard build (the Vercel value), so a
 mistake shows up then and not at the 03:00 UTC-3 daily run.
 

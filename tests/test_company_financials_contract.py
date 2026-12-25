@@ -127,13 +127,13 @@ def test_definer_hygiene(name: str) -> None:
 def test_internal_helpers_are_granted_to_nobody(name: str) -> None:
     """They run inside DEFINER functions as the owner; no client needs them."""
     assert re.search(rf"REVOKE ALL ON FUNCTION api\.{name}\(", SQL)
-    assert not re.search(rf"GRANT EXECUTE ON FUNCTION api\.{name}\([^)]*\)\s*TO anon", SQL)
+    assert not re.search(rf"GRANT EXECUTE ON FUNCTION api\.{name}\([^)]*\)\s*TO (?:anon|authenticated|api_gateway)", SQL)
 
 
 @pytest.mark.parametrize("name", ["financials", "company_financials"])
 def test_public_functions_are_granted_to_both_tiers(name: str) -> None:
     assert re.search(
-        rf"GRANT EXECUTE ON FUNCTION api\.{name}\([^)]*\)\s*TO anon, authenticated;", SQL
+        rf"GRANT EXECUTE ON FUNCTION api\.{name}\([^)]*\)\s*TO authenticated;", SQL
     )
     assert re.search(rf"GRANT EXECUTE ON FUNCTION api\.{name}\([^)]*\)\s*TO silo_api;", SQL)
 

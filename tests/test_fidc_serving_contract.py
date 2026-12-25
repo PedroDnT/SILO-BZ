@@ -147,7 +147,7 @@ def test_definer_hygiene_grants_and_caps():
         assert "LIMIT COALESCE(v_head, 1001)" in body
         assert f"api.assert_row_cap((SELECT count(*) FROM page), FALSE, '{fn}')" in body
         assert re.search(r"\bLIMIT 1000;", body)
-        assert f"GRANT EXECUTE ON FUNCTION api.{fn}({sig})\n    TO anon, authenticated;" in SQL
+        assert f"GRANT EXECUTE ON FUNCTION api.{fn}({sig})\n    TO authenticated;" in SQL
         comment = SQL[SQL.index(f"COMMENT ON FUNCTION api.{fn}("):]
         comment = comment[: comment.index("';")]
         assert "More than 1000 rows RAISES 22023, never trimmed" in comment

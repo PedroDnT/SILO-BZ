@@ -222,7 +222,7 @@ Nothing in wave 2 that depends on these starts until each has an answer.
    **Answered 2026-09-26: yes.** Wave 2d is unblocked.
 3. Where to host the read-only MCP (B2)? A new runtime; a Vercel function is
    the obvious candidate. **Answered:** a Supabase Edge Function, deployed
-   2026-09-25 at `https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-mcp`.
+   2026-09-25 as `silo-mcp` (retired by #1065; MCP v2 `silo-mcp-v2` replaces it).
 4. A read-only database role for the Sentinel agent ([AGENTS.md](AGENTS.md),
    item 13)?
    **Answered 2026-09-26: yes.** `docs/reference/security/sentinel_readonly_role.sql` plus
@@ -247,7 +247,7 @@ Nothing in wave 2 that depends on these starts until each has an answer.
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 3a  | B2, the read-only MCP over schema `api`: **deployed 2026-09-25** (49 tools)                                                                                              |
 | 3b  | ~~B3 remainder: `company_events`, `macro_series`, `ptax`~~; **done 2026-09-25** (catalog v38, `26_api_events_macro.sql`); CRI/CRA still parked: needs a third kind of id |
-| 3c  | B5, Sheets and Excel recipes: `api-docs/spreadsheets.mdx`, shipped with 1d                                                                                               |
+| 3c  | B5, Sheets and Excel recipes: shipped with 1d; the page described v1 CSV and left with v1 (#1065)                                                                                               |
 
 ### Wave 4: later, in order
 
@@ -950,12 +950,14 @@ Rollout and acceptance (Brasília):
   [46645383339](https://github.com/PedroDnT/SILO-BZ/actions/runs/46645383339).
   Wait for an eligible dataset/API issue, then review one bounded Builder trial
   before the owner enables the weekly schedule. Keep the legacy Builder paused.
-- **V1 retirement #1065 remains open:** accept migrated consumers, verify the
-  gateway's dedicated access and caller tiers, then obtain owner approval for
-  the production privilege changes. Close epic #1052 after v1 retirement.
-  #1398 moved DB Health's probes and the SDK's function calls that v2 answers
-  unchanged; the portfolio diagnosis, the SDK's view reads and its calls v2
-  cannot answer stay on v1 (`sdk/README.md`).
+- **V1 retirement #1065: code ready, production owner-gated.** The PR revokes
+  `anon` on schema `api` (migration 100, `schema.sql`, analytical SQL), deletes the
+  v1 MCP and the v1 pages. The revoke applies on the first daily run after the merge.
+  Owner steps: confirm the `SILO_GATEWAY_JWT` function secret before the merge,
+  delete the deployed `silo-mcp` function, verify the revoke, then close #1065 and
+  epic #1052. Anonymous callers left on v1 break, as the owner accepted: the
+  portfolio diagnosis, anonymous SDK view reads and calls v2 cannot answer
+  (`sdk/README.md`), the Sentinel's public mode and two demo/eval scripts.
 
 ## 28. Debenture indexer from the escritura (#1228)
 
@@ -984,7 +986,7 @@ assignments and status. Package numbers refer to the plan.
 | P1 | Packages 0 and 3 · Reconcile expected and observed slices and estimate historical load cost in parallel. For #841 verify collection health and document coverage by court before expanding. Track case-to-company evidence separately. |
 | P1 | Package 1 · #1486 blocks governance replay. Reconcile the three affected members by year and filing. Verify the seven tables in 112 separately. |
 | P1 | [#1387](https://github.com/PedroDnT/SILO-BZ/issues/1387#issuecomment-8052042725) · Reconcile the remaining mismatch (276 of 277 covered on 23 Dec). [#1482](https://github.com/PedroDnT/SILO-BZ/issues/1482#issuecomment-8052043719) · Verify the full priced universe after #1483. The 24 Dec capture used the previous parser and omitted one of the four incident codes. Both code fixes have merged. |
-| P1 | #1065 · Retain the existing access and consumer acceptance checks in §27. Privilege changes and deployment remain owner actions. |
+| P1 | #1065 · Merge and owner steps in §27. Privilege changes and deployment remain owner actions. |
 | P2 | Packages 2 and 4 · #1473 follows #1486. #1472 already has #1487. Serialize shared-file edits and check the index before using relationships. |
 | P2 | Package 5 · Verify serving and point-in-time behavior. Keep #1052 open for #1065. #1489 remains planning only pending owner review. |
 | P2 | #1371 · The owner promoted Lei 15.588/2026 on 25 Dec: its 5% IR is in the tax rules from 2027-01-01. The FII and Fiagro charge of art. 36 has no issue yet. |

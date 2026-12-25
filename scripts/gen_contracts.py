@@ -3,7 +3,7 @@
     python scripts/gen_contracts.py --list
     python scripts/gen_contracts.py --check              # exit 1 when any artifact is stale
     python scripts/gen_contracts.py --write              # rewrite the stale ones
-    python scripts/gen_contracts.py --check --only mcp_contract
+    python scripts/gen_contracts.py --check --only sdk_contract
     POSTGRES_URL=... python scripts/gen_contracts.py --write --with-db   # openapi.json first
 
 Each target is one of the per-generator scripts, which still run on their own;
@@ -11,14 +11,13 @@ this only runs them in dependency order. The offline targets read files in the
 repository and never a database:
 
     catalog_sql        serve/catalog.py      -> api.catalog() in 19_api_contract.sql
-    mcp_contract       openapi.json          -> silo-mcp/contract.generated.ts
     sdk_contract       openapi.json, the v2 registry -> sdk/silo_client/contract.json
     openapi_v2         silo-api/registry.ts  -> api-docs/v2/openapi.json
     v2_operation_docs  the v2 registry       -> operation and resource pages, llms.txt, docs.json
 
 ``--with-db`` adds ``openapi``: openapi.json from the live Postgres catalog
 (``scripts/gen_openapi.py``; needs POSTGRES_URL, SILO_API_DATABASE_URL or
-``--dsn``). It runs first, because mcp_contract and sdk_contract read its output.
+``--dsn``). It runs first, because sdk_contract reads its output.
 """
 
 from __future__ import annotations
@@ -42,12 +41,6 @@ def _catalog_sql(check: bool) -> int:
     from scripts import gen_catalog_sql
 
     return gen_catalog_sql.main(["--check"] if check else [])
-
-
-def _mcp_contract(check: bool) -> int:
-    from scripts import gen_mcp_contract
-
-    return gen_mcp_contract.main(["--check"] if check else [])
 
 
 def _sdk_contract(check: bool) -> int:
@@ -100,7 +93,6 @@ def _openapi(check: bool, dsn: str) -> int:
 # Dependency order: an artifact runs after the ones it reads.
 OFFLINE: dict[str, Callable[[bool], int]] = {
     "catalog_sql": _catalog_sql,
-    "mcp_contract": _mcp_contract,
     "sdk_contract": _sdk_contract,
     "openapi_v2": _openapi_v2,
     "v2_operation_docs": _v2_operation_docs,

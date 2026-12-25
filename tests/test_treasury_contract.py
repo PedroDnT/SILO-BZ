@@ -21,7 +21,7 @@ def _body() -> str:
 
 def test_grants_match_the_published_surface():
     assert f"REVOKE ALL ON FUNCTION {SIG} FROM PUBLIC;" in SQL
-    assert f"GRANT EXECUTE ON FUNCTION {SIG} TO anon, authenticated;" in SQL
+    assert f"GRANT EXECUTE ON FUNCTION {SIG} TO authenticated;" in SQL
     assert f"GRANT EXECUTE ON FUNCTION {SIG} TO silo_api;" in SQL
     assert "SECURITY DEFINER" in SQL and "SET search_path = ''" in SQL
 

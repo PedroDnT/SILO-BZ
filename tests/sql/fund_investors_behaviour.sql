@@ -148,8 +148,8 @@ BEGIN
     END;
 END $$;
 
--- anon can call it; anon still cannot read the table.
-SET LOCAL ROLE anon;
+-- api_gateway (anonymous v2) can call it; anon still cannot read the table.
+SET LOCAL ROLE api_gateway;
 SELECT count(*) FROM api.fund_investors('11222333000181');
 DO $$
 BEGIN

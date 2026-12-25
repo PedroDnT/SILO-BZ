@@ -53,7 +53,7 @@ def _statements(sql: str) -> list[str]:
 
 FUNCS = function_chunks(SQL19_PATH)
 
-# Every public function 19 defines: granted to anon or authenticated, as
+# Every public function 19 defines: granted to authenticated, as
 # serve/endpoint_manifest.py reads the GRANTs. The grant tests below then check
 # each one role by role.
 EXPECTED_FUNCTIONS = {
@@ -137,7 +137,7 @@ def test_internal_helpers_are_never_granted_to_client_roles():
     for fn in sorted(INTERNAL_FUNCTIONS):
         assert not re.search(
             rf"GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+{re.escape(fn)}", grants, re.I
-        ), f"{fn} is internal and must not be granted to anon/authenticated"
+        ), f"{fn} is internal and must not be granted to authenticated"
 
 
 def test_internal_helpers_are_revoked_from_public():
@@ -1002,16 +1002,16 @@ def test_panel_cap_applies_after_deterministic_order():
 # Grants cover every function for every client role
 # ---------------------------------------------------------------------------
 
-def test_every_api_function_granted_to_anon_and_authenticated():
+def test_every_api_function_granted_to_authenticated():
     grants = "\n".join(
         s for s in _statements(SQL19) if re.match(r"GRANT\b", s, re.I)
     )
     for fn in sorted(EXPECTED_FUNCTIONS):
         assert re.search(
-            rf"GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+{re.escape(fn)}\s*\([^)]*\)\s+TO\s+anon\s*,\s*authenticated",
+            rf"GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+{re.escape(fn)}\s*\([^)]*\)\s+TO\s+authenticated",
             grants,
             re.I,
-        ), f"missing GRANT EXECUTE ... {fn} TO anon, authenticated"
+        ), f"missing GRANT EXECUTE ... {fn} TO authenticated"
 
 
 def test_every_api_function_revoked_from_public():
@@ -1216,7 +1216,7 @@ class TestExerciseAndAuctionEvents:
         assert "CREATE OR REPLACE VIEW api.auctions" in SQL19
         assert "v.instrument_type = 'auction'" in SQL19
         assert "ALTER VIEW api.auctions SET (security_invoker = false)" in SQL19
-        assert "GRANT SELECT ON api.auctions TO anon, authenticated" in SQL19
+        assert "GRANT SELECT ON api.auctions TO authenticated" in SQL19
         assert "GRANT SELECT ON api.auctions TO silo_api" in SQL19
 
 

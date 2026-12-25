@@ -46,14 +46,14 @@ BEGIN
  BEGIN PERFORM * FROM api.credit_implied_rate('bad code','2001-01-01','2001-01-31'); RAISE EXCEPTION 'bad code accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  BEGIN PERFORM * FROM api.credit_implied_rate('CHK001',NULL,'2001-01-31'); RAISE EXCEPTION 'null window accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  BEGIN PERFORM * FROM api.credit_implied_rate('CHK001','2001-02-01','2001-01-31'); RAISE EXCEPTION 'reverse window accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
- FOREACH role_name IN ARRAY ARRAY['anon','authenticated','silo_api'] LOOP
+ FOREACH role_name IN ARRAY ARRAY['authenticated','silo_api','api_gateway'] LOOP
   IF has_table_privilege(role_name,'public.b3_credit_implied_rate','SELECT')
      OR has_table_privilege(role_name,'public.credit_implied_vs_anbima','SELECT')
      OR has_table_privilege(role_name,'public.anbima_debenture_indicative','SELECT') THEN RAISE EXCEPTION 'tables exposed to %',role_name; END IF;
   IF NOT has_function_privilege(role_name,'api.credit_implied_rate(text,date,date)','EXECUTE') THEN RAISE EXCEPTION 'serving grant missing for %',role_name; END IF;
  END LOOP;
 END $test$;
-SET LOCAL ROLE anon;
+SET LOCAL ROLE api_gateway;
 SELECT * FROM api.credit_implied_rate('CHK001','2001-01-01','2001-01-31');
 RESET ROLE;
 ROLLBACK;

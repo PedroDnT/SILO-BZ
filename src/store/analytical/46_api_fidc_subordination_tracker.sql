@@ -297,7 +297,7 @@ COMMENT ON FUNCTION api.get_fidc_subordination_tracker(text[], date, date, times
 
 REVOKE ALL ON FUNCTION api.get_fidc_subordination_tracker(text[], date, date, timestamptz, boolean, integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.get_fidc_subordination_tracker(text[], date, date, timestamptz, boolean, integer)
-    TO anon, authenticated;
+    TO authenticated;
 GRANT EXECUTE ON FUNCTION api.get_fidc_subordination_tracker(text[], date, date, timestamptz, boolean, integer)
     TO api_gateway;
 

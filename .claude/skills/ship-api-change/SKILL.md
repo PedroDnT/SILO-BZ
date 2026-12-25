@@ -8,7 +8,7 @@ The rules live in `AGENTS.md` ("Adding an API endpoint", "Working beside other a
 2. Start from current `origin/main` on the agent's branch, or use the established shared branch when coordinated. Never switch branches or merge while other shared-checkout writers are active. Refresh main before the catalog bump and renumber if needed; integrate current main only at a safe boundary under the owner's Git rules.
 3. Load the `silo` skill (`.claude/skills/silo/SKILL.md`), as `AGENTS.md` requires before a schema `api` change. Change the SQL. Escape single quotes in `COMMENT` literals (`''`). A new function refuses above 1,000 rows through `assert_row_cap`.
 4. Bump the catalog version: the next free number after main.
-5. Regenerate the contracts: `scripts/gen_openapi.py`, `scripts/gen_mcp_contract.py` (plus the `t()` line in `supabase/functions/silo-mcp/tools.ts`), and `scripts/gen_sdk_contract.py` for a new or changed signature.
+5. Regenerate the contracts: `scripts/gen_openapi.py`, then `scripts/gen_contracts.py --write` (add the plan to `supabase/functions/silo-api/registry.ts` first when v2 serves the endpoint).
 6. Add or adjust tests. Run `pytest tests/ -q` (offline, DB mocked; there is no local Postgres step).
 7. Add the changelog fragment `docs/planning/changelog.d/<date>_<branch>.md`. Edit the matching `docs/architecture/` page if the change touches what it describes.
 8. Commit, push, and open the PR ready for review, not as a draft. Put the summary and the test result in the body.

@@ -50,7 +50,7 @@ def test_function_is_granted_and_the_tables_are_not(name):
     assert "SECURITY DEFINER" in head and "SET search_path = ''" in head and "STABLE" in head
     sig = f"api.{name}(TEXT)"
     assert f"REVOKE ALL ON FUNCTION {sig} FROM PUBLIC;" in body
-    assert f"GRANT EXECUTE ON FUNCTION {sig} TO anon, authenticated;" in body
+    assert f"GRANT EXECUTE ON FUNCTION {sig} TO authenticated;" in body
     assert f"GRANT EXECUTE ON FUNCTION {sig} TO silo_api;" in body
     assert not re.search(r"GRANT\s+\w+\s+ON\s+(TABLE\s+)?public\.", body)
 
@@ -116,14 +116,12 @@ def test_sdk_wraps_both():
     assert "fund_performance" in contract and "fund_scorecard" in contract
 
 
-def test_mcp_openapi_and_v2_carry_both():
-    tools = (ROOT / "supabase/functions/silo-mcp/tools.ts").read_text(encoding="utf-8")
+def test_openapi_and_v2_carry_both():
     spec = json.loads((ROOT / "openapi.json").read_text(encoding="utf-8"))
     registry = (ROOT / "supabase/functions/silo-api/registry.ts").read_text(encoding="utf-8")
     ops = {o["path"]: o for o in json.loads(
         (ROOT / "supabase/functions/silo-api/operations.json").read_text(encoding="utf-8"))}
     for name, kind in (("fund_performance", "performance"), ("fund_scorecard", "scorecard")):
-        assert f't("{name}",' in tools
         assert f"/rpc/{name}" in spec["paths"]
         assert f'"endpoint": "{name}"' in registry
         assert (ops[f"/funds/{kind}"]["resource"], ops[f"/funds/{kind}"]["kind"]) == ("funds", kind)

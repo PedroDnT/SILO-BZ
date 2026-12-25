@@ -888,7 +888,7 @@ jobs:
             rebuild=$!
             sleep 2
             psql "$POSTGRES_URL" -X -q -v ON_ERROR_STOP=1 <<'SQL'
-          SET ROLE anon;
+          SET ROLE api_gateway;
           SET statement_timeout = '3s';
           SELECT count(*) AS search_funds_rows FROM api.search_funds('via parque', 'fii');
           SELECT count(*) AS coverage_rows FROM api.coverage();
@@ -1048,7 +1048,7 @@ jobs:
             tests/test_bacen_sgs_soft_version.py::test_real_sgs_upgrade_concurrency_and_audit
 
   # The Edge Functions' own offline Deno tests (#1054). Before this job no
-  # workflow ran supabase/functions/silo-mcp/silo_mcp_test.ts. Every function
+  # workflow ran the Edge functions' Deno tests. Every function
   # directory holding a *_test.ts is tested from inside it, so its deno.json
   # import map applies. The tests stub fetch and pass env in, so no secret is
   # needed; --allow-env covers the npm MCP SDK reading process.env.

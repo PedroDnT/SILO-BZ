@@ -141,11 +141,11 @@ BEGIN
  EXCEPTION WHEN invalid_parameter_value THEN
      IF SQLERRM NOT LIKE 'credit_market_session_status: refused, this request would return more than 1000 rows.%' THEN RAISE; END IF;
  END;
- FOREACH role_name IN ARRAY ARRAY['anon','authenticated','silo_api','api_gateway'] LOOP
+ FOREACH role_name IN ARRAY ARRAY['authenticated','silo_api','api_gateway'] LOOP
  IF has_function_privilege(role_name,'api.credit_market_captures(date,date,timestamptz)','EXECUTE') THEN RAISE EXCEPTION 'internal capture selector exposed'; END IF;
  IF NOT has_function_privilege(role_name,'api.credit_market_session_status(date,date,timestamptz)','EXECUTE') THEN RAISE EXCEPTION 'status serving grant missing'; END IF;
  END LOOP;
- FOREACH role_name IN ARRAY ARRAY['anon','authenticated','silo_api'] LOOP
+ FOREACH role_name IN ARRAY ARRAY['authenticated','silo_api','api_gateway'] LOOP
  IF has_table_privilege(role_name,'public.b3_credit_capture','SELECT') OR has_table_privilege(role_name,'public.fact_credit_market','SELECT') THEN RAISE EXCEPTION 'landing exposed'; END IF;
  IF NOT has_function_privilege(role_name,'api.credit_market_history(text,date,date,timestamptz)','EXECUTE') THEN RAISE EXCEPTION 'serving grant missing'; END IF;
  END LOOP;
@@ -242,7 +242,7 @@ BEGIN
      RAISE EXCEPTION 'new credit landing tables exposed';
  END IF;
 END $same$;
-SET LOCAL ROLE anon;
+SET LOCAL ROLE api_gateway;
 SELECT * FROM api.credit_market_history('KEEP01','2001-01-02','2001-01-02','2020-01-01 11:00+00');
 SELECT * FROM api.credit_market_session_status('2001-01-03','2001-01-03','2020-01-03 11:00+00');
 RESET ROLE;

@@ -9,7 +9,7 @@
   "navigation": {
     "tabs": [
       {
-        "tab": "SILO v2",
+        "tab": "SILO",
         "groups": [
           {
             "group": "Get started",
@@ -34,7 +34,19 @@
             "pages": [
               "api-docs/v2/responses",
               "api-docs/v2/cheatsheet",
-              "api-docs/v2/researchers"
+              "api-docs/v2/researchers",
+              "api-docs/guides/research",
+              "api-docs/guides/risk-decomposition"
+            ]
+          },
+          {
+            "group": "Data",
+            "icon": "database",
+            "pages": [
+              "api-docs/data-inventory",
+              "api-docs/market-coverage",
+              "api-docs/known-limitations",
+              "api-docs/cotahist-dictionary"
             ]
           },
           {
@@ -242,79 +254,6 @@
             "openapi": "api-docs/v2/openapi.json"
           }
         ]
-      },
-      {
-        "tab": "API v1",
-        "groups": [
-          {
-            "group": "Data",
-            "icon": "database",
-            "pages": [
-              "api-docs/data-inventory",
-              "api-docs/market-coverage",
-              "api-docs/known-limitations"
-            ]
-          },
-          {
-            "group": "Get started",
-            "icon": "rocket",
-            "pages": [
-              "api-docs/quickstart",
-              "api-docs/sdk",
-              "api-docs/agents",
-              "api-docs/mcp",
-              "api-docs/conventions"
-            ]
-          },
-          {
-            "group": "Guides",
-            "icon": "map",
-            "pages": [
-              "api-docs/guides/first-screen",
-              "api-docs/guides/pagination",
-              "api-docs/guides/fundamentals",
-              "api-docs/guides/research",
-              "api-docs/guides/risk-decomposition",
-              "api-docs/spreadsheets"
-            ]
-          },
-          {
-            "group": "API reference",
-            "icon": "code",
-            "pages": [
-              "api-docs/quotes",
-              "api-docs/instruments",
-              "api-docs/options",
-              "api-docs/termo",
-              "api-docs/lending",
-              "api-docs/flows",
-              "api-docs/funds",
-              "api-docs/financials",
-              "api-docs/company-events",
-              "api-docs/holdings",
-              "api-docs/fidc",
-              "api-docs/fidc-structure",
-              "api-docs/fnet-documents",
-              "api-docs/screens",
-              "api-docs/filing-screens",
-              "api-docs/anbima",
-              "api-docs/credit",
-              "api-docs/portfolio",
-              "api-docs/inflation",
-              "api-docs/macro",
-              "api-docs/rates",
-              "api-docs/panel",
-              "api-docs/lookup",
-              "api-docs/coverage",
-              "api-docs/cotahist-dictionary"
-            ]
-          },
-          {
-            "group": "Endpoints",
-            "icon": "terminal",
-            "openapi": "openapi.json"
-          }
-        ]
       }
     ]
   },
@@ -342,7 +281,139 @@
     },
     {
       "source": "/api-docs/universe",
-      "destination": "/api-docs/lookup"
+      "destination": "/api-docs/v2/operations/search/any"
+    },
+    {
+      "source": "/api-docs/quickstart",
+      "destination": "/api-docs/v2/quickstart"
+    },
+    {
+      "source": "/api-docs/sdk",
+      "destination": "/api-docs/v2/python"
+    },
+    {
+      "source": "/api-docs/agents",
+      "destination": "/api-docs/v2/agents"
+    },
+    {
+      "source": "/api-docs/mcp",
+      "destination": "/api-docs/v2/mcp"
+    },
+    {
+      "source": "/api-docs/conventions",
+      "destination": "/api-docs/v2/responses"
+    },
+    {
+      "source": "/api-docs/guides/first-screen",
+      "destination": "/api-docs/v2/quickstart"
+    },
+    {
+      "source": "/api-docs/guides/pagination",
+      "destination": "/api-docs/v2/responses"
+    },
+    {
+      "source": "/api-docs/guides/fundamentals",
+      "destination": "/api-docs/v2/resources/statements"
+    },
+    {
+      "source": "/api-docs/spreadsheets",
+      "destination": "/api-docs/v2/endpoints"
+    },
+    {
+      "source": "/api-docs/quotes",
+      "destination": "/api-docs/v2/resources/prices"
+    },
+    {
+      "source": "/api-docs/instruments",
+      "destination": "/api-docs/v2/resources/prices"
+    },
+    {
+      "source": "/api-docs/options",
+      "destination": "/api-docs/v2/operations/derivatives/chain"
+    },
+    {
+      "source": "/api-docs/termo",
+      "destination": "/api-docs/v2/operations/derivatives/termo"
+    },
+    {
+      "source": "/api-docs/lending",
+      "destination": "/api-docs/v2/resources/positioning"
+    },
+    {
+      "source": "/api-docs/flows",
+      "destination": "/api-docs/v2/operations/positioning/investor_flow"
+    },
+    {
+      "source": "/api-docs/funds",
+      "destination": "/api-docs/v2/resources/funds"
+    },
+    {
+      "source": "/api-docs/financials",
+      "destination": "/api-docs/v2/resources/statements"
+    },
+    {
+      "source": "/api-docs/company-events",
+      "destination": "/api-docs/v2/resources/events"
+    },
+    {
+      "source": "/api-docs/holdings",
+      "destination": "/api-docs/v2/operations/funds/holdings"
+    },
+    {
+      "source": "/api-docs/fidc",
+      "destination": "/api-docs/v2/resources/fidc"
+    },
+    {
+      "source": "/api-docs/fidc-structure",
+      "destination": "/api-docs/v2/resources/fidc"
+    },
+    {
+      "source": "/api-docs/fnet-documents",
+      "destination": "/api-docs/v2/resources/events"
+    },
+    {
+      "source": "/api-docs/screens",
+      "destination": "/api-docs/v2/resources/screens"
+    },
+    {
+      "source": "/api-docs/filing-screens",
+      "destination": "/api-docs/v2/resources/screens"
+    },
+    {
+      "source": "/api-docs/anbima",
+      "destination": "/api-docs/v2/endpoints"
+    },
+    {
+      "source": "/api-docs/credit",
+      "destination": "/api-docs/v2/endpoints"
+    },
+    {
+      "source": "/api-docs/portfolio",
+      "destination": "/api-docs/v2/resources/portfolio"
+    },
+    {
+      "source": "/api-docs/inflation",
+      "destination": "/api-docs/v2/operations/macro/inflation"
+    },
+    {
+      "source": "/api-docs/macro",
+      "destination": "/api-docs/v2/resources/macro"
+    },
+    {
+      "source": "/api-docs/rates",
+      "destination": "/api-docs/v2/resources/curves"
+    },
+    {
+      "source": "/api-docs/panel",
+      "destination": "/api-docs/v2/resources/panel"
+    },
+    {
+      "source": "/api-docs/lookup",
+      "destination": "/api-docs/v2/operations/search/any"
+    },
+    {
+      "source": "/api-docs/coverage",
+      "destination": "/api-docs/v2/operations/coverage/freshness"
     }
   ],
   "api": {

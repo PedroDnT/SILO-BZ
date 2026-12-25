@@ -165,7 +165,7 @@ COMMENT ON FUNCTION api.screen_zombie_growth(DATE, NUMERIC, NUMERIC) IS
     'SIGNAL, NOT A VERDICT. FIDCs whose delinquent receivables (tab VI total, cvm_fidc_aging) exceed p_min_delinq_pct of NAV in one aging month while NAV stays above p_min_aum — credit going bad inside a fund that is still carrying meaningful money. A high ratio is also what a distressed-credit mandate, a fund in wind-down or a single late payment in a small book looks like; confirm against the fund''s filings. Defaults are the /suspicious page''s (latest period, 5%, R$1mm). Every row carries screen and params. More than 1000 rows RAISES 22023 (never trimmed): raise p_min_delinq_pct or p_min_aum.';
 
 REVOKE ALL ON FUNCTION api.screen_zombie_growth(DATE, NUMERIC, NUMERIC) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.screen_zombie_growth(DATE, NUMERIC, NUMERIC) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.screen_zombie_growth(DATE, NUMERIC, NUMERIC) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.screen_zombie_growth(DATE, NUMERIC, NUMERIC) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
@@ -230,7 +230,7 @@ COMMENT ON FUNCTION api.screen_captive_vehicles(INT, INT, NUMERIC) IS
     'SIGNAL, NOT A VERDICT. FIIs whose NAV peaked above p_min_aum in the trailing p_lookback_months while their quotaholder count never reached p_max_investors (cvm_fii_mensal complemento) — a large listed-style vehicle held by a handful of investors. Exclusive and family-office FIIs are legal and look exactly like this; the screen says where to look, not what was found. Defaults are the /suspicious page''s (3 months, fewer than 10, R$50mm). Every row carries screen and params. More than 1000 rows RAISES 22023 (never trimmed).';
 
 REVOKE ALL ON FUNCTION api.screen_captive_vehicles(INT, INT, NUMERIC) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.screen_captive_vehicles(INT, INT, NUMERIC) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.screen_captive_vehicles(INT, INT, NUMERIC) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.screen_captive_vehicles(INT, INT, NUMERIC) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
@@ -295,7 +295,7 @@ COMMENT ON FUNCTION api.screen_evergreen_aging(INT, NUMERIC, NUMERIC) IS
     'SIGNAL, NOT A VERDICT. FIDCs whose receivables overdue more than 1080 days peak above p_min_longtail_pct of total delinquency over the trailing p_lookback_months and move less than p_max_variation_pp across it (cvm_fidc_aging; funds with more than R$100k delinquent only) — old credit that is neither written off nor recovered, the pattern of rolled rather than resolved receivables. A fund in slow judicial recovery, or one whose policy is not to write off, looks the same. Defaults are the /suspicious page''s (12 months, 70%, 10 p.p.). months_observed counts the aging months actually filed. Every row carries screen and params. More than 1000 rows RAISES 22023 (never trimmed).';
 
 REVOKE ALL ON FUNCTION api.screen_evergreen_aging(INT, NUMERIC, NUMERIC) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.screen_evergreen_aging(INT, NUMERIC, NUMERIC) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.screen_evergreen_aging(INT, NUMERIC, NUMERIC) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.screen_evergreen_aging(INT, NUMERIC, NUMERIC) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
@@ -354,7 +354,7 @@ COMMENT ON FUNCTION api.screen_overdue_securit(NUMERIC) IS
     'SIGNAL, NOT A VERDICT. Securitisation series (CRI, CRA and other, cvm_securit_serie) past their filed maturity whose NEWEST monthly filing still reports a non-terminal status (not Cancelado, Vencido, Liquidado or Encerrado) with paid-in volume above p_min_volume. One row per series; status is served as filed. A series that was extended, renegotiated or simply not yet re-filed looks the same as one in silent default — the filing is what is stale, and the screen cannot say which. Default is the /suspicious page''s (R$100k). Every row carries screen and params. More than 1000 rows RAISES 22023 (never trimmed): raise p_min_volume.';
 
 REVOKE ALL ON FUNCTION api.screen_overdue_securit(NUMERIC) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.screen_overdue_securit(NUMERIC) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.screen_overdue_securit(NUMERIC) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.screen_overdue_securit(NUMERIC) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
@@ -431,7 +431,7 @@ COMMENT ON FUNCTION api.screen_dormant_funds(INT, TEXT, NUMERIC) IS
     'SIGNAL, NOT A VERDICT. FI classes that filed EVERY month of the last p_lookback_months complete months (anchored on latest_complete_period(''fi''), never today) with zero subscriptions and zero redemptions. dormancy: empty_shell = no quotaholder at all in the window (a registered, filing vehicle holding nobody''s money); parked_capital = quotaholders present but no money in or out — exclusive and closed structures look exactly like this. A month with unreported flows or quotaholders disqualifies the fund rather than counting as zero. FI only: the other families file no monthly flows. Default is the /dormant page''s (3 months). p_dormancy and p_min_nav narrow the output only and are echoed in params. More than 1000 rows RAISES 22023 (never trimmed) — parked_capital alone exceeds a page: pin p_dormancy and walk p_min_nav bands.';
 
 REVOKE ALL ON FUNCTION api.screen_dormant_funds(INT, TEXT, NUMERIC) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.screen_dormant_funds(INT, TEXT, NUMERIC) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.screen_dormant_funds(INT, TEXT, NUMERIC) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.screen_dormant_funds(INT, TEXT, NUMERIC) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
@@ -490,7 +490,7 @@ COMMENT ON FUNCTION api.screen_dormant_trend(INT, INT) IS
     'SIGNAL, NOT A VERDICT. screen_dormant_funds evaluated at every month-end over the last p_history_months complete months, each looking back p_lookback_months: funds_filing (FI classes filing that month), empty_shells and parked_capital (counts), and parked_nav (NAV sitting in parked_capital classes). Counts of a screen, not of misconduct. A fund missing a month in its frame drops out rather than passing. Defaults are the /dormant page''s (3, 36). Every row carries screen and params.';
 
 REVOKE ALL ON FUNCTION api.screen_dormant_trend(INT, INT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.screen_dormant_trend(INT, INT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.screen_dormant_trend(INT, INT) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.screen_dormant_trend(INT, INT) TO api_gateway;
 
 -- ---------------------------------------------------------------------------
@@ -596,7 +596,7 @@ COMMENT ON FUNCTION api.screen_delinquency_drivers(DATE, INT, INT, NUMERIC, NUME
     'SIGNAL, NOT A VERDICT. FIDC delinquency over a window, both metrics side by side: first vs last observation of delinquency in BRL (vl_inadimpl) and in percentage points of NAV, with the move classified by the two thresholds — consistent_worsening (value up AND rate up), value_up_rate_masked (value up, rate flat or down: NAV grew with it), denominator_only (rate up, value flat or down: NAV shrank, not new delinquency), improvement (both down), stable. Reads fact_fund_monthly, the series fund_nav and panel serve, so it can be reproduced from them. No sector, no debtor, no guarantee: a classification of two numbers, not a finding about the fund. Refuses a window starting before 2025-01 (FIDC delinquency regime break). stopped_reporting flags a last filing two or more months behind the window end; a fund that quit reporting does not read as clean. Defaults are the /fidc page''s (12 months, 6 observations, R$1mm, 1 p.p.). Every row carries screen and params. More than 1000 rows RAISES 22023 (never trimmed): pin p_driver.';
 
 REVOKE ALL ON FUNCTION api.screen_delinquency_drivers(DATE, INT, INT, NUMERIC, NUMERIC, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.screen_delinquency_drivers(DATE, INT, INT, NUMERIC, NUMERIC, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.screen_delinquency_drivers(DATE, INT, INT, NUMERIC, NUMERIC, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.screen_delinquency_drivers(DATE, INT, INT, NUMERIC, NUMERIC, TEXT) TO api_gateway;
 
 -- ---------------------------------------------------------------------------

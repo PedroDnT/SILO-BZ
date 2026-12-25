@@ -73,7 +73,7 @@ def test_house_serving_rules():
         assert "LIMIT 1001" in body and "LIMIT 1000" in body
         assert f"api.assert_row_cap((SELECT count(*) FROM page), FALSE, '{name}')" in body
         assert f"REVOKE ALL ON FUNCTION {sig} FROM PUBLIC;" in flat
-        assert f"GRANT EXECUTE ON FUNCTION {sig} TO anon, authenticated;" in flat
+        assert f"GRANT EXECUTE ON FUNCTION {sig} TO authenticated;" in flat
         assert f"GRANT EXECUTE ON FUNCTION {sig} TO silo_api;" in flat
         assert f"COMMENT ON FUNCTION {sig} IS" in flat
         # every relation schema-qualified: the empty search_path finds no bare name
@@ -146,7 +146,7 @@ def test_migration_73_index_matches_schema():
     assert "codigo_cetip" in table[: table.index(");")]
 
 
-def test_catalog_openapi_mcp_and_behaviour_agree():
+def test_catalog_openapi_and_behaviour_agree():
     from serve.catalog import CATALOG_VERSION, catalog_payload
 
     assert CATALOG_VERSION >= 67
@@ -157,8 +157,6 @@ def test_catalog_openapi_mcp_and_behaviour_agree():
         assert c["postgrest"][fn] == f"POST /rest/v1/rpc/{fn}"
     spec = json.loads((ROOT / "openapi.json").read_text(encoding="utf-8"))
     assert "/rpc/portfolio_instruments" in spec["paths"] and "/rpc/portfolio_fund_terms" in spec["paths"]
-    tools = (ROOT / "supabase" / "functions" / "silo-mcp" / "tools.ts").read_text(encoding="utf-8")
-    assert 't("portfolio_instruments",' in tools and 't("portfolio_fund_terms",' in tools
     for notice in ("portfolio_instruments OK", "portfolio_fund_terms OK"):
         assert f"RAISE NOTICE '{notice}'" in BEHAVIOUR
         assert BEHAVIOUR.index(notice) < BEHAVIOUR.index("portfolio grants OK")

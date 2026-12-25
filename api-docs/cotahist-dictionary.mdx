@@ -69,15 +69,15 @@ dictionary nor a field in a schema proves historical observations exist.
 
 | Code | Meaning | Where it serves |
 |---|---|---|
-| 010 | Vista (cash) | [`quotes`](/api-docs/quotes), the five [typed cash endpoints](/api-docs/instruments) |
+| 010 | Vista (cash) | [`quotes`](/api-docs/v2/resources/prices), the five typed cash views |
 | 012 | Call **exercise** (event) | `option_exercises` |
 | 013 | Put **exercise** (event) | `option_exercises` |
 | 017 | Leilão (auction print) | `auctions` |
 | 020 | Fracionário (odd lot) | typed cash endpoints, `lot=odd` |
 | 021 | Block trading: observed on Midpoint (`M`) and BBT (`Q`) instruments; exact official code-table label unavailable | typed cash endpoints, `lot=block` |
-| 030 | Termo (forward) | [`termo`](/api-docs/termo) |
-| 070 | Call quotes | [`options`](/api-docs/options) |
-| 080 | Put quotes | [`options`](/api-docs/options) |
+| 030 | Termo (forward) | [`termo`](/api-docs/v2/operations/derivatives/termo) |
+| 070 | Call quotes | [`options`](/api-docs/v2/operations/derivatives/chain) |
+| 080 | Put quotes | [`options`](/api-docs/v2/operations/derivatives/chain) |
 
 Exercises (012/013, ~1 print per series) and auctions (017, ~210 rows on the whole
 tape) are **events, not series** — computing returns over them is meaningless, which
@@ -102,7 +102,7 @@ codbdi-14 tickers matched; zero codbdi-12/13 did):
 | 62 | Termo |
 | 78 / 82 | Call / put option boards |
 
-This is what powers `fund_type` on [`fund_quotas`](/api-docs/instruments): the
+This is what powers `fund_type` on `fund_quotas`: the
 ETF/FII/FIDC/FIAGRO split comes from the published board code, never from the ticker's
 shape.
 
@@ -111,7 +111,7 @@ shape.
 A fixed-position 10-character field packing three things:
 
 - **cols 1–4 — share class**: `ON`, `PN`, `PNA`, `PNB`, `PNC`, `PND`, `UNT`, `CI`,
-  `DR*`… Served as `share_class` on [`equities`](/api-docs/instruments), cross-checked
+  `DR*`… Served as `share_class` on `equities`, cross-checked
   against the ISIN class code (chars 10–11: `OR`/`PR`/`PA`/`PB`/`PC`) with zero
   disagreements on the 2026-08 tape.
 - **cols 5–8 — rights/status flags**: `ED` (ex-dividend), `EJ` (ex-juros), `EDJ`,

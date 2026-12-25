@@ -220,7 +220,7 @@
 -- PRIVILEGES. Same model as 19 and 24: SECURITY DEFINER with an empty pinned
 -- search_path, every relation and pg_trgm operator schema-qualified (pg_trgm
 -- lives in `public` on production and in CI, checked 2026-10-03); EXECUTE
--- revoked from PUBLIC and granted to anon / authenticated and to silo_api.
+-- revoked from PUBLIC and granted to api_gateway / authenticated and to silo_api.
 -- The matview and public.fund_name_norm are internal: no client grant.
 --
 -- Ordering: after 19 (api.assert_row_cap), 04 (fact_fund_monthly) and 30
@@ -752,7 +752,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_resolve(TEXT[], TEXT[], NUMERIC[], DATE[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.portfolio_resolve(TEXT[], TEXT[], NUMERIC[], DATE[])
-    TO anon, authenticated;
+    TO authenticated;
 GRANT EXECUTE ON FUNCTION api.portfolio_resolve(TEXT[], TEXT[], NUMERIC[], DATE[]) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_resolve(TEXT[], TEXT[], NUMERIC[], DATE[]) TO silo_api;
 
@@ -1383,7 +1383,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_fees(TEXT[], DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.portfolio_fees(TEXT[], DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.portfolio_fees(TEXT[], DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.portfolio_fees(TEXT[], DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_fees(TEXT[], DATE) TO silo_api;
 
@@ -1651,7 +1651,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_lookthrough(TEXT[], DATE, INT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.portfolio_lookthrough(TEXT[], DATE, INT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.portfolio_lookthrough(TEXT[], DATE, INT) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.portfolio_lookthrough(TEXT[], DATE, INT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_lookthrough(TEXT[], DATE, INT) TO silo_api;
 
@@ -1951,7 +1951,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_movement(TEXT[], DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.portfolio_movement(TEXT[], DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.portfolio_movement(TEXT[], DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.portfolio_movement(TEXT[], DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_movement(TEXT[], DATE) TO silo_api;
 
@@ -2190,7 +2190,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_instruments(TEXT[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.portfolio_instruments(TEXT[]) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.portfolio_instruments(TEXT[]) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.portfolio_instruments(TEXT[]) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_instruments(TEXT[]) TO silo_api;
 
@@ -2398,7 +2398,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_fund_terms(TEXT[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.portfolio_fund_terms(TEXT[]) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.portfolio_fund_terms(TEXT[]) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.portfolio_fund_terms(TEXT[]) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_fund_terms(TEXT[]) TO silo_api;
 
@@ -2616,7 +2616,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_fee_peers(TEXT[], DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.portfolio_fee_peers(TEXT[], DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.portfolio_fee_peers(TEXT[], DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.portfolio_fee_peers(TEXT[], DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_fee_peers(TEXT[], DATE) TO silo_api;
 COMMENT ON FUNCTION api.portfolio_fee_peers(TEXT[], DATE) IS
@@ -2764,7 +2764,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.class_return_distribution(TEXT, TEXT, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.class_return_distribution(TEXT, TEXT, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.class_return_distribution(TEXT, TEXT, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.class_return_distribution(TEXT, TEXT, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.class_return_distribution(TEXT, TEXT, DATE) TO silo_api;
 
@@ -2918,7 +2918,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_equivalents(TEXT[], DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.portfolio_equivalents(TEXT[], DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.portfolio_equivalents(TEXT[], DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.portfolio_equivalents(TEXT[], DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_equivalents(TEXT[], DATE) TO silo_api;
 
@@ -3155,7 +3155,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_credit_returns(TEXT[], DATE, INT[], TEXT[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.portfolio_credit_returns(TEXT[], DATE, INT[], TEXT[]) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.portfolio_credit_returns(TEXT[], DATE, INT[], TEXT[]) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.portfolio_credit_returns(TEXT[], DATE, INT[], TEXT[]) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_credit_returns(TEXT[], DATE, INT[], TEXT[]) TO silo_api;
 
@@ -3301,7 +3301,7 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_debenture_returns(TEXT[], DATE, NUMERIC) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.portfolio_debenture_returns(TEXT[], DATE, NUMERIC) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION api.portfolio_debenture_returns(TEXT[], DATE, NUMERIC) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.portfolio_debenture_returns(TEXT[], DATE, NUMERIC) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_debenture_returns(TEXT[], DATE, NUMERIC) TO silo_api;
 

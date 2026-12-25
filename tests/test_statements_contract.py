@@ -54,7 +54,7 @@ def _field_filter(body: str, field_index: int) -> str:
 @pytest.mark.parametrize("fn", ["balance_sheets", "cash_flow_statements"])
 def test_granted_to_every_client_role(fn: str) -> None:
     assert f"REVOKE ALL ON FUNCTION api.{fn}({ARGS}) FROM PUBLIC;" in SQL
-    assert f"GRANT EXECUTE ON FUNCTION api.{fn}({ARGS}) TO anon, authenticated;" in SQL
+    assert f"GRANT EXECUTE ON FUNCTION api.{fn}({ARGS}) TO authenticated;" in SQL
     assert f"GRANT EXECUTE ON FUNCTION api.{fn}({ARGS}) TO silo_api;" in SQL
 
 

@@ -109,7 +109,7 @@ def test_no_published_page_is_unreachable_from_the_navigation():
 def test_skill_md_is_listed_and_is_not_mintignored():
     """skill.md is published deliberately, though it is not in the navigation.
 
-    It is the agent loader: api-docs/agents.mdx and llms.txt both link to it by
+    It is the agent loader: api-docs/v2/agents.mdx and llms.txt both link to it by
     URL, so `/skill.md` has to resolve. `.mintignore` excludes directories and
     now also the root-level files that are repository documentation rather than
     published pages — skill.md is deliberately NOT among them.
@@ -123,6 +123,6 @@ def test_skill_md_is_listed_and_is_not_mintignored():
         if line.split("#", 1)[0].strip()
     }
     assert "skill.md" not in ignored, (
-        "skill.md is published on purpose (agents.mdx and llms.txt link to it "
+        "skill.md is published on purpose (llms.txt links to it "
         "by URL); mintignoring it would 404 those links"
     )

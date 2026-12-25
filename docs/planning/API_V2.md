@@ -13,10 +13,10 @@ and so are `prices` and `statements` (#1055), `screens`, `panel` and
 one opaque cursor, and the tier page sizes and caps apply (#1059, section 5
 "Paging, as built" and section 6). The pro tier and the requests-per-minute
 limit are built too, counted in Postgres (#1064, section 6); the limit covers
-the v2 paths only while v1 stays public. MCP v2 is built too (#1060):
+the v2 paths only. MCP v2 is built too (#1060):
 `supabase/functions/silo-mcp-v2/`, 14 tools `silo_<resource>` whose schemas
 come from the registry and whose calls run the gateway in process; `silo-mcp`
-(v1) stays beside it. The v2 docs are written, marked preview: the quickstart,
+(v1) is retired (#1065). The v2 docs are the main docs: the quickstart,
 the cheatsheet and the researchers page under `api-docs/v2/`, and a "try it"
 playground from `api-docs/v2/openapi.json`, generated from the registry by
 `scripts/gen_openapi_v2.py`. `meta.data_version` (section 2) is not built yet;
@@ -26,8 +26,8 @@ the researchers page says to read `landed_at` and `landed_git_sha` from
 `silo-api` and `silo-mcp-v2`; live catalog v82, all 14 resource help pages,
 search, prices, cursor paging and tier/error behavior were checked
 ([rollout evidence](https://github.com/PedroDnT/SILO-BZ/issues/1061#issuecomment-6641311719)).
-A merge still deploys no Edge Function. V1 remains live until the consumer
-migration and privilege changes in #1065 are accepted.
+A merge still deploys no Edge Function. #1065 retires v1:
+it revokes `anon` on schema `api` and deletes `silo-mcp`.
 
 The native MCP v2 evaluator is built (#1076). Its 2026-11-06 live preflight
 passed all required research probes, but the paid attempt stopped on Q1 with
@@ -544,15 +544,14 @@ As built (#1059):
   continue to send their own JWT to PostgREST. A deployment without the
   setting uses the existing public-key path. Check the anonymous, signed-in
   and Pro tiers with the setting enabled before changing legacy grants.
-  The additive grant sync derives gateway permissions from direct `anon`
-  grants. Replace that source with explicit gateway grants before removing
-  the legacy grants.
-- **Honest limit.** The limit protects the v2 surface only. While the v1
-  PostgREST paths stay public (`/rest/v1/rpc/*` with the publishable key), a
-  caller can skip the gateway and its limit entirely; retiring v1 is the
-  owner's call (#1061, #1065). And anyone holding the publishable key can call
-  `api.rate_hit` directly with any `ip:` bucket, so another address's count
-  can be inflated. The limit stops ordinary overuse, not an attacker.
+  Since #1065 the grant sync (`54_api_gateway_access.sql`) copies the direct
+  `authenticated` grants, and `anon` holds none: without the secret an
+  anonymous call reads nothing.
+- **Honest limit.** The limit protects the v2 surface only. A signed-in caller
+  can still call PostgREST directly with their own token and skip the gateway
+  and its limit. Anyone holding a signed-in token can also call `api.rate_hit`,
+  which charges only their own `u:` bucket. The limit stops ordinary overuse,
+  not an attacker.
 - **Rows per call.** When a walk reaches the cap, the response has no
   `next_page_url`, and `meta.tier_cap_reached` is `true` with
   `meta.tier_cap_message`, which says how to get a higher tier. Never a silent

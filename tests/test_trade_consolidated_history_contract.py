@@ -103,7 +103,7 @@ def test_it_reads_only_its_table_under_definer_with_a_pinned_path():
     assert "STABLE" in body and "LANGUAGE plpgsql" in body
     assert set(re.findall(r"public\.(\w+)", body)) == {"b3_trade_consolidated"}
     assert f"REVOKE ALL ON FUNCTION {SIGNATURE} FROM PUBLIC;" in sql
-    for role in ("anon, authenticated", "silo_api"):
+    for role in ("authenticated", "silo_api"):
         assert f"GRANT EXECUTE ON FUNCTION {SIGNATURE} TO {role};" in sql
 
 
@@ -150,6 +150,6 @@ def test_the_catalog_publishes_it_as_a_function_that_pages():
     assert "NEVER a close" in constraints and "NO opening price" in constraints
 
 
-def test_the_mcp_server_exposes_it():
-    tools = (ROOT / "supabase/functions/silo-mcp/tools.ts").read_text(encoding="utf-8")
-    assert 't("trade_consolidated_history",' in tools
+def test_the_v2_registry_exposes_it():
+    registry = (ROOT / "supabase/functions/silo-api/registry.ts").read_text(encoding="utf-8")
+    assert '"endpoint": "trade_consolidated_history"' in registry

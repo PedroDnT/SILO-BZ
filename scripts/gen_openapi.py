@@ -5,7 +5,7 @@
 The point of this script is that NOTHING here is hand-maintained. Every path,
 parameter, column and type is read back out of Postgres — `pg_proc` +
 `pg_get_function_arguments` for the RPCs, `information_schema.columns` for the
-views — and the object set is exactly "what `anon` was granted", which is the
+views — and the object set is exactly "what `authenticated` was granted", which is the
 same question the five endpoints that shipped live and undocumented answered
 wrong. A signature that changes in `19_api_contract.sql` changes here on the
 next run or it does not change at all.
@@ -42,7 +42,8 @@ from serve.catalog import LIMITS, _number_word  # noqa: E402
 from serve.endpoint_manifest import calls_tier_refusal, manifest  # noqa: E402
 from src.store import pg_client  # noqa: E402
 
-# The published Data API. Views hang off the root, functions off /rpc/.
+# Schema `api` on PostgREST, the layer the v2 gateway calls. Not a public API:
+# v1 is retired (#1065). Views hang off the root, functions off /rpc/.
 SERVER_URL = "https://zcjbtpxuhdekpwcxmepn.supabase.co/rest/v1"
 
 # PostgREST db-max-rows. Server-wide, identical for every tier; it is the page
@@ -52,9 +53,9 @@ PAGE_SIZE = 1000
 SPEC_VERSION = "3.1.0"
 
 # --------------------------------------------------------------------------
-# Catalog queries. "Granted" means `anon` holds the privilege — anon is the
-# published surface, and `authenticated` is anon plus a bigger ceiling, never a
-# wider object set.
+# Catalog queries. "Granted" means `authenticated` holds the privilege:
+# api_gateway, the anonymous v2 caller, mirrors that set (analytical/54) and
+# `anon` holds nothing in schema api since v1 was retired (#1065).
 # --------------------------------------------------------------------------
 
 FUNCTIONS_SQL = """
@@ -68,7 +69,7 @@ SELECT p.proname,
   FROM pg_proc p
   JOIN pg_namespace n ON n.oid = p.pronamespace
  WHERE n.nspname = 'api'
-   AND has_function_privilege('anon', p.oid, 'EXECUTE')
+   AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
  ORDER BY p.proname
 """
 
@@ -79,7 +80,7 @@ SELECT c.relname,
   JOIN pg_namespace n ON n.oid = c.relnamespace
  WHERE n.nspname = 'api'
    AND c.relkind IN ('v', 'm', 'r')
-   AND has_table_privilege('anon', c.oid, 'SELECT')
+   AND has_table_privilege('authenticated', c.oid, 'SELECT')
  ORDER BY c.relname
 """
 
@@ -105,7 +106,7 @@ SELECT p.proname, p.prosrc
   FROM pg_proc p
   JOIN pg_namespace n ON n.oid = p.pronamespace
  WHERE n.nspname = 'api'
-   AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
+   AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')
 """
 
 
@@ -790,7 +791,7 @@ def build_spec(conn) -> dict[str, Any]:
             "description": info_description(),
             "license": {"name": "See repository", "url": "https://github.com/PedroDnT/SILO-BZ"},
         },
-        "servers": [{"url": SERVER_URL, "description": "Supabase PostgREST, schema `api`"}],
+        "servers": [{"url": SERVER_URL, "description": "Internal: PostgREST, schema `api`. Not a public API"}],
         # ONE option, not two. OpenAPI's `security` is a list of ALTERNATIVES, so
         # [{apikey}, {apikey, bearerAuth}] is the idiomatic way to say "bearer is
         # optional" — apikey appears in both, so it is always required. Accurate,
@@ -813,8 +814,8 @@ def build_spec(conn) -> dict[str, Any]:
                     "description": (
                         "The publishable key (`sb_publishable_…`), on every request. It is "
                         "NOT a JWT — sending it as `Authorization: Bearer` is rejected as an "
-                        "invalid JWT. It identifies the project, not you, and maps to the "
-                        "Postgres `anon` role."
+                        "invalid JWT. It identifies the project, not you, and grants "
+                        "no access to schema `api` by itself."
                     ),
                 },
                 "bearerAuth": {
@@ -822,10 +823,10 @@ def build_spec(conn) -> dict[str, Any]:
                     "scheme": "bearer",
                     "bearerFormat": "JWT",
                     "description": (
-                        "Optional. A user JWT from Supabase Auth (GitHub, at "
+                        "Required here. A user JWT from Supabase Auth (GitHub, at "
                         "https://silo-bz-deloslabs.vercel.app/signin.html), sent BESIDE `apikey`, "
-                        "not instead of it. It maps to the `authenticated` role, which "
-                        "raises the per-tier ceilings — it never widens the object set."
+                        "not instead of it. It maps to the `authenticated` role. "
+                        "Anonymous callers use the v2 gateway."
                     ),
                 },
             },
@@ -867,12 +868,13 @@ def build_spec(conn) -> dict[str, Any]:
 _PAGED_ORDER = ("panel", "quote_history", "fund_nav", "index_history", "trade_consolidated_history")
 
 _INFO_HEAD = """\
-Schema `api` over PostgREST. Views are `GET /<view>`; functions are
-`POST /rpc/<function>` with a JSON body.
+Schema `api` over PostgREST: the internal layer the API v2 gateway calls. It is
+not a public API (v1 is retired); use the v2 API. Views are `GET /<view>`;
+functions are `POST /rpc/<function>` with a JSON body.
 
 **This document is generated** from the live Postgres catalog by
 `scripts/gen_openapi.py` — `pg_get_function_arguments` for the RPC signatures,
-`information_schema.columns` for the view columns, and the granted-to-`anon`
+`information_schema.columns` for the view columns, and the granted-to-`authenticated`
 privilege set for which objects exist at all. It is not hand-maintained, and
 `tests/test_openapi_spec.py` fails the build when it drifts from the SQL.
 

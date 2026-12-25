@@ -30,17 +30,12 @@ ANALYTICAL = ROOT / "src" / "store" / "analytical"
 # The files apply_analytical.sh runs, in its order. smoke.sql is not one.
 SQL_GLOB = "[0-9][0-9]_*.sql"
 
-# The two tiers that make an object PUBLIC. `silo_api` is the serve/ role and
-# `service_role` bypasses the boundary; a grant to those alone publishes nothing.
-PUBLIC_ROLES = ("anon", "authenticated")
-
-# Granted, published in openapi.json, but plumbing for the API v2 gateway and
-# not data (#1064, 39_api_tiers.sql): the caller's tier and the per-minute
-# counter. They are not MCP tools. silo-mcp calls anonymously, so my_tier would
-# always answer `anonymous`, and rate_hit writes a counter row: a tool that
-# charges a rate bucket is not a read.
-GATEWAY_ONLY = frozenset({"my_tier", "rate_hit"})
-
+# The role whose grant makes an object PUBLIC: `authenticated`, the signed-in
+# caller the v2 gateway forwards. `anon` holds nothing in schema api since API
+# v1 was retired (#1065), and api_gateway mirrors `authenticated`. `silo_api` is
+# the serve/ role and `service_role` bypasses the boundary; a grant to those
+# alone publishes nothing.
+PUBLIC_ROLES = ("authenticated",)
 
 def sql_files() -> List[Path]:
     return sorted(ANALYTICAL.glob(SQL_GLOB))
@@ -91,7 +86,7 @@ class Endpoint:
     kind: str  # "rpc" or "view"
     file: str  # the analytical file whose definition ships
     params: Tuple[str, ...] = ()  # declared argument names, in order (rpc only)
-    granted: bool = False  # EXECUTE / SELECT granted to anon or authenticated
+    granted: bool = False  # EXECUTE / SELECT granted to authenticated
     refuses: bool = False  # calls api.assert_row_cap: 22023 above one page
     calls_caller_tier: bool = False  # branches on api.caller_tier()
     tier_refuses: bool = False  # calls api.assert_tier_cap (v81) or assert_chain_cap (v90): 22023 above the tier ceiling
@@ -152,12 +147,12 @@ def _grants() -> Tuple[frozenset, frozenset]:
 
 
 def granted_views() -> frozenset:
-    """Every api relation SELECT-granted to anon or authenticated, by name."""
+    """Every api relation SELECT-granted to authenticated, by name."""
     return _grants()[0]
 
 
 def granted_functions() -> frozenset:
-    """Every api function EXECUTE-granted to anon or authenticated, by name."""
+    """Every api function EXECUTE-granted to authenticated, by name."""
     return _grants()[1]
 
 
@@ -203,8 +198,3 @@ def function_chunks(path: Path) -> Dict[str, str]:
         end = starts[i + 1][0] if i + 1 < len(starts) else len(sql)
         out[name] = sql[pos:end]
     return out
-
-
-def mcp_tool_names() -> List[str]:
-    """The granted endpoints the MCP serves as tools: all but GATEWAY_ONLY, sorted."""
-    return sorted(n for n, e in manifest().items() if e.granted and n not in GATEWAY_ONLY)

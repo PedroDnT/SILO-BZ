@@ -600,12 +600,12 @@ def full_rubric_pass(item: dict[str, Any], manual: dict[str, Any]) -> bool:
 
 
 def _published_demo_access() -> tuple[str, str]:
-    text = (ROOT / "api-docs" / "agents.mdx").read_text()
-    url = re.search(r'export SILO_URL="(https://[^"]+)"', text)
-    key = re.search(r'export SILO_ANON_KEY="([^"]+)"', text)
+    text = (ROOT / "skill.md").read_text()
+    url = re.search(r"(https://\w+\.supabase\.co)/functions/", text)
+    key = re.search(r"apikey: (sb_publishable_\S+)", text)
     if not url or not key:
-        raise RuntimeError("published demo Data API access is absent from api-docs/agents.mdx")
-    return url.group(1).removesuffix("/rest/v1"), key.group(1)
+        raise RuntimeError("published demo Data API access is absent from skill.md")
+    return url.group(1), key.group(1)
 
 
 def safe_error_detail(exc: Exception) -> str:

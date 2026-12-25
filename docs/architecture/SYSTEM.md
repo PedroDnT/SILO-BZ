@@ -14,7 +14,7 @@ it read-only. Four infrastructures, four products.
       api      views + functions: the contract
            ┌──────────────┬───────────┴──────┬──────────────┬──────────────┐
            ▼              ▼                  ▼              ▼              ▼
-   PostgREST · SDK    silo-mcp/silo-api dashboard/      research job   diagnosis
+   SDK (signed in)    silo-api/mcp-v2   dashboard/      research job   diagnosis
    serve/ (local)     Edge Functions    Vercel build    read-only      Cloudflare
    └──────── read api.* ───────┘        └── read public directly ──┘   Worker+Container
 ```
@@ -33,8 +33,8 @@ it read-only. Four infrastructures, four products.
 
 ## Boundaries that matter
 
-1. **`api` vs `public`.** Clients get `api` only; landing tables are revoked
-   from `anon`. The dashboard and the research job connect with privileged
+1. **`api` vs `public`.** Clients get `api` only;
+   `anon` has no grant. The dashboard and the research job connect with privileged
    credentials and read `public` directly, so they are not bound by `api`.
 2. **Landed vs complete.** `landed_at` is our health; `complete_through` is
    the source's filing calendar.
@@ -52,7 +52,7 @@ it read-only. Four infrastructures, four products.
 8. **v2 tiers.** `silo-api` asks `api.my_tier()` for the caller's tier (pro
    is a private `api_user_tier` row: `manual`, or `stripe` from the signed
    `silo-billing` webhook) and counts requests with `api.rate_hit()`.
-   Keyless is `ip:`, else `u:`; v1 is not counted. A cursor is
+   Keyless is `ip:`, else `u:`; direct PostgREST is not. A cursor is
    HMAC-signed (`SILO_CURSOR_KEY`); a POST cursor needs the first body.
    x402 (`X402_PAY_TO`): a keyless call past a tier limit gets 402 and may
    pay for one call at pro limits (`x402.ts`).

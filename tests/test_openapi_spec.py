@@ -288,29 +288,6 @@ def test_no_page_hand_writes_the_generated_schema():
     )
 
 
-def test_pages_documenting_endpoints_point_at_the_generated_section(spec):
-    """A page that lost its schema tables must say where the schema went.
-
-    Only pages that actually document an api.* endpoint are held to this — a
-    conceptual page (the COTAHIST dictionary, the data inventory) has no
-    endpoint to point at.
-    """
-    converted = {
-        "lookup", "termo", "coverage", "flows",
-        "options", "panel", "quotes", "funds", "lending",
-    }
-    missing = []
-    for path in _reference_pages():
-        if path.stem not in converted:
-            continue
-        if "are generated** from the SQL catalog" not in path.read_text(encoding="utf-8"):
-            missing.append(path.name)
-    assert not missing, (
-        "these pages no longer carry their own schema but do not point readers at "
-        "the generated Endpoints section: " + ", ".join(missing)
-    )
-
-
 # ---------------------------------------------------------------------------
 # Per-argument metadata: `default`, `enum`, `examples`.
 #

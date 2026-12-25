@@ -65,7 +65,7 @@
 --
 -- PRIVILEGES. Same model as 19: SECURITY DEFINER with an empty pinned
 -- search_path, every relation schema-qualified; EXECUTE revoked from PUBLIC,
--- granted to anon / authenticated and to silo_api (the read bundle serve/
+-- granted to api_gateway / authenticated and to silo_api (the read bundle serve/
 -- connects through), exactly as api.fidc_tranches is. The landing tables
 -- fnet_document / fnet_document_filter and the diff tables of migration 46
 -- carry no client grant.
@@ -178,7 +178,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.fund_documents(TEXT, DATE, DATE, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fund_documents(TEXT, DATE, DATE, TEXT)
-    TO anon, authenticated;
+    TO authenticated;
 GRANT EXECUTE ON FUNCTION api.fund_documents(TEXT, DATE, DATE, TEXT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.fund_documents(TEXT, DATE, DATE, TEXT) TO silo_api;
 
@@ -354,7 +354,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.fund_restatements(TEXT, DATE, DATE, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fund_restatements(TEXT, DATE, DATE, TEXT)
-    TO anon, authenticated;
+    TO authenticated;
 GRANT EXECUTE ON FUNCTION api.fund_restatements(TEXT, DATE, DATE, TEXT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.fund_restatements(TEXT, DATE, DATE, TEXT) TO silo_api;
 
@@ -499,7 +499,7 @@ $fn$;
 
 REVOKE ALL ON FUNCTION api.fund_restatement_diff(TEXT, DATE, DATE, TEXT, BIGINT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION api.fund_restatement_diff(TEXT, DATE, DATE, TEXT, BIGINT)
-    TO anon, authenticated;
+    TO authenticated;
 GRANT EXECUTE ON FUNCTION api.fund_restatement_diff(TEXT, DATE, DATE, TEXT, BIGINT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.fund_restatement_diff(TEXT, DATE, DATE, TEXT, BIGINT) TO silo_api;
 

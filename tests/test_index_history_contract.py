@@ -74,7 +74,7 @@ def test_it_reads_only_the_index_table_under_definer_with_a_pinned_path():
     tables = set(re.findall(r"public\.(\w+)", body))
     assert tables == {"b3_index_level"}, tables
     assert "REVOKE ALL ON FUNCTION api.index_history(TEXT, DATE, DATE, TEXT) FROM PUBLIC;" in sql
-    for role in ("anon, authenticated", "silo_api"):
+    for role in ("authenticated", "silo_api"):
         assert f"GRANT EXECUTE ON FUNCTION api.index_history(TEXT, DATE, DATE, TEXT) TO {role};" in sql
 
 

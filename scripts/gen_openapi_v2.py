@@ -13,8 +13,7 @@ committed file differs from what this script emits.
 The file feeds the Mintlify API playground of the REST reference
 group in ``docs.json`` (#1060). Main parameters are enums with their defaults;
 hidden parameters are marked in their description. The server is the
-``silo-api`` function base, and anonymous requests need no credentials. The
-original v1 API stays available until it is retired (#1065).
+``silo-api`` function base, and anonymous requests need no credentials.
 """
 
 from __future__ import annotations
@@ -40,7 +39,6 @@ ID_DOCS_TS = ROOT / "supabase" / "functions" / "silo-mcp-v2" / "id_docs.ts"
 OUT = ROOT / "api-docs" / "v2" / "openapi.json"
 
 SERVER = "https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2"
-V1_NOTE = "The original v1 API stays available until it is retired."
 
 
 def load_registry() -> dict:
@@ -274,7 +272,7 @@ def build(registry: dict, error_codes: list[str]) -> dict:
                 f"The v2 gateway over SILO's schema `api`: {len(registry['resources'])} resources, "
                 f"{_number_word(len(registry['shared_parameters']))} shared parameters, one envelope and one "
                 "error object. Generated from supabase/functions/silo-api/registry.ts by scripts/gen_openapi_v2.py; "
-                "do not edit by hand. " + V1_NOTE
+                "do not edit by hand."
             ),
         },
         "servers": [{"url": SERVER, "description": "The silo-api Edge Function."}],

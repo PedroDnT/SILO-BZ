@@ -12,12 +12,16 @@ A backtest needs five things: a universe that includes the names that died, pric
   **Two calls look interchangeable and are not.** `quote_history`'s raw `close` is **unadjusted**: it reads a 2:1 split as a −50% move. `panel`'s `close_return` adjusts the previous close across a split, grouping or bonus, but it is a price return, not a total return. Take returns from `quote_history`'s `close_adj` (its default field) or `close_total_return`. And `IBOV11` is not the index: use `index_history`.
 </Warning>
 
+<Note>
+  **Set `SILO_TOKEN` to your signed-in user token first** ([authentication](/api-docs/v2/authentication)). Some SDK calls on this page have no v2 route. They go to the database API, which refuses anonymous callers.
+</Note>
+
 ### 1. The universe: `research_universe`
 
 ```python
 from silo_client import SiloClient
 
-silo = SiloClient()
+silo = SiloClient()   # reads SILO_TOKEN
 pairs = silo.research_universe(as_of="2024-06-03")   # who could be traded that day
 ```
 
@@ -132,4 +136,4 @@ These functions refuse above one page and have no cursor. A long window on sever
 
 Historical index membership, BDRs in the universe, a sector history, spin-offs, mergers, subscriptions and any link across a rename, fundamentals before 2019, and recovery of superseded ITR/DFP versions. `close_adj` and `close_total_return` exist only for shares and units; for any other paper the adjusted close is refused and the raw close is one explicit selection away.
 
-See also [Quotes](/api-docs/quotes), [Reading a fundamental](/api-docs/guides/fundamentals), [Paging without losing rows](/api-docs/guides/pagination), [Known limitations](/api-docs/known-limitations) and [the SDK](/api-docs/sdk).
+See also [Prices](/api-docs/v2/resources/prices), [Statements](/api-docs/v2/resources/statements), [Pagination and errors](/api-docs/v2/responses), [Known limitations](/api-docs/known-limitations) and [Python](/api-docs/v2/python).

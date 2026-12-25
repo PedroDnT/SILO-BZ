@@ -1,6 +1,6 @@
 // silo-api: the bridge to PostgREST on schema `api`. One request per call.
 //
-// The same rules as silo-mcp (supabase/functions/silo-mcp/tools.ts):
+// The rules:
 //   * read-only: POST /rpc/<fn> on schema `api`, or GET /<view> on schema
 //     `api` for a registry plan marked view (callView), nothing else;
 //   * one v2 call = one PostgREST request, never retried; a paged kind makes
