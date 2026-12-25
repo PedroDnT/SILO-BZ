@@ -668,6 +668,22 @@ and ingestion times. An undated observation cannot establish historical availabi
 
 ---
 
+### Coverage gaps 2026-12-25
+
+Use the [observed counts and dataset dates](DATA_INVENTORY.md#6-coverage-and-entity-links)
+in place of older figures for the same measure. Keep all other gaps open until
+their own evidence is available.
+
+| Priority for review | Evidence required to close |
+| --- | --- |
+| 1 · [CNJ to CNPJ](DATA_INVENTORY.md#cnj-to-cnpj) | Start with the 1,481 cases with a debtor name and a recorded 2xx. For each of 4,279 cases record verified debtor pairs or a reason for leaving the case unresolved. Require the exact establishment, dated role evidence and historical registry check. No direct debtor IDs are populated. A name or listed-company disclosure is only a lead. |
+| Court links (#841) | Reconcile 237 cases without links and 1,289 with links but no recorded 2xx separately. Check the last attempt per site and case for the 14 document types with errors before counting persistent failures. Keep this independent of party identification. |
+| Governance (#1486, #1471–#1473) | Reconcile 11 populated members to source versions, including malformed records. Eight empty tables need publication and load evidence. Verify the three missing index, auditor and signatory tables before deriving edges. |
+| Serving (#1459, #1477, #1479) | Reconcile the three missing gateway entries with approved distribution scope. Require bounded SQL, HTTP and MCP comparisons under the intended role before claiming parity. Record intentional restrictions. No rollout authorized here. |
+| Completeness | For the six unknown dates and five newest periods beyond completeness, verify cadence, publication and accepted keys before classifying a delay. Recheck components even where dates agree. |
+
+---
+
 ## 12. Troubleshooting
 
 | Symptom                                                                  | Likely cause                                                         | Fix                                                                                                                                                |

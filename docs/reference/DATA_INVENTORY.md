@@ -3,7 +3,7 @@
 What this warehouse ingests, what it deliberately does not, what it holds but
 does not serve, and at what grain each thing is served.
 
-This is the map the rest of the planning hangs off. Five questions, in order:
+This is the map the rest of the planning hangs off. Six questions, in order:
 
 1. [What we ingest](#1-what-we-ingest) — source → table → grain → coverage
 2. [What we could ingest and don't](#2-what-we-could-ingest-and-dont) — and why
@@ -13,6 +13,7 @@ This is the map the rest of the planning hangs off. Five questions, in order:
    reflects it
 5. [Which code calls which service](#5-which-code-calls-which-service) — service →
    consuming code → dataset or gap
+6. [Coverage and entity links](#6-coverage-and-entity-links) — 25 December database and gateway evidence, starting with [CNJ to CNPJ](#cnj-to-cnpj)
 
 The original figures date to 2026-08-31. For the December code review, use
 [§5](#5-which-code-calls-which-service) and [the service gaps](DATABASE_MAINTENANCE.md#service-map-gaps-checked-2026-12-25).
@@ -772,15 +773,128 @@ Verify exact company identity and party role independently for each case.
 and relays support these services and have no independent dataset.
 Record [the actual slice and version](../../plan.md#how-to-record-a-slice)
 before evaluating historical coverage.
+
 ---
 
-## Keeping this honest
+## 6. Coverage and entity links
 
-If you add a dataset, add a row to §1. If you decide against one, add a row to
-§2 with the reason. If you ingest something the API does not expose, it belongs
-in §3 until it does — a table that appears in none of the three sections is the
-thing this document exists to prevent.
-When a service changes, update §5 with the checked revision, reader, target and coverage key or explicit gap. Link unresolved evidence to [§11](DATABASE_MAINTENANCE.md#service-map-gaps-checked-2026-12-25).
+**25 December 2026 · read-only snapshot.** Use this section for observed coverage,
+[§5](#5-which-code-calls-which-service) for consumers and exclusions, and
+[§11](DATABASE_MAINTENANCE.md#coverage-gaps-2026-12-25) for unresolved checks.
+The figures in §§1–4 are historical. Counts describe the warehouse at inspection,
+not the full universe published upstream.
+
+### CNJ to CNPJ
+
+[Case collection #841](https://github.com/PedroDnT/SILO-BZ/issues/841) tracks links.
+Debtor identity is a separate research question. Count distinct 20-digit
+`numero_processo` across sources, then test for a matching key in `rj_document`.
+The key format alone does not validate a court number.
+
+| Evidence | Distinct cases | Interpretation |
+| --- | ---: | --- |
+| 4,971 rows in `rj_case` | 4,279 | Denominator includes cases without a document. |
+| 40,129 rows in `rj_document` | 4,042 (94.46%) | 237 lack a link. A link from another source can satisfy this test. |
+| At least one stored HTTP 2xx | 2,753 | 1,289 linked cases lack a recorded 2xx. A response code cannot establish content, current access or party role. |
+| Nonblank debtor name | 1,799 | 1,626 also have a link. Of these, 1,481 have a recorded 2xx. Start evidence review here. |
+| Populated `rj_case.devedor_cnpj` | 0 | Zero direct pairs. All 4,279 remain unresolved through this field. |
+
+The deployed registry separates archived notices (`rj_cases`, one row returned
+by a bounded SQL call), listed-company filings (`rj_listed_documents`, 3,281
+stored rows for 103 distinct CNPJs and a positive SQL sample for 2026) and mentions (`signal_legal_fiscal_pulse`).
+The filing relation has no case key. Both `legal_djen_notice` and
+`legal_process_enriched` were empty. None supplies a verified debtor bridge
+in this snapshot. A separate candidate list needs its own dated source and
+denominator before comparison.
+
+For each potential pair require the exact CNJ, full check-digit-valid CNPJ,
+explicit party role and an attributable document with locator, version and dates.
+Check the establishment against the public company register as of the relevant
+date. A registry hit identifies an entity but cannot prove its role. Keep
+co-debtors as separate pairs. Separate creditors, administrators and counsel.
+Retain ambiguous, conflicting, inaccessible and unmatched cases with reasons.
+Count verified cases and distinct pairs separately, including by court and source.
+Preserve publication, first observation, ingestion and supersession times.
+Exclude evidence first seen after a research cutoff. Publish aggregate counts only.
+
+### Other entity relationships
+
+| Relationship and grain | Observed evidence | Serving boundary |
+| --- | --- | --- |
+| Issuer → ticker by security and validity interval | 790 distinct non-null `cia_ticker` CNPJ and trading-code pairs across history | Resolve the interval before joining quotes. Historical pairs are not a current issuer count. |
+| Fund → invested fund or debenture by reporting period | In separate unordered samples of 1,000 rows each, all had both fund and target fields populated in `cvm_fi_cda_cotas` and `cvm_fi_cda_debentures` | Validate `cnpj_cota` or `titulo_cetip` and issuer before aggregation. The equity reader `fund_holdings` cannot establish these two exposures. |
+| Company → shareholder, officer, related party or committee by filing version | 34,837 shareholder rows. All four original and seven migration 112 tables contain data. All eight migration 113 tables are empty. The three migration 114 tables are absent from the live public schema. | Only four members feed freshness. Preserve percentages, class and amendments. Hold control inference pending #1486 and the filing index. |
+| Issuer → insider filing by month and version | 10,813 filing rows in `cvm_vlmo_filing` | Count filings separately from movements. Check current versions and disclosure limits. |
+| Institution → reporting quarter | 10,073 distinct `cod_inst` and `ano_mes` pairs in `bcb_ifdata_institution` | Keep institution, conglomerate and leader distinct. Check report availability per quarter. |
+| Economic group → arrears, owner or credit counterparty | Seven rows in `pgfn_group_arrears`, zero in `credit_entity_graph` | Root-level evidence cannot identify the establishment or prove a court role. Manual readers alone establish no recurring coverage. |
+
+### Ingestion and serving
+
+For runs started on 25 December UTC through inspection, group `cvm_ingest_log`
+by entity and document type within each status. Across 18 entities, 198 pairs
+recorded success and 175 of those reported positive upserts. There were 24
+skipped pairs and 14 with errors, all errors in court collection. That family
+also had 98 successful pairs, 79 with writes. Retries can put a pair in more
+than one status. These are neither unique sites nor final unresolved failures.
+
+The [registry on main](https://github.com/PedroDnT/SILO-BZ/blob/2456859960d4f776b92715e2a57b7777216e723c/supabase/functions/silo-api/registry.ts)
+has 92 distinct endpoint names. All resolve by name in the live SQL schema
+(82 functions and 10 relations). All ten relations returned data in SQL existence checks. The active gateway v32 registry contains 89.
+**`bank_financials`, `company_governance` and `insider_trades` exist in SQL
+but are missing from that gateway registry.** Track them as SQL-only on this
+path. MCP v2 build 29 bundles the same registry. The three identifiers were also absent from the legacy MCP build 44 source. Registration alone cannot verify HTTP responses, grants, client parity
+or historical cutoffs.
+
+### Dataset dates
+
+The research keys in live `api.catalog()` v102 and the dataset names in
+[`api.coverage()`](../../src/store/analytical/19_api_contract.sql) match exactly
+(39 each). Read each row alongside its §5 inputs. Six have no completeness
+date and five have a newest period later than the completeness date.
+A period label can extend past the observation date. Never substitute it
+or a landing date for the first point at which a value was knowable.
+
+| Dataset | Newest period | Complete through | Landed (date) |
+| --- | --- | --- | --- |
+| `anbima_classes` | 2026-11-01 | 2026-11-01 | 2026-12-25 |
+| `bank_financials` | 2026-09-30 | 2026-09-30 | 2026-12-25 |
+| `company_events` | 2026-12-18 | Unknown | 2026-12-25 |
+| `company_governance` | 2026-12-31 | Unknown | 2026-12-25 |
+| `credit_market_history` | 2026-12-23 | 2026-12-23 | 2026-12-25 |
+| `derivatives` | 2026-12-23 | 2026-12-23 | 2026-12-25 |
+| `di_futures` | 2026-12-23 | 2026-12-23 | 2026-12-25 |
+| `dollar_futures` | 2026-12-23 | 2026-12-23 | 2026-12-25 |
+| `fidc_aging` | 2026-11-30 | 2026-11-30 | 2026-12-25 |
+| `fidc_cedentes` | 2026-11-30 | 2026-11-30 | 2026-12-25 |
+| `fidc_sacados` | 2026-11-30 | 2026-11-30 | 2026-12-25 |
+| `fidc_scr` | 2026-11-30 | 2026-11-30 | 2026-12-25 |
+| `fidc_sectors` | 2026-11-30 | 2026-11-30 | 2026-12-25 |
+| `fidc_tranches` | 2026-11-30 | 2026-11-30 | 2026-12-25 |
+| `fii_property_history` | 2026-09-30 | Unknown | 2026-12-25 |
+| `financials` | 2026-09-30 | Unknown | 2026-12-25 |
+| `fnet_documents` | 2026-12-24 | 2026-12-23 | 2026-12-25 |
+| `focus_expectations` | 2026-12-18 | Unknown | 2026-12-25 |
+| `fund_nav` | 2026-12-31 | 2026-11-30 | 2026-12-25 |
+| `funds` | 2026-12-31 | 2026-11-30 | 2026-12-25 |
+| `funds_fi` | 2026-12-01 | 2026-11-01 | 2026-12-25 |
+| `funds_fiagro` | 2026-11-01 | 2026-11-01 | 2026-12-25 |
+| `funds_fidc` | 2026-11-30 | 2026-11-30 | 2026-12-25 |
+| `funds_fii` | 2026-11-01 | 2026-11-01 | 2026-12-25 |
+| `funds_fip` | 2026-12-31 | 2025-12-31 | 2026-12-25 |
+| `index_history` | 2026-12-23 | 2026-12-23 | 2026-12-25 |
+| `inflation` | 2026-11-01 | 2026-11-01 | 2026-12-25 |
+| `inflation_items` | 2026-11-01 | 2026-11-01 | 2026-12-25 |
+| `insider_trades` | 2026-11-01 | Unknown | 2026-12-25 |
+| `investor_flow` | 2026-12-21 | 2026-12-21 | 2026-12-24 |
+| `lending_participants` | 2026-12-23 | 2026-12-23 | 2026-12-25 |
+| `lending_trades` | 2026-12-23 | 2026-12-23 | 2026-12-25 |
+| `macro_series` | 2026-12-25 | 2026-12-25 | 2026-12-25 |
+| `ptax` | 2026-12-24 | 2026-12-24 | 2026-12-25 |
+| `quotes` | 2026-12-23 | 2026-12-23 | 2026-12-25 |
+| `reference_curves` | 2026-12-23 | 2026-12-23 | 2026-12-25 |
+| `short_interest` | 2026-12-22 | 2026-12-22 | 2026-12-25 |
+| `short_interest_by_sector` | 2026-12-22 | 2026-12-22 | 2026-12-25 |
+| `trade_consolidated_history` | 2026-12-23 | 2026-12-23 | 2026-12-25 |
 
 ---
 
