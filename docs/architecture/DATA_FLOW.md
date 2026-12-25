@@ -21,12 +21,11 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
 
 [Local filing evidence graph](../planning/FILING_SOURCE_GRAPH.md)
 
-- A **slice** is (source, doc_type, period): `ok`, `skipped` (unpublished, file
-  unchanged, CVM probe down: `daily_scope`; RJ site down up
-  to 7 days, then `error`), or `error`.
-- The daily run sends the ETag / Last-Modified an ok slice stored (`cvm_source_validator`, 7 days) for CDA, FII, FIP, SECURIT, CIA IPE/FCA/FRE; a
+- **Slice** (source, doc_type, period) is `ok`, `error` or `skipped` (unpublished, unchanged, CVM probe down via `daily_scope`, RJ outage ≤7d after success).
+  Guarded sites fail on total link loss.
+- Daily sends the last successful ETag / Last-Modified (`cvm_source_validator`, 7 days) for CDA, FII, FIP, SECURIT, CIA IPE/FCA/FRE; a
   304 is `skipped`, `unchanged:`, fresh to `check_staleness.py`.
-- Daily windows heal late publication: CVM 4 months (gap-aware), the four CDA
+- Daily windows: CVM 4 months (gap-aware), the four CDA
   blocks monthly through M+5 (~90 days late), last year's FII/FIP/SECURIT files in Jan-Mar, COTAHIST and B3 consolidated trade file
   7 days, BACEN, Tesouro Direto 30 days, IF.data 2 quarters, fiscal SGS 150 (failed held research SGS series: `error`). Current-year ITR/DFP: full on
   Monday (regenerated Sunday), new documents and lineless headers

@@ -20,7 +20,8 @@ Integrity (AGENTS.md):
 * A case page without a CNJ process number yields no case (a key is never
   synthesized); the count is in the audit row.
 * Watchdog: a site that lists zero cases after it had cases stored raises. An
-  empty list is a broken adapter until shown otherwise.
+  empty list is a broken adapter until shown otherwise. On opted-in sites
+  the same applies to a complete loss of document links before any upsert.
 * New document links get a HEAD check, at most ``RJ_HEAD_BUDGET`` per site per
   run; ``http_status`` records the answer, and links not checked yet are
   checked on later runs. The link itself always comes from a fetched case page.
@@ -61,6 +62,10 @@ def _env_int(name: str, default: int) -> int:
 
 class EmptySiteError(RuntimeError):
     """The site listed no cases although cases from it are stored."""
+
+
+class MissingDocumentsError(RuntimeError):
+    """All document links disappeared from a site that previously listed them."""
 
 
 class SiteDownTooLongError(RuntimeError):
@@ -161,6 +166,11 @@ class RJIngestor:
             cur.execute("SELECT count(*) FROM rj_case WHERE source = %s", (source,))
             return int(cur.fetchone()[0])
 
+    def _has_stored_documents(self, source: str) -> bool:
+        with self._pg.cursor() as cur:
+            cur.execute("SELECT 1 FROM rj_document WHERE source = %s LIMIT 1", (source,))
+            return cur.fetchone() is not None
+
     def _last_ok(self, source: str) -> Optional[datetime]:
         """When this site last ended ``ok`` in ``cvm_ingest_log``; None if it never did."""
         with self._pg.cursor() as cur:
@@ -214,6 +224,9 @@ class RJIngestor:
                 raise EmptySiteError(
                     f"{site.domain}: no case found ({h.case_pages} case pages read, "
                     f"{len(h.failed_pages)} failed) but {had} cases are stored")
+            if site.guard_document_loss and not h.documents and self._has_stored_documents(site.source):
+                raise MissingDocumentsError(
+                    f"{site.domain}: cases={len(h.cases)} documents=0 but prior document links are stored")
             rows = upsert_rows(self._pg, "rj_case", h.cases, conflict_columns="numero_processo,source")
             rows += upsert_rows(self._pg, "rj_document", h.documents, conflict_columns="numero_processo,url")
             checked = self._check_documents(client, site.source)
