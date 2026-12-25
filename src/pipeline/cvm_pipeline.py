@@ -224,6 +224,7 @@ _ALL_TABLES: List[str] = [
     "cvm_fre_capital_social_titulo_conversivel",
     "cvm_fre_distribuicao_capital_classe_acao", "cvm_fre_titulo_exterior",
     "cvm_fre_mercado_estrangeiro", "cvm_fre_titular_valor_mobiliario",
+    "cvm_fre_documento", "cvm_fre_auditor", "cvm_fre_responsavel",
 ]
 # The daily scope. oferta (#1005) is backfill-only until the owner approves it
 # for the daily run, so it is not here.
@@ -1957,7 +1958,7 @@ class CVMIngestor:
         return tasks
 
     # ------------------------------------------------------------------
-    # CIA_ABERTA — FRE governance members (#1458, #1471, #1472)
+    # CIA_ABERTA — FRE governance members (#1458, #1471, #1472, #1473)
     # ------------------------------------------------------------------
 
     async def ingest_cia_fre_governance(self, doc_type: str, year: int) -> int:
@@ -2651,7 +2652,7 @@ class CVMIngestor:
             ]
             # VLMO insider positions and trades (#1457), 2018 on.
             cia_tasks += self._cia_vlmo_tasks(years)
-            # FRE governance members (#1458, #1471, #1472), 2010 on (six start later).
+            # FRE governance members (#1458, #1471-#1473), 2010 on (six start later).
             cia_tasks += self._cia_fre_governance_tasks(years)
             await self._run_task_batches(
                 cia_tasks,
@@ -2841,7 +2842,7 @@ class CVMIngestor:
             # (2024 ZIP: 130 filings delivered after March 2025). Older years
             # are re-read by a backfill.
             tasks += self._cia_vlmo_tasks([year - 1, year])
-            # FRE governance members (#1458, #1471, #1472): the same years as the
+            # FRE governance members (#1458, #1471-#1473): the same years as the
             # FRE share counts, the current one plus the previous in Q1.
             tasks += self._cia_fre_governance_tasks(yearly_years)
             # The current year: a full read on the weekly full-read day (the

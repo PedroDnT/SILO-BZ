@@ -1,7 +1,7 @@
 """CVM FRE governance members (#1458, F4).
 
 The #1471 members are in test_cia_fre_governance_more, the #1472 ones in
-test_cia_fre_capital_holdings.
+test_cia_fre_capital_holdings, the #1473 ones in test_cia_fre_auditors.
 
 Offline: the fixtures in tests/fixtures/cia_fre_governance are trimmed from
 fre_cia_aberta_2025.zip (headers identical in every archive 2010 to 2026,
@@ -277,7 +277,9 @@ def test_every_member_is_configured():
     for doc_type in gov.MEMBERS:
         ds = dataset_config.get_dataset_config("cia_aberta", doc_type)
         assert ds["url_pattern"].endswith("/CIA_ABERTA/DOC/FRE/DADOS/fre_cia_aberta_{year}.zip")
-        assert ds["csv_name_pattern"] == f"fre_cia_aberta_{doc_type[4:]}_{{year}}.csv"
+        # The filing index is the one member with no suffix (#1473).
+        suffix = "" if doc_type == "fre_documento" else f"_{doc_type[4:]}"
+        assert ds["csv_name_pattern"] == f"fre_cia_aberta{suffix}_{{year}}.csv"
         assert ds["is_zip"] is True and ds["flag_ragged"] is True
 
 

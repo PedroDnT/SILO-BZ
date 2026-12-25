@@ -1,4 +1,4 @@
-"""CVM FRE governance ingest: members of the yearly FRE ZIP (#1458, #1471, #1472).
+"""CVM FRE governance ingest: members of the yearly FRE ZIP (#1458, #1471-#1473).
 
     fre_posicao_acionaria                     -> cvm_fre_posicao_acionaria
     fre_remuneracao_total_orgao               -> cvm_fre_remuneracao_orgao
@@ -19,6 +19,9 @@
     fre_titulo_exterior                       -> cvm_fre_titulo_exterior
     fre_mercado_estrangeiro                   -> cvm_fre_mercado_estrangeiro
     fre_titular_valor_mobiliario              -> cvm_fre_titular_valor_mobiliario
+    fre_documento (the filing index)          -> cvm_fre_documento
+    fre_auditor                               -> cvm_fre_auditor
+    fre_responsavel                           -> cvm_fre_responsavel
 
 To add a member: a field map module, a line in ``MEMBERS``, the config in
 ``cvm_config``, the slice in ``conditional.py``, the table in ``_ALL_TABLES``,
@@ -27,9 +30,11 @@ a migration and ``schema.sql``. A member that starts after 2010 sets
 
 Every table is keyed on the document, ``(cnpj_companhia, id_documento,
 versao)``, plus a row key: ``id_acionista`` for the shareholders,
-``id_sociedade`` for the stakes in other companies, and for the other members,
-which have no row id, ``ordinal``, the row's 1-based position within its
-document in source order, counted over every source row before any drop.
+``id_sociedade`` for the stakes in other companies, ``id_auditor`` for the
+auditors, and for the other members, which have no row id, ``ordinal``, the
+row's 1-based position within its document in source order, counted over every
+source row before any drop. The filing index has one row per document, so the
+document is its whole key.
 
 Integrity (AGENTS.md):
 
@@ -82,9 +87,11 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from src.parsers.field_maps import cia_fre_acao_entregue as _acao_entregue
 from src.parsers.field_maps import cia_fre_administrador as _administrador
+from src.parsers.field_maps import cia_fre_auditor as _auditor
 from src.parsers.field_maps import cia_fre_capital_social_classe_acao as _capital_classe
 from src.parsers.field_maps import cia_fre_capital_social_titulo_conversivel as _conversivel
 from src.parsers.field_maps import cia_fre_distribuicao_capital_classe_acao as _distribuicao_classe
+from src.parsers.field_maps import cia_fre_documento as _documento
 from src.parsers.field_maps import cia_fre_membro_comite as _comite
 from src.parsers.field_maps import cia_fre_mercado_estrangeiro as _mercado_estrangeiro
 from src.parsers.field_maps import cia_fre_participacao_sociedade as _participacao
@@ -96,6 +103,7 @@ from src.parsers.field_maps import cia_fre_remuneracao_acao as _remuneracao_acao
 from src.parsers.field_maps import cia_fre_remuneracao_maxima_minima_media as _remuneracao_faixa
 from src.parsers.field_maps import cia_fre_remuneracao_total_orgao as _remuneracao
 from src.parsers.field_maps import cia_fre_remuneracao_variavel as _remuneracao_variavel
+from src.parsers.field_maps import cia_fre_responsavel as _responsavel
 from src.parsers.field_maps import cia_fre_titular_valor_mobiliario as _titular
 from src.parsers.field_maps import cia_fre_titulo_exterior as _titulo_exterior
 from src.parsers.field_maps import cia_fre_transacao_parte_relacionada as _transacao
@@ -130,6 +138,9 @@ MEMBERS: Dict[str, ModuleType] = {
     "fre_titulo_exterior": _titulo_exterior,
     "fre_mercado_estrangeiro": _mercado_estrangeiro,
     "fre_titular_valor_mobiliario": _titular,
+    "fre_documento": _documento,
+    "fre_auditor": _auditor,
+    "fre_responsavel": _responsavel,
 }
 
 

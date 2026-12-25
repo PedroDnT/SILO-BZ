@@ -686,6 +686,26 @@ class DatasetConfig:
                  "titulares de valores mobiliários: number of holders per security type"),
             )
         },
+        # FRE filing index, auditors and signatories (#1473). Headers identical
+        # in every archive 2010 to 2026 (checked 2026-12-25). quote_none as
+        # above: auditor cells open with a quote, and no cell holds a ";" or a
+        # line break. The index member has no suffix in its name.
+        **{
+            f"fre_{key}": {
+                "url_pattern": "{base_url}/CIA_ABERTA/DOC/FRE/DADOS/fre_cia_aberta_{year}.zip",
+                "is_zip": True,
+                "multi_csv": False,
+                "csv_name_pattern": f"fre_cia_aberta{member}_{{year}}.csv",
+                "quote_none": True,
+                "flag_ragged": True,
+                "description": f"FRE {label} (2010 on)",
+            }
+            for key, member, label in (
+                ("documento", "", "filing index: every version, with reference and receipt dates"),
+                ("auditor", "_auditor", "auditores: the independent auditors, CPF stored"),
+                ("responsavel", "_responsavel", "responsáveis: who signed the form"),
+            )
+        },
         # VLMO (#1457): monthly insider positions and trades, yearly ZIP since
         # 2018 with two members, the filing index and the consolidated
         # movements. Headers verified live 2026-12-17 against
