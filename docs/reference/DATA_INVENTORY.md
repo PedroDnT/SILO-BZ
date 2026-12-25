@@ -767,6 +767,16 @@ crude, stress, factor and volatility interfaces. Check each series independently
 
 A working document link proves reachability at the time of the check.
 [Document coverage](../../src/store/analytical/36_rj_coverage.sql) groups sites by family.
+Observed 2026-12-25: 70 of the 73 sites end `ok`. Three are down, and their stored rows are
+history, not current coverage (#1404).
+
+| Site | Last good read (UTC-3) | Cause | Held as of that read | Cases with no other source |
+| ---- | ---------------------- | ----- | -------------------- | -------------------------- |
+| `flyrec.com.br` | 2026-12-09 | server error on `robots.txt` | 2 cases, 2 links | 0 |
+| `ecconsultoria.com.br` | 2026-12-10 | TLS failure between CDN and origin | 1 case, 3 links | 1 |
+| `fatorfiscal.com.br` | 2026-12-16 | domain does not resolve, registration expired | 3 cases, 90 links | 3 |
+
+No site was read from 2026-10-19 to 2026-12-06 (#877). That is a gap of the collector.
 Verify exact company identity and party role independently for each case.
 
 [HTTP handling](../../src/fetchers/http.py), [conditional requests](../../src/fetchers/conditional.py)

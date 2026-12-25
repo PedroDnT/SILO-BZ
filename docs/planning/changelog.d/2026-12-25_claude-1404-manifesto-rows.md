@@ -1,0 +1,1 @@
+| 2026-12-25 | claude/1404-manifesto-rows | Coverage manifesto (#1489, #1404): the three RJ websites that are down, their last good read, what is held from each, and the collector's own gap from 2026-10-19 to 2026-12-06. Docs only |
