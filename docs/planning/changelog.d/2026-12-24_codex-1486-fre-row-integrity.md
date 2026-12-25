@@ -1,0 +1,1 @@
+| 2026-12-24 | codex/1486-fre-row-integrity | **Preserve governance rows after a leading quote (#1486).** Pay, related-party and director files now treat quotes as literal text. Header-width checks remain in force. Parser version 7 records the change. Historical reconciliation is separate. |

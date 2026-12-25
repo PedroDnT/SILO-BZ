@@ -86,7 +86,9 @@ TABLE = "cvm_ingest_log"
 #: "5" withholds fiscal root snapshots when a corporate principal identity is truncated.
 #: "6" = listed indicative pages must contain a published PU; recognize the
 #: debenture layout omitting only % PU Par.
-PARSER_VERSION = "6"
+#: "7" = literal quotes preserve individual pay, related-party and director
+#: records and their source ordinals in the yearly governance files (#1486).
+PARSER_VERSION = "7"
 
 # A git object name: SHA-1 (40 hex) or SHA-256 (64 hex). Abbreviated names
 # are accepted from 7 so a locally exported short sha is not thrown away.
