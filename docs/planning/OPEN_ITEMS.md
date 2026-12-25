@@ -950,14 +950,19 @@ Rollout and acceptance (Brasília):
   [46645383339](https://github.com/PedroDnT/SILO-BZ/actions/runs/46645383339).
   Wait for an eligible dataset/API issue, then review one bounded Builder trial
   before the owner enables the weekly schedule. Keep the legacy Builder paused.
-- **V1 retirement #1065: code ready, production owner-gated.** The PR revokes
-  `anon` on schema `api` (migration 100, `schema.sql`, analytical SQL), deletes the
-  v1 MCP and the v1 pages. The revoke applies on the first daily run after the merge.
-  Owner steps: confirm the `SILO_GATEWAY_JWT` function secret before the merge,
-  delete the deployed `silo-mcp` function, verify the revoke, then close #1065 and
-  epic #1052. Anonymous callers left on v1 break, as the owner accepted: the
-  portfolio diagnosis, anonymous SDK view reads and calls v2 cannot answer
-  (`sdk/README.md`), the Sentinel's public mode and two demo/eval scripts.
+- **V1 retirement (#1065).** [#1499](https://github.com/PedroDnT/SILO-BZ/pull/1499)
+  merged on 25 December. The next daily schema application revokes direct
+  anonymous access. Keep [#1052](https://github.com/PedroDnT/SILO-BZ/issues/1052)
+  open until the owner verifies the revoke, the v2 gateway, remaining consumers
+  and retirement of the deployed legacy function. Portfolio diagnosis, some
+  SDK reads and two demo/evaluation scripts still need separate verification.
+- **Sentinel public mode.** [The v2 reader](https://github.com/PedroDnT/SILO-BZ/pull/1503)
+  merged on 25 December. Before the revoke, the reader returned all 39 distinct
+  freshness keys and matched them to the anonymous v2 catalog.
+  After the revoke, check the public probes in [DB Health](../../.github/workflows/health.yml)
+  and repeat the full read from the merged revision. Confirm the routine used
+  that prompt revision and reached check C. An early exit leaves C unchecked.
+  Neither a one-row probe nor key parity proves upstream completeness.
 
 ## 28. Debenture indexer from the escritura (#1228)
 
@@ -974,7 +979,7 @@ and the cost per filing are measured then.
 
 ## 29. Coverage and data integrity
 
-**24 December 2026 · Brasília.** [Acceptance criteria and measured baseline](../../plan.md).
+**25 December 2026 · Brasília.** [Acceptance criteria and measured baseline](../../plan.md).
 The five implementation issues under #1413 are closed. Prioritize recovery,
 coverage and version integrity before new features. GitHub carries current
 assignments and status. Package numbers refer to the plan.
@@ -986,9 +991,9 @@ assignments and status. Package numbers refer to the plan.
 | P1 | Packages 0 and 3 · Reconcile expected and observed slices and estimate historical load cost in parallel. For #841 verify collection health and document coverage by court before expanding. Track case-to-company evidence separately. |
 | P1 | Package 1 · #1486 blocks governance replay. Reconcile the three affected members by year and filing. Verify the seven tables in 112 separately. |
 | P1 | [#1387](https://github.com/PedroDnT/SILO-BZ/issues/1387#issuecomment-8052042725) · Reconcile the remaining mismatch (276 of 277 covered on 23 Dec). [#1482](https://github.com/PedroDnT/SILO-BZ/issues/1482#issuecomment-8052043719) · Verify the full priced universe after #1483. The 24 Dec capture used the previous parser and omitted one of the four incident codes. Both code fixes have merged. |
-| P1 | #1065 · Merge and owner steps in §27. Privilege changes and deployment remain owner actions. |
-| P2 | Packages 2 and 4 · #1473 follows #1486. #1472 already has #1487. Serialize shared-file edits and check the index before using relationships. |
-| P2 | Package 5 · Verify serving and point-in-time behavior. Keep #1052 open for #1065. #1489 remains planning only pending owner review. |
+| P1 | #1065 closed with #1499. Verify the scheduled application and consumer access under #1052 (§27). Privilege changes and deployment remain owner actions. |
+| P2 | Packages 2 and 4 · #1472 and #1473 shipped in #1487 and #1500. Verify migrations 113–114 and the filing index before using relationships. |
+| P2 | Package 5 · Verify serving and point-in-time behavior. Keep #1052 open for rollout evidence. [#1489](https://github.com/PedroDnT/SILO-BZ/issues/1489#issuecomment-8076194937) covers only the [service map](../reference/DATA_INVENTORY.md#5-which-code-calls-which-service) and [gaps](../reference/DATABASE_MAINTENANCE.md#service-map-gaps-checked-2026-12-25). Expansion remains on hold. |
 | P2 | #1371 · The owner promoted Lei 15.588/2026 on 25 Dec: its 5% IR is in the tax rules from 2027-01-01. The FII and Fiagro charge of art. 36 has no issue yet. |
 | P3 | #1480 stays parked. |
 

@@ -3,7 +3,7 @@
 What this warehouse ingests, what it deliberately does not, what it holds but
 does not serve, and at what grain each thing is served.
 
-This is the map the rest of the planning hangs off. Five questions, in order:
+This is the map the rest of the planning hangs off. Six questions, in order:
 
 1. [What we ingest](#1-what-we-ingest) — source → table → grain → coverage
 2. [What we could ingest and don't](#2-what-we-could-ingest-and-dont) — and why
@@ -13,16 +13,18 @@ This is the map the rest of the planning hangs off. Five questions, in order:
    reflects it
 5. [Which code calls which service](#5-which-code-calls-which-service) — service →
    consuming code → dataset or gap
+6. [Coverage and entity links](#6-coverage-and-entity-links) — 25 December database and gateway evidence, starting with [CNJ to CNPJ](#cnj-to-cnpj)
 
-Coverage figures are as of 2026-08-31. `docs/reference/DATABASE_MAINTENANCE.md` §11 keeps
-the live gap register; this file is the shape, not the meter reading.
+The original figures date to 2026-08-31. For the December code review, use
+[§5](#5-which-code-calls-which-service) and [the service gaps](DATABASE_MAINTENANCE.md#service-map-gaps-checked-2026-12-25).
 
 ---
 
 ## 1. What we ingest
 
-Four upstream publishers. Everything is public; nothing is licensed, scraped
-from behind a login, or purchased — except the one ETF market feed noted below.
+These rows describe the historical inventory. For current readers and access
+conditions, see [§5](#5-which-code-calls-which-service). Some services depend
+on credentials, a licence or a regional relay.
 
 ### CVM — funds (`dados.cvm.gov.br`)
 
@@ -491,7 +493,7 @@ endpoint. Listed with what serving it would take.
 | `mkt_series` | UST / Brent / OFR FSI (migration 48) | **No.** Landed for the DUSTIN-BR research dataset (`research_examples/dustin_br/`). The DI1 contracts and B3 curves beside them are served since v42 (`future_curve`, `future_series`, `curve`, `curve_history`), and IC-Br since v93 (`macro_series`). VIX is not ingested at all (Cboe licence). |
 | `cvm_fi_cda` | CDA block 1, government bonds per fund-month (one row per bond since migration 49) | **Partly.** `portfolio_lookthrough` lists block 1 bonds per fund (repo collateral apart); there is no endpoint of its own. `/fi` and `/rates` read it. Blocks 4, 2 and 6 are served. |
 
-### Read by nothing, and no longer ingested
+### Historical stops and subsequent changes
 
 Checked on 2026-10-13: each table below was written by its ingest and read by no
 view an endpoint or a page uses, no `api.*` function and no `dashboard/` source.
@@ -499,15 +501,11 @@ A grep for each name over `src/store/analytical/`, `serve/`,
 `supabase/functions/`, `dashboard/` and `sdk/` finds only the grants file or a
 comment.
 
-**Owner decision 2026-10-18 (#877): stop ingesting the eight tables marked below.**
-`daily_update`, `backfill` and the workflows no longer run their slices. The
-tables, their schema, migrations and rows are kept; nothing was dropped or
-deleted, and the `ingest_*` functions stay in `src/pipeline/` for a future
-re-enable (the wiring is the only thing removed). The rows are frozen at the last
-run, so read them as history, not as current. `cvm_fund_registry` is still
-written from the same registry ZIP; only the level tables stopped. The RJ
-collector (`rj_collect.yml`) has no schedule, only `workflow_dispatch`, and the
-watchdog no longer heals RJ.
+**Owner decision 2026-10-18 (#877), with a subsequent exception for court documents.** Retain the eight tables and historical
+rows after stopping their ingestion. Registry levels remain separate from the
+continuing fund register. The court collector subsequently resumed. See its
+[schedule](../../.github/workflows/rj_collect.yml) and [recovery job](../../.github/workflows/watchdog.yml).
+Verify individual receipts before treating a source as current.
 
 | Held | Last written by | Note |
 | ---- | ---------- | ---- |
@@ -516,7 +514,7 @@ watchdog no longer heals RJ.
 | `cvm_fii_periodic` | `src/pipeline/ingest_fii.py` `ingest_fii_periodic` | **Stopped (#877).** `vw_fii_periodic_latest` has no reader. |
 | `cvm_securit_mensal` | `src/pipeline/ingest_securit.py` `ingest_securit_mensal` | **Stopped (#877).** `instrument_activity` (migration 43) reads it and is read only by `scripts/queries/`. |
 | `fnet_document_body` | `src/pipeline/fnet_diff.py` | A cache of downloaded bodies; `fnet_document_pair` and `fnet_document_diff` are what is served. |
-| `rj_case`, `rj_document` | `src/pipeline/ingest_rj.py`, `ingest_rj_djen.py` | **Stopped (#877).** Read only by `public.rj_document_new` and `public.rj_coverage`, both revoked from the client roles. `api.rj_listed_documents` reads `cia_event`, not these. |
+| `rj_case`, `rj_document` | `src/pipeline/ingest_rj.py`, `ingest_rj_djen.py` | **Scheduled again after #877.** Stored links are used by `public.rj_document_new` and `public.rj_coverage`, both revoked from the client roles. `api.rj_listed_documents` reads `cia_event`, not these. |
 | `cvm_fi_balancete` | nothing since migration 62 | Emptied, not dropped, because migration 22 still alters it. |
 
 ### Shown on the dashboard, not served
@@ -645,106 +643,258 @@ stored data match.
 
 ## 5. Which code calls which service
 
-Every external service that code in `src/fetchers/` calls, read from the code at
-commit `17a31dd`. **Evidence date for every row: 2026-12-25.** No provider was
-called and production was not read, so no row says that a service answers today or
-that a table holds rows. It says what the code and the workflow files would do.
+**25 December 2026 · Brasília.** This map follows the interfaces in
+[`src/fetchers/`](../../src/fetchers/) and related direct readers at
+[17a31dd](https://github.com/PedroDnT/SILO-BZ/tree/17a31ddb59751b4dffc6548e80b886ef9ccfedaf).
+The date applies to every row. The map establishes code paths. Live access,
+ingestion, historical completeness and monitoring require separate evidence
+in the [gap register](DATABASE_MAINTENANCE.md#service-map-gaps-checked-2026-12-25).
 
-**Status** is about wiring: **scheduled** (a workflow with a `schedule:` reaches it),
-**manual** (only `workflow_dispatch` or a command line), **unused** (the fetcher has
-the call and nothing in `src/`, `scripts/` or `serve/` uses it). Gaps are in
-`DATABASE_MAINTENANCE.md` §11, under "Service map gaps".
+**Scheduled** means a configured workflow reaches the reader. **Manual** means
+dispatch, notebook or CLI. **Unused** means no caller was found in the pipeline,
+scripts or serving code. Conditional access remains unverified. Use the
+[daily](../../.github/workflows/daily_ingest.yml) and [backfill](../../.github/workflows/backfill.yml)
+definitions to resolve the run mode.
 
-Short names: `daily` is `daily_ingest.yml`, `backfill` is `backfill.yml`. Fetchers
-are in `src/fetchers/`, consumers in `src/pipeline/`.
+The map accounts for the 39 possible keys from [coverage](../../src/store/analytical/19_api_contract.sql)
+and [catalog research metadata](../../serve/catalog.py). The [parity test](../../tests/test_catalog_research.py)
+checks those definitions. An em dash means there is no dedicated freshness
+key for that slice. An aggregate date cannot verify individual components.
 
-### CVM open data (`dados.cvm.gov.br/dados`)
+### Fund and company archives
 
-`cvm_fetcher.py` with the URL matrix in `cvm_config.py`; `cia_fetcher.py` reads the
-multi-member ITR / DFP ZIPs. The consumer is `cvm_pipeline.py` and its `ingest_*`
-modules unless named.
+The [archive client](../../src/fetchers/cvm_fetcher.py) uses the
+[member matrix](../../src/fetchers/cvm_config.py). A [separate reader](../../src/fetchers/cia_fetcher.py)
+handles ITR and DFP members. Follow [the pipeline](../../src/pipeline/cvm_pipeline.py)
+to the entity readers linked below. Across all five families, `funds` summarizes the
+[last reporting period](../../src/store/analytical/01_dim_fund.sql) and `fund_nav`
+summarizes [monthly facts](../../src/store/analytical/04_fact_fund_monthly.sql).
+These two keys cannot establish registry freshness or historical file coverage.
 
-| Interface (path under the base) | Status, and why | Dataset or gap |
-| ------------------------------- | --------------- | -------------- |
-| `FI/DOC/INF_DIARIO` | scheduled (`daily`); `HIST/` by backfill | `cvm_fi_diario`; `cvm_fi_month_end_hist` from `HIST/` |
-| `FI/DOC/CDA`, blocks 1, 2, 4, 6 | scheduled; `HIST/` by backfill | `cvm_fi_cda`, `_acoes`, `_cotas`, `_debentures`, `cvm_fi_cda_fund_name`. Other blocks: §2 |
-| `FI/DOC/PERFIL_MENSAL`, `LAMINA`, `EXTRATO`, `BALANCETE` | scheduled; yearly Extrato by backfill | `cvm_fi_perfil`, `cvm_fi_lamina`, `cvm_fi_extrato`, `cvm_fi_balancete_resumo` |
-| `FI/CAD`: `cad_fi.csv`, `cad_fi_hist.zip`, `registro_fundo_classe.zip` | scheduled | `cvm_fund_registry`, `cvm_etf_registry` (fields from `cad_fi`, also `ingest_etf.py`), `cvm_fi_cad_hist`. CVM 175 level tables stopped (#877); the subclass member is not fetched |
-| `FIDC/DOC/INF_MENSAL` and `HIST/` | scheduled; `HIST/` by backfill | `cvm_fidc_mensal`, `_tranche`, `_tranche_flows`, `_aging`, `_setor`, `_scr`, `_sacado`, `_cedente`. Tab X_7 (`cvm_fidc_garantia`) stopped (#877); other tabs: §2 |
-| `FII/DOC/INF_MENSAL`, `INF_TRIMESTRAL`, `INF_ANUAL`, `DFIN` | scheduled for monthly and the property member | `cvm_fii_mensal`, `cvm_fii_imovel`. The other quarterly members, annual and `DFIN` (`cvm_fii_periodic`) stopped (#877) |
-| `FIP/DOC/INF_TRIMESTRAL`, `INF_QUADRIMESTRAL` | scheduled | `cvm_fip_periodic` |
-| `FIAGRO/DOC/INF_MENSAL` | scheduled | `cvm_fiagro_mensal` |
-| `SECURIT/DOC/INF_MENSAL_{CRA,CRI,OTS}`: class and flow members; `DFIN_{CRA,CRI}` | scheduled | `cvm_securit_serie`, `cvm_securit_fluxo`, `cvm_securit_dfin`. Header member (`cvm_securit_mensal`) stopped (#877) |
-| same archives, originator / debtor members | manual CLI (`ingest_credit_entities.py`) | `credit_entity_graph`. `capture_cri_registry.py` saves the CRI archive to local files; no table |
-| `CIA_ABERTA/CAD`, `DOC/IPE`, `FCA`, `ITR`, `DFP` | scheduled | `cia_company`, `cia_event`, `cia_ticker`, `cia_filing`, `cia_account`, `cia_share_count` |
-| `CIA_ABERTA/DOC/FRE` (also `fre_filings.py`) | scheduled | `cia_fre_capital`, `cia_fre_free_float` and the `cvm_fre_*` tables |
-| `CIA_ABERTA/DOC/VLMO` | scheduled | `cvm_vlmo_filing`, `cvm_vlmo_movement` |
-| `OFERTA/DISTRIB` | manual: backfill only, not in the daily scope | `cvm_oferta_distrib_160`, `cvm_oferta_distrib_400` |
+| Archive path and consumer | Status, and why | Dataset or gap | Coverage key |
+| ------------------------------- | --------------- | -------------- | ------------ |
+| [Reader](../../src/pipeline/ingest_fi.py) · `FI/DOC/INF_DIARIO` | scheduled daily, `HIST/` by backfill | `cvm_fi_diario` including 2019–20 archives. Earlier years → `cvm_fi_month_end_hist` only | `funds_fi` (excludes ETFs and the separate pre-2019 month-end table) |
+| [Reader](../../src/pipeline/ingest_fi.py) · `FI/DOC/CDA`, blocks 1, 2, 4, 6 | scheduled, `HIST/` by backfill | `cvm_fi_cda`, `_acoes`, `_cotas`, `_debentures`, `cvm_fi_cda_fund_name`. See §2 for other blocks | — |
+| [Reader](../../src/pipeline/ingest_fi.py) · `FI/DOC/PERFIL_MENSAL`, `LAMINA`, `EXTRATO`, `BALANCETE` | scheduled, yearly Extrato by backfill | `cvm_fi_perfil`, `cvm_fi_lamina`, `cvm_fi_extrato`, `cvm_fi_balancete_resumo` | — |
+| `FI/CAD` · [legacy and history](../../src/pipeline/ingest_fi.py), [class register](../../src/pipeline/ingest_misc.py), [ETF seed enrichment](../../src/pipeline/ingest_etf.py) | scheduled, level tables stopped (#877), subclass excluded | `cvm_fund_registry`, `cvm_fi_cad_hist`, `cvm_etf_registry` | — |
+| [Reader](../../src/pipeline/ingest_fidc.py) · `FIDC/DOC/INF_MENSAL` and `HIST/` | scheduled, `HIST/` by backfill | `cvm_fidc_mensal`, `_tranche`, `_tranche_flows`, `_aging`, `_setor`, `_scr`, `_sacado`, `_cedente`. Tab X_7 (`cvm_fidc_garantia`) stopped (#877), see §2 for other tabs | `funds_fidc`, `fidc_cedentes`, `fidc_sacados`, `fidc_sectors`, `fidc_scr`, `fidc_tranches`, `fidc_aging` |
+| [Reader](../../src/pipeline/ingest_fii.py) · `FII/DOC/INF_MENSAL`, `INF_TRIMESTRAL`, `INF_ANUAL`, `DFIN` | scheduled for monthly and the property member | `cvm_fii_mensal`, `cvm_fii_imovel`. The other quarterly members, annual and `DFIN` (`cvm_fii_periodic`) stopped (#877) | `funds_fii`, `fii_property_history` |
+| [Reader](../../src/pipeline/ingest_misc.py) · `FIP/DOC/INF_TRIMESTRAL`, `INF_QUADRIMESTRAL` | scheduled | `cvm_fip_periodic` | `funds_fip` |
+| [Reader](../../src/pipeline/ingest_misc.py) · `FIAGRO/DOC/INF_MENSAL` | scheduled | `cvm_fiagro_mensal` | `funds_fiagro` |
+| [Reader](../../src/pipeline/ingest_securit.py) · `SECURIT/DOC/INF_MENSAL_{CRA,CRI,OTS}` class and flow members and `DFIN_{CRA,CRI}` | scheduled | `cvm_securit_serie`, `cvm_securit_fluxo`, `cvm_securit_dfin`. Header member (`cvm_securit_mensal`) stopped (#877) | — |
+| [Reader](../../src/pipeline/ingest_credit_entities.py) · originator and debtor members of the same archives | manual CLI | `credit_entity_graph`. [`capture_cri_registry.py`](../../src/pipeline/capture_cri_registry.py) saves the CRI archive to local files, no table | — |
+| [Reader](../../src/pipeline/ingest_cia.py) · `CIA_ABERTA/CAD`, `DOC/IPE`, `FCA`, `ITR`, `DFP` | scheduled | `cia_company`, `cia_event`, `cia_ticker`, `cia_filing`, `cia_account`, `cia_share_count` | `financials`, `company_events` |
+| `CIA_ABERTA/DOC/FRE` · [capital, free float and other securities](../../src/pipeline/ingest_cia.py), [governance members](../../src/pipeline/ingest_fre_governance.py) | scheduled, [version reconciliation](../../src/pipeline/fre_filings.py) by CLI | `cia_fre_*` and `cvm_fre_*` by filing and version | `company_governance` measures four members only (§11) |
+| [Reader](../../src/pipeline/ingest_vlmo.py) · `CIA_ABERTA/DOC/VLMO` | scheduled | `cvm_vlmo_filing`, `cvm_vlmo_movement` | `insider_trades` (movements only) |
+| [Reader](../../src/pipeline/ingest_oferta.py) · `OFERTA/DISTRIB` | manual, backfill only, not in the daily scope | `cvm_oferta_distrib_160`, `cvm_oferta_distrib_400` | — |
 
-### CVM document host (`www.rad.cvm.gov.br`)
+### Filing downloads
 
-| Fetcher → consumer | Status, and why | Dataset or gap |
-| ------------------ | --------------- | -------------- |
-| `rad_fetcher.py` → `escritura_debt_terms_pipeline.py` (downloader shared through `debt_terms_runner.py`), following `cia_event.link_download` | manual (`fre_debt_terms.yml`, dispatch only) | `cia_escritura_debt_terms_extracted`, `cia_escritura_debt_terms_run` |
+| Fetcher → consumer | Status, and why | Dataset or gap | Coverage key |
+| ------------------ | --------------- | -------------- | ------------ |
+| [PDF reader](../../src/fetchers/rad_fetcher.py) → [`escritura_debt_terms_pipeline.py`](../../src/pipeline/escritura_debt_terms_pipeline.py) (downloader shared through [`debt_terms_runner.py`](../../src/pipeline/debt_terms_runner.py)), following `cia_event.link_download` | manual (`fre_debt_terms.yml`, dispatch only) | `cia_escritura_debt_terms_extracted`, `cia_escritura_debt_terms_run` | — |
 
-### Banco Central (`bacen_fetcher.py`, `bcb_ifdata_fetcher.py`)
+### Monetary series, exchange rates, expectations and bank reports
 
-| Service and interface | Consumer | Status, and why | Dataset or gap |
-| --------------------- | -------- | --------------- | -------------- |
-| SGS REST, `api.bcb.gov.br/dados/serie` (base can be overridden by `BACEN_SGS_BASE_URL`; the deployed value is **unverified**) | `bacen_pipeline.py` | scheduled (`daily`, through `run_daily`) | `bacen_sgs` |
-| Olinda PTAX, per-currency period query, through the `python-bcb` library | `bacen_pipeline.py` | scheduled | `bacen_ptax`. The service path is built by the library and was not verified |
-| Olinda PTAX, the dollar, single-day and currency-list calls | none | unused | **gap** |
-| Olinda OData `Expectativas` | `bacen_pipeline.py` | scheduled | `bacen_expectativas` |
-| Olinda `TaxaJuros` (`get_taxas_juros`), through `python-bcb` | none | unused | **gap** |
-| Olinda OData `IFDATA` | `ingest_ifdata.py` | scheduled (`daily`) | `bcb_ifdata_institution`, `_account`, `_value` |
+| Service and interface | Consumer | Status, and why | Dataset or gap | Coverage key |
+| --------------------- | -------- | --------------- | -------------- | ------------ |
+| [Series by code and date](../../src/fetchers/bacen_fetcher.py), REST/JSON | [`ingest_sgs`](../../src/pipeline/bacen_pipeline.py) | scheduled daily, deployed base override **unverified** | `bacen_sgs` by code and date. Check CDI 12 separately from inflation 433. | `macro_series`, `inflation` |
+| [Currency-period OData](../../src/fetchers/bacen_fetcher.py) (`CotacaoMoedaPeriodo`) | [`ingest_ptax`](../../src/pipeline/bacen_pipeline.py) | scheduled | `bacen_ptax` | `ptax` |
+| Dollar-specific, single-day and currency-list helpers | none | unused | **gap** | — |
+| Survey releases via OData | [`ingest_expectativas`](../../src/pipeline/bacen_pipeline.py) | scheduled | `bacen_expectativas` | `focus_expectations` |
+| Interest-rate lookup (`get_taxas_juros`) | none | unused | **gap** | — |
+| [Quarterly institutions and account reports](../../src/fetchers/bcb_ifdata_fetcher.py) | [`ingest_quarter`](../../src/pipeline/ingest_ifdata.py) | scheduled daily | `bcb_ifdata_institution`, `_account`, `_value` | `bank_financials` (reported values only) |
 
-### B3
+**[Notice 46.468](https://github.com/PedroDnT/SILO-BZ/issues/1489) · 9 December 2026.** The direct readers found were the REST/JSON path above
+and the [research notebook](../../notebooks/fund_performance/01_build_fund_panel.ipynb)
+using [`sgs_daily`](../../src/fund_performance/fundlib.py) for 12, 1 and 433.
+The [scheduled performance reader](../../src/fund_performance/inputs.py) reads
+stored values. Other [notebook downloads](../../src/fund_performance/fundlib.py)
+include registries, daily fund files, monthly factors and retail bond prices.
+Local downloads do not establish warehouse coverage.
 
-| Fetcher and interface | Consumer | Status, and why | Dataset or gap |
-| --------------------- | -------- | --------------- | -------------- |
-| `b3_fetcher.py`: COTAHIST ZIPs, `bvmf.bmfbovespa.com.br` | `b3_pipeline.py`; `market_pipeline.py` (session check) | scheduled; yearly by backfill | `b3_cotahist` |
-| `b3_bdi_fetcher.py`: BDI table export, `arquivos.b3.com.br` | `b3_pipeline.py` | scheduled; history cannot be refetched (§1) | `b3_lending_open_position`, `_rate`, `_trade`, `b3_investor_participation`, `_monthly`, `b3_instrument_registry` |
-| same export, OTC credit table | `b3_credit_pipeline.py` | scheduled (`run_b3_events`); window by backfill | the `b3_credit_*` capture and row tables |
-| `b3_bdi_fetcher.py`: index portfolio, `sistemaswebb3-listados.b3.com.br/indexProxy` | `b3_pipeline.py` | scheduled | `b3_index_portfolio` |
-| `b3_index_fetcher.py`: `indexStatisticsProxy`, same host | `b3_pipeline.py`, `ingest_b3_index.py` | scheduled (`run_b3_events`) | `b3_index_level` |
-| `b3_corporate_events_fetcher.py`: `listedCompaniesProxy`, same host | `b3_pipeline.py`, `ingest_b3_events.py`, `ingest_b3_cash_dividends.py` | scheduled (`run_b3_events`) | `b3_corporate_event`, `b3_corporate_event_sweep`, `b3_cash_dividend` |
-| `b3_trade_consolidated_fetcher.py`: file download, `arquivos.b3.com.br` | `b3_pipeline.py` | scheduled (`run_b3_events`) | `b3_trade_consolidated` |
-| `b3_pesquisapregao_fetcher.py`: price report and reference rates, `www.b3.com.br/pesquisapregao` | `market_pipeline.py` | scheduled; history by `market_backfill.yml` | `b3_futures_settlement`, `b3_reference_rate` |
-| `fnet_fetcher.py`: Fundos.NET register, `fnet.bmfbovespa.com.br/fnet/publico` | `fnet_pipeline.py`, `fnet_diff.py`, `fnet_distribution.py` | scheduled; history by backfill | `fnet_document`, `_filter`, `_body`, `_pair`, `_diff`, `fnet_distribution`, `_body` |
-| same register, certificate pages and bodies | `capture_filing_evidence.py`, `filing_certificate_sources.py`, the `cri_shadow_*` modules | manual CLI; no workflow runs them (a scheduler outside this repository is **unverified**) | local evidence files; **no table** |
+Neither default reader uses the SOAP/WSDL service scheduled to close on 15 January 2027.
+Track the OData interface available from 15 December 2026 and HTML catalog discovery separately.
+Deployed overrides remain unknown.
+Keep the notice date, effective dates and first observation separate on replay.
 
-### Other public sources
+### Trading, lending, instruments and fund documents
 
-| Fetcher and service | Consumer | Status, and why | Dataset or gap |
-| ------------------- | -------- | --------------- | -------------- |
-| `ibge_sidra_fetcher.py`: `apisidra.ibge.gov.br` | `ibge_pipeline.py` | scheduled (`daily`) | `ibge_ipca_item_monthly` |
-| `tesouro_direto_fetcher.py`: one CSV, `tesourotransparente.gov.br`; fallback through our `tesouro-relay` function | `tesouro_pipeline.py` | scheduled (`daily`) | `tesouro_direto_daily` |
-| `global_market_fetcher.py`: `home.treasury.gov` par curve | `market_pipeline.py` | scheduled | `mkt_series` |
-| same: `api.eia.gov` spot prices (public demo key when `EIA_API_KEY` is unset; which key runs is **unverified**) | `market_pipeline.py` | scheduled | `mkt_series` |
-| same: `financialresearch.gov` stress index and its revision file (the file name carries a fixed date) | `market_pipeline.py` | scheduled | `mkt_series` |
-| same: `nefin.com.br` monthly factors | `market_pipeline.py` | scheduled | `mkt_series` |
-| same: `cdn.cboe.com` VIX | `market_pipeline.py` | off unless `CBOE_VIX_LICENSED=1` (licence required); the variable's value is **unverified** | **gap** by decision |
-| `anbima_debenture_fetcher.py`: `data.anbima.com.br` pages in a headless browser | `anbima_debenture_pipeline.py` | scheduled (`daily` prices; `anbima_capture.yml` weekly) | `anbima_debenture*`, `anbima_cri_cra*` |
-| `anbima_chart_fetcher.py`: the price chart of the same pages | `anbima_gap_backfill.py` | manual (`indicative_gap.yml`) | `anbima_indicative_gap_pu` |
-| `apify_etf_fetcher.py` + `etfsbrasil_scraper.js`: `api.apify.com` running a scraper over `etfsbrasil.com.br` | `ingest_etf_market.py` | scheduled, partial: skipped without `APIFY_TOKEN`, on a timeout, abort or usage limit; the token is **unverified** | `etf_market_snapshot` |
-| `pgfn.py`: `dadosabertos.pgfn.gov.br` | `ingest_pgfn.py` | manual CLI; no workflow | `pgfn_group_arrears`, `pgfn_archive_editions` |
-| `receita_qsa.py`: `arquivos.receitafederal.gov.br` | `ingest_qsa.py` | manual CLI; no workflow. The share path is fixed in the code | `credit_entity_graph` |
+| Fetcher and interface | Consumer | Status, and why | Dataset or gap | Coverage key |
+| --------------------- | -------- | --------------- | -------------- | ------------ |
+| [Daily and yearly session ZIPs](../../src/fetchers/b3_fetcher.py) | [`b3_pipeline.py`](../../src/pipeline/b3_pipeline.py), [`market_pipeline.py`](../../src/pipeline/market_pipeline.py) (session check) | scheduled, yearly by backfill | `b3_cotahist` | `quotes`, `derivatives` |
+| [Rolling lending and participation exports](../../src/fetchers/b3_bdi_fetcher.py) | [`b3_pipeline.py`](../../src/pipeline/b3_pipeline.py) | scheduled, rolling window only, verify each session (§1) | `b3_lending_open_position`, `_rate`, `_trade`, `b3_investor_participation`, `_monthly`, `b3_instrument_registry` | `short_interest`, `short_interest_by_sector`, `lending_trades`, `lending_participants`, `investor_flow` |
+| OTC credit export | [`b3_credit_pipeline.py`](../../src/pipeline/b3_credit_pipeline.py) | scheduled ([events job](../../src/pipeline/run_b3_events.py)), window by backfill | `b3_credit_*` captures and `fact_credit_observation` | `credit_market_history` |
+| [Index constituents](../../src/fetchers/b3_bdi_fetcher.py) | [`b3_pipeline.py`](../../src/pipeline/b3_pipeline.py) | scheduled | `b3_index_portfolio` | — |
+| [Yearly index levels](../../src/fetchers/b3_index_fetcher.py) | [`b3_pipeline.py`](../../src/pipeline/b3_pipeline.py), [`ingest_b3_index.py`](../../src/pipeline/ingest_b3_index.py) | scheduled ([events job](../../src/pipeline/run_b3_events.py)) | `b3_index_level` | `index_history` |
+| [Corporate events and dividends](../../src/fetchers/b3_corporate_events_fetcher.py) | [`b3_pipeline.py`](../../src/pipeline/b3_pipeline.py), [`ingest_b3_events.py`](../../src/pipeline/ingest_b3_events.py), [`ingest_b3_cash_dividends.py`](../../src/pipeline/ingest_b3_cash_dividends.py) | scheduled ([events job](../../src/pipeline/run_b3_events.py)) | `b3_corporate_event`, `b3_corporate_event_sweep`, `b3_cash_dividend` | — |
+| [Consolidated trade file](../../src/fetchers/b3_trade_consolidated_fetcher.py) | [`b3_pipeline.py`](../../src/pipeline/b3_pipeline.py) | scheduled ([events job](../../src/pipeline/run_b3_events.py)) | `b3_trade_consolidated` | `trade_consolidated_history` (FORWARD segment) |
+| [Price reports and reference rates](../../src/fetchers/b3_pesquisapregao_fetcher.py) | [`market_pipeline.py`](../../src/pipeline/market_pipeline.py) | scheduled, history by `market_backfill.yml` | `b3_futures_settlement`, `b3_reference_rate` | `di_futures`, `dollar_futures`, `reference_curves` |
+| [Paged fund document register](../../src/fetchers/fnet_fetcher.py) | [`fnet_pipeline.py`](../../src/pipeline/fnet_pipeline.py), [`fnet_diff.py`](../../src/pipeline/fnet_diff.py), [`fnet_distribution.py`](../../src/pipeline/fnet_distribution.py) | scheduled, history by backfill. Verify bodies and fund links separately | `fnet_document`, `_filter`, `_body`, `_pair`, `_diff`, `fnet_distribution`, `_body` | `fnet_documents` |
+| Certificate pages and bodies | [`capture_filing_evidence.py`](../../src/pipeline/capture_filing_evidence.py), [`filing_certificate_sources.py`](../../src/pipeline/filing_certificate_sources.py), the `cri_shadow_*` modules | manual CLI only runs them (a scheduler outside this repository is **unverified**) | local evidence files. **no table** | — |
 
-### Judicial sources (the CNJ–CNPJ link, #841)
+### Market, inflation, ownership and fiscal series
 
-| Fetcher and service | Consumer | Status, and why | Dataset or gap |
-| ------------------- | -------- | --------------- | -------------- |
-| `rj/djen.py`: `comunicaapi.pje.jus.br`, only from Brazil (our `djen-relay` function, or `BR_PROXY_URL`) | `ingest_rj_djen.py` | scheduled (`rj_collect.yml`); skipped with no route, and the secrets are **unverified** | `rj_case`, `rj_document` |
-| same service, watched cases and CNPJ mentions | `ingest_djen_watchlist.py` | scheduled, partial: exits when no watchlist secret is set (**unverified**) | `legal_djen_notice` |
-| `rj/client.py`, `rj/sites.py`, `rj/parse.py`: 70 judicial administrator websites; 6 are listed as known dead and not requested | `ingest_rj.py`, `resolve_rj.py` (`rj/aj_index.py` names the administrator) | scheduled (`rj_collect.yml`) | `rj_case`, `rj_document` (links only) |
-| `datajud.py`: `api-publica.datajud.cnj.jus.br` | `ingest_datajud.py` | manual CLI; needs a research authorisation flag and a key; no workflow | `legal_process_enriched` |
+The [global reader](../../src/fetchers/global_market_fetcher.py) covers the sovereign curve,
+crude, stress, factor and volatility interfaces. Check each series independently.
 
-The RJ collectors also check that stored document links answer, on whatever host the
-link names. That is a status check, not a dataset.
+| Fetcher and service | Consumer | Status, and why | Dataset or gap | Coverage key |
+| ------------------- | -------- | --------------- | -------------- | ------------ |
+| [Monthly inflation items](../../src/fetchers/ibge_sidra_fetcher.py) | [`ibge_pipeline.py`](../../src/pipeline/ibge_pipeline.py) | scheduled (`daily`) | `ibge_ipca_item_monthly` | `inflation_items` |
+| [Retail bond CSV and relay](../../src/fetchers/tesouro_direto_fetcher.py) | [`tesouro_pipeline.py`](../../src/pipeline/tesouro_pipeline.py) | scheduled (`daily`) | `tesouro_direto_daily` | — |
+| [Sovereign par curves](../../src/fetchers/global_market_fetcher.py) | [`market_pipeline.py`](../../src/pipeline/market_pipeline.py) | scheduled | `mkt_series` | — |
+| Crude spot prices, paged API | [`market_pipeline.py`](../../src/pipeline/market_pipeline.py) | scheduled, access tier unverified | `mkt_series` | — |
+| Stress index CSV and dated revisions workbook | [`market_pipeline.py`](../../src/pipeline/market_pipeline.py) | daily CSV, revisions on backfill only | `mkt_series` | — |
+| Monthly factors | [`market_pipeline.py`](../../src/pipeline/market_pipeline.py) | scheduled | `mkt_series`, internal use | — |
+| Volatility CSV | [`market_pipeline.py`](../../src/pipeline/market_pipeline.py) | conditional on a licence, access unverified | `mkt_series` when enabled, otherwise excluded | — |
+| [Bond and certificate pages](../../src/fetchers/anbima_debenture_fetcher.py) | [`anbima_debenture_pipeline.py`](../../src/pipeline/anbima_debenture_pipeline.py) | daily prices, [weekly capture](../../.github/workflows/anbima_capture.yml) configured, activation unverified | `anbima_debenture*`, `anbima_cri_cra*` | — |
+| [Historical price chart](../../src/fetchers/anbima_chart_fetcher.py) | [`anbima_gap_backfill.py`](../../src/pipeline/anbima_gap_backfill.py) | manual (`indicative_gap.yml`) | `anbima_indicative_gap_pu` | — |
+| [Optional managed ETF scraper](../../src/fetchers/apify_etf_fetcher.py) and [page parser](../../src/fetchers/etfsbrasil_scraper.js) | [`ingest_etf_market.py`](../../src/pipeline/ingest_etf_market.py) | scheduled, skipped without credentials, on a timeout, abort or usage limit, the token is **unverified** | `etf_market_snapshot` | — |
+| [Quarterly arrears archives](../../src/fetchers/pgfn.py) | [`ingest_pgfn.py`](../../src/pipeline/ingest_pgfn.py) | manual CLI only | `pgfn_group_arrears`, `pgfn_archive_editions` | — |
+| [Ownership shards](../../src/fetchers/receita_qsa.py) | [`ingest_qsa.py`](../../src/pipeline/ingest_qsa.py) | manual CLI only. The share path is fixed in the code | `credit_entity_graph` | — |
+| Monthly class statistics, bulletin and workbook | [`fetch_latest_boletim_url` and `parse_boletim`](../../src/pipeline/anbima_pipeline.py) | scheduled in [daily ingestion](../../src/pipeline/run_daily.py) | Monthly class aggregates by reference period | [Class statistics](https://github.com/PedroDnT/SILO-BZ/blob/17a31ddb59751b4dffc6548e80b886ef9ccfedaf/src/store/analytical/19_api_contract.sql#L4451) |
+| Settlement holiday workbook | [`fetch_holidays`](../../src/pipeline/credit_implied_pipeline.py) | [conditional job](../../.github/workflows/credit_implied.yml), read on empty table or explicit refresh | Input to implied yields, independent of trade capture | — |
+| Certificate catalog, registry and optional research search | [catalog](../../src/pipeline/filing_certificate_sources.py), [registry](../../src/pipeline/capture_cri_registry.py), [investigator](../../src/portfolio/investigator/sources.py) | manual or on demand | Identifier → supporting document. Local evidence alone cannot prove historical availability. | — |
 
-**Outside this map:** services that code outside `src/fetchers/` calls, for example
-the ANBIMA boletim in `anbima_pipeline.py` (§1) and the ANBIMA holiday list. They
-were not reviewed here.
+### Court documents and the CNJ–CNPJ link (#841)
+
+| Fetcher and service | Consumer | Status, and why | Dataset or gap | Coverage key |
+| ------------------- | -------- | --------------- | -------------- | ------------ |
+| [Court notices via a regional relay or proxy](../../src/fetchers/rj/djen.py) | [`ingest_rj_djen.py`](../../src/pipeline/ingest_rj_djen.py) | scheduled (`rj_collect.yml`), skipped with no route, and the secrets are **unverified** | `rj_case`, `rj_document` | — |
+| Watched cases and CNPJ mentions | [`ingest_djen_watchlist.py`](../../src/pipeline/ingest_djen_watchlist.py) | scheduled, exits when no watchlist secret is set (**unverified**) | `legal_djen_notice` | — |
+| [73 registered sites](../../src/fetchers/rj/sites.py), [requests](../../src/fetchers/rj/client.py) and [parsers](../../src/fetchers/rj/parse.py) | [harvest](../../src/pipeline/ingest_rj.py), [administrator index](../../src/fetchers/rj/aj_index.py), [resolution](../../src/pipeline/resolve_rj.py) | scheduled in [court collection](../../.github/workflows/rj_collect.yml), 3 additional sites excluded as known dead | `rj_case`, `rj_document` (links only) | — |
+| [Restricted process lookup](../../src/fetchers/datajud.py) | [`ingest_datajud.py`](../../src/pipeline/ingest_datajud.py) | manual CLI, needs a research authorisation flag and a key, no workflow | `legal_process_enriched` | — |
+
+A working document link proves reachability at the time of the check.
+[Document coverage](../../src/store/analytical/36_rj_coverage.sql) groups sites by family.
+Verify exact company identity and party role independently for each case.
+
+[HTTP handling](../../src/fetchers/http.py), [conditional requests](../../src/fetchers/conditional.py)
+and relays support these services and have no independent dataset.
+Record [the actual slice and version](../../plan.md#how-to-record-a-slice)
+before evaluating historical coverage.
+
+---
+
+## 6. Coverage and entity links
+
+**25 December 2026 · read-only snapshot.** Use this section for observed coverage,
+[§5](#5-which-code-calls-which-service) for consumers and exclusions, and
+[§11](DATABASE_MAINTENANCE.md#coverage-gaps-2026-12-25) for unresolved checks.
+The figures in §§1–4 are historical. Counts describe the warehouse at inspection,
+not the full universe published upstream.
+
+### CNJ to CNPJ
+
+[Case collection #841](https://github.com/PedroDnT/SILO-BZ/issues/841) tracks links.
+Debtor identity is a separate research question. Count distinct 20-digit
+`numero_processo` across sources, then test for a matching key in `rj_document`.
+The key format alone does not validate a court number.
+
+| Evidence | Distinct cases | Interpretation |
+| --- | ---: | --- |
+| 4,971 rows in `rj_case` | 4,279 | Denominator includes cases without a document. |
+| 40,129 rows in `rj_document` | 4,042 (94.46%) | 237 lack a link. A link from another source can satisfy this test. |
+| At least one stored HTTP 2xx | 2,753 | 1,289 linked cases lack a recorded 2xx. A response code cannot establish content, current access or party role. |
+| Nonblank debtor name | 1,799 | 1,626 also have a link. Of these, 1,481 have a recorded 2xx. Start evidence review here. |
+| Populated `rj_case.devedor_cnpj` | 0 | Zero direct pairs. All 4,279 remain unresolved through this field. |
+
+The deployed registry separates archived notices (`rj_cases`, one row returned
+by a bounded SQL call), listed-company filings (`rj_listed_documents`, 3,281
+stored rows for 103 distinct CNPJs and a positive SQL sample for 2026) and mentions (`signal_legal_fiscal_pulse`).
+The filing relation has no case key. Both `legal_djen_notice` and
+`legal_process_enriched` were empty. None supplies a verified debtor bridge
+in this snapshot. A separate candidate list needs its own dated source and
+denominator before comparison.
+
+For each potential pair require the exact CNJ, full check-digit-valid CNPJ,
+explicit party role and an attributable document with locator, version and dates.
+Check the establishment against the public company register as of the relevant
+date. A registry hit identifies an entity but cannot prove its role. Keep
+co-debtors as separate pairs. Separate creditors, administrators and counsel.
+Retain ambiguous, conflicting, inaccessible and unmatched cases with reasons.
+Count verified cases and distinct pairs separately, including by court and source.
+Preserve publication, first observation, ingestion and supersession times.
+Exclude evidence first seen after a research cutoff. Publish aggregate counts only.
+
+### Other entity relationships
+
+| Relationship and grain | Observed evidence | Serving boundary |
+| --- | --- | --- |
+| Issuer → ticker by security and validity interval | 790 distinct non-null `cia_ticker` CNPJ and trading-code pairs across history | Resolve the interval before joining quotes. Historical pairs are not a current issuer count. |
+| Fund → invested fund or debenture by reporting period | In separate unordered samples of 1,000 rows each, all had both fund and target fields populated in `cvm_fi_cda_cotas` and `cvm_fi_cda_debentures` | Validate `cnpj_cota` or `titulo_cetip` and issuer before aggregation. The equity reader `fund_holdings` cannot establish these two exposures. |
+| Company → shareholder, officer, related party or committee by filing version | 34,837 shareholder rows. All four original and seven migration 112 tables contain data. All eight migration 113 tables are empty. The three migration 114 tables are absent from the live public schema. | Only four members feed freshness. Preserve percentages, class and amendments. Hold control inference pending #1486 and the filing index. |
+| Issuer → insider filing by month and version | 10,813 filing rows in `cvm_vlmo_filing` | Count filings separately from movements. Check current versions and disclosure limits. |
+| Institution → reporting quarter | 10,073 distinct `cod_inst` and `ano_mes` pairs in `bcb_ifdata_institution` | Keep institution, conglomerate and leader distinct. Check report availability per quarter. |
+| Economic group → arrears, owner or credit counterparty | Seven rows in `pgfn_group_arrears`, zero in `credit_entity_graph` | Root-level evidence cannot identify the establishment or prove a court role. Manual readers alone establish no recurring coverage. |
+
+### Ingestion and serving
+
+For runs started on 25 December UTC through inspection, group `cvm_ingest_log`
+by entity and document type within each status. Across 18 entities, 198 pairs
+recorded success and 175 of those reported positive upserts. There were 24
+skipped pairs and 14 with errors, all errors in court collection. That family
+also had 98 successful pairs, 79 with writes. Retries can put a pair in more
+than one status. These are neither unique sites nor final unresolved failures.
+
+The [registry on main](https://github.com/PedroDnT/SILO-BZ/blob/2456859960d4f776b92715e2a57b7777216e723c/supabase/functions/silo-api/registry.ts)
+has 92 distinct endpoint names. All resolve by name in the live SQL schema
+(82 functions and 10 relations). All ten relations returned data in SQL existence checks. The active gateway v32 registry contains 89.
+**`bank_financials`, `company_governance` and `insider_trades` exist in SQL
+but are missing from that gateway registry.** Track them as SQL-only on this
+path. MCP v2 build 29 bundles the same registry. The three identifiers were also absent from the legacy MCP build 44 source. Registration alone cannot verify HTTP responses, grants, client parity
+or historical cutoffs.
+
+### Dataset dates
+
+The research keys in live `api.catalog()` v102 and the dataset names in
+[`api.coverage()`](../../src/store/analytical/19_api_contract.sql) match exactly
+(39 each). Read each row alongside its §5 inputs. Six have no completeness
+date and five have a newest period later than the completeness date.
+A period label can extend past the observation date. Never substitute it
+or a landing date for the first point at which a value was knowable.
+
+| Dataset | Newest period | Complete through | Landed (date) |
+| --- | --- | --- | --- |
+| `anbima_classes` | 2026-11-01 | 2026-11-01 | 2026-12-25 |
+| `bank_financials` | 2026-09-30 | 2026-09-30 | 2026-12-25 |
+| `company_events` | 2026-12-18 | Unknown | 2026-12-25 |
+| `company_governance` | 2026-12-31 | Unknown | 2026-12-25 |
+| `credit_market_history` | 2026-12-23 | 2026-12-23 | 2026-12-25 |
+| `derivatives` | 2026-12-23 | 2026-12-23 | 2026-12-25 |
+| `di_futures` | 2026-12-23 | 2026-12-23 | 2026-12-25 |
+| `dollar_futures` | 2026-12-23 | 2026-12-23 | 2026-12-25 |
+| `fidc_aging` | 2026-11-30 | 2026-11-30 | 2026-12-25 |
+| `fidc_cedentes` | 2026-11-30 | 2026-11-30 | 2026-12-25 |
+| `fidc_sacados` | 2026-11-30 | 2026-11-30 | 2026-12-25 |
+| `fidc_scr` | 2026-11-30 | 2026-11-30 | 2026-12-25 |
+| `fidc_sectors` | 2026-11-30 | 2026-11-30 | 2026-12-25 |
+| `fidc_tranches` | 2026-11-30 | 2026-11-30 | 2026-12-25 |
+| `fii_property_history` | 2026-09-30 | Unknown | 2026-12-25 |
+| `financials` | 2026-09-30 | Unknown | 2026-12-25 |
+| `fnet_documents` | 2026-12-24 | 2026-12-23 | 2026-12-25 |
+| `focus_expectations` | 2026-12-18 | Unknown | 2026-12-25 |
+| `fund_nav` | 2026-12-31 | 2026-11-30 | 2026-12-25 |
+| `funds` | 2026-12-31 | 2026-11-30 | 2026-12-25 |
+| `funds_fi` | 2026-12-01 | 2026-11-01 | 2026-12-25 |
+| `funds_fiagro` | 2026-11-01 | 2026-11-01 | 2026-12-25 |
+| `funds_fidc` | 2026-11-30 | 2026-11-30 | 2026-12-25 |
+| `funds_fii` | 2026-11-01 | 2026-11-01 | 2026-12-25 |
+| `funds_fip` | 2026-12-31 | 2025-12-31 | 2026-12-25 |
+| `index_history` | 2026-12-23 | 2026-12-23 | 2026-12-25 |
+| `inflation` | 2026-11-01 | 2026-11-01 | 2026-12-25 |
+| `inflation_items` | 2026-11-01 | 2026-11-01 | 2026-12-25 |
+| `insider_trades` | 2026-11-01 | Unknown | 2026-12-25 |
+| `investor_flow` | 2026-12-21 | 2026-12-21 | 2026-12-24 |
+| `lending_participants` | 2026-12-23 | 2026-12-23 | 2026-12-25 |
+| `lending_trades` | 2026-12-23 | 2026-12-23 | 2026-12-25 |
+| `macro_series` | 2026-12-25 | 2026-12-25 | 2026-12-25 |
+| `ptax` | 2026-12-24 | 2026-12-24 | 2026-12-25 |
+| `quotes` | 2026-12-23 | 2026-12-23 | 2026-12-25 |
+| `reference_curves` | 2026-12-23 | 2026-12-23 | 2026-12-25 |
+| `short_interest` | 2026-12-22 | 2026-12-22 | 2026-12-25 |
+| `short_interest_by_sector` | 2026-12-22 | 2026-12-22 | 2026-12-25 |
+| `trade_consolidated_history` | 2026-12-23 | 2026-12-23 | 2026-12-25 |
 
 ---
 
@@ -754,4 +904,4 @@ If you add a dataset, add a row to §1. If you decide against one, add a row to
 §2 with the reason. If you ingest something the API does not expose, it belongs
 in §3 until it does — a table that appears in none of the three sections is the
 thing this document exists to prevent.
-A new fetcher or a new endpoint adds a row to §5.
+When a service changes, update §5 with the checked revision, reader, target and coverage key or explicit gap. Link unresolved evidence to [§11](DATABASE_MAINTENANCE.md#service-map-gaps-checked-2026-12-25).
