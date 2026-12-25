@@ -1,0 +1,1 @@
+| 2026-12-25 | claude/rj-suspend-dead-sites-1404 | **RJ: three dead sites suspended (#1404, owner decision).** flyrec.com.br, ecconsultoria.com.br and fatorfiscal.com.br join `KNOWN_DEAD`: each run logs a `skipped` row and sends no request. Adapters, fixtures and stored cases stay; removing the entry reactivates a site. |
