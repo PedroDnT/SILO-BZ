@@ -1,8 +1,8 @@
 # Open items
 
 Written 2026-09-18, closing the session that shipped catalog v28 and v29.
-Everything here is **deliberately not done**, not forgotten. Nothing in this
-list is broken in production — see "Known good" below.
+See [§29](#29-coverage-and-data-integrity) for current coverage work and incident
+links. Older “Known good” checks describe their original dates.
 
 This is the **single** register of open work. Items 7–11 were merged the same day
 as a second list, in `README.md` of this directory, written by another session
@@ -884,11 +884,15 @@ FROM`, instead of `execute_values`.
   bacen table"), `daily_ingest.yml:70-72` (`CVM_FI_CONCURRENCY`).~~ Done (#893,
   and #927 for `daily_ingest.yml`).
 
-## 25. RJ document coverage: the free route is parked (#841)
+## 25. RJ document coverage by court (#841)
 
-**Status: parked by the owner on 2026-10-13, not a priority.** Nothing here is active work.
+**Measurement resumed.** The [11 Dec decision](https://github.com/PedroDnT/SILO-BZ/issues/841#issuecomment-7627723311)
+covers a read-only check by court. The [24 Dec measurement](https://github.com/PedroDnT/SILO-BZ/issues/841#issuecomment-8052041787)
+found 582 of 3,158 discovered cases with an administrator link (18.4%).
+This cohort differs from the September cohort below. Broader collection remains
+on hold. See [§29](#29-coverage-and-data-integrity) for the decision still open.
 
-What runs: the AJ-site collector (75 domains), DJEN discovery through `djen-relay`, the
+October baseline: the AJ-site collector (75 domains), DJEN discovery through `djen-relay`, the
 resolver, and the coverage view `public.rj_coverage`. On 2026-10-13, **425 of the 2,220
 September 2026 DJEN cases (19.1%)** had a document link from an AJ site; #846 asks for
 about 40%. Only 426 of the 2,220 cases name an inventoried AJ, so even a perfect resolver
@@ -965,3 +969,26 @@ layer only, with the #1212 gates, into `cia_escritura_debt_terms_extracted`
 (ELET16's RAD `numProtocolo` values; the full `cia_event.protocolo` also matches;
 a filter that selects nothing ends `error`), `dry_run=true`, then a `limit` run; the share of scans (`no_text`)
 and the cost per filing are measured then.
+
+## 29. Coverage and data integrity
+
+**24 December 2026 · Brasília.** [Acceptance criteria and measured baseline](../../plan.md).
+The five implementation issues under #1413 are closed. Prioritize recovery,
+coverage and version integrity before new features. GitHub carries current
+assignments and status. Package numbers refer to the plan.
+
+| Priority | Work and next decision |
+| --- | --- |
+| P0 | #1404 · Verify failing health checks against receipts and the next scheduled run. Separate source outages from adapter failures. |
+| P1 | #1435 · Reconcile failed daily slices and later recoveries. #1488 is the separate P2 archive retry proposal. Any retry must account for the affected session. |
+| P1 | Packages 0 and 3 · Reconcile expected and observed slices and estimate historical load cost in parallel. For #841 verify collection health and document coverage by court before expanding. Track case-to-company evidence separately. |
+| P1 | Package 1 · #1486 blocks governance replay. Reconcile the three affected members by year and filing. Verify the seven tables in 112 separately. |
+| P1 | [#1387](https://github.com/PedroDnT/SILO-BZ/issues/1387#issuecomment-8052042725) · Reconcile the remaining mismatch (276 of 277 covered on 23 Dec). [#1482](https://github.com/PedroDnT/SILO-BZ/issues/1482#issuecomment-8052043719) · Verify the full priced universe after #1483. The 24 Dec capture used the previous parser and omitted one of the four incident codes. Both code fixes have merged. |
+| P1 | #1065 · Retain the existing access and consumer acceptance checks in §27. Privilege changes and deployment remain owner actions. |
+| P2 | Packages 2 and 4 · #1473 follows #1486. #1472 already has #1487. Serialize shared-file edits and check the index before using relationships. |
+| P2 | Package 5 · Verify serving and point-in-time behavior. Keep #1052 open for #1065. #1489 remains planning only pending owner review. |
+| P3 | #1371 and #1480 stay parked. |
+
+Release a dataset for historical research only when period coverage, known gaps,
+available versions and cutoff tests are documented. A production replay or
+deployment is a separate decision.
