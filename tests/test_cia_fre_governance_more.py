@@ -207,11 +207,12 @@ def test_the_2023_members_get_no_task_before_2023():
     late = {VAR, ACAO, ENT}
 
     def slices(year):
-        return [t.description.split("/")[1].split()[0]
-                for t in ingestor._cia_fre_governance_tasks([year])]
+        found = [t.description.split("/")[1].split()[0]
+                 for t in ingestor._cia_fre_governance_tasks([year])]
+        return [m for m in found if m in F4_MEMBERS + NEW]
 
     assert slices(2009) == []
-    assert slices(2010) == slices(2022) == [m for m in gov.MEMBERS if m not in late]
-    assert slices(2023) == list(gov.MEMBERS)
+    assert slices(2010) == slices(2022) == [m for m in F4_MEMBERS + NEW if m not in late]
+    assert slices(2023) == list(F4_MEMBERS + NEW)
     assert {m for m in gov.MEMBERS if gov.first_year(m) == 2023} == late
     assert all(gov.first_year(m) == 2010 for m in F4_MEMBERS)

@@ -92,7 +92,13 @@ def test_daily_annual_plan_keeps_fip_and_cia_slices_separate_from_execution():
             "membro_comite", "remuneracao_maxima_minima_media", "remuneracao_variavel",
             "remuneracao_acao", "acao_entregue", "relacao_familiar", "relacao_subordinacao",
         )} <= descriptions
-        assert len(tasks) == len(FIP_PERIODIC_CONFIGS) + 26
+        # #1472: eight more.
+        assert {f"cia_aberta/fre_{member} 2026" for member in (
+            "participacao_sociedade", "posicao_acionaria_classe_acao", "capital_social_classe_acao",
+            "capital_social_titulo_conversivel", "distribuicao_capital_classe_acao",
+            "titulo_exterior", "mercado_estrangeiro", "titular_valor_mobiliario",
+        )} <= descriptions
+        assert len(tasks) == len(FIP_PERIODIC_CONFIGS) + 34
     finally:
         for task in tasks:
             task.operation.close()

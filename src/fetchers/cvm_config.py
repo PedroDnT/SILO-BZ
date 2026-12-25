@@ -647,6 +647,40 @@ class DatasetConfig:
                  "relações de subordinação, prestação de serviço ou controle — CPF stored"),
             )
         },
+        # FRE capital and holdings members (#1472): stakes in other companies,
+        # share classes, convertible securities, securities issued and traded
+        # abroad, number of holders. Headers identical in every archive from
+        # the member's first year to 2026 (checked 2026-12-24). quote_none for
+        # the same reason: under default quoting participacao_sociedade 2019
+        # reads 3,695 rows of 3,767. With it, every row of every archive has
+        # the header's field count.
+        **{
+            f"fre_{member}": {
+                "url_pattern": "{base_url}/CIA_ABERTA/DOC/FRE/DADOS/fre_cia_aberta_{year}.zip",
+                "is_zip": True,
+                "multi_csv": False,
+                "csv_name_pattern": f"fre_cia_aberta_{member}_{{year}}.csv",
+                "quote_none": True,
+                "flag_ragged": True,
+                "description": f"FRE {label} ({first_year} on)",
+            }
+            for member, first_year, label in (
+                ("participacao_sociedade", 2010, "participação em sociedades: stakes in other companies"),
+                ("posicao_acionaria_classe_acao", 2010,
+                 "posição acionária por classe de ação: shareholder positions per share class"),
+                ("capital_social_classe_acao", 2010,
+                 "capital social por classe de ação: share capital per share class"),
+                ("capital_social_titulo_conversivel", 2010,
+                 "títulos conversíveis em ações: convertible securities and their terms"),
+                ("distribuicao_capital_classe_acao", 2010,
+                 "distribuição do capital por classe de ação: free float per share class"),
+                ("titulo_exterior", 2016, "títulos emitidos no exterior: securities issued abroad"),
+                ("mercado_estrangeiro", 2019,
+                 "negociação em mercados estrangeiros: securities traded abroad"),
+                ("titular_valor_mobiliario", 2018,
+                 "titulares de valores mobiliários: number of holders per security type"),
+            )
+        },
         # VLMO (#1457): monthly insider positions and trades, yearly ZIP since
         # 2018 with two members, the filing index and the consolidated
         # movements. Headers verified live 2026-12-17 against

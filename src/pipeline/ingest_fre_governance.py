@@ -1,4 +1,4 @@
-"""CVM FRE governance ingest: members of the yearly FRE ZIP (#1458, #1471).
+"""CVM FRE governance ingest: members of the yearly FRE ZIP (#1458, #1471, #1472).
 
     fre_posicao_acionaria                     -> cvm_fre_posicao_acionaria
     fre_remuneracao_total_orgao               -> cvm_fre_remuneracao_orgao
@@ -11,6 +11,14 @@
     fre_acao_entregue                         -> cvm_fre_acao_entregue
     fre_relacao_familiar                      -> cvm_fre_relacao_familiar
     fre_relacao_subordinacao                  -> cvm_fre_relacao_subordinacao
+    fre_participacao_sociedade                -> cvm_fre_participacao_sociedade
+    fre_posicao_acionaria_classe_acao         -> cvm_fre_posicao_acionaria_classe_acao
+    fre_capital_social_classe_acao            -> cvm_fre_capital_social_classe_acao
+    fre_capital_social_titulo_conversivel     -> cvm_fre_capital_social_titulo_conversivel
+    fre_distribuicao_capital_classe_acao      -> cvm_fre_distribuicao_capital_classe_acao
+    fre_titulo_exterior                       -> cvm_fre_titulo_exterior
+    fre_mercado_estrangeiro                   -> cvm_fre_mercado_estrangeiro
+    fre_titular_valor_mobiliario              -> cvm_fre_titular_valor_mobiliario
 
 To add a member: a field map module, a line in ``MEMBERS``, the config in
 ``cvm_config``, the slice in ``conditional.py``, the table in ``_ALL_TABLES``,
@@ -18,10 +26,10 @@ a migration and ``schema.sql``. A member that starts after 2010 sets
 ``FIRST_YEAR`` in its field map.
 
 Every table is keyed on the document, ``(cnpj_companhia, id_documento,
-versao)``, plus a row key: ``id_acionista`` for the shareholders, and for the
-other members, which have no row id, ``ordinal``, the row's 1-based position
-within its document in source order, counted over every source row before any
-drop.
+versao)``, plus a row key: ``id_acionista`` for the shareholders,
+``id_sociedade`` for the stakes in other companies, and for the other members,
+which have no row id, ``ordinal``, the row's 1-based position within its
+document in source order, counted over every source row before any drop.
 
 Integrity (AGENTS.md):
 
@@ -46,10 +54,10 @@ Integrity (AGENTS.md):
   is written.
 * Writes run in ONE transaction (pg_client.transaction). A document whose
   every row is valid replaces its stored rows (rows it no longer has are
-  deleted). A document with any dropped row never deletes: shareholders are
-  upserted by their stable id, and in the ordinal members a stored partial
-  document is left as stored (a position is no identity), while one with
-  nothing stored is written.
+  deleted). A document with any dropped row never deletes: shareholders and
+  stakes are upserted by their stable id, and in the ordinal members a stored
+  partial document is left as stored (a position is no identity), while one
+  with nothing stored is written.
 * A row whose document key does not parse belongs to no known document, so
   no document of that read is pruned; in the ordinal members it would
   also shift the ordinals of its document, so the read is refused before any
@@ -74,14 +82,22 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from src.parsers.field_maps import cia_fre_acao_entregue as _acao_entregue
 from src.parsers.field_maps import cia_fre_administrador as _administrador
+from src.parsers.field_maps import cia_fre_capital_social_classe_acao as _capital_classe
+from src.parsers.field_maps import cia_fre_capital_social_titulo_conversivel as _conversivel
+from src.parsers.field_maps import cia_fre_distribuicao_capital_classe_acao as _distribuicao_classe
 from src.parsers.field_maps import cia_fre_membro_comite as _comite
+from src.parsers.field_maps import cia_fre_mercado_estrangeiro as _mercado_estrangeiro
+from src.parsers.field_maps import cia_fre_participacao_sociedade as _participacao
 from src.parsers.field_maps import cia_fre_posicao_acionaria as _posicao
+from src.parsers.field_maps import cia_fre_posicao_acionaria_classe_acao as _posicao_classe
 from src.parsers.field_maps import cia_fre_relacao_familiar as _familiar
 from src.parsers.field_maps import cia_fre_relacao_subordinacao as _subordinacao
 from src.parsers.field_maps import cia_fre_remuneracao_acao as _remuneracao_acao
 from src.parsers.field_maps import cia_fre_remuneracao_maxima_minima_media as _remuneracao_faixa
 from src.parsers.field_maps import cia_fre_remuneracao_total_orgao as _remuneracao
 from src.parsers.field_maps import cia_fre_remuneracao_variavel as _remuneracao_variavel
+from src.parsers.field_maps import cia_fre_titular_valor_mobiliario as _titular
+from src.parsers.field_maps import cia_fre_titulo_exterior as _titulo_exterior
 from src.parsers.field_maps import cia_fre_transacao_parte_relacionada as _transacao
 from src.parsers.mapping import assert_map_matches, map_rows
 from src.parsers.streaming import RAGGED_ROW
@@ -106,6 +122,14 @@ MEMBERS: Dict[str, ModuleType] = {
     "fre_acao_entregue": _acao_entregue,
     "fre_relacao_familiar": _familiar,
     "fre_relacao_subordinacao": _subordinacao,
+    "fre_participacao_sociedade": _participacao,
+    "fre_posicao_acionaria_classe_acao": _posicao_classe,
+    "fre_capital_social_classe_acao": _capital_classe,
+    "fre_capital_social_titulo_conversivel": _conversivel,
+    "fre_distribuicao_capital_classe_acao": _distribuicao_classe,
+    "fre_titulo_exterior": _titulo_exterior,
+    "fre_mercado_estrangeiro": _mercado_estrangeiro,
+    "fre_titular_valor_mobiliario": _titular,
 }
 
 
