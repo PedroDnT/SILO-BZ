@@ -1,0 +1,1 @@
+| 2026-12-25 | codex/sentinel-v2-reads | **Sentinel public reads after v1 retirement (#1052).** Read freshness and catalog through the anonymous v2 SDK, check all pages against the catalog and leave incomplete comparisons unknown. No new credentials, permissions or schedules. |
