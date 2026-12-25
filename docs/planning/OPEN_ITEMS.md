@@ -987,7 +987,8 @@ assignments and status. Package numbers refer to the plan.
 | P1 | #1065 · Retain the existing access and consumer acceptance checks in §27. Privilege changes and deployment remain owner actions. |
 | P2 | Packages 2 and 4 · #1473 follows #1486. #1472 already has #1487. Serialize shared-file edits and check the index before using relationships. |
 | P2 | Package 5 · Verify serving and point-in-time behavior. Keep #1052 open for #1065. #1489 remains planning only pending owner review. |
-| P3 | #1371 and #1480 stay parked. |
+| P2 | #1371 · The owner promoted Lei 15.588/2026 on 25 Dec: its 5% IR is in the tax rules from 2027-01-01. The FII and Fiagro charge of art. 36 has no issue yet. |
+| P3 | #1480 stays parked. |
 
 Release a dataset for historical research only when period coverage, known gaps,
 available versions and cutoff tests are documented. A production replay or

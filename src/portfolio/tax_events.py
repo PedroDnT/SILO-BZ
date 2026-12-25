@@ -6,7 +6,8 @@ Three parts, all offline and read only from the rule files of ``src/portfolio/ru
   ``daily_rate`` x days held x the amount redeemed, assigned or repriced, limited to the Anexo's percentage of the
   operation's positive income; zero from day 30 on, nothing on a gain of zero or a loss. IR on the gain net of that IOF,
   at the holding-period bracket of ``cdb.yaml`` counted in calendar days from the acquisition (the fiscal term).
-* **Regime resolution** (``resolve``). An instrument file's ``regimes`` list is versioned by vigência, evento, base,
+* **Regime resolution** (``resolve``). ``any_of`` lists alternative conditions (Lei 15.588/2026: issued OR paid in
+  from 2027). An instrument file's ``regimes`` list is versioned by vigência, evento, base,
   alíquota, teto and transição. On the event date and for one lot (acquisition and issue dates, market, fiscal
   profile), the first regime in force whose event and conditions the lot meets applies. A condition the lot cannot
   answer gives ``condicional`` with the missing field, the regime and its version. Every result carries regime,
@@ -43,7 +44,7 @@ SCENARIO_SCHEMA = "silo.tax_scenario/0.1"
 EVENTS = ("redemption", "assignment", "repricing", "coupon")
 TAXES = ("ir", "iof")
 CONDITION_KEYS = ("profile", "market", "acquisition_date_from", "acquisition_date_before", "issue_date_from",
-                  "issue_date_before", "settlement_date_from", "settlement_date_before")
+                  "issue_date_before", "settlement_date_from", "settlement_date_before", "any_of")
 _DATE_FIELD = {"acquisition": "acquisition_date", "issue": "issue_date", "settlement": "settlement_date"}
 REGIME_KEYS = ("id", "tax", "version", "valid_from", "valid_to", "events", "conditions", "base", "rate", "cap",
                "transition", "source")
@@ -161,7 +162,9 @@ def check_regimes(name: str, regimes: list[dict], source_ids: set[str]) -> None:
         bad = [e for e in r["events"] if e not in EVENTS]
         if bad:
             raise ValueError(f"{name}: regime {r['id']!r} unknown event(s) {bad}")
-        unknown = [k for k in (r["conditions"] or {}) if k not in CONDITION_KEYS]
+        cond = r["conditions"] or {}
+        unknown = [k for k in cond if k not in CONDITION_KEYS]
+        unknown += [k for sub in cond.get("any_of", []) for k in sub if k not in CONDITION_KEYS or k == "any_of"]
         if unknown:
             raise ValueError(f"{name}: regime {r['id']!r} unknown condition(s) {unknown}")
         srcs = {r["source"]} | ({(r["transition"] or {}).get("source")} - {None})
@@ -224,6 +227,18 @@ def _conditions(cond: dict | None, lot: Lot) -> tuple[bool | None, list[str], li
     """(met: True / False / None when undecidable, missing lot fields, what was checked)."""
     missing, checked, met = [], [], True
     for key, val in (cond or {}).items():
+        if key == "any_of":
+            # one alternative met is enough, even when another cannot be answered
+            subs = [_conditions(sub, lot) for sub in val]
+            hit = next((s for s in subs if s[0] is True), None)
+            if hit:
+                checked += hit[2]
+                continue
+            for ok, gaps, seen in subs:
+                checked += seen
+                missing += [g for g in gaps if g not in missing]
+            met = met and any(ok is None for ok, _, _ in subs)
+            continue
         if key in ("profile", "market"):
             have = getattr(lot, key)
             if have is None:

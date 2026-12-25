@@ -25,7 +25,7 @@ from src.portfolio import tax_events as te
 REF = dt.date(2026, 12, 9)  # the issue's reference date
 ANEXO = [96, 93, 90, 86, 83, 80, 76, 73, 70, 66, 63, 60, 56, 53, 50, 46, 43, 40, 36, 33, 30, 26, 23, 20, 16, 13, 10, 6,
          3, 0]
-CUT = dt.date(2027, 3, 1)  # a fictitious cutoff, research only
+CUT = dt.date(2026, 3, 1)  # a fictitious cutoff, research only; before Lei 15.588 takes effect
 
 
 @pytest.fixture(scope="module")
@@ -184,7 +184,7 @@ def _scenario(tmp_path: Path) -> Path:
     return d
 
 
-EVENT = dt.date(2027, 6, 1)
+EVENT = dt.date(2026, 6, 1)
 
 
 @pytest.mark.parametrize("acq,market,ir_status,ir_hyp,missing", [
@@ -288,7 +288,7 @@ def test_flows_that_do_not_add_up_are_refused(rules):
 
 def test_default_mode_ignores_scenarios_even_after_their_date(rules, tmp_path):
     scen = te.load_scenarios(_scenario(tmp_path))
-    far = dt.date(2035, 1, 1)
+    far = dt.date(2026, 12, 31)
     res = te.resolve_lot(rules, "cri", lot(CUT + dt.timedelta(days=10), "primario"), far, scenarios=scen)
     assert res["mode"] == te.MODE_VIGENTE and res["hypothesis"] is False
     assert all(r["hypothesis"] is False and r["scenario"] is None for r in res["results"])
@@ -327,112 +327,116 @@ def test_research_leaves_default_results_rules_and_files_unchanged(rules, tmp_pa
 
 
 # ---------------------------------------------------------------------------
-# 6. PL 6.155/2026 (#1371): a research scenario, never a rule in force. The bill is not law; the scenario lives in a
-#    test fixture directory, out of the registry, and runs only in pesquisa.
+# 6. Lei 15.588/2026 (#1371): 5% IR at source on LCI, LCA, CRI, CRA and LIG of an individual from 2027-01-01 (art. 36
+#    and art. 40, IV), except titles issued AND paid in by 2026-12-31 (art. 38). The former PL 6.155/2026 research
+#    scenario is now the rule in force.
 # ---------------------------------------------------------------------------
 
-PL_DIR = Path(__file__).parent / "fixtures" / "portfolio" / "tax_scenarios" / "pl_6155_2026"
-PL_INSTRUMENTS = {"cri", "cra", "lci", "lca", "lig"}  # LIG since #1373, once lig.yaml was in the registry
-PL_EVENT = dt.date(2027, 6, 1)
-NOTE = Path(__file__).resolve().parents[1] / "docs" / "reference" / "research" / "tax-rules-by-instrument.md"
+LAW_URL = "https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2026/lei/l15588.htm"
+TAXED = ["cra", "cri", "lca", "lci", "lig"]
+EFFECT = dt.date(2027, 1, 1)
+EVE = dt.date(2026, 12, 31)
+LATER = dt.date(2027, 6, 1)
 
 
-@pytest.fixture(scope="module")
-def pl():
-    return te.load_scenarios(PL_DIR)
-
-
-def pl_lot(issue, settle, acq=None, market=None):
+def dated(issue, settle, acq=None, market=None):
     return te.Lot(acquisition_date=acq, issue_date=issue, market=market, profile="pf", settlement_date=settle)
 
 
-@pytest.mark.parametrize("inst", ["cri", "cra"])
-@pytest.mark.parametrize("on", [dt.date(2027, 1, 1), PL_EVENT, dt.date(2035, 1, 1)])
-def test_pl6155_default_mode_keeps_cri_cra_exempt_after_2027(rules, pl, inst, on):
-    new = pl_lot(dt.date(2027, 2, 1), dt.date(2027, 2, 1), dt.date(2027, 2, 1), "primario")
-    for kw in ({}, {"scenarios": pl}):
-        res = te.resolve_lot(rules, inst, new, on, **kw)
-        ir, iof = by_tax(res)["ir"], by_tax(res)["iof"]
-        assert res["mode"] == te.MODE_VIGENTE and res["hypothesis"] is False
-        assert ir["regime"] == f"{inst}_ir_isencao_pf" and ir["exempt"] is True and ir["rate_pct"] == 0.0
-        assert iof["rate_pct"] == 0.0 and not ir["hypothesis"] and not iof["hypothesis"]
-
-
-@pytest.mark.parametrize("inst", sorted(PL_INSTRUMENTS))
-@pytest.mark.parametrize("issue,settle,acq,market,status,rate,regime_tail,missing", [
+@pytest.mark.parametrize("inst", TAXED)
+@pytest.mark.parametrize("on", [EFFECT, LATER, dt.date(2035, 1, 1)])
+@pytest.mark.parametrize("issue,settle,acq,market,status,rate,regime,missing", [
     # issued and paid in by 2026-12-31: exempt, also when bought later on the secondary market
     (dt.date(2026, 6, 1), dt.date(2026, 6, 15), None, None, te.S_RESOLVED, 0.0, "estoque_isento", []),
-    (dt.date(2026, 12, 31), dt.date(2026, 12, 31), None, None, te.S_RESOLVED, 0.0, "estoque_isento", []),
+    (EVE, EVE, None, None, te.S_RESOLVED, 0.0, "estoque_isento", []),
     (dt.date(2026, 6, 1), dt.date(2026, 6, 15), dt.date(2027, 3, 1), "secundario", te.S_RESOLVED, 0.0,
      "estoque_isento", []),
-    # issued in 2026, paid in on 2027-01-04: 5%
-    (dt.date(2026, 12, 20), dt.date(2027, 1, 4), None, None, te.S_RESOLVED, 5.0, "5pct_integralizacao", []),
-    # issued on 2027-01-01: 5%, even without the paid-in date (the issue date already decides)
-    (dt.date(2027, 1, 1), None, None, None, te.S_RESOLVED, 5.0, "5pct_emissao", []),
-    # issued in 2026 without the paid-in date: conditional, naming the missing field
+    # either date from 2027-01-01 is enough for 5%, with or without the other
+    (dt.date(2026, 12, 20), dt.date(2027, 1, 4), None, None, te.S_RESOLVED, 5.0, "5pct", []),
+    (EFFECT, EFFECT, None, None, te.S_RESOLVED, 5.0, "5pct", []),
+    (EFFECT, None, None, None, te.S_RESOLVED, 5.0, "5pct", []),
+    (None, EFFECT, None, None, te.S_RESOLVED, 5.0, "5pct", []),
+    # a missing date that decides: conditional, naming it
     (dt.date(2026, 6, 1), None, None, None, te.S_CONDITIONAL, None, "estoque_isento", ["settlement_date"]),
-    (None, None, None, None, te.S_CONDITIONAL, None, "estoque_isento", ["issue_date", "settlement_date"]),
+    (None, EVE, None, None, te.S_CONDITIONAL, None, "estoque_isento", ["issue_date"]),
+    (None, None, dt.date(2026, 6, 1), None, te.S_CONDITIONAL, None, "estoque_isento",
+     ["issue_date", "settlement_date"]),
 ])
-def test_pl6155_research_cutoff_by_issue_and_settlement(rules, pl, inst, issue, settle, acq, market, status, rate,
-                                                        regime_tail, missing):
-    res = te.resolve_lot(rules, inst, pl_lot(issue, settle, acq, market), PL_EVENT, mode=te.MODE_PESQUISA,
-                         scenarios=pl)
-    ir = by_tax(res)["ir"]
-    sid = f"pl_6155_2026_camara_{inst}"
-    assert res["hypothesis"] is True and ir["hypothesis"] is True and ir["scenario"] == sid
+def test_lei15588_cutoff_by_issue_and_settlement(rules, inst, on, issue, settle, acq, market, status, rate, regime,
+                                                 missing):
+    ir = by_tax(te.resolve_lot(rules, inst, dated(issue, settle, acq, market), on))["ir"]
     assert ir["status"] == status and ir["rate_pct"] == rate and ir["missing"] == missing
-    assert ir["regime"] == f"{inst}_ir_pl6155_{regime_tail}"
-    assert ir["rules_version"] == "PL 6.155/2026, texto da Câmara de 09/12/2026"
-    assert ir["reason"].startswith(f"hipótese de pesquisa ({sid})")
-    if status == te.S_CONDITIONAL:
-        assert "data de integralização" in ir["reason"]
-    else:
+    assert ir["regime"] == f"{inst}_ir_lei15588_{regime}" and ir["version"] == 1 and ir["hypothesis"] is False
+    assert ir["article"].startswith("Lei 15.588/2026") and ir["rule_source"]["url"] == LAW_URL
+    assert ir["rule_source"]["quote"]
+    for field in missing:
+        assert te.FIELD_TEXT[field] in ir["reason"]
+    if status == te.S_RESOLVED:
         assert ir["exempt"] is (rate == 0.0)
 
 
-def test_pl6155_research_before_2027_and_iof_fall_back_to_the_registry(rules, pl):
-    new = pl_lot(dt.date(2026, 12, 20), dt.date(2027, 1, 4), dt.date(2026, 12, 20), "primario")
-    early = by_tax(te.resolve_lot(rules, "cri", new, dt.date(2026, 12, 31), mode=te.MODE_PESQUISA, scenarios=pl))
-    assert early["ir"]["hypothesis"] is False and early["ir"]["regime"] == "cri_ir_isencao_pf"
-    late = by_tax(te.resolve_lot(rules, "cri", new, PL_EVENT, mode=te.MODE_PESQUISA, scenarios=pl))
-    assert late["ir"]["rate_pct"] == 5.0 and late["iof"]["hypothesis"] is False and late["iof"]["rate_pct"] == 0.0
+@pytest.mark.parametrize("inst", TAXED)
+@pytest.mark.parametrize("event", te.EVENTS)
+def test_lei15588_does_not_change_a_reference_date_before_2027(rules, inst, event):
+    for the_lot in (dated(EFFECT, EFFECT), dated(None, None)):
+        ir = by_tax(te.resolve_lot(rules, inst, the_lot, EVE, event))["ir"]
+        assert ir["status"] == te.S_RESOLVED and ir["exempt"] is True and ir["regime"] == f"{inst}_ir_isencao_pf"
 
 
-def test_pl6155_leaves_other_instruments_alone(rules, pl):
-    assert {s.instrument for s in pl} == PL_INSTRUMENTS
-    for name in ("debenture_incentivized", "lh", "lcd", "cpr", "cdca", "cda", "wa", "fii"):
-        assert not any(s.instrument == name for s in pl)
-    the_lot = pl_lot(dt.date(2027, 2, 1), dt.date(2027, 2, 1), dt.date(2027, 2, 1), "primario")
-    for name in ("debenture_incentivized", "fii", "cdb"):
-        vig = te.resolve_lot(rules, name, the_lot, PL_EVENT)
-        hyp = te.resolve_lot(rules, name, the_lot, PL_EVENT, mode=te.MODE_PESQUISA, scenarios=pl)
-        assert hyp["results"] == vig["results"]
+def test_lei15588_claims_nothing_on_the_sale_of_a_new_lig(rules):
+    # art. 36 taxes "rendimentos"; Lei 13.097, art. 90, I also exempts capital gains and is not amended
+    new = by_tax(te.resolve_lot(rules, "lig", dated(EFFECT, EFFECT), LATER, "assignment"))["ir"]
+    assert new["status"] == te.S_NO_REGIME and new["rate_pct"] is None
+    old = by_tax(te.resolve_lot(rules, "lig", dated(EVE, EVE), LATER, "assignment"))["ir"]
+    assert old["exempt"] is True
+    assert any("alienação ou cessão no secundário" in n for n in rules["lig"].data["not_verified"])
+
+
+def test_lei15588_leaves_other_instruments_alone(rules):
+    assert {n for n, rf in rules.items() if any(s["url"] == LAW_URL for s in rf.data["sources"])} == set(TAXED)
+
+
+@pytest.mark.parametrize("inst", ["cri", "cra", "lci", "lca"])
+def test_lei15588_report_line_is_conditional_from_2027_and_names_the_missing_dates(inst):
+    for on, status in ((EVE, "isento"), (EFFECT, "condicional")):
+        p = Position(line_no=1, source_row=1, linha_extrato=f"{inst.upper()} X", tipo=inst.upper(), codigo=None,
+                     quantidade=None, preco_unitario=None, valor=Decimal("50000"), data_posicao=on, vencimento=None,
+                     taxa_texto=None, estrategia_corretora=None, classe_corretora=None,
+                     data_aplicacao=dt.date(2026, 6, 1))
+        tax = compute_tax([LineId(p)], {"lines": []}, {"lines": []}, on)
+        ln = tax["lines"][0]
+        assert ln["tax"]["status"] == status and ln["tax"]["exempt"] is (status == "isento")
+        kinds = {o["kind"] for o in ln["optimization"]}
+        assert ("equivalencia_bruta" in kinds) is (status == "isento")
+        sec = html.unescape(render._tax_section({"tax": adapt._tax_view({"tax": tax})}))
+        if status == "condicional":
+            assert "data de emissão" in sec and "data de integralização" in sec and "Lei 15.588/2026" in sec
+            assert ln["tax"]["estimate"]["tax_brl"] is None and ln["tax"]["rate_today_pct"] is None
+        else:
+            assert "15.588" not in sec
 
 
 # ---------------------------------------------------------------------------
-# 6b. LIG (#1373): IR exempt for an individual in the default mode (Lei 13.097/2015, art. 90, I), and the PL
-#    6.155/2026 scenario like LCI and LCA in pesquisa.
+# 6b. LIG (#1373): IR exempt for an individual before Lei 15.588 takes effect (Lei 13.097/2015, art. 90, I).
 # ---------------------------------------------------------------------------
 
 LIG_URL = "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2015/lei/l13097.htm"
 
 
-@pytest.mark.parametrize("on", [REF, dt.date(2027, 1, 1), PL_EVENT, dt.date(2035, 1, 1)])
+@pytest.mark.parametrize("on", [REF, EVE])
 @pytest.mark.parametrize("event", te.EVENTS)
-def test_lig_pf_is_ir_exempt_in_the_default_mode_with_article_quote_and_url(rules, pl, on, event):
-    the_lot = pl_lot(dt.date(2027, 2, 1), dt.date(2027, 2, 1), dt.date(2027, 2, 1), "primario")
-    for kw in ({}, {"scenarios": pl}):  # the default mode ignores scenarios
-        res = te.resolve_lot(rules, "lig", the_lot, on, event, **kw)
-        ir, iof = by_tax(res)["ir"], by_tax(res)["iof"]
-        assert res["mode"] == te.MODE_VIGENTE and res["hypothesis"] is False and ir["hypothesis"] is False
-        assert ir["status"] == te.S_RESOLVED and ir["exempt"] is True and ir["rate_pct"] == 0.0
-        assert ir["regime"] == "lig_ir_isencao_pf" and ir["version"] == 1
-        assert ir["rules_file"] == "src/portfolio/rules/tax/lig.yaml"
-        assert ir["article"] == "Lei 13.097/2015, art. 90, I"
-        assert ir["rule_source"]["url"] == LIG_URL
-        assert "pessoa física residente no país" in ir["rule_source"]["quote"]
-        # IOF on LIG: the decree does not name it (#1402), so no regime is claimed
-        assert iof["status"] == te.S_NO_REGIME and iof["rate_pct"] is None
+def test_lig_pf_is_ir_exempt_in_the_default_mode_with_article_quote_and_url(rules, on, event):
+    res = te.resolve_lot(rules, "lig", dated(None, None), on, event)
+    ir, iof = by_tax(res)["ir"], by_tax(res)["iof"]
+    assert res["mode"] == te.MODE_VIGENTE and res["hypothesis"] is False and ir["hypothesis"] is False
+    assert ir["status"] == te.S_RESOLVED and ir["exempt"] is True and ir["rate_pct"] == 0.0
+    assert ir["regime"] == "lig_ir_isencao_pf" and ir["version"] == 1
+    assert ir["rules_file"] == "src/portfolio/rules/tax/lig.yaml"
+    assert ir["article"] == "Lei 13.097/2015, art. 90, I"
+    assert ir["rule_source"]["url"] == LIG_URL
+    assert "pessoa física residente no país" in ir["rule_source"]["quote"]
+    # IOF on LIG: the decree does not name it (#1402), so no regime is claimed
+    assert iof["status"] == te.S_NO_REGIME and iof["rate_pct"] is None
 
 
 def test_lig_exemption_needs_the_profile_and_starts_with_the_law(rules):
@@ -444,54 +448,26 @@ def test_lig_exemption_needs_the_profile_and_starts_with_the_law(rules):
     assert first_day["status"] == te.S_RESOLVED and first_day["exempt"] is True
 
 
-def test_lig_research_follows_the_pl_like_lci_and_lca_and_falls_back_before_2027(rules, pl):
-    sc = next(s for s in pl if s.instrument == "lig")
-    lca = next(s for s in pl if s.instrument == "lca")
-    strip = lambda rs: [{k: v for k, v in r.items() if k != "id"} for r in rs]  # noqa: E731
-    assert strip(sc.data["regimes"]) == strip(lca.data["regimes"]) and sc.data["sources"] == lca.data["sources"]
-    new = pl_lot(dt.date(2026, 12, 20), dt.date(2027, 1, 4), dt.date(2026, 12, 20), "primario")
-    early = by_tax(te.resolve_lot(rules, "lig", new, dt.date(2026, 12, 31), mode=te.MODE_PESQUISA, scenarios=pl))
-    assert early["ir"]["hypothesis"] is False and early["ir"]["regime"] == "lig_ir_isencao_pf"
-    late = by_tax(te.resolve_lot(rules, "lig", new, PL_EVENT, mode=te.MODE_PESQUISA, scenarios=pl))
-    assert late["ir"]["hypothesis"] is True and late["ir"]["rate_pct"] == 5.0
-    assert late["iof"]["hypothesis"] is False and late["iof"]["status"] == te.S_NO_REGIME
-
-
 def test_adding_lig_leaves_the_default_mode_of_every_other_instrument_alone(rules, tmp_path):
     for f in RULES_DIR.glob("*.yaml"):
         if f.name != "lig.yaml":
             shutil.copy(f, tmp_path / f.name)
     without = load_rules(tmp_path)
     assert set(rules) - set(without) == {"lig"}
-    the_lot = pl_lot(dt.date(2027, 2, 1), dt.date(2027, 2, 1), dt.date(2020, 1, 1), "primario")
+    the_lot = dated(dt.date(2027, 2, 1), dt.date(2027, 2, 1), dt.date(2020, 1, 1), "primario")
     for name in without:
         if name in ("iof", "person"):
             continue
-        for on in (REF, PL_EVENT):
+        for on in (REF, LATER):
             assert te.resolve_lot(rules, name, the_lot, on) == te.resolve_lot(without, name, the_lot, on)
 
 
-def test_pl6155_scenario_is_marked_as_a_bill_and_the_note_records_the_cutoff_dispute(pl):
-    note = NOTE.read_text(encoding="utf-8")
-    flat = " ".join(note.split())
-    assert PL_DIR.resolve() != RULES_DIR.resolve() and RULES_DIR.resolve() not in PL_DIR.resolve().parents
-    for s in pl:
-        assert s.data["hypothetical"] is True and s.data["version"] == "PL 6.155/2026, texto da Câmara de 09/12/2026"
-        assert s.label.startswith("Hipótese: PL 6.155/2026")
-        for src in s.data["sources"]:
-            assert "PL 6.155/2026, texto da Câmara de 09/12/2026" in src["act"] and "não lei" in src["act"]
-            assert " ".join(src["quote"].split()) in flat and src["url"] in note
-    assert "emitidos até a publicação da lei" in flat and "emitidos e integralizados" in flat
-    assert "PL 6.155/2026" in note and "not law" in flat
-
-
 # ---------------------------------------------------------------------------
-# 7. LCI and LCA (#1374): versioned IR regimes in the registry, so an individual's lot is exempt in the default mode
-#    and, in pesquisa, wherever the PL 6.155/2026 scenario does not decide (before 2027).
+# 7. LCI and LCA (#1374): versioned IR regimes in the registry, so an individual's lot is exempt up to 2026-12-31.
 # ---------------------------------------------------------------------------
 
 LCI_LCA_LAW = {"lci": "Lei 11.033/2004, art. 3º, II", "lca": "Lei 11.033/2004, art. 3º, IV (redação da Lei 11.311/2006)"}
-LCI_LCA_RULES_VERSION = {"lci": 3, "lca": 3}  # lca.yaml 3: IOF zero rate (#1384); lci.yaml 3: IOF Anexo (#1402)
+LCI_LCA_RULES_VERSION = {"lci": 4, "lca": 4}  # 4: Lei 15.588/2026 (#1371)
 
 
 def _assert_registry_exempt(ir, inst):
@@ -505,22 +481,11 @@ def _assert_registry_exempt(ir, inst):
 
 
 @pytest.mark.parametrize("inst", ["lci", "lca"])
-@pytest.mark.parametrize("on", [REF, dt.date(2026, 12, 31), PL_EVENT, dt.date(2035, 1, 1)])
-@pytest.mark.parametrize("event", te.EVENTS)
-def test_lci_lca_pf_ir_exempt_in_default_mode(rules, pl, inst, on, event):
-    new = pl_lot(dt.date(2027, 2, 1), dt.date(2027, 2, 1), dt.date(2027, 2, 1), "primario")
-    for kw in ({}, {"scenarios": pl}):  # scenarios are ignored outside pesquisa
-        res = te.resolve_lot(rules, inst, new, on, event, **kw)
-        assert res["mode"] == te.MODE_VIGENTE and res["hypothesis"] is False
-        _assert_registry_exempt(by_tax(res)["ir"], inst)
-
-
-@pytest.mark.parametrize("inst", ["lci", "lca"])
 @pytest.mark.parametrize("on", [REF, dt.date(2026, 12, 31)])
-def test_lci_lca_pf_research_mode_before_the_cutoff_falls_back_to_the_registry(rules, pl, inst, on):
-    new = pl_lot(dt.date(2026, 12, 20), dt.date(2027, 1, 4), dt.date(2026, 12, 20), "primario")
-    res = te.resolve_lot(rules, inst, new, on, mode=te.MODE_PESQUISA, scenarios=pl)
-    assert res["hypothesis"] is True
+@pytest.mark.parametrize("event", te.EVENTS)
+def test_lci_lca_pf_ir_exempt_before_2027(rules, inst, on, event):
+    res = te.resolve_lot(rules, inst, dated(None, None), on, event)
+    assert res["mode"] == te.MODE_VIGENTE and res["hypothesis"] is False
     _assert_registry_exempt(by_tax(res)["ir"], inst)
 
 
@@ -543,7 +508,7 @@ def test_lci_lca_regime_is_only_for_an_individual(rules, inst):
 def test_lca_iof_is_the_zero_rate_of_art32_p2_v_with_its_source(rules, acq, event):
     iof = by_tax(te.resolve_lot(rules, "lca", lot(acq), REF, event))["iof"]
     assert iof["status"] == te.S_RESOLVED and iof["rate_pct"] == 0.0 and iof["exempt"] is False
-    assert iof["regime"] == "lca_iof_aliquota_zero" and iof["version"] == 1 and iof["rules_version"] == 3
+    assert iof["regime"] == "lca_iof_aliquota_zero" and iof["version"] == 1 and iof["rules_version"] == 4
     assert iof["rules_file"] == "src/portfolio/rules/tax/lca.yaml" and iof["hypothesis"] is False
     assert iof["article"] == "Decreto 6.306/2007 (texto compilado), art. 32, § 2º, V (redação do Decreto 7.487/2011)"
     src = iof["rule_source"]
@@ -626,7 +591,7 @@ LCI_IOF_ARTICLE = "Decreto 6.306/2007 (texto compilado), art. 32, caput e § 1º
 def test_lci_iof_is_the_anexo_for_the_days_held_with_its_source(rules, days, event):
     iof = by_tax(te.resolve_lot(rules, "lci", lot(REF - dt.timedelta(days=days)), REF, event))["iof"]
     assert iof["status"] == te.S_RESOLVED and iof["regime"] == "lci_iof_tabela_anexo" and iof["version"] == 1
-    assert iof["rules_file"] == "src/portfolio/rules/tax/lci.yaml" and iof["rules_version"] == 3
+    assert iof["rules_file"] == "src/portfolio/rules/tax/lci.yaml" and iof["rules_version"] == 4
     assert iof["article"] == LCI_IOF_ARTICLE and iof["hypothesis"] is False and iof["days_held"] == days
     src = iof["rule_source"]
     assert src["url"] == D6306C and "um por cento ao dia" in src["quote"] and "mercado de renda fixa" in src["quote"]

@@ -69,6 +69,10 @@ CANDIDATES_NO_DATE_TEXT = (
     "a conferir"
 )
 REPRICING_TEXT = "alíquota entre {lo} e {hi} conforme o prazo médio de repactuação da carteira do ETF; a conferir"
+LEI_15588_TEXT = (
+    "isento se o título foi emitido e integralizado até 31/12/2026 (Lei 15.588/2026, art. 38), ou 5% na fonte se emitido "
+    "ou integralizado depois (art. 36); o extrato não informa a data de emissão nem a data de integralização do título"
+)
 REGIME_LABEL = "opção do participante; não informada"
 GROSS_UP_APPROX_TEXT = (
     "aproximação X / (1 - alíquota): uma alíquota para o prazo inteiro, sem IOF, sem cupons, sem amortizações e sem a "
@@ -755,11 +759,33 @@ def _line(li: LineId, rules: dict[str, RuleFile], fee_line: dict | None, ret_lin
         out["optimization"].append({"kind": "come_cotas", "label": INFO_LABEL, **cc})
     if not many and cands_rf[0].data.get("regimes"):
         out["regime"] = _regime(rules, cands_rf[0], start, today)
+        _follow_ir_regime(out, cands_rf[0])
     # #1396: where the instrument's versioned IOF regime decides the lot, its result is the line's one IOF line
     regime_iof = next((r for r in (out["regime"] or {}).get("results") or [] if r["tax"] == "iof"), None)
     if not (regime_iof and regime_iof["status"] == "resolvido"):
         out["iof"] = _iof(rules, cands_rf, start, today)
     return out
+
+
+def _follow_ir_regime(out: dict[str, Any], rf: RuleFile) -> None:
+    """#1371: from 2027-01-01 (Lei 15.588/2026) "isento" depends on the title's issue and integralização dates, which
+    the statement does not carry. Where the regime in force does not resolve to the exemption, neither does the line."""
+    ir = next(r for r in out["regime"]["results"] if r["tax"] == "ir")
+    tax = out["tax"]
+    # the statement gives no title date, so the regime either resolves to the exemption or is left open
+    if tax["status"] != "isento" or ir["status"] != "condicional":
+        return
+    text = LEI_15588_TEXT
+    tax.update(status="condicional", exempt=False, rate_today_pct=None, article=ir["article"],
+               rule_source=ir["rule_source"], bracket={"min_pct": 0.0, "max_pct": 5.0, "text": text},
+               estimate=_no_estimate(R_CONDITION, "a alíquota depende de condição que o extrato não mostra"))
+    for c in tax["candidates"]:
+        c.update(exempt=False, rate_today_pct=None, rates_pct=[0.0, 5.0], article=ir["article"],
+                 rule_source=ir["rule_source"])
+    # the gross-up of an exempt product does not stand while the exemption is open
+    out["optimization"] = [o for o in out["optimization"] if o["kind"] != "equivalencia_bruta"]
+    out["a_conferir"].append({"id": "datas_do_titulo", "text": text, "label": CHECK_LABEL, "decides_rate": True,
+                              "rules_file": rf.file})
 
 
 def _regime(rules: dict[str, RuleFile], rf: RuleFile, start: dt.date | None, today: dt.date) -> dict[str, Any]:
