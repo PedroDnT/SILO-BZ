@@ -16,9 +16,12 @@ are replaced by a recorder, so no test waits.
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import time
+import zipfile
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any, Awaitable, Callable, List
 
 import httpx
@@ -130,7 +133,7 @@ def _pesquisa(script, mp):
     _patch_client(mp, script)
     f = b3_pesquisapregao_fetcher.B3PesquisaPregaoFetcher(
         base_url="http://x/p", max_retries=ATTEMPTS, retry_delay=DELAY)
-    return f._download("name.zip")
+    return f.fetch_price_report(date(2026, 12, 21))
 
 
 def _trade(script, mp):
@@ -189,6 +192,16 @@ def _fnet_download(script, mp):
     return go()
 
 
+def _price_report_zip() -> bytes:
+    def pack(name, payload):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr(name, payload)
+        return buf.getvalue()
+
+    return pack("PR261221.zip", pack("report.xml", b"<CreDtAndTm>2026-12-21T20:00:00</CreDtAndTm>"))
+
+
 _SIDRA = json.dumps([{"V": "Valor"}, {"V": "1"}])
 
 CASES = [
@@ -196,7 +209,7 @@ CASES = [
     Case("b3_bdi_post", _bdi_post, _r(200, text="a;b\n1;2"), b3_bdi_fetcher.B3BdiFetchError,
          retry=_r(403)),
     Case("b3_bdi_get_json", _bdi_json, _r(200, json={"a": 1}), b3_bdi_fetcher.B3BdiFetchError),
-    Case("b3_pesquisapregao", _pesquisa, _r(200, content=b"zip"), b3_pesquisapregao_fetcher.B3FileFetchError),
+    Case("b3_pesquisapregao", _pesquisa, _r(200, content=_price_report_zip()), b3_pesquisapregao_fetcher.B3FileFetchError),
     Case("b3_trade_consolidated", _trade, _r(200, content=b"x"),
          b3_trade_consolidated_fetcher.B3TradeConsolidatedFetchError, retry=_r(403)),
     Case("global_market", _global, _r(200, text="a,b"), global_market_fetcher.MarketFetchError),

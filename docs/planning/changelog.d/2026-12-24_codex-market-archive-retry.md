@@ -1,0 +1,1 @@
+| 2026-12-24 | codex/market-archive-retry | Validate daily market archive contents within the existing HTTP retry budget. Recover truncated nested archives and invalid bodies; preserve the not-published vs corrupt-file audit outcomes and the existing source timestamp selection. |

@@ -36,8 +36,9 @@ import logging
 import os
 import re
 import zipfile
+import zlib
 from datetime import date
-from typing import Optional, Tuple
+from typing import Callable, Optional, Tuple, TypeVar
 
 import httpx
 
@@ -48,6 +49,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_BASE_URL = "https://www.b3.com.br/pesquisapregao/download"
 _RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 _CREATED = re.compile(rb"<CreDtAndTm>([^<]+)</CreDtAndTm>")
+T = TypeVar("T")
 
 
 class B3FileNotPublished(LookupError):
@@ -151,17 +153,35 @@ class B3PesquisaPregaoFetcher:
 
     async def fetch_price_report(self, session: date) -> Tuple[str, bytes]:
         name = price_report_name(session)
-        return unwrap_price_report(await self._download(name), name)
+        return await self._download(name, unwrap_price_report)
 
     async def fetch_taxa_swap(self, session: date) -> str:
         name = taxa_swap_name(session)
-        return unwrap_taxa_swap(await self._download(name), name)
+        return await self._download(name, unwrap_taxa_swap)
 
-    async def _download(self, name: str) -> bytes:
+    async def _download(self, name: str, unwrap: Callable[[bytes, str], T]) -> T:
+        """Download and unwrap in the SAME attempt; never retry an empty archive.
+
+        An HTTP 200 can contain a truncated inner ZIP, an error page, or a bad
+        member CRC. The attempt succeeds only when unwrap succeeds. Keep
+        archive errors distinct from HTTP failures: the latter alone qualify
+        for the pipeline's no-session corroboration.
+        """
         attempts = max(1, self.max_retries)
+        archive_error: Optional[B3FileFetchError] = None
+
+        def exhausted(last: Optional[BaseException], n: int) -> B3FileFetchError:
+            if archive_error is not None:
+                detail = str(last)
+                if last is not archive_error:
+                    detail += f"; invalid archive on an earlier attempt: {archive_error}"
+                return B3FileFetchError(f"{name}: failed after {n} attempts: {detail}")
+            return B3FileDownloadError(f"{name}: failed after {n} attempts: {last}")
+
         async with httpx.AsyncClient(timeout=httpx.Timeout(self.timeout), follow_redirects=True) as client:
 
-            async def attempt(n: int) -> bytes:
+            async def attempt(n: int) -> T:
+                nonlocal archive_error
                 try:
                     resp = await client.get(self.base_url, params={"filelist": name})
                 except httpx.HTTPError as exc:
@@ -171,15 +191,40 @@ class B3PesquisaPregaoFetcher:
                     logger.warning("B3 %s HTTP %s attempt=%d/%d", name, resp.status_code, n, attempts)
                     raise Retry(B3FileDownloadError(f"{name}: HTTP {resp.status_code}"))
                 if resp.status_code != 200:
+                    if archive_error is not None:
+                        raise B3FileFetchError(
+                            f"{name}: HTTP {resp.status_code} after invalid archive: {archive_error}"
+                        ) from archive_error
                     raise B3FileDownloadError(f"{name}: HTTP {resp.status_code}")
                 if not resp.content:
-                    raise B3FileDownloadError(f"{name}: empty body")
+                    logger.warning("B3 %s empty body attempt=%d/%d", name, n, attempts)
+                    raise Retry(B3FileDownloadError(f"{name}: empty body"))
+                try:
+                    result = unwrap(resp.content, name)
+                except B3FileNotPublished as exc:
+                    # An empty ZIP is terminal. It cannot erase evidence of
+                    # corruption in this same session's earlier attempt.
+                    if archive_error is not None:
+                        raise B3FileFetchError(
+                            f"{name}: empty ZIP after invalid archive: {archive_error}"
+                        ) from exc
+                    raise
+                except B3FileFetchError as exc:
+                    archive_error = exc
+                    logger.warning("B3 %s invalid archive attempt=%d/%d: %s", name, n, attempts, exc)
+                    raise Retry(exc) from exc
+                except (zipfile.BadZipFile, EOFError, zlib.error, NotImplementedError, UnicodeDecodeError) as exc:
+                    # ZipFile() alone does not validate members: reads can fail
+                    # on CRC, compressed data, or truncated member contents.
+                    archive_error = B3FileFetchError(f"{name}: invalid archive: {exc}")
+                    logger.warning("B3 %s invalid archive attempt=%d/%d: %s", name, n, attempts, exc)
+                    raise Retry(archive_error) from exc
                 logger.info("B3 fetched %s (%d bytes)", name, len(resp.content))
-                return resp.content
+                return result
 
             return await retry_async(
                 attempt,
                 attempts=attempts,
                 backoff=linear(self.retry_delay),
-                exhausted=lambda last, n: B3FileDownloadError(f"{name}: failed after {n} attempts: {last}"),
+                exhausted=exhausted,
             )
