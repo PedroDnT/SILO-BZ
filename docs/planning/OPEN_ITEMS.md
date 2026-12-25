@@ -988,7 +988,7 @@ assignments and status. Package numbers refer to the plan.
 | P1 | [#1387](https://github.com/PedroDnT/SILO-BZ/issues/1387#issuecomment-8052042725) · Reconcile the remaining mismatch (276 of 277 covered on 23 Dec). [#1482](https://github.com/PedroDnT/SILO-BZ/issues/1482#issuecomment-8052043719) · Verify the full priced universe after #1483. The 24 Dec capture used the previous parser and omitted one of the four incident codes. Both code fixes have merged. |
 | P1 | #1065 · Merge and owner steps in §27. Privilege changes and deployment remain owner actions. |
 | P2 | Packages 2 and 4 · #1473 follows #1486. #1472 already has #1487. Serialize shared-file edits and check the index before using relationships. |
-| P2 | Package 5 · Verify serving and point-in-time behavior. Keep #1052 open for #1065. #1489 remains planning only pending owner review. |
+| P2 | Package 5 · Verify serving and point-in-time behavior. Keep #1052 open for #1065. #1489 step 1 (the service map, `DATA_INVENTORY.md` §5) is done; the Sentinel steps stay on hold. |
 | P2 | #1371 · The owner promoted Lei 15.588/2026 on 25 Dec: its 5% IR is in the tax rules from 2027-01-01. The FII and Fiagro charge of art. 36 has no issue yet. |
 | P3 | #1480 stays parked. |
 
