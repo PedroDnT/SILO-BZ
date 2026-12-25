@@ -562,3 +562,27 @@ never repeats; the others end in `ordinal`. From 2010: that one,
   `cvm_fre_mercado_estrangeiro` holds a quantity in some rows.
 - `cvm_fre_titular_valor_mobiliario` holds counts, no names. `qt_investidor` has no
   description in the source dictionary and is not the sum of the other two.
+
+### Filing index, auditors and signatories (#1473)
+
+Migration 114, same ZIP, ingest and rules: `cvm_fre_documento` (the unsuffixed
+member `fre_cia_aberta_<year>.csv`, config key `fre_documento`), keyed on the
+document; `cvm_fre_auditor`, on the document plus `id_auditor`;
+`cvm_fre_responsavel`, on the document plus `ordinal`. All from 2010, read with
+`quote_none`. Auditor CPFs go to `cpf_auditor`.
+
+- `data_referencia` is the date the form refers to; `data_recebimento`
+  (`DT_RECEB`) is the day CVM received that version. NULL means unknown.
+- The index lists every version. The other members hold only the newest one.
+  For a past date, pick the version from the index (`filings_as_of` in
+  `src/pipeline/fre_filings.py`), then read the member rows of that exact
+  `(cnpj, id_documento, versao)`. No rows means the content is unknown: never
+  use the newest version in its place. History of superseded content starts
+  with what SILO's own reads stored.
+- Reconciled 2026-12-25 on the 2010-2026 archives (`python -m
+  src.pipeline.fre_filings --year Y` does one year): 73,942 filings, none
+  without a receipt date; 5 missing version numbers in 4 company-dates; 9
+  versions filed twice under two ids; 19,897 auditor and 19,982 signatory rows,
+  none dropped, every document joined to the index. 34 newest versions have no
+  auditor row and 5 no signatory row. 62,545 superseded versions have no rows
+  in either member.

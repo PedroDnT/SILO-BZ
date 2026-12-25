@@ -98,7 +98,10 @@ def test_daily_annual_plan_keeps_fip_and_cia_slices_separate_from_execution():
             "capital_social_titulo_conversivel", "distribuicao_capital_classe_acao",
             "titulo_exterior", "mercado_estrangeiro", "titular_valor_mobiliario",
         )} <= descriptions
-        assert len(tasks) == len(FIP_PERIODIC_CONFIGS) + 34
+        # #1473: the filing index, auditors and signatories.
+        assert {f"cia_aberta/fre_{member} 2026"
+                for member in ("documento", "auditor", "responsavel")} <= descriptions
+        assert len(tasks) == len(FIP_PERIODIC_CONFIGS) + 37
     finally:
         for task in tasks:
             task.operation.close()
