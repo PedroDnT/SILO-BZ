@@ -298,7 +298,7 @@ Read [authentication](/api-docs/v2/authentication) before adding a key.
     if start in index:
         index = index[:index.index(start)] + block + index[index.index(end) + len(end):]
     else:
-        index = index.replace("## Existing v1 integrations", block + "\n\n## Existing v1 integrations")
+        index = index.replace("## Data and method", block + "\n\n## Data and method")
     resource_files, _, resource_lines = resource_artifacts(registry, definitions, snapshots)
     files.update(resource_files)
     resource_block = (RESOURCES_START + "\n## v2 resources\n\n"

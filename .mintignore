@@ -11,6 +11,9 @@ tests/
 docs/
 scripts/
 migrations/
+# The internal contract of the api.* layer (scripts/gen_openapi.py). API v1 is
+# retired (#1065): it is not a published API.
+openapi.json
 .claude/
 .agents/
 .github/

@@ -33,5 +33,6 @@ For operations with a request body:
 result = silo.v2.post("portfolio/fees", body={"cnpjs": fund_cnpjs})
 ```
 
-Existing SDK methods retain their original behavior. See the [operation directory](/api-docs/v2/endpoints)
+Some SDK methods have no v2 route (`quote_history`, `financials`, `panel` and the view reads among them).
+Those calls need a signed-in token: the database API refuses anonymous callers. See the [operation directory](/api-docs/v2/endpoints)
 for routes and the [response guide](/api-docs/v2/responses) for pagination and errors.

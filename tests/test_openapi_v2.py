@@ -104,8 +104,8 @@ def test_no_v2_page_calls_v2_a_preview():
 
 def test_mintlify_navigation_covers_all_v2_operations():
     docs = json.loads((ROOT / "docs.json").read_text(encoding="utf-8"))
-    v2, v1 = docs["navigation"]["tabs"]
-    assert (v2["tab"], v1["tab"]) == ("SILO v2", "API v1")
+    (v2,) = docs["navigation"]["tabs"]  # API v1 is retired (#1065): one tab, no v1 pages
+    assert v2["tab"] == "SILO"
     groups = {g["group"]: g for g in v2["groups"]}
     assert groups["Get started"]["pages"][:2] == ["index", "api-docs/v2/quickstart"]
     ref = groups["Compatibility reference"]

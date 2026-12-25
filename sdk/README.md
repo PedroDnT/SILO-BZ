@@ -60,7 +60,9 @@ A call stays on PostgREST (`/rest/v1`) when any of these holds:
   often `p_from`).
 
 View reads (`view()`, `view_all()` and the view wrappers) stay on PostgREST too.
-Those calls stop working when v1 is retired (#1065).
+
+**Every call on PostgREST needs a signed-in token.** API v1 is retired (#1065):
+schema `api` refuses anonymous callers. Pass `token=` or set `SILO_TOKEN`.
 
 ## Two things that will bite you if nobody says them
 

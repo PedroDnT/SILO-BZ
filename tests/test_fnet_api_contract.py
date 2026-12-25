@@ -427,15 +427,7 @@ def test_openapi_publishes_both():
         assert op["tags"] == ["FNET documents"]
 
 
-def test_docs_register_the_page_and_the_inventory_moves_the_rows():
-    page = ROOT / "api-docs/fnet-documents.mdx"
-    text = page.read_text(encoding="utf-8")
-    for phrase in ("fund_documents", "fund_restatements", "cnpjFundo", "greatest `fnet_id`",
-                   "once a fortnight", "source_url"):
-        assert phrase in text, phrase
-    nav = json.loads((ROOT / "docs.json").read_text(encoding="utf-8"))
-    assert "api-docs/fnet-documents" in json.dumps(nav)
-    assert "api-docs/fnet-documents.md" in (ROOT / "llms.txt").read_text(encoding="utf-8")
+def test_the_inventory_moves_the_rows():
     inv = (ROOT / "docs/reference/DATA_INVENTORY.md").read_text(encoding="utf-8")
     served = inv[inv.index("### Served"):inv.index("### Held and not served")]
     held = inv[inv.index("### Held and not served"):inv.index("### Not served by design")]

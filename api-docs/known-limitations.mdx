@@ -6,7 +6,7 @@ icon: "triangle-exclamation"
 
 Every item below is measured, not suspected. Where something is planned it says
 **planned** and says why it has not shipped; where the answer is "this cannot be
-fixed", it says that instead. [Conventions & limits](/api-docs/conventions) is the
+fixed", it says that instead. [Pagination and errors](/api-docs/v2/responses) is the
 contract — caps, nulls, freshness, errors. This page is the list of places where the
 contract is correct and still not enough.
 
@@ -127,28 +127,20 @@ So a ticker can be real, traded, and still resolve to nothing. `ITUB4` does:
 <CodeGroup>
 
 ```bash curl
-curl -s -X POST "$SILO_URL/rpc/lookup" \
-  -H "apikey: $SILO_ANON_KEY" -H "Content-Type: application/json" \
-  -d '{"p_query":"ITUB4"}'
-# One row, and it is a ticker row:
-# [{"id":"ITUB4","id_type":"ticker", ...,"cnpj":null,"tickers":null}]
+curl -s "https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/search/any?q=ITUB4"
+# One row, and it is a ticker row: cnpj null, tickers null.
 # No cd_cvm row, so there is no company to read fundamentals for.
-
-curl -s -X POST "$SILO_URL/rpc/financials" \
-  -H "apikey: $SILO_ANON_KEY" -H "Content-Type: application/json" \
-  -d '{"p_id":"ITUB4","p_statement":"DRE"}'
-# 200 []
 ```
 
 ```python Python
 silo.lookup("ITUB4")       # ticker row only: cnpj None, tickers None
-silo.financials("ITUB4")   # [] — nothing resolved, not an error
+silo.financials("ITUB4")   # [] — nothing resolved, not an error (needs a signed-in token)
 ```
 
 </CodeGroup>
 
 The quote row exists, so the ticker is found; the company arm is empty, so
-`financials` resolves nothing and returns `200 []`. An empty array here means
+`financials` resolves nothing and returns an empty array. An empty array here means
 "unresolvable", not "this company filed nothing".
 
 **Workaround:** resolve by company name or `cd_cvm` with `api.lookup`, then pass the
@@ -183,7 +175,7 @@ And you cannot reliably rebuild a cumulative figure by summing quarters:
 on every quote row: a statement of fact rather than a default waiting to be flipped.
 A return computed from them across a split date is wrong, by the split ratio.
 
-The one adjusted price is [`quote_history`](/api-docs/quotes)'s `close_adj`, its
+The one adjusted price is [`quote_history`](/api-docs/v2/resources/prices)'s `close_adj`, its
 default field (and, with cash reinvested, the selectable `close_total_return`). It is
 continuous across splits, groupings and bonus shares, anchored to the ticker's latest
 session, and a window SILO cannot stand behind is refused with the cause, never served
@@ -208,14 +200,11 @@ plan a long lending series.
 
 ## Next
 
-<CardGroup cols={3}>
+<CardGroup cols={2}>
   <Card title="Market coverage" icon="calendar-range" href="/api-docs/market-coverage">
     How far back each domain goes, and the ratchet in full.
   </Card>
-  <Card title="Conventions & limits" icon="ruler" href="/api-docs/conventions">
-    The contract: caps, null semantics, freshness, errors.
-  </Card>
-  <Card title="Paging without losing rows" icon="list-ol" href="/api-docs/guides/pagination">
-    Three ways a response gets cut, and only one tells you.
+  <Card title="Pagination and errors" icon="list-ol" href="/api-docs/v2/responses">
+    Complete, partial, empty and failed responses.
   </Card>
 </CardGroup>

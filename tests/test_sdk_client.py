@@ -903,7 +903,7 @@ def test_metric_coverage_is_served_and_separate_from_coverage():
 # ---------------------------------------------------------------------------
 # pandas is a HARD dependency, not an extra.
 #
-# `panel()` defaults to `wide=True`, and the README, api-docs/sdk.mdx and the
+# `panel()` defaults to `wide=True`, and the README and the
 # notebooks all lead with a DataFrame — so while pandas was an optional extra,
 # a bare `pip install silo-client` followed by the documented first call raised
 # ImportError. Defaulting `wide=False` instead would have silently changed the
@@ -938,7 +938,7 @@ def test_install_docs_do_not_advertise_a_pandas_extra():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
-    for rel in ("sdk/README.md", "api-docs/sdk.mdx"):
+    for rel in ("sdk/README.md", "api-docs/v2/python.mdx"):
         text = (root / rel).read_text()
         assert "[pandas]" not in text, (
             f"{rel} still advertises the pandas extra, which no longer adds anything"

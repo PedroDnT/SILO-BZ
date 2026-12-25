@@ -13,8 +13,7 @@ Every date below is a *floor*, not a promise about today. The authoritative answ
 ### Ask the API what it holds
 
 ```bash
-curl -s -X POST "$SILO_URL/rpc/coverage" \
-  -H "apikey: $SILO_ANON_KEY" -H "Content-Type: application/json" -d '{}'
+curl -s "https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/coverage/freshness"
 ```
 
 Four date columns meaning four different things. Reading one for another is the most common coverage mistake:
@@ -94,14 +93,14 @@ Nothing on this API is interpolated or forward-filled, and exactly one price is 
 ### Next
 
 <CardGroup cols={2}>
-  <Card title="Your first screen" icon="play" href="/api-docs/guides/first-screen">
-    A working screen of real data in four calls.
+  <Card title="Quickstart" icon="play" href="/api-docs/v2/quickstart">
+    Resolve an identifier, check coverage and read a price.
   </Card>
-  <Card title="Paging without losing rows" icon="list-ol" href="/api-docs/guides/pagination">
-    Two different cursors, and the trap of confusing them.
+  <Card title="Pagination and errors" icon="list-ol" href="/api-docs/v2/responses">
+    Complete, partial, empty and failed responses.
   </Card>
-  <Card title="Coverage reference" icon="table" href="/api-docs/coverage">
-    The `coverage()` and `metric_coverage()` endpoints in full.
+  <Card title="Coverage operations" icon="table" href="/api-docs/v2/operations/coverage/freshness">
+    Dataset freshness, metric coverage and the data dictionary.
   </Card>
   <Card title="Data inventory" icon="database" href="/api-docs/data-inventory">
     Every table, its grain, and what we deliberately do not ingest.
