@@ -2247,6 +2247,7 @@ class CVMIngestor:
         entity_filter: Optional[str] = None,
         doc_type_filter: Optional[str] = None,
         months: Optional[List[Tuple[int, int]]] = None,
+        cia_fre_only: bool = False,
     ) -> Dict[str, int]:
         """Full historical backfill for all entities from start_year to today.
 
@@ -2261,6 +2262,10 @@ class CVMIngestor:
         It requires doc_type_filter, because "these months, all four FI
         documents" is not a repair anyone has asked for and quietly triples the
         work.
+
+        cia_fre_only limits entity_filter='cia_aberta' to the slices read from
+        the yearly FRE ZIPs, so an FRE history load does not re-read the ITR/DFP
+        statements (#1486).
         """
         # Every doc type the year loop below can schedule. Kept in step with
         # backfill.yml's dropdown, run_backfill's argparse choices and
@@ -2276,6 +2281,8 @@ class CVMIngestor:
             raise ValueError("months requires doc_type_filter")
         if doc_type_filter is not None and entity_filter != "fi":
             raise ValueError("doc_type_filter requires entity_filter='fi'")
+        if cia_fre_only and entity_filter != "cia_aberta":
+            raise ValueError("cia_fre_only requires entity_filter='cia_aberta'")
 
         today = date.today()
         end_year = end_year or today.year
@@ -2615,8 +2622,9 @@ class CVMIngestor:
         # CAD: single static file — run once.
         # IPE: one yearly ZIP per year.
         if _want("cia_aberta"):
-            n_cad = await self._isolated(self.ingest_cia_cad())
-            totals["cia_company"] += n_cad
+            if not cia_fre_only:
+                n_cad = await self._isolated(self.ingest_cia_cad())
+                totals["cia_company"] += n_cad
 
             cia_years = [y for y in years if y >= _CIA_IPE_FIRST_YEAR]
             cia_tasks: List[IngestTask] = [
@@ -2654,6 +2662,12 @@ class CVMIngestor:
             cia_tasks += self._cia_vlmo_tasks(years)
             # FRE governance members (#1458, #1471-#1473), 2010 on (six start later).
             cia_tasks += self._cia_fre_governance_tasks(years)
+            if cia_fre_only:
+                # By name, so an FRE member added above is in without a second list.
+                dropped = [t for t in cia_tasks if not t.description.startswith("cia_aberta/fre_")]
+                cia_tasks = [t for t in cia_tasks if t.description.startswith("cia_aberta/fre_")]
+                for task in dropped:
+                    task.operation.close()  # never awaited
             await self._run_task_batches(
                 cia_tasks,
                 _get_concurrency("cia_aberta", 3),
@@ -2672,7 +2686,9 @@ class CVMIngestor:
             # rows without raising (observed: 8/16 slices silently empty at
             # concurrency 2). They are therefore loaded STRICTLY SERIALLY — do
             # not raise this above 1.
-            itr_dfp_years = [y for y in years if y >= _CIA_ITR_DFP_FIRST_YEAR]
+            itr_dfp_years = [
+                y for y in years if y >= _CIA_ITR_DFP_FIRST_YEAR and not cia_fre_only
+            ]
             fin_tasks: List[IngestTask] = []
             for year in itr_dfp_years:
                 for doc_type in ("itr", "dfp"):

@@ -77,6 +77,10 @@ on:
         description: "FI only: fetch ONLY these competency months, comma-separated YYYY-MM (e.g. 2019-04,2023-01). Requires a specific fi_doc_type. Each year job takes the months belonging to its own year."
         type: string
         default: ""
+      cia_fre_only:
+        description: "cia_aberta only: fill just the tables read from the yearly FRE ZIPs, without re-reading ITR/DFP, IPE, FCA and VLMO. Requires entity=cia_aberta."
+        type: boolean
+        default: false
       fnet_start:
         description: "FNET document register: first delivery day (YYYY-MM-DD). Empty = no FNET. Setting it (or fnet_sweep) makes this an FNET-ONLY dispatch: every CVM/BACEN/IBGE job is skipped. Paced at 1 req/s, ~15-25 s a delivery day, so a year is 2-3 h against a 355-min cap: backfill ONE YEAR per dispatch, newest year first."
         type: string
@@ -359,12 +363,12 @@ jobs:
           ENTITY: ${{ matrix.entity }}
           START_YEAR: ${{ inputs.start_year }}
           END_YEAR: ${{ inputs.end_year }}
+          CIA_FRE_ONLY: ${{ inputs.cia_fre_only }}
         run: |
-          python -m src.pipeline.run_backfill \
-            --entity "$ENTITY" \
-            --start-year "$START_YEAR" \
-            --end-year "$END_YEAR" \
-            --cvm-only
+          args=(--entity "$ENTITY" --start-year "$START_YEAR" --end-year "$END_YEAR" --cvm-only)
+          # run_backfill refuses the flag for any other entity in this matrix.
+          [ "$CIA_FRE_ONLY" = "true" ] && args+=(--cia-fre-only)
+          python -m src.pipeline.run_backfill "${args[@]}"
 
   # ETF registry — distinct entity (curated ticker->CNPJ seed enriched from
   # cad_fi). Not year-ranged: it's a single current-universe snapshot, so it runs

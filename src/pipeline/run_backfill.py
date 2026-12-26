@@ -105,6 +105,9 @@ async def main(args: argparse.Namespace) -> None:
     doc_type = getattr(args, "doc_type", None)
     if doc_type and args.entity != "fi":
         raise SystemExit("--doc-type requires --entity fi")
+    cia_fre_only = getattr(args, "cia_fre_only", False)
+    if cia_fre_only and args.entity != "cia_aberta":
+        raise SystemExit("--cia-fre-only requires --entity cia_aberta")
     if (getattr(args, "months", None) or getattr(args, "repair_gaps", False)) and not doc_type:
         raise SystemExit("--months / --repair-gaps require --entity fi --doc-type <t>")
 
@@ -217,6 +220,7 @@ async def main(args: argparse.Namespace) -> None:
                 entity_filter=args.entity,
                 doc_type_filter=doc_type,
                 months=months,
+                cia_fre_only=cia_fre_only,
             )
         except CVMRunFailed as exc:
             cvm_totals = exc.totals
@@ -429,6 +433,10 @@ def parse_args() -> argparse.Namespace:
                  "perfil_mensal", "balancete", "lamina", "extrato"],
         default=None,
         help="Limit an --entity fi backfill to one document type",
+    )
+    parser.add_argument(
+        "--cia-fre-only", action="store_true",
+        help="Limit an --entity cia_aberta backfill to the FRE tables (no ITR/DFP, IPE, FCA, VLMO)",
     )
     parser.add_argument(
         "--months", type=str, default=None,
