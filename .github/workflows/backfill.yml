@@ -158,6 +158,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # Every CVM job needs this one. Without the stop, entity=fi (the default)
+      # would ignore the flag and fill FI.
+      - name: Refuse cia_fre_only with another entity
+        if: ${{ inputs.cia_fre_only == true && inputs.entity != 'cia_aberta' }}
+        run: |
+          echo "::error::cia_fre_only needs entity=cia_aberta"
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -366,7 +373,7 @@ jobs:
           CIA_FRE_ONLY: ${{ inputs.cia_fre_only }}
         run: |
           args=(--entity "$ENTITY" --start-year "$START_YEAR" --end-year "$END_YEAR" --cvm-only)
-          # run_backfill refuses the flag for any other entity in this matrix.
+          # cvm-preflight already refused the flag with any other entity.
           [ "$CIA_FRE_ONLY" = "true" ] && args+=(--cia-fre-only)
           python -m src.pipeline.run_backfill "${args[@]}"
 

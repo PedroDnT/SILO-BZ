@@ -64,3 +64,14 @@ def test_the_workflow_offers_it_off_by_default_and_passes_the_flag():
     step = next(s for s in wf["jobs"]["backfill-other"]["steps"] if "run_backfill" in s.get("run", ""))
     assert step["env"]["CIA_FRE_ONLY"] == "${{ inputs.cia_fre_only }}"
     assert "--cia-fre-only" in step["run"]
+
+
+def test_the_workflow_refuses_another_entity_before_any_cvm_job():
+    yaml = pytest.importorskip("yaml")
+    jobs = yaml.safe_load((ROOT / ".github/workflows/backfill.yml").read_text(encoding="utf-8"))["jobs"]
+    first = jobs["cvm-preflight"]["steps"][0]
+    assert first["if"] == "${{ inputs.cia_fre_only == true && inputs.entity != 'cia_aberta' }}"
+    assert "exit 1" in first["run"]
+    for name in ("backfill-fi", "backfill-other", "backfill-etf"):
+        assert "cvm-preflight" in jobs[name]["needs"]
+        assert "always()" not in jobs[name]["if"]
