@@ -8,15 +8,15 @@ import pytest
 from lxml import html
 
 from src.fetchers.rj.client import PoliteClient
-from src.fetchers.rj.sites import SITES
+from src.fetchers.rj.sites import ADAPTERS, SITES
 from src.pipeline import ingest_log, ingest_rj
 from src.pipeline.ingest_rj import RJIngestor, SiteDownTooLongError, harvest_site
 
 NOW = datetime(2026, 12, 22, 23, 0, tzinfo=timezone.utc)
 ARZ = next(s for s in SITES if s.domain == "arzadministradorajudicial.com.br")
-FLY = next(s for s in SITES if s.domain == "flyrec.com.br")
-EC = next(s for s in SITES if s.domain == "ecconsultoria.com.br")
-FATOR = next(s for s in SITES if s.domain == "fatorfiscal.com.br")
+FLY = next(s for s in ADAPTERS if s.domain == "flyrec.com.br")
+EC = next(s for s in ADAPTERS if s.domain == "ecconsultoria.com.br")
+FATOR = next(s for s in ADAPTERS if s.domain == "fatorfiscal.com.br")
 OLD = (Path(__file__).parent / "fixtures" / "rj" / f"{ARZ.domain}__list.html").read_text(encoding="utf-8")
 
 # Synthetic cards mirror the revised list. Keep only the judicial tab and

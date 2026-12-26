@@ -19,7 +19,7 @@ import pytest
 from src.fetchers.rj import client as rj_client
 from src.fetchers.rj.client import FetchError, PoliteClient, RobotsDisallowed, SiteUnreachable
 from src.fetchers.rj.parse import case_blocks, case_links, classify_tipo, cnj_numbers, parse_case_page
-from src.fetchers.rj.sites import KNOWN_DEAD, SITES
+from src.fetchers.rj.sites import ADAPTERS, KNOWN_DEAD, SITES
 from src.pipeline import ingest_log, ingest_rj
 from src.pipeline.ingest_rj import EmptySiteError, RJIngestor, SiteDownTooLongError, harvest_site
 
@@ -230,7 +230,7 @@ def test_classify_tipo(title, section, tipo):
     assert classify_tipo(title, section) == tipo
 
 
-@pytest.mark.parametrize("site", SITES, ids=lambda s: s.domain)
+@pytest.mark.parametrize("site", ADAPTERS, ids=lambda s: s.domain)
 def test_fixture_pages_parse(site):
     n_cases, numero, n_docs = EXPECTED[site.domain]
     if site.inline_blocks_xpath:  # inline: n_cases blocks on the list page; numero and n_docs of the first
@@ -285,7 +285,7 @@ def test_doubleone_title_comes_from_the_download_name():
 
 
 def test_arquivo_para_download_takes_the_case_paragraph_as_title():
-    site = next(s for s in SITES if s.domain == "flyrec.com.br")
+    site = next(s for s in ADAPTERS if s.domain == "flyrec.com.br")
     block = case_blocks(_fixture(site.domain, "list"), site.inline_blocks_xpath)[0]
     cp = parse_case_page(block, site.list_urls[0], site.doc_pattern, site.debtor_xpath,
                          site.debtor_from_title, site.doc_title_xpath)
@@ -297,9 +297,9 @@ def test_arquivo_para_download_takes_the_case_paragraph_as_title():
 def test_every_site_is_html_and_allowed_by_the_inventory():
     with open(ROOT / "src/fetchers/rj/aj_sites.csv", encoding="utf-8", newline="") as fh:
         inventory = {r["domain"]: r for r in csv.DictReader(fh)}
-    domains = [s.domain for s in SITES]
+    domains = [s.domain for s in ADAPTERS]
     assert len(domains) == len(set(domains))
-    for s in SITES:
+    for s in ADAPTERS:
         row = inventory[s.domain]
         assert row["structure"] == "html", s.domain
         assert row["robots_ok"] != "no", s.domain
@@ -820,6 +820,14 @@ def test_known_dead_sites_are_inventoried_and_not_collected():
     assert KNOWN_DEAD and set(KNOWN_DEAD) <= inventory
     assert not set(KNOWN_DEAD) & {s.domain for s in SITES}
     assert all(reason for reason in KNOWN_DEAD.values())
+
+
+@pytest.mark.parametrize("domain", ["flyrec.com.br", "ecconsultoria.com.br", "fatorfiscal.com.br"])
+def test_a_suspended_site_keeps_its_adapter_but_is_not_collected(domain):
+    assert "#1404" in KNOWN_DEAD[domain]
+    assert domain in {s.domain for s in ADAPTERS}
+    assert domain not in {s.domain for s in SITES}
+    assert {s.domain for s in ADAPTERS} - {s.domain for s in SITES} <= set(KNOWN_DEAD)
 
 
 def test_a_known_dead_site_logs_skipped_with_its_reason_and_is_not_a_failure():

@@ -650,11 +650,12 @@ SITES += (
 )
 
 
-# Known dead (#943, #1334): inventoried sites the collector cannot read from where it runs.
-# Each run logs one ``skipped`` row per domain (doc_type ``aj_site:<domain>``, as
+# Known dead (#943, #1334, #1404): inventoried sites the collector cannot read from where
+# it runs. Each run logs one ``skipped`` row per domain (doc_type ``aj_site:<domain>``, as
 # ``Site.source``) with this reason and sends the site no request. The skip stays
-# visible in cvm_ingest_log and heals the domain's earlier error rows. Move a
-# domain back to a ``Site`` once a run from the GitHub runners reads its documents.
+# visible in cvm_ingest_log and heals the domain's earlier error rows. The collector does
+# not notice when such a site comes back: check it by hand. A site whose adapter is still
+# above is collected again once its entry here is removed; one without needs a ``Site``.
 _RUNNER_403 = ("known dead since 2026-10-13: HTTP 403 to the GitHub runners on every run; "
                "it answers 200 to the same User-Agent from another network (#943)")
 KNOWN_DEAD: Dict[str, str] = {
@@ -662,7 +663,17 @@ KNOWN_DEAD: Dict[str, str] = {
     "administracaojudicialrs.com.br": _RUNNER_403,
     "ativosajce.com.br": ("document collection suspended since 2026-12-08: public case links "
                          "redirect to the access screen without case documents (#1334)"),
+    # Suspended by the owner on 2026-12-25; the dates are the last ``ok`` rows in cvm_ingest_log.
+    "flyrec.com.br": ("suspended since 2026-12-25: robots.txt answers HTTP 500 or times out; "
+                      "last read 2026-12-09 (#1404)"),
+    "ecconsultoria.com.br": "suspended since 2026-12-25: HTTP 525 on every run; last read 2026-12-10 (#1404)",
+    "fatorfiscal.com.br": ("suspended since 2026-12-25: the domain does not resolve; "
+                           "last read 2026-12-16 (#1404)"),
 }
+
+# Every adapter, then the ones the collector runs.
+ADAPTERS: Tuple[Site, ...] = SITES
+SITES = tuple(s for s in ADAPTERS if s.domain not in KNOWN_DEAD)
 
 
 def dead_source(domain: str) -> str:

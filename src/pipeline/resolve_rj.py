@@ -37,7 +37,7 @@ from lxml import etree, html as lxml_html
 from src.fetchers.rj.aj_index import aj_by_name
 from src.fetchers.rj.client import FetchError, PoliteClient, RobotsDisallowed
 from src.fetchers.rj.parse import parse_case_page
-from src.fetchers.rj.sites import SITES, Site
+from src.fetchers.rj.sites import ADAPTERS, Site
 from src.pipeline.ingest_log import Outcome, audited
 from src.pipeline.ingest_rj import SiteHarvest, _read_case
 from src.store.pg_client import get_pg_client, upsert_rows
@@ -96,7 +96,7 @@ def candidates(search_html: str, base_url: str, domain: str) -> List[str]:
 
 def _site_for(domain: str) -> Site:
     """The site's adapter when it has one, else a generic one reading PDF links."""
-    for s in SITES:
+    for s in ADAPTERS:
         if s.domain == domain:
             return s
     return Site(domain=domain, aj_name="", list_urls=(), case_pattern="", doc_pattern=GENERIC_DOC, platform="")
