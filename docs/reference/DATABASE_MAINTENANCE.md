@@ -627,8 +627,7 @@ time a query planner needs it.
 
 ## 11. Known gaps register
 
-Live as of 2026-08-27. Keep this current — it exists so the next person doesn't have to
-rediscover these by querying the warehouse from scratch.
+Historical observations from 2026-08-27. See the [December service review](#service-map-gaps-checked-2026-12-25) below.
 
 | Gap                                                                                                                                                                                                                                                                      | Closes by                                                                        |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
@@ -642,6 +641,46 @@ rediscover these by querying the warehouse from scratch.
 | `cia_account` 2026 partition only                                                                                                                                                                                                                                        | Undiagnosed — pre-2026 ITR/DFP never backfilled                                  |
 | `cvm_fii_mensal` starts 2021                                                                                                                                                                                                                                             | Undiagnosed — 2019–2020 never landed                                             |
 | RLS off on 52 tables                                                                                                                                                                                                                                                     | Apply §8 when ready                                                              |
+
+### Service map gaps, checked 2026-12-25
+
+The [service map](DATA_INVENTORY.md#5-which-code-calls-which-service) links the
+readers reviewed at [17a31dd](https://github.com/PedroDnT/SILO-BZ/tree/17a31ddb59751b4dffc6548e80b886ef9ccfedaf)
+to stored data and aggregate keys. The table above retains its August evidence
+date. Use the [slice checklist](../../plan.md#how-to-record-a-slice) to close a
+gap for one period and version. Preserve reference, publication, first observation
+and ingestion times. An undated observation cannot establish historical availability.
+
+| Open evidence | What would close it |
+| --- | --- |
+| Unused exchange rate and interest rate calls | Confirm a consumer or retain the exclusion. A method alone establishes no coverage. |
+| Certificate downloads and optional search | Document the evidence bundle and cutoff. Local files currently have no ingest receipt. |
+| Ownership, arrears, restricted process lookup and originator or debtor edges | CLI paths have no verified recurring run. Require separate dated receipts. |
+| Public offerings | Backfill only. Daily collection requires a separate owner decision. |
+| Missing grain in §1 | Add natural keys and verified periods for newer credit, distribution, bank, bond, governance, insider, offering, fiscal and legal tables as receipts become available. |
+| Restricted or optional interfaces | Check the effective route and run outcome for the series base, scraper, commodity and volatility feeds, court relay and watchlist. Never copy credentials into evidence. |
+| Series access and completeness | Confirm the deployed interface without exposing its configuration. For each code and expected publication date, compare source keys and units with accepted, rejected and stored observations. A working sample, a catalog change or another code's newer date cannot settle a missing CDI 12 date. Record discovery access separately. |
+| Archive members and report slices | Compare the 113 [configured entries](../../src/fetchers/cvm_config.py) across eight groups with wired tasks, published members, parser rejects and stored keys. For governance the [reader](../../src/pipeline/ingest_fre_governance.py) lists 22 members, while the [freshness calculation](https://github.com/PedroDnT/SILO-BZ/blob/17a31ddb59751b4dffc6548e80b886ef9ccfedaf/src/store/analytical/19_api_contract.sql#L4721) reads four. Check the other 18 separately. Reconcile bank reports by institution type and quarter, and document bodies and versions against their registers. |
+| Market sessions, independent files and optional feeds | Verify expected sessions, pages, codes and revisions for each file in the map. Reconcile partial and truncated captures against the published universe. Require separate receipts for reference rates, indicative prices and rounded chart values. Leave access or licence exclusions visible. |
+| Court documents and company identity (#841) | Check each of the 73 [`Site.source`](../../src/fetchers/rj/sites.py) identifiers against its own receipt. Keep the three `KNOWN_DEAD` exclusions with reasons. [Document coverage](../../src/store/analytical/36_rj_coverage.sql) groups sites by family and can count a link from another source for the same case. A `skipped` or `error` receipt never moves a site's last good read. Report the cases of a site that is down as of that read (#1404). Verify CNJ → CNPJ and party role separately with a dated, attributable filing and exact identifier. Count unmatched and ambiguous cases. A watchlist mention, ownership edge or arrears root alone is insufficient. |
+| Unserved, optional or unverified dependencies | For each entry without its own key, record a dated receipt and target, or the exclusion reason and scope. Verify an actual consumer before adding a helper to the monitored set. Retain internal and research restrictions. A local download does not establish ingestion or serving. |
+| Monitoring coverage | Record each due interface and result against the reviewed service set. Blocked, failed, skipped and missing checks remain gaps. Preserve the last successful checkpoint and actual first observation time. Activation requires separate owner review. |
+
+---
+
+### Coverage gaps 2026-12-25
+
+Use the [observed counts and dataset dates](DATA_INVENTORY.md#6-coverage-and-entity-links)
+in place of older figures for the same measure. Keep all other gaps open until
+their own evidence is available.
+
+| Priority for review | Evidence required to close |
+| --- | --- |
+| 1 · [CNJ to CNPJ](DATA_INVENTORY.md#cnj-to-cnpj) | Start with the 1,481 cases with a debtor name and a recorded 2xx. For each of 4,279 cases record verified debtor pairs or a reason for leaving the case unresolved. Require the exact establishment, dated role evidence and historical registry check. No direct debtor IDs are populated. A name or listed-company disclosure is only a lead. |
+| Court links (#841) | Reconcile 237 cases without links and 1,289 with links but no recorded 2xx separately. Check the last attempt per site and case for the 14 document types with errors before counting persistent failures. Keep this independent of party identification. |
+| Governance (#1486, #1471–#1473) | Reconcile 11 populated members to source versions, including malformed records. Eight empty tables need publication and load evidence. Verify the three missing index, auditor and signatory tables before deriving edges. |
+| Serving (#1459, #1477, #1479) | Reconcile the three missing gateway entries with approved distribution scope. Require bounded SQL, HTTP and MCP comparisons under the intended role before claiming parity. Record intentional restrictions. No rollout authorized here. |
+| Completeness | For the six unknown dates and five newest periods beyond completeness, verify cadence, publication and accepted keys before classifying a delay. Recheck components even where dates agree. |
 
 ---
 
