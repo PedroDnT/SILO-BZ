@@ -29,6 +29,10 @@ Integrity (AGENTS.md):
   site's ``source``.
 * A domain in ``sites.KNOWN_DEAD`` gets no request: its row is ``skipped`` with
   the recorded reason (#943). It stays visible, and it is not a failure.
+* A site under an ``OUTAGE`` decision in ``sites.DECISIONS`` (#1404) is still tried on
+  every run. Still down: ``skipped`` until ``review_by``, then ``error``. Answering
+  again: ``error``, nothing written, until a person ends the decision. It never
+  logs ``ok``, so a probe cannot restart the grace period.
 """
 
 from __future__ import annotations
@@ -40,10 +44,11 @@ import os
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional, Sequence
+from zoneinfo import ZoneInfo
 
 from src.fetchers.rj.client import FetchError, PoliteClient, RobotsDisallowed, SiteUnreachable
 from src.fetchers.rj.parse import case_blocks, case_links, classify_tipo, parse_case_page
-from src.fetchers.rj.sites import KNOWN_DEAD, SITES, Site, dead_source
+from src.fetchers.rj.sites import KNOWN_DEAD, OUTAGE, SITES, Decision, Site, dead_source, decision_at
 from src.pipeline.ingest_log import Outcome, audited
 from src.store.pg_client import get_pg_client, upsert_rows
 
@@ -53,6 +58,7 @@ ENTITY = "rj"
 CONCURRENT_SITES = 8
 # A site down on every run is ``skipped`` until its last ``ok`` row is older than this (#1376).
 UNREACHABLE_GRACE_DAYS = 7
+BRT = ZoneInfo("America/Sao_Paulo")  # decisions are dated in UTC-3
 
 
 def _env_int(name: str, default: int) -> int:
@@ -70,6 +76,14 @@ class MissingDocumentsError(RuntimeError):
 
 class SiteDownTooLongError(RuntimeError):
     """The site has been unreachable since its last ``ok`` row, more than the grace period ago."""
+
+
+class ReviewOverdueError(RuntimeError):
+    """A suspended site is still down after the day its decision had to be reviewed."""
+
+
+class SuspendedSiteAnswersError(RuntimeError):
+    """A suspended site answers again: a person must check it and end the decision."""
 
 
 def unreachable_reason(exc: BaseException) -> Optional[str]:
@@ -209,7 +223,41 @@ class RJIngestor:
                     answered)
         return len(answered)
 
+    def _known_cases(self, source: str, numbers: Sequence[str]) -> int:
+        with self._pg.cursor() as cur:
+            cur.execute("SELECT count(*) FROM rj_case WHERE source = %s AND numero_processo = ANY(%s)",
+                        (source, list(numbers)))
+            return int(cur.fetchone()[0])
+
+    def _probe_suspended(self, site: Site, decision: Decision, seen_at: datetime) -> Outcome:
+        """Try a site under an ``OUTAGE`` decision. Writes no case and no document."""
+        client = self._client_factory()
+        try:
+            h = harvest_site(site, client, seen_at)
+        except (FetchError, RobotsDisallowed) as e:
+            reason = unreachable_reason(e)
+            if reason is None:
+                raise
+            if seen_at.astimezone(BRT).date() > decision.review_by:
+                raise ReviewOverdueError(
+                    f"{site.domain}: site unreachable: {reason}; the decision in {decision.evidence} "
+                    f"was due for review by {decision.review_by}") from e
+            return Outcome(0, status="skipped", error=(
+                f"suspended by {decision.decided_by} on {decision.decided_on}, review by "
+                f"{decision.review_by} ({decision.evidence}): site unreachable: {reason}"))
+        finally:
+            client.close()
+        numbers = sorted({c["numero_processo"] for c in h.cases})
+        raise SuspendedSiteAnswersError(
+            f"{site.domain}: answers again: cases={len(numbers)} "
+            f"already_stored={self._known_cases(site.source, numbers) if numbers else 0} "
+            f"documents={len(h.documents)} failed={len(h.failed_pages)}; nothing written. "
+            f"Check who runs the site, then end the decision in {decision.evidence}")
+
     def _collect_sync(self, site: Site, seen_at: datetime) -> Outcome:
+        decision = decision_at(site.domain, seen_at.astimezone(BRT).date())
+        if decision is not None and decision.kind == OUTAGE:
+            return self._probe_suspended(site, decision, seen_at)
         client = self._client_factory()
         try:
             had = self._stored_cases(site.source)

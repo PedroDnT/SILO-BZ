@@ -13,7 +13,8 @@ needs JavaScript or a login is not read.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, Tuple
+from datetime import date, timedelta
+from typing import Dict, Optional, Tuple
 
 
 @dataclass(frozen=True)
@@ -297,6 +298,7 @@ SITES += (
     # Documents are Google Drive files; the RJ list is separate from /falencias/.
     Site(domain="fatorfiscal.com.br", aj_name="Fator Fiscal Administração Judicial",
          list_urls=("https://fatorfiscal.com.br/recuperacoes-judiciais/",),
+         guard_document_loss=True,
          case_pattern=_root_cases(
              "fatorfiscal.com.br",
              "recuperacoes-judiciais|falencias|habilitacoes-e-divergencias|leiloes|legislacao|contact-2"),
@@ -328,6 +330,7 @@ SITES += (
     # title is the slug. The list also links a staging host by IP, which the pattern leaves out.
     Site(domain="ecconsultoria.com.br", aj_name="EC Consultoria e Administração Ltda",
          list_urls=("https://www.ecconsultoria.com.br/recuperacoes-judiciais/",),
+         guard_document_loss=True,
          case_pattern=(r"^https://www\.ecconsultoria\.com\.br/"
                        r"(?!(?:duvidas|falencias|recuperacoes-judiciais|contato|download)/)[a-z0-9-]+/$"),
          doc_pattern=r"^https://www\.ecconsultoria\.com\.br/download/[^/?#]+/?$",
@@ -632,6 +635,7 @@ SITES += (
     # document is named in the case paragraph beside it.
     Site(domain="flyrec.com.br", aj_name="FLY Recuperações Empresariais Ltda",
          list_urls=("https://flyrec.com.br/processos/",),
+         guard_document_loss=True,
          case_pattern="",
          doc_pattern=r"^https://flyrec\.com\.br/flwp/wp-content/uploads/[^?#]+\.pdf$",
          platform="WordPress, WPBakery", debtor_xpath="(//p/strong)[1]",
@@ -650,19 +654,65 @@ SITES += (
 )
 
 
+# Human decisions about a source (#1404). A receipt in cvm_ingest_log says what a site
+# did; only an entry here may suspend one. Append-only: to end a decision set
+# ``ended_on`` and keep the entry, so an earlier date still reads the state it had.
+ACCESS = "access"  # the site refuses or gates us: it gets no request
+OUTAGE = "outage"  # the site is down: it stays in SITES, is still tried on every run, and must be reviewed
+MAX_REVIEW_DAYS = 30
+
+
+@dataclass(frozen=True)
+class Decision:
+    """One dated decision to suspend a source. In force from ``decided_on`` until ``ended_on``."""
+    domain: str
+    kind: str                         # ACCESS or OUTAGE
+    decided_on: date                  # the day it took effect here, never earlier than its record
+    evidence: str                     # the issue that records the decision, e.g. "#1334"
+    reason: str                       # written to the audit row
+    decided_by: str                   # as recorded in ``evidence``; never assumed
+    review_by: Optional[date] = None  # OUTAGE only: after this day the site is an error again
+    ended_on: Optional[date] = None
+
+    def __post_init__(self) -> None:
+        if self.kind not in (ACCESS, OUTAGE):
+            raise ValueError(f"{self.domain}: unknown decision kind {self.kind!r}")
+        if not (self.evidence.startswith("#") and self.reason and self.decided_by):
+            raise ValueError(f"{self.domain}: a decision needs an issue, a reason and who decided")
+        if self.kind == OUTAGE and not (
+                self.review_by and self.decided_on < self.review_by
+                <= self.decided_on + timedelta(days=MAX_REVIEW_DAYS)):
+            raise ValueError(f"{self.domain}: an outage decision needs review_by within {MAX_REVIEW_DAYS} days")
+
+    def in_force(self, day: date) -> bool:
+        return self.decided_on <= day and (self.ended_on is None or day < self.ended_on)
+
+
+_RUNNER_403 = ("known dead since 2026-10-13: HTTP 403 to the GitHub runners on every run; "
+               "it answers 200 to the same User-Agent from another network (#943)")
+DECISIONS: Tuple[Decision, ...] = (
+    # Dated by the merge. The issues record no owner comment that decides these.
+    Decision("mdse.com.br", ACCESS, date(2026, 10, 13), "#943", _RUNNER_403, "orchestrator, #953"),
+    Decision("administracaojudicialrs.com.br", ACCESS, date(2026, 10, 13), "#943", _RUNNER_403,
+             "orchestrator, #953"),
+    Decision("ativosajce.com.br", ACCESS, date(2026, 12, 9), "#1334",
+             "document collection suspended since 2026-12-08: public case links "
+             "redirect to the access screen without case documents (#1334)", "codex, #1349"),
+)
+
+
+def decision_at(domain: str, day: date, decisions: Tuple[Decision, ...] = DECISIONS) -> Optional[Decision]:
+    """The decision in force for ``domain`` on ``day`` (UTC-3), or None."""
+    return next((d for d in reversed(decisions) if d.domain == domain and d.in_force(day)), None)
+
+
 # Known dead (#943, #1334): inventoried sites the collector cannot read from where it runs.
 # Each run logs one ``skipped`` row per domain (doc_type ``aj_site:<domain>``, as
 # ``Site.source``) with this reason and sends the site no request. The skip stays
-# visible in cvm_ingest_log and heals the domain's earlier error rows. Move a
-# domain back to a ``Site`` once a run from the GitHub runners reads its documents.
-_RUNNER_403 = ("known dead since 2026-10-13: HTTP 403 to the GitHub runners on every run; "
-               "it answers 200 to the same User-Agent from another network (#943)")
-KNOWN_DEAD: Dict[str, str] = {
-    "mdse.com.br": _RUNNER_403,
-    "administracaojudicialrs.com.br": _RUNNER_403,
-    "ativosajce.com.br": ("document collection suspended since 2026-12-08: public case links "
-                         "redirect to the access screen without case documents (#1334)"),
-}
+# visible in cvm_ingest_log and heals the domain's earlier error rows. End the
+# decision and move the domain back to a ``Site`` once a run from the GitHub
+# runners reads its documents.
+KNOWN_DEAD: Dict[str, str] = {d.domain: d.reason for d in DECISIONS if d.kind == ACCESS and d.ended_on is None}
 
 
 def dead_source(domain: str) -> str:

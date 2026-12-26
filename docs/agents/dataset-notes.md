@@ -338,6 +338,10 @@ refuses to start. The act links' HEAD checks go direct, without the token. A day
 `count` reaches 10,000 raises instead of paging past the cap.
 `public.rj_coverage` gives, per tribunal (read from the CNJ number) and source,
 the share of cases with at least one administrador judicial document link.
+`public.rj_source_observation` gives, per website, the last good read, since when it
+fails and what is held from it. `python -m src.pipeline.rj_lifecycle [--as-of DATE]`
+names the state on a date from the receipts. Only a dated entry in `DECISIONS`
+(`src/fetchers/rj/sites.py`) suspends a site: `docs/planning/RJ_SOURCE_LIFECYCLE.md` (#1404).
 SILO web reads indexed links by exact CNJ number through
 `silo_web.rj_case_documents`, a private server-side lookup. It returns document
 type, source, and dates with cursor pagination. The web app caches the results.
