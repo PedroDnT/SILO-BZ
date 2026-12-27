@@ -82,6 +82,9 @@ def test_daily_annual_plan_keeps_fip_and_cia_slices_separate_from_execution():
         # #1457: the VLMO filing index and movements.
         assert {"cia_aberta/vlmo 2026", "cia_aberta/vlmo_con 2026",
                 "cia_aberta/vlmo 2025", "cia_aberta/vlmo_con 2025"} <= descriptions
+        # #1512: the auditor's report and statements.
+        assert {f"cia_aberta/{doc}_parecer {y}" for doc in ("itr", "dfp")
+                for y in (2025, 2026)} <= descriptions
         # #1458: the four FRE governance members.
         assert {"cia_aberta/fre_posicao_acionaria 2026",
                 "cia_aberta/fre_remuneracao_total_orgao 2026",
@@ -101,7 +104,7 @@ def test_daily_annual_plan_keeps_fip_and_cia_slices_separate_from_execution():
         # #1473: the filing index, auditors and signatories.
         assert {f"cia_aberta/fre_{member} 2026"
                 for member in ("documento", "auditor", "responsavel")} <= descriptions
-        assert len(tasks) == len(FIP_PERIODIC_CONFIGS) + 37
+        assert len(tasks) == len(FIP_PERIODIC_CONFIGS) + 41
     finally:
         for task in tasks:
             task.operation.close()
@@ -227,6 +230,7 @@ class TestCiaItrDfpDailyDispatch:
         ingestor.ingest_cia_ipe = lambda year: _zero()
         ingestor.ingest_cia_fca = lambda year: _zero()
         ingestor.ingest_cia_share_counts = lambda doc_type, year: _zero()
+        ingestor.ingest_cia_parecer = lambda doc_type, year: _zero()
         ingestor.ingest_cia_fre = lambda doc_type, year: _zero()
         ingestor.ingest_cia_fre_ovm = lambda year: _zero()
         ingestor.ingest_cia_vlmo = lambda doc_type, year: _zero()

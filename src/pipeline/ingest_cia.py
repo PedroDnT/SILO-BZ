@@ -20,7 +20,7 @@ from src.parsers.field_maps import cia_account as _account
 from src.parsers.field_maps import cia_filing as _filing
 from src.parsers.field_maps import cia_fca_valor_mobiliario as _ticker
 from src.parsers.field_maps import cia_fre_outro_valor_mobiliario as _fre_ovm
-from src.parsers.streaming import batched
+from src.parsers.streaming import RAGGED_ROW, batched
 from src.pipeline.mapped_ingest import ingest_mapped_rows
 from src.store.pg_client import upsert_rows
 
@@ -241,7 +241,11 @@ def ingest_cia_fre_outro_valor_mobiliario(conn: Any, raw_rows: List[Dict[str, An
     )
     by_key: Dict[tuple, Dict[str, Any]] = {}
     dropped = 0
+    ragged = 0
     for row, typed, residual in map_rows(raw_rows, _fre_ovm.FIELD_MAP):
+        if row.get(RAGGED_ROW):
+            ragged += 1
+            continue
         if (not typed.get("cnpj_cia") or typed.get("data_refer") is None
                 or typed.get("versao") is None or not typed.get("id_documento")):
             dropped += 1
@@ -249,7 +253,12 @@ def ingest_cia_fre_outro_valor_mobiliario(conn: Any, raw_rows: List[Dict[str, An
         typed["row_hash"] = row_hash(row)
         typed["raw"] = residual
         by_key[tuple(typed[c] for c in _fre_ovm.CONFLICT)] = typed
-    repeats = len(raw_rows) - dropped - len(by_key)
+    repeats = len(raw_rows) - ragged - dropped - len(by_key)
+    if ragged:
+        logger.warning(
+            "cia/fre_outro_valor_mobiliario: %d source lines that are not a whole row "
+            "dropped (a cell broken over lines, or a wrong field count)", ragged,
+        )
     if dropped or repeats:
         logger.info(
             "cia/fre_outro_valor_mobiliario: %d rows without a key dropped, "
@@ -345,7 +354,8 @@ def ingest_cia_account(conn: Any, members: Sequence[Any], doc_type: str) -> int:
 
     Non-account members (``_summary`` header, composicao_capital, parecer) are
     skipped — they have ``escopo is None`` (``is_account_data`` False) and are
-    routed to cia_filing or ignored. Rows missing cd_cvm, cd_conta or dt_refer are
+    routed to cia_filing or left to their own slices (cia_share_count,
+    cia_parecer). Rows missing cd_cvm, cd_conta or dt_refer are
     dropped (cannot be upserted on the natural key / would violate NOT NULL).
 
     Typed rows are upserted every ``_ACCOUNT_FLUSH_ROWS`` rows and at the end of

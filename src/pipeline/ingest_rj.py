@@ -1,6 +1,6 @@
 """Daily collector of RJ case document links from administrador judicial sites (#845).
 
-    python -m src.pipeline.ingest_rj                 # every site in sites.SITES
+    python -m src.pipeline.ingest_rj                 # every site in the dated plan
     python -m src.pipeline.ingest_rj --site cataliseaj.com.br
 
 For each site: read its case list pages, open every case page, keep the case
@@ -44,11 +44,10 @@ import os
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional, Sequence
-from zoneinfo import ZoneInfo
 
 from src.fetchers.rj.client import FetchError, PoliteClient, RobotsDisallowed, SiteUnreachable
 from src.fetchers.rj.parse import case_blocks, case_links, classify_tipo, parse_case_page
-from src.fetchers.rj.sites import KNOWN_DEAD, OUTAGE, SITES, Decision, Site, dead_source, decision_at
+from src.fetchers.rj.sites import BRT, OUTAGE, Decision, Site, collection_plan, dead_source, decision_at
 from src.pipeline.ingest_log import Outcome, audited
 from src.store.pg_client import get_pg_client, upsert_rows
 
@@ -58,7 +57,6 @@ ENTITY = "rj"
 CONCURRENT_SITES = 8
 # A site down on every run is ``skipped`` until its last ``ok`` row is older than this (#1376).
 UNREACHABLE_GRACE_DAYS = 7
-BRT = ZoneInfo("America/Sao_Paulo")  # decisions are dated in UTC-3
 
 
 def _env_int(name: str, default: int) -> int:
@@ -185,13 +183,13 @@ class RJIngestor:
             cur.execute("SELECT 1 FROM rj_document WHERE source = %s LIMIT 1", (source,))
             return cur.fetchone() is not None
 
-    def _last_ok(self, source: str) -> Optional[datetime]:
+    def _last_ok(self, source: str, as_of: datetime) -> Optional[datetime]:
         """When this site last ended ``ok`` in ``cvm_ingest_log``; None if it never did."""
         with self._pg.cursor() as cur:
             cur.execute(
                 "SELECT max(finished_at) FROM cvm_ingest_log "
-                "WHERE entity = %s AND doc_type = %s AND status = 'ok'",
-                (ENTITY, source),
+                "WHERE entity = %s AND doc_type = %s AND status = 'ok' AND finished_at <= %s",
+                (ENTITY, source, as_of),
             )
             row = cur.fetchone()
             return row[0] if row else None
@@ -244,7 +242,7 @@ class RJIngestor:
                     f"was due for review by {decision.review_by}") from e
             return Outcome(0, status="skipped", error=(
                 f"suspended by {decision.decided_by} on {decision.decided_on}, review by "
-                f"{decision.review_by} ({decision.evidence}): site unreachable: {reason}"))
+                f"{decision.review_by} ({decision.evidence}): {decision.reason}; site unreachable: {reason}"))
         finally:
             client.close()
         numbers = sorted({c["numero_processo"] for c in h.cases})
@@ -256,8 +254,10 @@ class RJIngestor:
 
     def _collect_sync(self, site: Site, seen_at: datetime) -> Outcome:
         decision = decision_at(site.domain, seen_at.astimezone(BRT).date())
-        if decision is not None and decision.kind == OUTAGE:
-            return self._probe_suspended(site, decision, seen_at)
+        if decision is not None:
+            if decision.kind == OUTAGE:
+                return self._probe_suspended(site, decision, seen_at)
+            return Outcome(0, status="skipped", error=decision.reason)
         client = self._client_factory()
         try:
             had = self._stored_cases(site.source)
@@ -288,7 +288,7 @@ class RJIngestor:
 
     def _skip_unreachable(self, site: Site, reason: str, seen_at: datetime) -> Outcome:
         """``skipped`` for a site that is down, unless it has been down past the grace period."""
-        last_ok = self._last_ok(site.source)
+        last_ok = self._last_ok(site.source, seen_at)
         if last_ok is None or seen_at - last_ok > timedelta(days=UNREACHABLE_GRACE_DAYS):
             since = last_ok.isoformat() if last_ok else "never"
             raise SiteDownTooLongError(
@@ -298,14 +298,31 @@ class RJIngestor:
         return Outcome(0, status="skipped", error=f"site unreachable: {reason}")
 
     async def collect(self, sites: Sequence[Site],
-                      dead: Optional[Mapping[str, str]] = None) -> Dict[str, int]:
-        """Collect ``sites``; log each domain of ``dead`` (domain -> reason) as ``skipped``."""
-        seen_at = datetime.now(timezone.utc)
+                      dead: Optional[Mapping[str, str]] = None, *,
+                      seen_at: Optional[datetime] = None) -> Dict[str, int]:
+        """Recheck even an old selection against a single run timestamp."""
+        if seen_at is None:
+            seen_at = datetime.now(timezone.utc)
+        if seen_at.utcoffset() is None:
+            raise ValueError("seen_at must include a timezone")
+        available, excluded = collection_plan(seen_at.astimezone(BRT).date())
+        # A caller may still hold yesterday's SITES and KNOWN_DEAD, or pass an
+        # adapter directly. Use the names as the selection, never stale reasons.
+        selected = {s.domain: s for s in sites}
+        requested = set(selected).union(dead or {})
+        for site in available:
+            if site.domain in requested:
+                selected.setdefault(site.domain, site)
+        missing = requested - selected.keys() - excluded.keys()
+        if missing:
+            raise ValueError(f"no adapter or effective decision for {sorted(missing)}")
+        sites = [s for s in selected.values() if s.domain not in excluded]
+        dead = {d: reason for d, reason in excluded.items() if d in requested}
         gate = asyncio.Semaphore(CONCURRENT_SITES)
         results: Dict[str, int] = {}
         failures: List[str] = []
 
-        for domain, reason in (dead or {}).items():
+        for domain, reason in dead.items():
             async def skip(reason: str = reason) -> Outcome:
                 return Outcome(0, status="skipped", error=reason)
             results[domain] = await audited(self._pg, ENTITY, dead_source(domain), skip)
@@ -327,15 +344,17 @@ class RJIngestor:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Collect RJ document links from AJ websites (#845).")
-    parser.add_argument("--site", action="append", help="domain from sites.SITES; repeatable")
+    parser.add_argument("--site", action="append", help="inventoried domain; repeatable")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    sites = [s for s in SITES if not args.site or s.domain in args.site]
-    dead = {d: r for d, r in KNOWN_DEAD.items() if not args.site or d in args.site}
+    seen_at = datetime.now(timezone.utc)
+    available, excluded = collection_plan(seen_at.astimezone(BRT).date())
+    sites = [s for s in available if not args.site or s.domain in args.site]
+    dead = {d: r for d, r in excluded.items() if not args.site or d in args.site}
     unknown = set(args.site or ()) - {s.domain for s in sites} - set(dead)
     if unknown:
         parser.error(f"unknown site(s): {sorted(unknown)}")
-    results = asyncio.run(RJIngestor().collect(sites, dead))
+    results = asyncio.run(RJIngestor().collect(sites, dead, seen_at=seen_at))
     logger.info("RJ collect: %s", results)
     return 0
 

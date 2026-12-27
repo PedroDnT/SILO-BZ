@@ -75,19 +75,20 @@ COMMENT ON VIEW public.rj_coverage IS
 -- http_status is not shown: it is one undated check, not today's availability.
 CREATE OR REPLACE VIEW public.rj_source_observation AS
 WITH receipts AS (
-    SELECT l.doc_type AS source, l.finished_at, l.status, l.error_msg,
-           max(l.finished_at) FILTER (WHERE l.status = 'ok') OVER (PARTITION BY l.doc_type) AS last_ok_at
+    SELECT l.doc_type AS source, l.id, l.finished_at, l.status, l.error_msg,
+           count(*) FILTER (WHERE l.status = 'ok') OVER (
+               PARTITION BY l.doc_type ORDER BY l.finished_at DESC, l.id DESC
+               ROWS UNBOUNDED PRECEDING) AS successes_since
     FROM public.cvm_ingest_log l
-    WHERE l.entity = 'rj' AND l.doc_type LIKE 'aj_site:%' AND l.finished_at IS NOT NULL
+    WHERE l.entity = 'rj' AND starts_with(l.doc_type, 'aj_site:') AND l.finished_at IS NOT NULL
 ),
 runs AS (
     SELECT r.source,
-           max(r.last_ok_at)                                                 AS last_ok_at,
-           max(r.finished_at)                                                AS last_attempt_at,
-           (array_agg(r.status ORDER BY r.finished_at DESC))[1]              AS last_status,
-           (array_agg(r.error_msg ORDER BY r.finished_at DESC))[1]           AS last_message,
-           min(r.finished_at) FILTER (WHERE r.last_ok_at IS NULL
-                                         OR r.finished_at > r.last_ok_at)    AS failing_since
+           max(r.finished_at) FILTER (WHERE r.status = 'ok') AS last_ok_at,
+           max(r.finished_at) AS last_attempt_at,
+           (array_agg(r.status ORDER BY r.finished_at DESC, r.id DESC))[1] AS last_status,
+           (array_agg(r.error_msg ORDER BY r.finished_at DESC, r.id DESC))[1] AS last_message,
+           min(r.finished_at) FILTER (WHERE r.successes_since = 0) AS failing_since
     FROM receipts r
     GROUP BY r.source
 ),

@@ -41,4 +41,34 @@ BEGIN
 END
 $$;
 
+-- A hold logs a receipt, no successful read. Unfinished work must be invisible.
+INSERT INTO public.cvm_ingest_log (entity, doc_type, status, error_msg, started_at, finished_at) VALUES
+    ('rj', 'aj_site:down.example', 'skipped', 'owner hold', '2031-01-11 11:00Z', '2031-01-11 11:01Z'),
+    ('rj', 'aj_site:down.example', 'running', NULL, '2031-01-12 11:00Z', NULL),
+    ('rj', 'ajXsite:other.example', 'ok', NULL, '2031-01-11 11:00Z', '2031-01-11 11:01Z');
+
+DO $$
+DECLARE r public.rj_source_observation%ROWTYPE;
+BEGIN
+    SELECT * INTO STRICT r FROM public.rj_source_observation WHERE source = 'aj_site:down.example';
+    ASSERT r.last_status = 'skipped' AND r.last_message = 'owner hold';
+    ASSERT r.last_ok_at = '2031-01-02 11:01Z' AND r.failing_since = '2031-01-03 11:01Z';
+    ASSERT NOT EXISTS (SELECT FROM public.rj_source_observation WHERE source = 'ajXsite:other.example');
+END
+$$;
+
+-- At equal finish times, use id as the same deterministic tie break as read_receipts.
+INSERT INTO public.cvm_ingest_log (entity, doc_type, status, started_at, finished_at) VALUES
+    ('rj', 'aj_site:down.example', 'error', '2031-01-13 11:00Z', '2031-01-13 11:01Z'),
+    ('rj', 'aj_site:down.example', 'ok',    '2031-01-13 11:00Z', '2031-01-13 11:01Z');
+
+DO $$
+DECLARE r public.rj_source_observation%ROWTYPE;
+BEGIN
+    SELECT * INTO STRICT r FROM public.rj_source_observation WHERE source = 'aj_site:down.example';
+    ASSERT r.last_status = 'ok' AND r.last_ok_at = '2031-01-13 11:01Z' AND r.failing_since IS NULL;
+    ASSERT r.n_cases = 2 AND r.n_documents = 1 AND r.cases_last_seen_at = '2031-01-02 11:00Z';
+END
+$$;
+
 ROLLBACK;

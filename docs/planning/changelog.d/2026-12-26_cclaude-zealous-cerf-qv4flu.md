@@ -1,0 +1,1 @@
+| 2026-12-26 | cclaude/zealous-cerf-qv4flu | **RJ: the suspension of three dead sites reaches the code (#1404).** #1506 changed only docs. flyrec.com.br, ecconsultoria.com.br and fatorfiscal.com.br are now in `KNOWN_DEAD`: 70 sites collected, 6 skipped with a reason and no request. Their adapters stay in `ADAPTERS`, so removing an entry collects the site again. |

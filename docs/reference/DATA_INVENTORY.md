@@ -427,6 +427,21 @@ counted at ingest, and an absent one stays NULL.
 | CIA ITR/DFP 2010–2018                    | pipeline is wired from 2019; partitions are declared and empty                                                                                                   |
 | `cvm_fi_diario` before 2019              | RANGE partitions floor at 2019-01-01. CVM serves HIST back to 2000; adding it means ~a decade of daily rows on the largest table in the warehouse. Deliberate.   |
 
+**No older year is loaded now** (owner decision 2026-12-26 UTC-3, 2026-12-27 UTC,
+#1514). The first year held stays as it is for each dataset below. "Held from" is
+the first year with an `ok` slice in `cvm_ingest_log`; "published from" is the first
+file in the source's directory, both measured on 2026-12-26 UTC-3 (2026-12-27 UTC).
+
+| Dataset                         | Held from | Published from | Note                                                                |
+| ------------------------------- | --------- | -------------- | ------------------------------------------------------------------- |
+| CIA DFP (annual statements)     | 2019      | 2010           | `_CIA_ITR_DFP_FIRST_YEAR`                                           |
+| CIA ITR (quarterly statements)  | 2019      | 2011           | `_CIA_ITR_DFP_FIRST_YEAR`                                           |
+| CIA IPE (document index)        | 2015      | 2003           | filings with no protocol cannot be keyed (§2)                       |
+| FII monthly, quarterly, annual  | 2019      | 2016           |                                                                     |
+| FI lâmina                       | 2024      | 2014           | the code reads the monthly files from 2019; 2014–2018 are in `HIST/` |
+| FI balancete (summary table)    | 2019      | 2005           |                                                                     |
+| FI perfil mensal                | 2019      | 2019           | complete                                                            |
+
 ### Not ingested by decision
 
 - **Company ↔ fund ownership beyond CDA.** Two published edges now exist, and
@@ -683,7 +698,7 @@ These two keys cannot establish registry freshness or historical file coverage.
 | [Reader](../../src/pipeline/ingest_misc.py) · `FIAGRO/DOC/INF_MENSAL` | scheduled | `cvm_fiagro_mensal` | `funds_fiagro` |
 | [Reader](../../src/pipeline/ingest_securit.py) · `SECURIT/DOC/INF_MENSAL_{CRA,CRI,OTS}` class and flow members and `DFIN_{CRA,CRI}` | scheduled | `cvm_securit_serie`, `cvm_securit_fluxo`, `cvm_securit_dfin`. Header member (`cvm_securit_mensal`) stopped (#877) | — |
 | [Reader](../../src/pipeline/ingest_credit_entities.py) · originator and debtor members of the same archives | manual CLI | `credit_entity_graph`. [`capture_cri_registry.py`](../../src/pipeline/capture_cri_registry.py) saves the CRI archive to local files, no table | — |
-| [Reader](../../src/pipeline/ingest_cia.py) · `CIA_ABERTA/CAD`, `DOC/IPE`, `FCA`, `ITR`, `DFP` | scheduled | `cia_company`, `cia_event`, `cia_ticker`, `cia_filing`, `cia_account`, `cia_share_count` | `financials`, `company_events` |
+| [Reader](../../src/pipeline/ingest_cia.py) · `CIA_ABERTA/CAD`, `DOC/IPE`, `FCA`, `ITR`, `DFP` | scheduled | `cia_company`, `cia_event`, `cia_ticker`, `cia_filing`, `cia_account`, `cia_share_count`, `cia_parecer` (not served) | `financials`, `company_events` |
 | `CIA_ABERTA/DOC/FRE` · [capital, free float and other securities](../../src/pipeline/ingest_cia.py), [governance members](../../src/pipeline/ingest_fre_governance.py) | scheduled, [version reconciliation](../../src/pipeline/fre_filings.py) by CLI | `cia_fre_*` and `cvm_fre_*` by filing and version | `company_governance` measures four members only (§11) |
 | [Reader](../../src/pipeline/ingest_vlmo.py) · `CIA_ABERTA/DOC/VLMO` | scheduled | `cvm_vlmo_filing`, `cvm_vlmo_movement` | `insider_trades` (movements only) |
 | [Reader](../../src/pipeline/ingest_oferta.py) · `OFERTA/DISTRIB` | manual, backfill only, not in the daily scope | `cvm_oferta_distrib_160`, `cvm_oferta_distrib_400` | — |
@@ -762,7 +777,7 @@ crude, stress, factor and volatility interfaces. Check each series independently
 | ------------------- | -------- | --------------- | -------------- | ------------ |
 | [Court notices via a regional relay or proxy](../../src/fetchers/rj/djen.py) | [`ingest_rj_djen.py`](../../src/pipeline/ingest_rj_djen.py) | scheduled (`rj_collect.yml`), skipped with no route, and the secrets are **unverified** | `rj_case`, `rj_document` | — |
 | Watched cases and CNPJ mentions | [`ingest_djen_watchlist.py`](../../src/pipeline/ingest_djen_watchlist.py) | scheduled, exits when no watchlist secret is set (**unverified**) | `legal_djen_notice` | — |
-| [73 registered sites](../../src/fetchers/rj/sites.py), [requests](../../src/fetchers/rj/client.py) and [parsers](../../src/fetchers/rj/parse.py) | [harvest](../../src/pipeline/ingest_rj.py), [administrator index](../../src/fetchers/rj/aj_index.py), [resolution](../../src/pipeline/resolve_rj.py) | scheduled in [court collection](../../.github/workflows/rj_collect.yml), 3 additional sites excluded as known dead | `rj_case`, `rj_document` (links only) | — |
+| [70 registered sites](../../src/fetchers/rj/sites.py), [requests](../../src/fetchers/rj/client.py) and [parsers](../../src/fetchers/rj/parse.py) | [harvest](../../src/pipeline/ingest_rj.py), [administrator index](../../src/fetchers/rj/aj_index.py), [resolution](../../src/pipeline/resolve_rj.py) | scheduled in [court collection](../../.github/workflows/rj_collect.yml), 6 additional sites excluded as known dead | `rj_case`, `rj_document` (links only) | — |
 | [Restricted process lookup](../../src/fetchers/datajud.py) | [`ingest_datajud.py`](../../src/pipeline/ingest_datajud.py) | manual CLI, needs a research authorisation flag and a key, no workflow | `legal_process_enriched` | — |
 
 A working document link proves reachability at the time of the check.

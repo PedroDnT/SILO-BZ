@@ -60,6 +60,8 @@ class SourceState:
 
 def state_at(receipts: Iterable[Receipt], as_of: datetime) -> SourceState:
     """What the receipts of one source said at ``as_of``."""
+    if as_of.utcoffset() is None:
+        raise ValueError("as_of must include a timezone")
     last_ok = failing_since = recovered_at = None
     last: Optional[Receipt] = None
     for r in sorted((r for r in receipts if r.finished_at <= as_of), key=lambda r: r.finished_at):
@@ -88,7 +90,8 @@ def read_receipts(pg, as_of: datetime) -> Dict[str, List[Receipt]]:
     with pg.cursor() as cur:
         cur.execute(
             "SELECT doc_type, finished_at, status, COALESCE(error_msg, '') FROM cvm_ingest_log "
-            "WHERE entity = 'rj' AND doc_type LIKE 'aj_site:%%' AND finished_at <= %s", (as_of,))
+            "WHERE entity = 'rj' AND starts_with(doc_type, 'aj_site:') AND finished_at <= %s "
+            "ORDER BY finished_at, id", (as_of,))
         for source, finished_at, status, message in cur.fetchall():
             out[source.split(":", 1)[1]].append(Receipt(finished_at, status, message))
     return out
