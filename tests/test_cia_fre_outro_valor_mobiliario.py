@@ -150,6 +150,12 @@ def test_a_lone_quote_opening_the_last_cell_keeps_every_row():
     assert not any(RAGGED_ROW in r for r in rows)
 
 
+def test_a_blank_line_takes_no_row_with_it():
+    rows = _rows(_HEADER + _line("1") + "   \r\n" + _line("2") + "  ")
+    assert [r["ID_Documento"] for r in rows] == ["1", "2"]
+    assert not any(RAGGED_ROW in r for r in rows)
+
+
 @pytest.mark.parametrize("column, cell", [
     ("Caracteristicas_Valores_Mobiliarios_Divida",
      '"Vencimento: 15/11/2029.\nRemuneração: IPCA + 4,50% a.a."'),

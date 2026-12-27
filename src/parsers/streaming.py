@@ -176,8 +176,9 @@ def iter_csv_rows(
     if literal_fallback:
         if quote_none:
             raise ValueError("literal_fallback starts from default quoting; quote_none excludes it")
-        # DictReader skips empty lines too.
-        lines = filter(None, (line.rstrip("\r\n") for line in text_stream))
+        # A line of only spaces holds no cell: it is skipped like an empty one,
+        # not taken for the rest of the cell above.
+        lines = filter(str.strip, (line.rstrip("\r\n") for line in text_stream))
         header, _ = _line_cells(next(lines, ""), separator, csv.QUOTE_MINIMAL)
         records = _line_records(lines, header, separator)
     else:
