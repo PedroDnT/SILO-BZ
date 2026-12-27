@@ -1000,3 +1000,34 @@ assignments and status. Package numbers refer to the plan.
 Release a dataset for historical research only when period coverage, known gaps,
 available versions and cutoff tests are documented. A production replay or
 deployment is a separate decision.
+
+## 30. Covenant levels from the trustee annual reports (proposal, 2026-12-27)
+
+Status: **proposal, not started.** No code, no table and no issue exist. It waits
+for the owner and does not change the priorities of item 29 (expansion is on hold).
+
+`cia_event` holds the link of each annual report of a debenture trustee, and
+nothing reads the content. 1,245 reports of 369 companies were delivered in 2026,
+and 9,875 since 2018 (counted 2026-12-27). Many print the covenant limit, the
+measured level of each quarter, the rating and the asset code. We found no table here
+with the measured covenant level of a debenture.
+
+A rule-based reader exists in the companion research repository, with no model
+call. On 24 reports that its author did not see, 178 of 178 facts were right and
+178 of 211 were found. 163 of the 178 come from one trustee; for the others it
+found 15 of 46. No person has checked the answer key.
+
+The [plan](https://github.com/PedroDnT/Neuro-Symbolic-World-Model-for-Brazilian-Market/blob/main/docs/SILO_TRUSTEE_REPORTS.md)
+has 5 steps, each with a stop test (the link works after PR 40 of that repository
+merges). The first 2 need no new code here:
+
+1. Check that the CVM document server answers our downloader: the `dry_run` of
+   item 28. No `escritura_debt_terms` run is in `cvm_ingest_log` for the last 120 days.
+   Then a run of 20 filings: in the research work the server sent 4 reports and then
+   refused (HTTP 403). If it refuses here too, stop.
+2. Check that the reader gives the same facts on `pypdf` text, which this
+   repository uses. It was written on `pypdfium2` text.
+
+Owner decisions before a table is built: whether to store rating grades (the terms
+of the agencies are not all read), and whether to test the covenant levels in the
+research model first.
