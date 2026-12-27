@@ -23,9 +23,8 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 
 ## A red day
 
-- If `run_daily` fails, landed rows stay and ANALYZE, apply and deploy still run.
-  Matviews, `api.panel`, dashboard may lag. Source freshness is in `landed_at`
-  and `api.coverage()`.
+- A failed `run_daily` keeps landed rows. ANALYZE, apply and deploy still run.
+  Check `landed_at` and `api.coverage()` for lag.
 - Schema/apply failures hold publication until a successful run or
   `mode=analytics-only` with `rebuild_dashboard=true`.
 - Plain views (quotes, short interest) show new rows at once, not their
@@ -49,8 +48,8 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
   `deploy_cloudflare.yml`, with a paid e2e report.
 - Dashboard merges do not publish (`vercel.json`); the deploy hook does, after a weekday scheduled apply or
   `rebuild_dashboard=true`.
-- Writers share the `supabase-ingest` group, one pending run: dispatch one at
-  a time, a waiting one is replaced. Watchdog skips cancelled dailies.
+- Dispatch one writer at a time. `supabase-ingest` replaces pending runs.
+  Watchdog skips cancelled dailies.
 - Trace keys pending. Storage validates artifacts, writes the trace last,
   logs fixed codes, keeps reports on failure.
 - Schema replay skips matching indexes, absent constraints.
@@ -62,9 +61,7 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 
 ## Manual checks and agents
 
-- The `cda_bancos` selector in `backfill.yml` runs a single [pinned bank
-  disclosure](../reference/research/blc5-acceptance.md) on disposable PostgreSQL.
-  It skips shared schema, ingestion and analytics jobs.
+- `backfill.yml` isolates `cda_bancos` on disposable Postgres.
 - `verify_pipeline.py`: manual, ✗ exits 1.
 - B3 events of all issuers once: `b3-corporate-events-full`.
 - DB Health checks lag on `fact_fund_monthly`; other views share its apply.

@@ -44,11 +44,9 @@ it read-only. Four infrastructures, four products.
    data and publishes no archive. A missed session is lost.
 5. **Shared database.** Another application's tables (`messages`, `profiles`,
    `threads`) live in `public`. RLS protects them; this repo does not own them.
-6. **Upsert vs replace.** Writes upsert on the natural key and never delete,
-   except a re-read CDA month: each fund in the file replaces its rows for that
-   month in one transaction. A fund missing from the file keeps its rows.
-   Block 5 instead retains each accepted monthly version and rejects missing
-   holders. The portfolio API reads one observed version for the tree.
+6. **Writes.** Upsert by natural key. Scheduled CDA atomically replaces each
+   filed fund-month, keeping absent funds. Block 5 appends whole monthly
+   versions and rejects missing holders.
 7. **Stateless diagnosis.** The engine keeps no user portfolio in Supabase;
    masked traces go to R2 only ([DECISIONS](DECISIONS.md)).
 8. **v2 tiers.** `silo-api` asks `api.my_tier()` for the caller's tier (pro
