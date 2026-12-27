@@ -9,6 +9,11 @@ import httpx
 _FAMILIES = ("fi", "fidc", "fii", "fip", "fiagro")
 _PRICE = {"quote_latest": "latest", "quote_history": "history",
           "trade_consolidated_history": "forward", "index_history": "index"}
+_STATEMENTS = {
+    "financials": "all", "company_financials": "headline",
+    "income_statements": "income", "balance_sheets": "balance",
+    "cash_flow_statements": "cashflow", "financial_statement_history": "versions",
+}
 _ADJUSTED = {"close_adj", "close_total_return", "close_total_return_null_reason"}
 
 
@@ -25,7 +30,7 @@ def operation(fn: str, params: dict) -> str | None:
     args = params.copy()
     if fn == "coverage" and not args:
         return "/coverage/freshness"
-    if fn == "quote_latest":
+    if fn in ("quote_latest", "curve"):
         query = {}
     else:
         if not args.get("p_from"):
@@ -50,8 +55,8 @@ def operation(fn: str, params: dict) -> str | None:
                 return None
             requested = {f.strip().lower() for f in fields}
             query["adjust"] = "split" if _ADJUSTED.intersection(requested) else "none"
-    elif fn in ("financials", "company_financials"):
-        path = "/statements/" + ("all" if fn == "financials" else "headline")
+    elif fn in _STATEMENTS:
+        path = "/statements/" + _STATEMENTS[fn]
         identifier = args.pop("p_id", None)
         if not isinstance(identifier, str) or not identifier.strip():
             return None
@@ -60,13 +65,57 @@ def operation(fn: str, params: dict) -> str | None:
         if scope not in ("con", "ind"):
             return None
         query["scope"] = "individual" if scope == "ind" else "consolidated"
-        if "p_as_of" in args:
+        if fn == "financial_statement_history":
+            statement = args.pop("p_statement", None)
+            if statement not in ("DRE", "BPA", "BPP", "DFC_MD", "DFC_MI", "DMPL", "DRA", "DVA"):
+                return None
+            query["statement"] = statement
+        elif "p_as_of" in args:
             query["as_of"] = args.pop("p_as_of")
-        if fn == "financials" and "p_doc_type" in args:
+        if fn != "company_financials" and "p_doc_type" in args:
             doc = args.pop("p_doc_type")
             if doc not in ("itr", "dfp"):
                 return None
             query["period"] = "annual" if doc == "dfp" else "quarterly"
+    elif fn in ("company_governance", "bank_financials"):
+        identifier = args.pop("p_id", None)
+        if not isinstance(identifier, str) or not identifier.strip():
+            return None
+        query["identifier"] = identifier
+        if fn == "company_governance":
+            path = "/statements/governance"
+            section = args.pop("p_section", None)
+            if section not in ("shareholders", "pay", "related_party", "board"):
+                return None
+            query["section"] = section
+        else:
+            path = "/statements/bank"
+            report = args.pop("p_report", None)  # omitted means every report in SQL
+            if report not in tuple(map(str, range(1, 17))):
+                return None
+            query["report"] = report
+    elif fn in ("curve", "curve_history"):
+        curve = args.pop("p_curve", "PRE" if fn == "curve" else None)
+        if curve not in ("PRE", "DOC", "DPL"):
+            return None
+        query["curve"] = curve
+        if fn == "curve":
+            path = "/curves/snapshot"
+            if "p_trade_date" in args:
+                query["date"] = args.pop("p_trade_date")
+        else:
+            path = "/curves/history"
+            tenor = args.pop("p_tenor_days", None)
+            if type(tenor) is not int or tenor < 1:
+                return None
+            query["tenor"] = tenor
+    elif fn == "inflation_items":
+        # The item filter forces p_level=NULL on v2. Only the default
+        # group-level query without an item preserves the SQL filter.
+        level = args.pop("p_level", 1)
+        if type(level) is not int or level != 1 or "p_item" in args:
+            return None
+        path = "/macro/inflation-items"
     elif fn == "panel":
         path = "/panel/panel"
         ids = _csv(args.pop("p_ids", None))

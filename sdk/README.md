@@ -28,7 +28,11 @@ df = silo.panel("PETR4", "close", start="2025-01-01", end="2025-02-28")
 On the default host the SDK uses the v2 gateway. The generated contract covers
 direct mappings. The adapters also restore `coverage().as_of` from
 `data_through` and translate latest prices, bounded quote, index and forward
-history, fund NAV by family, identifier panels and statements. Provide an
+history, fund NAV by family, identifier panels, statements and their versions,
+bank reports, governance, curve snapshots and history, and level-one inflation
+groups. The SDK can route at least one argument combination for 82 of 91 RPCs
+through v2. Item-level inflation filters stay on the compatibility path because
+the gateway clears the level when given an item. Provide an
 explicit start date for series. The SQL default and the gateway calendar
 window differ. Statement reads retain `as_of`, scope and filing type.
 A statement filter or period kind without an exact translation stays on the

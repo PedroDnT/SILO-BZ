@@ -121,7 +121,7 @@ def test_new_held_data_sdk_methods_send_bounded_rpc_arguments():
         requests.append((request.url.path, json.loads(request.content)))
         return httpx.Response(200, json=[])
 
-    c = make_client(catalog_then(responder))
+    c = direct_client(catalog_then(responder))
     c.financial_statement_history("PETR4", "DFC_MD", start="2024-01-01")
     c.fii_property_history("12.345.678/0001-90", start="2024-01-01")
     c.focus_expectations("ExpectativasMercadoAnuais", "2027", "IPCA", start="2024-01-01")

@@ -119,8 +119,7 @@ def test_the_named_methods_send_what_they_sent_before():
         # p_limit has no v2 parameter (v2's limit is the page size): stays on v1.
         ("/rest/v1/rpc/option_exercises",
          {"p_prefix": "PETR", "p_to": "2026-03-01", "p_limit": 10}),
-        # p_curve is an enum argument (and curve needs it): stays on v1.
-        ("/rest/v1/rpc/curve", {"p_curve": "PRE"}),
+        (f"{V2}/curves/snapshot", {"curve": "PRE"}, {}),
     ]
 
 
@@ -506,4 +505,55 @@ def test_integration_key_never_reaches_direct_compatibility():
     c, sent = _recording_client(token="silo_int_fixture")
     with pytest.raises(SiloError, match="SILO_TOKEN"):
         c.view("funds")
+    assert sent == []
+
+
+@pytest.mark.parametrize("name,kind", [
+    ("income_statements", "income"), ("balance_sheets", "balance"),
+    ("cash_flow_statements", "cashflow"),
+])
+def test_statement_shapes_retain_scope_period_and_cutoff(name, kind):
+    c, sent = _recording_client([{"value": None}])
+    assert getattr(c, name)("TEST3", start="2025-01-01", end="2025-03-31",
+                            scope="ind", doc_type="dfp", as_of="2025-05-01") == [{"value": None}]
+    assert sent == [(V2 + "/statements/" + kind, {
+        "identifier": "TEST3", "scope": "individual", "period": "annual",
+        "from": "2025-01-01", "to": "2025-03-31", "as_of": "2025-05-01"}, {})]
+
+
+def test_versions_governance_bank_curves_and_inflation_on_canonical_gateway():
+    c, sent = _recording_client()
+    start = "2025-01-01"
+    c.financial_statement_history("TEST3", "DFC_MD", start=start, doc_type="itr")
+    c.company_governance("TEST3", section="board", start=start)
+    c.bank_financials("12345678", report="16", start=start)
+    c.curve("DPL", trade_date=start)
+    c.curve_history("DOC", 180, start=start)
+    c.inflation_items(start=start)
+    assert sent == [
+        (V2 + "/statements/versions", {"identifier": "TEST3", "statement": "DFC_MD",
+         "from": start, "scope": "consolidated", "period": "quarterly"}, {}),
+        (V2 + "/statements/governance", {"identifier": "TEST3", "section": "board", "from": start}, {}),
+        (V2 + "/statements/bank", {"identifier": "12345678", "report": "16", "from": start}, {}),
+        (V2 + "/curves/snapshot", {"curve": "DPL", "date": start}, {}),
+        (V2 + "/curves/history", {"curve": "DOC", "tenor": "180", "from": start}, {}),
+        (V2 + "/macro/inflation-items", {"from": start}, {}),
+    ]
+
+
+def test_enum_adapters_never_substitute_a_different_filter():
+    from silo_client import SiloError
+    c, sent = _recording_client()
+    start = "2025-01-01"
+    for call in (
+        lambda: c.bank_financials("12345678", report=None, start=start),
+        lambda: c.inflation_items(item="7170", start=start),
+        lambda: c.inflation_items(level=2, start=start),
+        lambda: c.financial_statement_history("TEST3", "unknown", start=start),
+        lambda: c.income_statements("TEST3", doc_type="unknown", start=start),
+        lambda: c.curve_history("PRE", 360),
+        lambda: c.curve("unknown"),
+    ):
+        with pytest.raises(SiloError, match="SILO_TOKEN"):
+            call()
     assert sent == []
