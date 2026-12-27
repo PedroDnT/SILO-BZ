@@ -54,3 +54,15 @@ The current main uses different ingestion/header contracts, v2 registry and
 SDK artifacts; port changes selectively rather than merge the archival
 wedge wholesale. No historic version evidence is inferred from today's
 rolling CSV.
+
+## Historical header transition — independent January 2013 probe
+
+The 2013 yearly HIST archive was downloaded read-only. Its January member
+headers use `CNPJ_FUNDO` (no `TP_FUNDO_CLASSE`); the remaining metric columns
+match the November 2026 headers in order for each tab. The respective member
+counts are V 323, VII 412, IX 357, X_5 326, with unique candidate keys per
+member, but only 299 common keys out of 412 in their union. Missing member
+coverage must be represented as unknown, not zero or silently lost through
+an inner join. The five new historical fixture files contain synthetic
+records plus aggregate receipt only. This spot check does not verify every
+history month, authorize a backfill, or establish PIT publication history.

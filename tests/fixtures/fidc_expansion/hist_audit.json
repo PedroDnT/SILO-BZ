@@ -1,0 +1,46 @@
+{
+  "observed_on": "2026-12-27 (BRT; not historical publication evidence)",
+  "reference_date": "2013-01-31",
+  "archive_sha256": "52222d4dee11e5b94c43e07a449e24dcddd3dc2f2fcb1459ddc4411c2c7963be",
+  "candidate_key": [
+    "CNPJ_FUNDO",
+    "DT_COMPTC"
+  ],
+  "tabs": {
+    "V": {
+      "member": "inf_mensal_fidc_tab_V_201301.csv",
+      "sha256": "dbcaba4f57ebcb19e23e2018894d4314d51c103301be6d9eef2b944451b9f409",
+      "rows": 323,
+      "fields": 36,
+      "candidate_duplicate_rows": 0,
+      "metric_headers_match_202611": true
+    },
+    "VII": {
+      "member": "inf_mensal_fidc_tab_VII_201301.csv",
+      "sha256": "17b3b8d29e259f0a25e735fcd8626e6f597b9a314a5e8dccb05c8b251e003232",
+      "rows": 412,
+      "fields": 28,
+      "candidate_duplicate_rows": 0,
+      "metric_headers_match_202611": true
+    },
+    "IX": {
+      "member": "inf_mensal_fidc_tab_IX_201301.csv",
+      "sha256": "0dcb64b7c64f6d5e95f0d67d3db7a0cb3bce1f015db01c300aa2ae20f0803063",
+      "rows": 357,
+      "fields": 75,
+      "candidate_duplicate_rows": 0,
+      "metric_headers_match_202611": true
+    },
+    "X_5": {
+      "member": "inf_mensal_fidc_tab_X_5_201301.csv",
+      "sha256": "f04993ac5b20a5fa983bd63c17738a00187f4ade0fbcab30781e809f1fb3b388",
+      "rows": 326,
+      "fields": 10,
+      "candidate_duplicate_rows": 0,
+      "metric_headers_match_202611": true
+    }
+  },
+  "scope": "one January 2013 month from yearly HIST archive; headers real, rows synthetic",
+  "intersection_keys": 299,
+  "union_keys": 412
+}

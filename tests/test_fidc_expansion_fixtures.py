@@ -113,3 +113,37 @@ def test_x5_fixture_does_not_assume_cumulative_bands():
     assert not monotonic(rows("X_5")[0])
     assert monotonic(rows("X_5")[2])
     assert AUDIT["tabs"]["X_5"]["nonmonotonic_rows_if_cumulative"] > 0
+
+
+HIST = json.loads((ROOT / "hist_audit.json").read_text())
+
+
+@pytest.mark.parametrize("tab", TABS)
+def test_hist_header_transition_and_exact_month(tab):
+    content = (ROOT / f"hist_{tab}.csv").read_bytes()
+    with io.BytesIO() as buf:
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr(member(tab, "201301"), content)
+            z.writestr(member(tab, "201302"), b"WRONG;MONTH\n1;2\n")
+            z.writestr(member("VIII", "201301"), b"WRONG;TAB\n1;2\n")
+        text = CVMFetcher()._extract_csv_from_zip(buf.getvalue(), member(tab, "{year}{month:02d}"), 2013, 1)
+    parsed = list(csv.DictReader(io.StringIO(text), delimiter=";"))
+    assert list(parsed[0])[:3] == ["CNPJ_FUNDO", "DENOM_SOCIAL", "DT_COMPTC"]
+    assert list(parsed[0])[3:] == list(rows(tab)[0])[4:]
+    assert len(parsed[0]) == HIST["tabs"][tab]["fields"]
+    assert all(r["DT_COMPTC"] == "2013-01-31" for r in parsed)
+
+
+def test_hist_partial_member_coverage_is_not_zero():
+    keysets = []
+    for tab in TABS:
+        with (ROOT / f"hist_{tab}.csv").open(newline="") as f:
+            keysets.append({(r["CNPJ_FUNDO"], r["DT_COMPTC"])
+                            for r in csv.DictReader(f, delimiter=";")})
+    assert len(set.union(*keysets)) == 3
+    assert len(set.intersection(*keysets)) == 1
+    assert HIST["union_keys"] == 412
+    assert HIST["intersection_keys"] == 299
+    # A complete-case join would drop known independently filed evidence.
+    # No fixture or source absence implies a zero balance or historical visibility.
+    assert set.intersection(*keysets) < set.union(*keysets)
