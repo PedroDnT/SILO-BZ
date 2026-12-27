@@ -557,3 +557,21 @@ def test_enum_adapters_never_substitute_a_different_filter():
         with pytest.raises(SiloError, match="SILO_TOKEN"):
             call()
     assert sent == []
+
+
+@pytest.mark.parametrize("endpoint,family,horizon", [
+    ("ExpectativasMercadoAnuais", "annual", "2027"),
+    ("ExpectativaMercadoMensais", "monthly", "01/2027"),
+    ("ExpectativasMercadoSelic", "selic", "R6/2028"),
+    ("ExpectativasMercadoInflacao12Meses", "inflation_12m", "12"),
+])
+def test_focus_preserves_survey_horizon_and_window(endpoint, family, horizon):
+    c, sent = _recording_client()
+    c.focus_expectations(endpoint, horizon, "IPCA", start="2025-01-01", end="2025-01-31")
+    assert sent == [(V2 + "/macro/expectations", {
+        "family": family, "horizon": horizon, "indicator": "IPCA",
+        "from": "2025-01-01", "to": "2025-01-31"}, {})]
+    from silo_client import SiloError
+    with pytest.raises(SiloError, match="SILO_TOKEN"):
+        c.rpc("focus_expectations", p_endpoint=endpoint, p_horizon=" ", p_from="2025-01-01")
+    assert len(sent) == 1

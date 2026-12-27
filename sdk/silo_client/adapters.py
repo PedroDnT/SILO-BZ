@@ -9,6 +9,12 @@ import httpx
 _FAMILIES = ("fi", "fidc", "fii", "fip", "fiagro")
 _PRICE = {"quote_latest": "latest", "quote_history": "history",
           "trade_consolidated_history": "forward", "index_history": "index"}
+_FOCUS = {
+    "ExpectativasMercadoAnuais": "annual",
+    "ExpectativaMercadoMensais": "monthly",
+    "ExpectativasMercadoSelic": "selic",
+    "ExpectativasMercadoInflacao12Meses": "inflation_12m",
+}
 _STATEMENTS = {
     "financials": "all", "company_financials": "headline",
     "income_statements": "income", "balance_sheets": "balance",
@@ -109,6 +115,19 @@ def operation(fn: str, params: dict) -> str | None:
             if type(tenor) is not int or tenor < 1:
                 return None
             query["tenor"] = tenor
+    elif fn == "focus_expectations":
+        # p_endpoint is mandatory but the generated route rejects enum values.
+        # Never let a missing horizon turn into the current calendar year.
+        endpoint = args.pop("p_endpoint", None)
+        horizon = args.pop("p_horizon", None)
+        if not isinstance(endpoint, str) or endpoint not in _FOCUS:
+            return None
+        if not isinstance(horizon, str) or not horizon.strip():
+            return None
+        path = "/macro/expectations"
+        query.update(family=_FOCUS[endpoint], horizon=horizon)
+        if "p_indicator" in args:
+            query["indicator"] = args.pop("p_indicator")
     elif fn == "inflation_items":
         # The item filter forces p_level=NULL on v2. Only the default
         # group-level query without an item preserves the SQL filter.
