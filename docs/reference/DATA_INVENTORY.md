@@ -427,6 +427,21 @@ counted at ingest, and an absent one stays NULL.
 | CIA ITR/DFP 2010–2018                    | pipeline is wired from 2019; partitions are declared and empty                                                                                                   |
 | `cvm_fi_diario` before 2019              | RANGE partitions floor at 2019-01-01. CVM serves HIST back to 2000; adding it means ~a decade of daily rows on the largest table in the warehouse. Deliberate.   |
 
+**No older year is loaded now** (owner decision 2026-12-26 UTC-3, 2026-12-27 UTC,
+#1514). The first year held stays as it is for each dataset below. "Held from" is
+the first year with an `ok` slice in `cvm_ingest_log`; "published from" is the first
+file in the source's directory, both measured on 2026-12-26 UTC-3 (2026-12-27 UTC).
+
+| Dataset                         | Held from | Published from | Note                                                                |
+| ------------------------------- | --------- | -------------- | ------------------------------------------------------------------- |
+| CIA DFP (annual statements)     | 2019      | 2010           | `_CIA_ITR_DFP_FIRST_YEAR`                                           |
+| CIA ITR (quarterly statements)  | 2019      | 2011           | `_CIA_ITR_DFP_FIRST_YEAR`                                           |
+| CIA IPE (document index)        | 2015      | 2003           | filings with no protocol cannot be keyed (§2)                       |
+| FII monthly, quarterly, annual  | 2019      | 2016           |                                                                     |
+| FI lâmina                       | 2024      | 2014           | the code reads the monthly files from 2019; 2014–2018 are in `HIST/` |
+| FI balancete (summary table)    | 2019      | 2005           |                                                                     |
+| FI perfil mensal                | 2019      | 2019           | complete                                                            |
+
 ### Not ingested by decision
 
 - **Company ↔ fund ownership beyond CDA.** Two published edges now exist, and
