@@ -266,7 +266,7 @@ The monthly CDA archive holds eight blocks. We read four.
 | BLC_2 | Cotas de fundos          | **ingested** (`cvm_fi_cda_cotas`)                                                                                                                                           |
 | BLC_4 | Ações / BDR              | **ingested** (`cvm_fi_cda_acoes`)                                                                                                                                           |
 | BLC_3 | Swaps                    | not ingested — no consumer asked                                                                                                                                            |
-| BLC_5 | Títulos privados         | not ingested                                                                                                                                                                |
+| BLC_5 | Depósitos a prazo e outros títulos de IF | Offline audit only (#1523). No production ingestion or portfolio attribution. |
 | BLC_6 | Debêntures               | **ingested** (`cvm_fi_cda_debentures`) — a debenture has no `CD_ATIVO`, so the key ends in `row_hash` after (fund, month, issuer, maturity); see migration 35 for the audit |
 | BLC_7 | Investimento no exterior | not ingested                                                                                                                                                                |
 | BLC_8 | Disponibilidades         | not ingested — 28.9% of the archive by size for cash balances and a description of "Outros"                                                                                 |
@@ -658,6 +658,13 @@ stored data match.
 
 ## 5. Which code calls which service
 
+**Block 5 offline inspection (#1523, 27 December 2026).** Run
+`python -m scripts.audit_cda_bancos path/to/monthly.zip --month 2026-08`
+from the repository root with a local archive. The audit reads exactly one
+monthly member, prints aggregate JSON and makes no network or database calls.
+The existing `cda` selector remains block 1. No daily or replay job selects
+`cda_bancos`.
+
 **25 December 2026 · Brasília.** This map follows the interfaces in
 [`src/fetchers/`](../../src/fetchers/) and related direct readers at
 [17a31dd](https://github.com/PedroDnT/SILO-BZ/tree/17a31ddb59751b4dffc6548e80b886ef9ccfedaf).
@@ -808,6 +815,22 @@ before evaluating historical coverage.
 [§11](DATABASE_MAINTENANCE.md#coverage-gaps-2026-12-25) for unresolved checks.
 The figures in §§1–4 are historical. Counts describe the warehouse at inspection,
 not the full universe published upstream.
+
+### Bank holdings in fund portfolios (#1523)
+
+The offline reader has synthetic fixture coverage only. It counts excess
+rows within fund or class × issuer × maturity for checksum-valid numeric
+issuers in one month. Identical rows count separately. Missing or unsupported
+issuers remain unresolved. A valid number alone cannot establish an institution
+or group link. Reported BRL sums include only valued rows. The 30, 90 and
+180 day windows start on each reporting date and include both endpoints.
+
+The August 2026 sample count in #1513 still needs reconciliation against the
+actual member and its hash. No production load, serving path or point-in-time
+validation has been completed. Neither the reporting month nor the end of
+confidentiality proves when a filing became visible. Keep the results out of
+historical portfolio weights pending dated receipts and revision tests.
+The owner tracks each production decision in #1527.
 
 ### CNJ to CNPJ
 
