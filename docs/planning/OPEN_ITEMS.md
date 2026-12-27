@@ -1018,16 +1018,25 @@ call. On 24 reports that its author did not see, 178 of 178 facts were right and
 found 15 of 46. No person has checked the answer key.
 
 The [plan](https://github.com/PedroDnT/Neuro-Symbolic-World-Model-for-Brazilian-Market/blob/main/docs/SILO_TRUSTEE_REPORTS.md)
-has 5 steps, each with a stop test (the link works after PR 40 of that repository
-merges). The first 2 need no new code here:
+has 5 steps, each with a stop test (PR 40 and 41 of that repository).
+The first 2 need no new code here:
 
-1. Check that the CVM document server answers our downloader: the `dry_run` of
-   item 28. No `escritura_debt_terms` run is in `cvm_ingest_log` for the last 120 days.
-   Then a run of 20 filings: in the research work the server sent 4 reports and then
-   refused (HTTP 403). If it refuses here too, stop.
-2. Check that the reader gives the same facts on `pypdf` text, which this
-   repository uses. It was written on `pypdfium2` text.
+1. **Failed 2026-12-27.** `fre_debt_terms.yml` run 52113383984, the `dry_run` of
+   item 28: both filings got an HTML page in place of the PDF (HTTP 200), on each
+   of 2 attempts. Nothing was read or stored. The plan stops here: do not work
+   around the refusal. Item 28 uses the same downloader, so it is blocked too.
+2. **Passed 2026-12-27.** On `pypdf` text, which this repository uses, the reader
+   gives the same rows once the extra spaces and empty lines are removed. As
+   extracted, it finds 15 of 211 facts and none is wrong.
 
 Owner decisions before a table is built: whether to store rating grades (the terms
 of the agencies are not all read), and whether to test the covenant levels in the
 research model first.
+
+### LangExtract test for trustee reports (proposal, parked)
+
+* Hypothesis: LangExtract finds facts that our readers miss, mainly for trustees other than Pentágono.
+* Key assumption: those facts are in the text that `pypdf` extracts.
+* Smallest test: run it on reports from other trustees and compare with an answer key. The 6 in the current test set are too few for a decision.
+* Reject if: fewer than 95% of its facts are right, or it finds no more than our readers.
+* Cost: paid model calls. Above US$ 5 needs the owner's approval.
