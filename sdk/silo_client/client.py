@@ -1,10 +1,5 @@
-"""The client. One class, PostgREST underneath, no magic.
-
-Every method maps 1:1 onto a published endpoint (schema `api` on the Supabase
-Data API). Views are GET resources; functions are POST /rpc/<name>, and
-`rpc(name, **params)` reaches any of them, checked offline against the bundled
-contract.json (generated from openapi.json). The catalog is fetched once per
-client and drives metric validation.
+"""SILO read client. Canonical reads use the v2 gateway. Only signed-in
+callers can use the compatibility path for unmapped functions and views.
 """
 
 from __future__ import annotations
@@ -20,6 +15,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tupl
 
 import httpx
 
+from . import adapters
 from .fidc_subordination import (
     FidcRowCapExceededError,
     FidcSubordinationRequest,
@@ -277,7 +273,7 @@ def _v2_plan(fn: str, sent: Dict[str, Any],
     if route is None:
         return None
     if route.get("signed_in") and not signed_in:
-        return None  # portfolio and screens refuse the anonymous tier on v2; v1 still serves it
+        return None  # portfolio and screens refuse the anonymous tier on v2
     args = route["args"]
     if any(k not in args for k in sent) or any(k not in sent for k in route["needs"]):
         return None
@@ -376,7 +372,7 @@ class SiloClient:
     ) -> None:
         base = (url or os.environ.get("SILO_URL") or DEFAULT_URL).rstrip("/")
         self._key = key or os.environ.get("SILO_ANON_KEY") or DEFAULT_ANON_KEY
-        self._token = token or os.environ.get("SILO_TOKEN") or None
+        self._token = (token or os.environ.get("SILO_TOKEN") or "").strip() or None
         self._rest = f"{base}/rest/v1"
 
         headers = {
@@ -476,10 +472,18 @@ class SiloClient:
                     raise SiloTruncated(n, None, url, rows=payload)
         return payload, total
 
+    def _compat_headers(self, name: str) -> Dict[str, str]:
+        if not self._v2_routing:
+            return {}
+        if not self._token or self._token.startswith(("silo_int_", "sb_")):
+            raise SiloError(401, f"{name}: no equivalent anonymous v2 request. "
+                            "Use an explicit v2 operation or sign in with SILO_TOKEN.", self._v2_base)
+        return {"Accept-Profile": "api", "Content-Profile": "api"}
+
     def _get(self, resource: str, params: Dict[str, Any],
              page: bool = False) -> Tuple[List[Dict[str, Any]], Optional[int]]:
         url = f"{self._rest}/{resource}"
-        r = self._http.get(url, params={k: v for k, v in params.items() if v is not None})
+        r = self._http.get(url, headers=self._compat_headers(resource), params={k: v for k, v in params.items() if v is not None})
         return self._check(r, url, page=page)
 
     def _rpc(self, fn: str, body: Dict[str, Any], page: bool = False) -> Any:
@@ -488,13 +492,18 @@ class SiloClient:
         if plan is not None:
             method, path, v2_body, single = plan
             return self._rpc_v2(method, self._v2_base + path, v2_body, single)
-        # No v2 operation answers this call as the function would (#1398):
-        # the client is on a custom host, the function has no operation, a p_
-        # argument has no v2 parameter (p_after, p_limit) or is an enum, or one
-        # the gateway would fill with its own default was left out. PostgREST
-        # under /rest/v1 is the only path left for it.
+        path = adapters.operation(fn, sent) if self._v2_routing else None
+        if path:
+            rows = self._rpc_v2("GET", self._v2_base + path, None, False)
+            if fn == "quote_history":
+                if any(not isinstance(row.get("data_revision"), str) or not row["data_revision"] for row in rows):
+                    raise SiloError(502, "missing price revision", self._v2_base + path)
+                revisions = {row["data_revision"] for row in rows}
+                if len(revisions) > 1:
+                    raise SiloRevisionChanged(sorted(map(str, revisions)), self._v2_base + path)
+            return adapters.restore(fn, sent, rows)
         url = f"{self._rest}/rpc/{fn}"
-        r = self._http.post(url, json=sent)
+        r = self._http.post(url, json=sent, headers=self._compat_headers(fn))
         rows, _ = self._check(r, url, page=page)
         return rows
 
@@ -508,22 +517,31 @@ class SiloClient:
         next_url: Optional[str] = url
         first = _origin(url)
         seen = set()
+        tier = None
         while next_url:
             if _origin(next_url) != first:
-                raise SiloError(502, f"next_page_url left the operation: {next_url}", url)
+                raise SiloError(502, "next_page_url left the operation", url)
             if next_url in seen:
-                raise SiloError(502, f"next_page_url repeated: {next_url}", url)
+                raise SiloError(502, "next_page_url repeated", url)
             seen.add(next_url)
             r = self._http.request(method, next_url, json=body, follow_redirects=False)
             payload = self._check_v2(r, next_url)
-            rows.extend(payload["data"])
             meta = payload["meta"]
+            if tier is not None and tier != meta["tier"]:
+                raise SiloError(502, "tier changed during pagination", url)
+            tier = meta["tier"]
+            if tier == "anonymous" and (method == "POST" or first[3].startswith(
+                    httpx.URL(self._v2_base).path + "/screens/")):
+                raise SiloError(403, "operation requires a signed-in tier", url)
+            rows.extend(payload["data"])
             if meta.get("tier_cap_reached") or meta.get("partial"):
                 why = ("stopped at this tier's rows-per-call cap (meta.tier_cap_reached; "
                        "signing in raises it)" if meta.get("tier_cap_reached")
                        else "marked the answer partial (meta.partial)")
                 raise SiloTruncated(len(rows), None, url, rows=rows, why=why)
             next_url = payload.get("next_page_url")
+        if single and len(rows) > 1:
+            raise SiloError(502, "multiple rows for a single object", url)
         if single:
             return rows[0] if rows else None
         return rows
@@ -544,10 +562,25 @@ class SiloClient:
             if code == "over_limit":
                 raise SiloOverCap(body, url)
             raise SiloError(r.status_code, body, url)
-        payload = r.json()
+        try:
+            payload = r.json()
+        except ValueError as exc:
+            raise SiloError(502, "invalid v2 JSON", url) from exc
         if (not isinstance(payload, dict) or not isinstance(payload.get("data"), list)
-                or not isinstance(payload.get("meta"), dict)):
+                or not isinstance(payload.get("meta"), dict)
+                or payload["meta"].get("tier") not in ("anonymous", "signed_in", "pro")
+                or not all(isinstance(row, dict) for row in payload["data"])
+                or any(type(payload["meta"].get(flag, False)) is not bool
+                       for flag in ("partial", "tier_cap_reached"))):
             raise SiloError(r.status_code, f"not an API v2 envelope: {r.text[:200]}", url)
+        nxt = payload.get("next_page_url")
+        if nxt is not None:
+            if not isinstance(nxt, str) or not nxt:
+                raise SiloError(502, "invalid next_page_url", url)
+            parsed = httpx.URL(nxt)
+            if (parsed.userinfo or parsed.fragment or list(parsed.params) != ["cursor"]
+                    or not parsed.params["cursor"] or len(parsed.params.multi_items()) != 1):
+                raise SiloError(502, "invalid next_page_url cursor", url)
         return payload
 
     def rpc(self, name: str, /, **params: Any) -> Any:
@@ -805,6 +838,11 @@ class SiloClient:
         cursor: Union[str, Callable[[Dict[str, Any]], str]],
     ) -> Iterator[List[Dict[str, Any]]]:
         """Walk every page of a `p_after`-paginated RPC, yielding each raw page."""
+        sent = {k: v for k, v in body.items() if v is not None}
+        if self._v2_routing and (_v2_plan(fn, sent, bool(self._token)) or adapters.operation(fn, sent)):
+            # The gateway owns the opaque cursor. Do not mix it with SQL p_after.
+            yield self._rpc(fn, sent)
+            return
         key_fn = cursor if callable(cursor) else (lambda row: str(row[cursor]))
         after = ""
         while True:
