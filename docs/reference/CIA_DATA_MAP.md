@@ -48,6 +48,7 @@ this pipeline reads (`src/fetchers/cvm_config.py:293-367`).
 | (derived) FRE debt terms | `caracteristicas_divida`, read by a model | `cvm_fre_debt_terms_extracted` + `cvm_fre_debt_terms_run` (rate and indexer spans, gated, internal; #1212) | manual `fre_debt_terms.yml` |
 | (derived) escritura debt terms | `cia_event` escrituras (`link_download` PDF text layer, no OCR), read by a model | `cia_escritura_debt_terms_extracted` + `cia_escritura_debt_terms_run` (same gates, keyed on the IPE protocol, internal; #1228) | manual `fre_debt_terms.yml`, `source=escritura` |
 | `itr` / `dfp`          | yearly ZIP, 19 CSVs     | `cia_filing` (header) + `cia_account` (16 scoped members) | current year daily; previous year daily, new documents only; **2019+** backfill |
+| `itr_parecer` / `dfp_parecer` | 1 member of the ITR / DFP ZIP | `cia_parecer` (auditor's report and statements text; internal) | current and previous year daily; 2010+ (DFP) / 2011+ (ITR) backfill |
 
 The previous year is read for a DFP filed in January and for a restated
 prior-year document, which land in last year's ZIP (#383). Re-reading that ZIP in
@@ -63,11 +64,12 @@ without raising, silently emptying 8 of 16 slices
 (`src/pipeline/cvm_pipeline.py:1656`). These are the largest archives in the
 pipeline; a full 2019→present load takes hours.
 
-**Two members are downloaded, parsed, and then discarded:**
-`composicao_capital` and `parecer`. They are neither the summary header nor
-scoped statement data, so neither branch of `ingest_cia_itr_dfp` claims them
-(`cvm_pipeline.py:1311-1316`). `cia_account.grupo`'s DDL comment lists both
-values, but no row can ever carry them.
+**Two members are not statement data:** `composicao_capital` and `parecer`.
+Neither branch of `ingest_cia_itr_dfp` claims them, and `cia_account.grupo`'s DDL
+comment lists both values although no row carries them. Each has its own slice
+over the same ZIP: `composicao_capital` → `cia_share_count` (from 2020, #1161) and
+`parecer` → `cia_parecer` (auditor's report and statements, DFP from 2010, ITR from
+2011, #1512; landing table, not served).
 
 ### Transformation applied at ingest
 

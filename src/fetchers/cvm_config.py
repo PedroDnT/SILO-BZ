@@ -563,6 +563,22 @@ class DatasetConfig:
             "csv_name_pattern": "dfp_cia_aberta_composicao_capital_{year}.csv",
             "description": "DFP composição do capital — issued and treasury share counts per company and year (2020 on)",
         },
+        # Auditor's report and statements (#1512). parecer is one member of the
+        # DFP (2010 on) and ITR (2011 on) yearly ZIPs, one row per text item.
+        # quote_none: the source does not quote its fields and a text can hold
+        # a literal '"' (checked 2026-12-27 on every archive: default quoting
+        # keeps the record count but removes the quotes of 111 records).
+        **{
+            f"{doc}_parecer": {
+                "url_pattern": f"{{base_url}}/CIA_ABERTA/DOC/{doc.upper()}/DADOS/{doc}_cia_aberta_{{year}}.zip",
+                "is_zip": True,
+                "multi_csv": False,
+                "csv_name_pattern": f"{doc}_cia_aberta_parecer_{{year}}.csv",
+                "quote_none": True,
+                "description": f"{doc.upper()} parecer — auditor's report and statements, one row per text item",
+            }
+            for doc in ("itr", "dfp")
+        },
         # FRE (Formulário de Referência), yearly ZIP since 2010 (#1161). Two of
         # its ~60 members: capital_social (the share count per capital type:
         # emitido, subscrito, integralizado, autorizado) and distribuicao_capital
@@ -583,8 +599,9 @@ class DatasetConfig:
             "csv_name_pattern": "fre_cia_aberta_distribuicao_capital_{year}.csv",
             "description": "FRE distribuição do capital — shares in circulation (free float), ON / PN / total and percent (2010 on)",
         },
-        # FRE (Formulário de Referência) yearly ZIP holds ~38 member CSVs; only
-        # the "outros valores mobiliários" member is ingested: the debt issues
+        # FRE (Formulário de Referência) yearly ZIP holds 61 member CSVs; several
+        # are ingested (the entries around this one). This is the "outros
+        # valores mobiliários" member: the debt issues
         # (debentures, commercial notes, CRI) of listed companies with issue
         # date, maturity, quantity, value and outstanding balance (#1164).
         # Header identical in the 2010, 2016, 2025 and 2026 archives.

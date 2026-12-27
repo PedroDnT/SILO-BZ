@@ -345,7 +345,8 @@ def ingest_cia_account(conn: Any, members: Sequence[Any], doc_type: str) -> int:
 
     Non-account members (``_summary`` header, composicao_capital, parecer) are
     skipped — they have ``escopo is None`` (``is_account_data`` False) and are
-    routed to cia_filing or ignored. Rows missing cd_cvm, cd_conta or dt_refer are
+    routed to cia_filing or left to their own slices (cia_share_count,
+    cia_parecer). Rows missing cd_cvm, cd_conta or dt_refer are
     dropped (cannot be upserted on the natural key / would violate NOT NULL).
 
     Typed rows are upserted every ``_ACCOUNT_FLUSH_ROWS`` rows and at the end of

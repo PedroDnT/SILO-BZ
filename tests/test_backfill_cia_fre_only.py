@@ -23,7 +23,7 @@ def _ingestor(calls):
             return run()
         return make
 
-    for name in ("cad", "ipe", "fca", "share_counts", "fre", "fre_ovm", "vlmo", "fre_governance", "itr_dfp"):
+    for name in ("cad", "ipe", "fca", "share_counts", "fre", "fre_ovm", "vlmo", "parecer", "fre_governance", "itr_dfp"):
         setattr(ingestor, f"ingest_cia_{name}", stub(name))
     return ingestor
 
@@ -44,7 +44,7 @@ async def test_the_default_still_runs_everything():
     calls = []
     await _ingestor(calls).backfill(start_year=2024, end_year=2024, entity_filter="cia_aberta")
     assert {c[0] for c in calls} == {
-        "cad", "ipe", "fca", "share_counts", "fre", "fre_ovm", "vlmo", "fre_governance", "itr_dfp"}
+        "cad", "ipe", "fca", "share_counts", "fre", "fre_ovm", "vlmo", "parecer", "fre_governance", "itr_dfp"}
 
 
 @pytest.mark.parametrize("entity", [None, "fi", "fii"])

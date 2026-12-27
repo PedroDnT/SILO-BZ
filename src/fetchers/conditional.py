@@ -52,6 +52,9 @@ CONDITIONAL_SLICES: FrozenSet[Tuple[str, str]] = frozenset({
     # Share counts and the free float (#1161): one small member per ZIP.
     ("cia_aberta", "itr_composicao_capital"),
     ("cia_aberta", "dfp_composicao_capital"),
+    # Auditor's report and statements (#1512).
+    ("cia_aberta", "itr_parecer"),
+    ("cia_aberta", "dfp_parecer"),
     ("cia_aberta", "fre_capital_social"),
     ("cia_aberta", "fre_distribuicao_capital"),
     ("cia_aberta", "fre_outro_valor_mobiliario"),
