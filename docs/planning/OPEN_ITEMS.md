@@ -1018,12 +1018,13 @@ call. On 24 reports that its author did not see, 178 of 178 facts were right and
 found 15 of 46. No person has checked the answer key.
 
 The [plan](https://github.com/PedroDnT/Neuro-Symbolic-World-Model-for-Brazilian-Market/blob/main/docs/SILO_TRUSTEE_REPORTS.md)
-has 5 steps, each with a stop test (the link works after PR 33 of that repository
+has 5 steps, each with a stop test (the link works after PR 40 of that repository
 merges). The first 2 need no new code here:
 
 1. Check that the CVM document server answers our downloader: the `dry_run` of
    item 28. No `escritura_debt_terms` run is in `cvm_ingest_log` for the last 120 days.
-   If the server refuses, stop.
+   Then a run of 20 filings: in the research work the server sent 4 reports and then
+   refused (HTTP 403). If it refuses here too, stop.
 2. Check that the reader gives the same facts on `pypdf` text, which this
    repository uses. It was written on `pypdfium2` text.
 
