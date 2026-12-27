@@ -21,10 +21,8 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
 
 [Local filing evidence graph](../planning/FILING_SOURCE_GRAPH.md)
 
-- **Slice** (source, doc_type, period) is `ok`, `error` or `skipped` (unpublished, unchanged, CVM probe down via `daily_scope`, RJ outage ≤7d after success).
-  Dated RJ exclusions skip requests in both collection and resolution. Only a separately
-  authorized outage probe can test a suspended site. Guarded sites fail on total link loss.
-  [RJ source history](../planning/RJ_SOURCE_LIFECYCLE.md) uses finished audit rows.
+- **Slice** (source, doc_type, period) is `ok`, `error` or `skipped` (unpublished, unchanged, CVM probe down via `daily_scope`, RJ hold or outage ≤7d since ok).
+  Guarded sites fail on total link loss.
 - Daily sends the last successful ETag / Last-Modified (`cvm_source_validator`, 7 days) for CDA, FII, FIP, SECURIT, CIA IPE/FCA/FRE; a
   304 is `skipped`, `unchanged:`, fresh to `check_staleness.py`.
 - Daily windows: CVM 4 months (gap-aware), the four CDA
