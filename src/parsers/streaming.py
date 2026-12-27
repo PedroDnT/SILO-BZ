@@ -11,7 +11,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, BinaryIO, Dict, Iterable, Iterator, Optional, Union
 
-# Parser metadata for a quote-none row whose field count differs from the header.
+# Parser metadata for a row that is not whole: its field count differs from the
+# header's, or (literal_fallback) its last cell goes on in the next line.
 RAGGED_ROW = "_ragged_row"
 
 _CP1252_C1_CODEC_NAME = "cp1252-c1"
@@ -110,6 +111,43 @@ def _raise_csv_field_limit() -> None:
         csv.field_size_limit(2**31 - 1)
 
 
+def _line_cells(line: str, separator: str, quoting: int) -> tuple[list[str], bool]:
+    """The cells of one line, and whether a quoted cell is still open at its end."""
+    # The empty second item is consumed only when the first one ends inside quotes.
+    reader = csv.reader([line, ""], delimiter=separator, quoting=quoting)
+    cells = next(reader)
+    return cells, reader.line_num > 1
+
+
+def _line_records(
+    lines: Iterable[str], header: list[str], separator: str
+) -> Iterator[tuple[Dict[Any, Any], bool]]:
+    """One DictReader-shaped row per line, and whether the line is not a whole row."""
+    width = len(header)
+    above = None  # The whole row read last and whether it left a cell open.
+    for line in lines:
+        cells, left_open = _line_cells(line, separator, csv.QUOTE_MINIMAL)
+        if len(cells) != width:
+            cells, _ = _line_cells(line, separator, csv.QUOTE_NONE)
+        broken = len(cells) != width
+        if above is not None:
+            row_above, open_above = above
+            # A broken line under an open cell, or one with no separator at
+            # all, is the rest of that row's cell: the row above is not whole.
+            yield row_above, broken and (open_above or len(cells) == 1)
+            above = None
+        row: Dict[Any, Any] = dict(zip(header, cells))
+        row.update(dict.fromkeys(header[len(cells):]))
+        if len(cells) > width:
+            row[None] = cells[width:]
+        if broken:
+            yield row, True
+        else:
+            above = (row, left_open)
+    if above is not None:
+        yield above[0], False
+
+
 def iter_csv_rows(
     text_stream: Iterable[str],
     *,
@@ -117,6 +155,7 @@ def iter_csv_rows(
     quote_none: bool = False,
     composite_file_key: Optional[str] = None,
     flag_ragged: bool = False,
+    literal_fallback: bool = False,
 ) -> Iterator[Dict[str, Any]]:
     """Parse decoded CSV lines with the shared header and row policies.
 
@@ -125,30 +164,51 @@ def iter_csv_rows(
     the caller opts in with ``flag_ragged``: DictReader fills a short row's
     missing fields with None, which reads like empty cells, and drops a long
     row's surplus fields, so without the flag a shifted row looks whole.
+
+    ``literal_fallback`` (#1510) reads one row per line with default quoting,
+    and a line literally when that gives the wrong field count. It is for a
+    source that may open a cell with a lone quote and breaks no cell over two
+    lines. No two lines are ever joined. A line with the wrong count both ways
+    is always marked with ``RAGGED_ROW`` for the caller to drop and count, and
+    so is the line above it when it is the start of the same broken cell.
     """
     _raise_csv_field_limit()
-    reader = csv.DictReader(
-        text_stream,
-        delimiter=separator,
-        quoting=csv.QUOTE_NONE if quote_none else csv.QUOTE_MINIMAL,
-    )
-    if quote_none:
+    if literal_fallback:
+        if quote_none:
+            raise ValueError("literal_fallback starts from default quoting; quote_none excludes it")
+        # DictReader skips empty lines too.
+        lines = filter(None, (line.rstrip("\r\n") for line in text_stream))
+        header, _ = _line_cells(next(lines, ""), separator, csv.QUOTE_MINIMAL)
+        records = _line_records(lines, header, separator)
+    else:
+        reader = csv.DictReader(
+            text_stream,
+            delimiter=separator,
+            quoting=csv.QUOTE_NONE if quote_none else csv.QUOTE_MINIMAL,
+        )
+        header = (reader.fieldnames or []) if quote_none else []
+        # DictReader uses a None key for surplus fields and fills missing
+        # fields with None. A present, blank field is not a missing field.
+        records = (
+            (row, (quote_none or flag_ragged)
+                  and (None in row or any(v is None for v in row.values())))
+            for row in reader
+        )
+    if quote_none or literal_fallback:
         # A duplicate would overwrite the first value in DictReader or when
         # folding case and whitespace downstream.
-        headers = Counter(h.strip().upper() for h in (reader.fieldnames or []))
+        headers = Counter(h.strip().upper() for h in header)
         repeated = sorted(h for h, count in headers.items() if h and count > 1)
         if repeated:
             raise ValueError(f"CSV header repeats column(s) {repeated}")
 
-    for row in reader:
+    for row, ragged in records:
         cleaned: Dict[str, Any] = {
             k.strip(): (v.strip() if v else None)
             for k, v in row.items()
             if k
         }
-        # DictReader uses a None key for surplus fields and fills missing
-        # fields with None. A present, blank field is not a missing field.
-        if (quote_none or flag_ragged) and (None in row or any(v is None for v in row.values())):
+        if ragged:
             cleaned[RAGGED_ROW] = True
         if cleaned:
             if composite_file_key is not None:
@@ -164,6 +224,7 @@ def iter_csv_stream(
     quote_none: bool = False,
     composite_file_key: Optional[str] = None,
     flag_ragged: bool = False,
+    literal_fallback: bool = False,
 ) -> Iterator[Dict[str, Any]]:
     """Stream CSV rows from a binary stream without loading it all into memory."""
     codec_name = resolve_strict_encoding(encoding)
@@ -177,6 +238,7 @@ def iter_csv_stream(
             quote_none=quote_none,
             composite_file_key=composite_file_key,
             flag_ragged=flag_ragged,
+            literal_fallback=literal_fallback,
         )
     finally:
         # Detach so closing the TextIOWrapper does not unexpectedly close caller's stream.
@@ -193,6 +255,7 @@ def iter_zip_csv_rows(
     quote_none: bool = False,
     include_composite_key: bool = False,
     flag_ragged: bool = False,
+    literal_fallback: bool = False,
 ) -> Iterator[Dict[str, Any]]:
     """Stream rows from a single CSV member inside a ZIP archive."""
     if isinstance(zip_source, (bytes, bytearray)):
@@ -218,6 +281,7 @@ def iter_zip_csv_rows(
                 quote_none=quote_none,
                 composite_file_key=composite_key,
                 flag_ragged=flag_ragged,
+                literal_fallback=literal_fallback,
             )
 
 

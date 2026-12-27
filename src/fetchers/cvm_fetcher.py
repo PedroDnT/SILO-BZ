@@ -584,11 +584,12 @@ class CVMFetcher:
 
     def _parse_csv(
         self, csv_content: str, *, quote_none: bool = False, flag_ragged: bool = False,
+        literal_fallback: bool = False,
     ) -> List[Dict[str, Any]]:
         return list(
             iter_csv_rows(
                 io.StringIO(csv_content), separator=self.separator, quote_none=quote_none,
-                flag_ragged=flag_ragged,
+                flag_ragged=flag_ragged, literal_fallback=literal_fallback,
             )
         )
 
@@ -617,6 +618,9 @@ class CVMFetcher:
         # Opt-in per dataset: mark rows whose field count differs from the
         # header (RAGGED_ROW) under default quoting too, for the ingest to drop.
         flag_ragged = ds.get("flag_ragged", False)
+        # Opt-in per dataset: one row per line, a line read literally when
+        # default quoting gives the wrong field count (#1510).
+        literal_fallback = ds.get("literal_fallback", False)
         if ds["is_zip"]:
             expected = ds["csv_name_pattern"].format(year=year or "", month=month or "")
             with zipfile.ZipFile(io.BytesIO(content)) as zf:
@@ -629,6 +633,7 @@ class CVMFetcher:
                     separator=self.separator,
                     quote_none=quote_none,
                     flag_ragged=flag_ragged,
+                    literal_fallback=literal_fallback,
                 )
             )
         else:
@@ -639,6 +644,7 @@ class CVMFetcher:
                     separator=self.separator,
                     quote_none=quote_none,
                     flag_ragged=flag_ragged,
+                    literal_fallback=literal_fallback,
                 )
             )
         logger.info(f"CVM parse: {entity}/{doc_type} -> {len(rows)} rows in {time.time() - started:.1f}s")
