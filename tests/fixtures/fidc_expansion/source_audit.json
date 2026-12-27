@@ -1,0 +1,89 @@
+{
+  "scope": "observed source headers and aggregate statistics only; fixture values below are synthetic",
+  "reference_date": "2026-11-30",
+  "observed_on": "2026-12-27 (BRT; no historic availability implied)",
+  "archive_sha256": "1faf001f4a0d937f05d95265eb10e57ea454318475996057fa8da70dbf8f9df3",
+  "dictionary_sha256": "70f9bd6c5110bf5f580e90ad52051ee43ab602af68c5f66338bccb616d891587",
+  "candidate_key": [
+    "TP_FUNDO_CLASSE",
+    "CNPJ_FUNDO_CLASSE",
+    "DT_COMPTC"
+  ],
+  "tabs": {
+    "V": {
+      "rows": 4613,
+      "fields": 37,
+      "sha256": "0d2f7b8b80e49c08bb5c80b303a26cddb6831fcfa2ae93fc831b7bafb25d228f",
+      "candidate_duplicate_rows": 0,
+      "types": {
+        "Classe": 4579,
+        "Fundo": 34
+      },
+      "missing_cells": 0,
+      "total_vs_bucket_mismatch_rows": {
+        "A": 0,
+        "B": 0,
+        "C": 0
+      }
+    },
+    "VII": {
+      "rows": 4613,
+      "fields": 29,
+      "sha256": "681fcc2720a712e794502af1419a60d36bdfc64a37b4943c18927f22af7b3205",
+      "candidate_duplicate_rows": 0,
+      "types": {
+        "Classe": 4579,
+        "Fundo": 34
+      },
+      "missing_cells": 19,
+      "missing_columns": {
+        "TAB_VII_D_3_VL_CONTAB_RECOMPRA": 19
+      }
+    },
+    "IX": {
+      "rows": 4613,
+      "fields": 76,
+      "sha256": "0a7c19510d2131937046edd3f14343541f1cde36eb93a9cc32d725df13b6c446",
+      "candidate_duplicate_rows": 0,
+      "types": {
+        "Classe": 4579,
+        "Fundo": 34
+      },
+      "missing_cells": 0,
+      "nonmonotonic_triplets": 150
+    },
+    "X_5": {
+      "rows": 4613,
+      "fields": 11,
+      "sha256": "66bdca2a2a391d4c8fe719f2e7f82a91eb914b0e8459a746f6fdcd773616ea26",
+      "candidate_duplicate_rows": 0,
+      "types": {
+        "Classe": 4579,
+        "Fundo": 34
+      },
+      "missing_cells": 0,
+      "nonmonotonic_rows_if_cumulative": 2017
+    }
+  },
+  "archive_members": [
+    "inf_mensal_fidc_tab_III_202611.csv",
+    "inf_mensal_fidc_tab_II_202611.csv",
+    "inf_mensal_fidc_tab_IV_202611.csv",
+    "inf_mensal_fidc_tab_IX_202611.csv",
+    "inf_mensal_fidc_tab_I_202611.csv",
+    "inf_mensal_fidc_tab_VIII_202611.csv",
+    "inf_mensal_fidc_tab_VII_202611.csv",
+    "inf_mensal_fidc_tab_VI_202611.csv",
+    "inf_mensal_fidc_tab_V_202611.csv",
+    "inf_mensal_fidc_tab_X_1_1_202611.csv",
+    "inf_mensal_fidc_tab_X_1_202611.csv",
+    "inf_mensal_fidc_tab_X_202611.csv",
+    "inf_mensal_fidc_tab_X_2_202611.csv",
+    "inf_mensal_fidc_tab_X_3_202611.csv",
+    "inf_mensal_fidc_tab_X_4_202611.csv",
+    "inf_mensal_fidc_tab_X_5_202611.csv",
+    "inf_mensal_fidc_tab_X_6_202611.csv",
+    "inf_mensal_fidc_tab_X_7_202611.csv"
+  ],
+  "same_candidate_key_sets": true
+}

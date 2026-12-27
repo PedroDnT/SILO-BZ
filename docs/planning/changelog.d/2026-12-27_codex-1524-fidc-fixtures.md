@@ -1,0 +1,1 @@
+| 2026-12-27 | codex/1524-fidc-fixtures | **Pin the four remaining risk-report member headers and synthetic fixtures (#1524).** Record aggregate source evidence and exercise exact member selection, null/zero, discount-rate inconsistencies, liquidity ambiguity and independent vintage guards. Tests and documentation only; no registry, schema, reader or production load changes. |
