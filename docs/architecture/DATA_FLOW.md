@@ -8,7 +8,7 @@ parser / field map       map by header, drop invalid rows
    ▼
 pipeline slice           audit start → upsert ON CONFLICT (natural key) → audit finish
    ▼
-landing table            source rows (legal_*, pgfn_*, credit_entity_graph)
+landing table            source rows (legal_*, pgfn_*, cia_parecer, credit_entity_graph)
    ▼
 normalizing views        filing version, market, instrument type, identity
    ▼

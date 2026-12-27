@@ -586,3 +586,20 @@ document; `cvm_fre_auditor`, on the document plus `id_auditor`;
   none dropped, every document joined to the index. 34 newest versions have no
   auditor row and 5 no signatory row. 62,545 superseded versions have no rows
   in either member.
+
+## ITR / DFP parecer: auditor's report and statements (#1512)
+
+`cia_parecer` (migration 115, landing table), member `parecer` of the DFP ZIP
+(2010 on) and the ITR ZIP (2011 on). Slices `dfp_parecer` / `itr_parecer`
+(`src/pipeline/ingest_parecer.py`): the current and previous year daily, older
+years by backfill (owner step).
+
+- Read with `quote_none`. The source never quotes a field, and default quoting
+  keeps the record count while it removes literal quotes from 111 records.
+- No row id, and (document, `tp_relat`, `tp_parecer_decl`, `num_item`) repeats
+  (individual and consolidated texts under one item). The key ends in
+  `ordinal`, the row's position within `(cnpj_cia, doc_type, dt_refer, versao)`.
+- One text item holds at most 8,000 characters and no line breaks. Join a long
+  report in `ordinal` order, not by `num_item` alone.
+- Measured 2026-12-27 on all 33 archives: 149,282 rows, none dropped, 264 MB
+  loaded into a local PostgreSQL 16 with its indexes.
