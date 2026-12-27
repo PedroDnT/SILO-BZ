@@ -35,6 +35,6 @@ FIELD_MAP.update({name: ([name.upper()], "verbatim_text") for name in DATES + NU
 
 REQUIRED = (
     "fund_as_filed", "dt_comptc", "tp_aplic", "tp_ativo", "issuer_as_filed",
-    "emissor", "vl_merc_pos_final", "dt_venc", "cd_indexador_posfx",
+    "emissor", "vl_merc_pos_final", "dt_confid_aplic", "dt_venc", "cd_indexador_posfx",
     "pr_indexador_posfx", "pr_cupom_posfx", "pr_taxa_prefx", "grau_risco",
 )

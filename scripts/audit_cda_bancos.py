@@ -9,23 +9,16 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from src.fetchers.cvm_config import DatasetConfig
-from src.parsers.fi_cda_bancos import PARSER_VERSION, positions
+from src.parsers.fi_cda_bancos import PARSER_VERSION, positions, select_member
 
 
 def audit(path: Path, period: date) -> dict:
     """Return only aggregate evidence. Filing dates give no proof of visibility."""
-    cfg = DatasetConfig.get_dataset_config("fi", "cda_bancos")
-    member = cfg["csv_name_pattern"].format(year=period.year, month=period.month)
     with path.open("rb") as source:
         digest = hashlib.file_digest(source, "sha256").hexdigest()
         source.seek(0)
         with zipfile.ZipFile(source) as archive:
-            matches = [name for name in archive.namelist()
-                       if name.rsplit("/", 1)[-1].casefold() == member.casefold()]
-            if len(matches) != 1:
-                raise ValueError(f"expected exactly one {member}")
-            payload = archive.read(matches[0])
+            member, payload = select_member(archive, period)
 
     funds = set()
     candidate = Counter()
@@ -61,7 +54,7 @@ def audit(path: Path, period: date) -> dict:
                 buckets[horizon] += amount
 
     return {
-        "period": period.isoformat(), "member": matches[0], "parser_version": PARSER_VERSION,
+        "period": period.isoformat(), "member": member, "parser_version": PARSER_VERSION,
         "archive_sha256": digest, "member_sha256": hashlib.sha256(payload).hexdigest(),
         "source_rows": count, "funds_or_classes": len(funds),
         "identical_extra_rows": count - len(distinct),

@@ -103,6 +103,22 @@ async def main(args: argparse.Namespace) -> None:
     cvm_skips: List[str] = []
     start_ts = time.monotonic()
     doc_type = getattr(args, "doc_type", None)
+    if doc_type == "cda_bancos":
+        from pathlib import Path
+        from src.pipeline.bank_month import plan
+
+        try:
+            period, pin = plan(args, os.getenv("POSTGRES_URL", ""))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise SystemExit(str(exc)) from exc
+        archive = Path(args.blc5_archive).read_bytes() if args.blc5_archive else None
+        await CVMIngestor().backfill(
+            period.year, period.year, "fi", "cda_bancos", [(period.year, period.month)],
+            bank_receipt=pin, bank_archive=archive,
+        )
+        return
+    if getattr(args, "blc5_receipt", None) or getattr(args, "blc5_archive", None):
+        raise SystemExit("BLC_5 arguments require --doc-type cda_bancos")
     if doc_type and args.entity != "fi":
         raise SystemExit("--doc-type requires --entity fi")
     cia_fre_only = getattr(args, "cia_fre_only", False)
@@ -429,11 +445,13 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--doc-type",
-        choices=["inf_diario", "inf_diario_month_end", "cda", "cda_acoes", "cda_cotas", "cda_debentures",
+        choices=["inf_diario", "inf_diario_month_end", "cda", "cda_acoes", "cda_cotas", "cda_debentures", "cda_bancos",
                  "perfil_mensal", "balancete", "lamina", "extrato"],
         default=None,
         help="Limit an --entity fi backfill to one document type",
     )
+    parser.add_argument("--blc5-receipt", help="Reviewed audit JSON, one BLC_5 month only")
+    parser.add_argument("--blc5-archive", help="Local CDA ZIP for a network-free BLC_5 rehearsal")
     parser.add_argument(
         "--cia-fre-only", action="store_true",
         help="Limit an --entity cia_aberta backfill to the FRE tables (no ITR/DFP, IPE, FCA, VLMO)",

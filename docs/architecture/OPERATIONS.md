@@ -62,6 +62,9 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 
 ## Manual checks and agents
 
+- The `cda_bancos` selector in `backfill.yml` runs a single [pinned bank
+  disclosure](../reference/research/blc5-acceptance.md) on disposable PostgreSQL.
+  It skips shared schema, ingestion and analytics jobs.
 - `verify_pipeline.py`: manual, ✗ exits 1.
 - B3 events of all issuers once: `b3-corporate-events-full`.
 - DB Health checks lag on `fact_fund_monthly`; other views share its apply.

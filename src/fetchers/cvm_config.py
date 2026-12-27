@@ -180,7 +180,7 @@ class DatasetConfig:
             "csv_name_pattern": "cda_fi_BLC_2_{year}{month:02d}.csv",
             "description": "Fund-of-fund holdings per fund (CDA block 2) — carries the held fund's CNPJ",
         },
-        # Offline audit only (#1523). No daily, HIST or backfill planner entry.
+        # Explicit single-month rehearsal only (#1523). No automatic or HIST loads.
         "cda_bancos": {
             "url_pattern": "{base_url}/FI/DOC/CDA/DADOS/cda_fi_{year}{month:02d}.zip",
             "is_zip": True,

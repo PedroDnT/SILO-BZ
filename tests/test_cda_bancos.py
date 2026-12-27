@@ -97,7 +97,7 @@ def test_multiplicity_and_key_loss(tmp_path):
 
 
 @pytest.mark.parametrize("value", ["12345678901", "A00000000000191", "AB123456000191",
-                                   "00000000000190", ""])
+                                   "00000000000190", "12345678000190", ""])
 def test_never_invent_an_issuer(tmp_path, value):
     data = payload(ROW.replace("00.000.000/0001-91", value))
     row, = positions(data, PERIOD)
@@ -125,6 +125,7 @@ def test_invalid_late_row_aborts_entire_report(tmp_path, bad):
 @pytest.mark.parametrize("data", [
     b"", payload(""), payload(header=HEADER.replace("CNPJ_EMISSOR", "CPF_CNPJ_EMISSOR")),
     payload(header=HEADER.replace("EXTRA", "CNPJ_FUNDO")),
+    payload(header=HEADER.replace("DT_CONFID_APLIC", "UNKNOWN_EMBARGO")),
     payload(header=HEADER.replace("EXTRA", "DT_COMPTC")),
 ])
 def test_header_drift_or_empty_member(data):
@@ -164,3 +165,167 @@ def test_truncated_zip(tmp_path):
     path.write_bytes(path.read_bytes()[:-12])
     with pytest.raises(zipfile.BadZipFile):
         audit(path, PERIOD)
+
+
+def test_isolated_plan_before_connection(monkeypatch, tmp_path):
+    import asyncio
+    from argparse import Namespace
+    from unittest.mock import AsyncMock, Mock
+
+    from src.pipeline import run_backfill
+    from src.pipeline.gaps import bank_revision_months
+
+    db = "postgresql://127.0.0.1/silo_blc5_test"
+    path = archive(tmp_path, {MEMBER: payload()})
+    pin = audit(path, PERIOD)
+    args = dict(entity="fi", doc_type="cda_bancos", cvm_only=True, start_year=2026,
+                end_year=2026, months="2026-08", blc5_receipt=json.dumps(pin),
+                blc5_archive=str(path))
+    constructor = Mock()
+    constructor.return_value.backfill = AsyncMock()
+    monkeypatch.setattr(run_backfill, "CVMIngestor", constructor)
+    for url, changes in [
+        (db, {"months": "2026-07,2026-08"}), (db, {"months": "2026-07"}),
+        (db, {"repair_gaps": True}), (db, {"include_b3": True}), (db, {"blc5_receipt": "{}"}),
+        (db, {"doc_type": "cda"}), (db + "?host=other", {}),
+        (db.replace("127.0.0.1", "127.0.0.1:5432,other"), {}),
+        (db.replace("127.0.0.1", "other"), {}), (db.replace("silo_blc5_test", "postgres"), {}),
+    ]:
+        monkeypatch.setenv("POSTGRES_URL", url)
+        with pytest.raises(SystemExit):
+            asyncio.run(run_backfill.main(Namespace(**(args | changes))))
+    constructor.assert_not_called()
+    monkeypatch.setenv("POSTGRES_URL", db)
+    asyncio.run(run_backfill.main(Namespace(**args)))
+    constructor.return_value.backfill.assert_awaited_once_with(
+        2026, 2026, "fi", "cda_bancos", [(2026, 8)], bank_receipt=pin, bank_archive=path.read_bytes())
+    months = bank_revision_months(date(2026, 12, 27))
+    assert len(months) == 12 and months[0] == date(2026, 11, 1) and months[-1] == date(2025, 12, 1)
+
+
+def test_portfolio_bank_coverage():
+    from src.portfolio.client import FakeClient
+    from src.portfolio.identify import LineId
+    from src.portfolio.lookthrough import compute_lookthrough
+    from src.portfolio.statement import Position
+
+    def line(i, tipo, value, issuer=None, **kw):
+        return LineId(Position(i, i, "example", tipo, None, None, None, Decimal(value),
+                               date(2026, 12, 27), emissor=issuer), **kw)
+
+    bank = "00000000000191"
+    fund = "10406511000161"
+    lines = [line(1, "fundo", 1000, kind="fund", cnpj=fund),
+             line(2, "fundo", 500, kind="fund", cnpj=bank),
+             line(3, "CDB", 300, "00.000.000/0001-91"),
+             line(4, "LCI", 100, "name only", issuer_cnpj=bank, issuer_source={"data_date": "2027-01-01"}),
+             line(5, "LCA", 100, bank, issuer_cnpj=fund, issuer_source={"data_date": "2026-12-01"})]
+    row = dict(asset_kind="bank_credit", block=5, issuer_cnpj=bank, weight_in_root="0.25",
+               maturity="2027-01-12", indexer_code="DI1", tp_ativo="CDB", depth=1, period="2026-08-01")
+    api = FakeClient({"portfolio_lookthrough": [{"rows": [
+        row, dict(row, weight_in_root="0.05", issuer_cnpj="00000000", maturity="2027-04-01"),
+        dict(row, weight_in_root=None), dict(row, is_cycle=True),
+    ]}]})
+    section, _ = compute_lookthrough(lines, api, PERIOD, 3)
+    b = section["bank_credit"]
+    assert (b["portfolio_brl"], b["explained_before_brl"], b["explained_after_brl"]) == (2000, 500, 950)
+    assert (b["explained_before_pct"], b["explained_after_pct"], b["residual_brl"]) == (25, 47.5, 1050)
+    assert b["incomplete_lines"] == [1, 2] and b["bank_rows_without_weight"] == 2
+    assert (b["matched_gross_brl"], b["unidentified_gross_brl"], b["issuer_match_pct"]) == (675, 275, 71.0526)
+    issuer, = b["establishments"]
+    assert (issuer["cnpj"], issuer["direct_brl"], issuer["via_funds_brl"]) == (bank, 300, 375)
+    assert b["breakdown"]["cumulative_maturing_brl"] == {"30": 375, "90": 375, "180": 450}
+    assert b["breakdown"]["unknown_maturity_brl"] == 500
+    assert b["breakdown"]["indexer_brl"]["DI1"] == 450
+
+
+def test_bank_versions_local_postgres(tmp_path, monkeypatch):
+    import os
+    from concurrent.futures import ThreadPoolExecutor
+
+    from src.pipeline.bank_month import local_target
+    from src.pipeline.gaps import bank_release_health
+    from src.pipeline.ingest_fi import ingest_fi_cda_bancos
+    from src.store import cda_bancos
+    from src.store.pg_client import _PgClient
+
+    url = os.getenv("SILO_TEST_BLC5_DATABASE_URL")
+    if not url:
+        pytest.skip("requires disposable local SILO_TEST_BLC5_DATABASE_URL with migration 116")
+    local_target(url)
+    db = _PgClient(url)
+    period = date(2025, 8, 1)
+    assert bank_release_health(db, period) == {"status": "unloaded"}
+
+    def sample(rows):
+        path = archive(tmp_path, {MEMBER.replace("2026", "2025"): payload(rows.replace("2026", "2025"))})
+        return path.read_bytes(), audit(path, period)
+
+    def send(item, previous_id=0):
+        data, pin = item
+        return ingest_fi_cda_bancos(db, data, period, dict(pin, previous_id=previous_id), "offline")
+
+    def health():
+        return bank_release_health(db, period)
+
+    other = ROW.replace("10.406.511/0001-61", "00.000.000/0001-91").replace("100.01", "")
+    invalid = ROW.replace("00.000.000/0001-91", "12345678901")
+    a = sample(ROW * 2 + other + invalid)
+    b = sample(ROW + other)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            assert list(pool.map(send, [a, a])) == [4, 4]
+        first = health()
+        assert first["unresolved"] == 1 and first["brl"] == Decimal("300.03")
+        prev = first["release_id"]
+        with pytest.raises(ValueError, match="hashes"):
+            send((b[0], a[1]), prev)
+        with pytest.raises(ValueError, match="missing previously"):
+            send(sample(ROW), prev)
+        with pytest.raises(ValueError, match="occurrence count"):
+            send((b[0], dict(b[1], source_rows=3)), prev)
+        with monkeypatch.context() as patch:
+            def abort(*args):
+                raise RuntimeError("before commit")
+            patch.setattr(cda_bancos, "_check", abort)
+            with pytest.raises(RuntimeError, match="before commit"):
+                send(b, prev)
+        assert health() == first
+        assert send(b, prev) == 2
+        second = health()
+        with pytest.raises(ValueError, match="stale"):
+            send(a, prev)
+        assert send(a, second["release_id"]) == 4
+        with db.cursor() as cur:
+            cur.execute("""SELECT first_observed_at, source_rows, reported_brl
+                           FROM cvm_fi_cda_bancos_release WHERE period=%s ORDER BY first_observed_at""", (period,))
+            versions = cur.fetchall()
+            assert [v[1] for v in versions] == [4, 2, 4]
+            assert versions[0][0] < versions[1][0] < versions[2][0]
+            cur.execute("""SELECT count(*) FROM cvm_fi_cda_bancos WHERE period=%s
+                           AND cnpj_emissor IS NULL AND issuer_as_filed IS NULL AND emissor IS NULL""", (period,))
+            assert cur.fetchone()[0] == 2
+    finally:
+        with db.cursor() as cur, cur.connection:
+            cur.execute("DELETE FROM cvm_fi_cda_bancos WHERE period=%s", (period,))
+            cur.execute("DELETE FROM cvm_fi_cda_bancos_release WHERE period=%s", (period,))
+        db.closeall()
+
+
+def test_bank_dispatch_has_no_path_to_shared_database():
+    from pathlib import Path
+
+    import yaml
+
+    jobs = yaml.safe_load(Path(".github/workflows/backfill.yml").read_text())["jobs"]
+    local = jobs.pop("bank-rehearsal")
+    assert "secrets." not in str(local)
+    assert "127.0.0.1:5432/silo_blc5_test" in local["env"]["POSTGRES_URL"]
+    for name, job in jobs.items():
+        guard = job.get("if", "")
+        if "always()" in guard and "needs.apply-schema.result == 'success'" in guard:
+            continue
+        if name in ("apply-schema", "cvm-preflight") or "always()" in guard:
+            assert "inputs.fi_doc_type != 'cda_bancos'" in guard and "inputs.blc5_receipt == ''" in guard
+        else:
+            assert "apply-schema" in job["needs"]

@@ -32,7 +32,10 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
   otherwise. Deep history: `backfill.yml`, `market_backfill.yml`,
   `daily_ingest` modes `b3-backfill`, `b3-trade-consolidated` (kept from
   2025-06-10), `b3-credit`, `b3-corporate-events-full`.
-- A re-read CDA month replaces each filed fund's rows (`rows_deleted`), an all-valid
+- Bank credit (116) runs only for one pinned monthly ZIP in a local test database.
+  Each changed member appends a complete release. Portfolio look-through chooses
+  one observed release, excludes embargoed rows and preserves missing weights.
+- A re-read scheduled CDA month replaces each filed fund's rows (`rows_deleted`), an all-valid
   FRE doc (110-114) its own; absent ones stay.
 - B3 BDI (lending, flow): ratchet, no backfill ([SYSTEM](SYSTEM.md)).
 - OTC DEB (74, 102-3): raw, facts once by hash, knowledge time; gaps fail it.

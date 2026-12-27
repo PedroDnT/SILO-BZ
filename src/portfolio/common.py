@@ -37,6 +37,7 @@ REASON_TEXT = {
     "sem_carteira_cda": "fundo(s) sem carteira na CDA do mês",
     "profundidade_reduzida": "fundo(s) de fundos aberto(s) com profundidade menor (resposta acima de 1000 linhas)",
     "linhas_sem_peso": "fundo(s) com linhas da CDA sem peso",
+    "cobertura_bancaria_parcial": "posição bancária em fundo com carteira parcialmente explicada",
     "resposta_inconsistente": "resposta do SILO inconsistente para alguma linha; a linha não foi avaliada",
     "fundos_nao_avaliados": "fundo(s) não avaliados contra a classe",
     "limite_diffs": "diferenças de reapresentação buscadas só para os documentos mais recentes",

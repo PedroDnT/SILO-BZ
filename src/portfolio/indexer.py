@@ -2,7 +2,7 @@
 
 Classes come from the versioned rules table ``rules/indexer_rules.csv``
 (columns: source, field, value, indexer_class, note) applied to PUBLISHED
-fields only: CDA block 1 ``tp_aplic`` / ``tp_titpub``, block 6
+fields only: CDA block 1 ``tp_aplic`` / ``tp_titpub``, blocks 5 and 6
 ``cd_indexador_posfx``, block 4 ``tp_aplic``, and for direct positions the
 Tesouro title or the statement type. Nothing is inferred from a name. A value
 with no rule is ``sem classificação`` and the value is named in the output.
@@ -95,12 +95,12 @@ def classify(e: Exposure, rules: dict) -> tuple[str, str, str | None]:
         if r:
             return r["indexer_class"], f"block1/tp_titpub={e.tp_titpub}", None
         return UNCLASSIFIED, "", f"sem regra para tp_titpub={e.tp_titpub!r} (bloco 1)"
-    if e.block == "6":
+    if e.block in ("5", "6"):
         code = e.indexer_code if e.indexer_code not in (None, "") else NULL_TOKEN
-        r = hit("block6", "cd_indexador_posfx", code)
+        r = hit(f"block{e.block}", "cd_indexador_posfx", code)
         if r:
-            return r["indexer_class"], f"block6/cd_indexador_posfx={code}", r["note"] or None
-        return UNCLASSIFIED, "", f"sem regra para cd_indexador_posfx={code!r} (bloco 6)"
+            return r["indexer_class"], f"block{e.block}/cd_indexador_posfx={code}", r["note"] or None
+        return UNCLASSIFIED, "", f"sem regra para cd_indexador_posfx={code!r} (bloco {e.block})"
     if e.block == "4":
         r = hit("block4", "tp_aplic", e.tp_aplic)
         if r:
@@ -161,7 +161,7 @@ def compute_indexer(
             by_class[UNCLASSIFIED] += resid
             n_items[UNCLASSIFIED] += 1
             by_position[li.line_no][UNCLASSIFIED] += resid
-            unclassified_reasons["parte do fundo que a CDA ingerida não explica (caixa, derivativos, blocos 3, 5, 7, 8)"] += resid
+            unclassified_reasons["parte do fundo que a CDA ingerida não explica (caixa, derivativos, blocos 3, 7, 8)"] += resid
 
     by_class.setdefault(UNCLASSIFIED, Decimal("0"))
     ordered = sorted(by_class.items(), key=lambda kv: (kv[0] == UNCLASSIFIED, -kv[1]))
