@@ -26,7 +26,7 @@ it read-only. Four infrastructures, four products.
 | `src/pipeline` | Slices, the `cvm_ingest_log` audit, the entrypoints. |
 | `src/store` | The one writer and pool factory (`pg_client`, also `serve/`'s pool and the scripts' connections), schema, migrations. |
 | `src/store/analytical` | Views, matviews and schema `api`. |
-| `src/portfolio` | The diagnosis: statement readers, engine, report, investigator. |
+| `src/portfolio` | The diagnosis reads the authenticated v2 gateway for the engine, report and investigator. |
 | `deploy/cloudflare` | Worker (separate upload and saved-report tokens, rate limits), engine Container, private R2 traces. |
 | `sdk/` | `silo_client`, the typed Python caller of `api.*`. |
 | `.github/workflows` | Schedules, recovery and checks. |

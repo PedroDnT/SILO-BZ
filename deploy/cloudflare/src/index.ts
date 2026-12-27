@@ -41,6 +41,7 @@ export interface Env {
 	DIAGNOSE_LIMITER: RateLimit;
 	TRACES_LIMITER: RateLimit;
 	DEMO_ACCESS_TOKEN?: string;
+	SILO_USER_JWT?: string;
 	DEMO_OWNER_TOKEN?: string;
 	OPENAI_API_KEY?: string;
 	// Engine 1.12 (#605): the investigator of official documents and its web fallback (Exa).
@@ -84,7 +85,7 @@ const SHA256 = /^[0-9a-f]{64}$/;
 const TICKER = /^[A-Za-z0-9]{1,12}$/;
 // Engine 1.12 (#605, Q35): public documents the investigator read, keyed by source, id and the text's SHA-256.
 const DOC_KEY = /^docs\/(fnet|rad|web)\/[A-Za-z0-9_.-]{1,128}\/([0-9a-f]{64})\.txt$/;
-// silo-mcp (and PostgREST) on Supabase, the LLM provider, and (engine 1.12, #605) the investigator's
+// the authenticated v2 gateway, the LLM provider, and (engine 1.12, #605) the investigator's
 // public sources: B3 Fundos.NET, CVM RAD and Exa. Nothing else.
 const EGRESS_ALLOWED = [
 	"zcjbtpxuhdekpwcxmepn.supabase.co",
@@ -137,6 +138,7 @@ export class HealthContainer extends Container<Env> {
 			SILO_LLM_PROVIDER: env.SILO_LLM_PROVIDER ?? "openai",
 			SILO_TRUST_CF_CA: open ? "0" : "1",
 		};
+		if (env.SILO_USER_JWT) vars.SILO_USER_JWT = env.SILO_USER_JWT;
 		if (env.OPENAI_API_KEY) vars.OPENAI_API_KEY = env.OPENAI_API_KEY;
 		if (env.EXA_API_KEY) vars.EXA_API_KEY = env.EXA_API_KEY;
 		if (env.SILO_INVESTIGATOR) vars.SILO_INVESTIGATOR = env.SILO_INVESTIGATOR;

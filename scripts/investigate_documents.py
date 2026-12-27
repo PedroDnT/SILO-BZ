@@ -29,7 +29,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.portfolio.client import FakeClient, McpClient, utc_now  # noqa: E402
+from src.portfolio.gateway import GatewayClient  # noqa: E402
+from src.portfolio.client import FakeClient, utc_now  # noqa: E402
 from src.portfolio.investigator import extract as ex  # noqa: E402
 from src.portfolio.investigator import run as R  # noqa: E402
 from src.portfolio.investigator.cache import MemoryDocumentCache  # noqa: E402
@@ -127,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
         triggers.append(R.manual_trigger(len(triggers) + 1, "FIP", cnpj=args.fip_cnpj, nome_cvm=args.fip_name))
     if not triggers:
         ap.error("nothing to investigate: pass --cra-isin, --cri-isin or --fip-cnpj")
-    client = FakeClient({}) if args.fixtures else McpClient()
+    client = FakeClient({}) if args.fixtures else GatewayClient()
     section = R.Investigator(deps).run_triggers(triggers, client, utc_now)
     section["run"] = {"mode": "fixtures" if args.fixtures else "live", "requests": len(getattr(http, "calls", [])),
                       "extractor": "canned" if args.canned_extraction else models.extractor_model}

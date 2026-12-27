@@ -99,7 +99,7 @@ def compute_sector(
     # B3 fallback where CVM gave nothing.
     for t, d in list(ticker_sector.items()):
         if d["sector"] is None and not d.get("failed"):
-            fb = _b3_sector(client, t, sec)
+            fb = _b3_sector(client, t, sec, pos_date)
             if fb:
                 ticker_sector[t] = fb
 
@@ -178,6 +178,8 @@ def _non_equity_reason(e: Exposure) -> str:
 
 def _query_ticker_sector(client: SiloClient, ticker: str, pos_date: dt.date, sec: Section) -> dict[str, Any]:
     args = {"p_id": ticker, "p_from": (pos_date - dt.timedelta(days=548)).isoformat(), "p_to": pos_date.isoformat()}
+    if client.kind == "v2":
+        args["p_as_of"] = pos_date.isoformat()
     cf = call_tool(client, "company_financials", args, sec.errors)
     if not cf.ok:
         sec.degrade(f"company_financials falhou para {ticker}.", code="consulta_falhou")
@@ -192,8 +194,11 @@ def _query_ticker_sector(client: SiloClient, ticker: str, pos_date: dt.date, sec
     }
 
 
-def _b3_sector(client: SiloClient, ticker: str, sec: Section) -> dict[str, Any] | None:
+def _b3_sector(client: SiloClient, ticker: str, sec: Section, pos_date: dt.date) -> dict[str, Any] | None:
     args = {"filters": {"ticker": f"eq.{ticker}"}, "select": "ticker,trade_date,sector", "order": "trade_date.desc", "limit": 1}
+    if client.kind == "v2":
+        args = {"p_ticker": ticker, "p_from": (pos_date - dt.timedelta(days=90)).isoformat(),
+                "p_to": pos_date.isoformat()}
     r = call_tool(client, "short_interest", args, sec.errors)
     if not r.ok:
         sec.degrade(f"short_interest (setor B3) falhou para {ticker}.", code="consulta_falhou")

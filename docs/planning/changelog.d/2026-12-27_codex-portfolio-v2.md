@@ -1,0 +1,1 @@
+| 2026-12-27 | codex/portfolio-v2 | **Move diagnosis to authenticated v2 operations (#1052).** Keep indexed inputs, dates and provenance. Refuse incomplete gateway responses and record unsupported coverage explicitly. |
