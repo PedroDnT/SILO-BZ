@@ -90,7 +90,10 @@ TABLE = "cvm_ingest_log"
 #: on the guarded site when documents were previously observed.
 #: "8" = literal quotes preserve individual pay, related-party and director
 #: records and their source ordinals in the yearly governance files (#1486).
-PARSER_VERSION = "8"
+#: "9" = the FRE debt-issue file is read line by line, literally where default
+#: quoting gives the wrong field count, so a lone quote no longer swallows the
+#: rows after it (#1510).
+PARSER_VERSION = "9"
 
 # A git object name: SHA-1 (40 hex) or SHA-256 (64 hex). Abbreviated names
 # are accepted from 7 so a locally exported short sha is not thrown away.

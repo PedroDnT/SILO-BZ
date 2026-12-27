@@ -8,10 +8,18 @@ captured.
 
 from __future__ import annotations
 
+import io
+import logging
+import zipfile
 from pathlib import Path
 
+import pytest
+
+from src.fetchers.cvm_config import dataset_config
 from src.fetchers.cvm_fetcher import CVMFetcher
 from src.parsers.field_maps import cia_fre_outro_valor_mobiliario as fm
+from src.parsers.mapping import row_hash
+from src.parsers.streaming import RAGGED_ROW
 from src.pipeline import ingest_cia
 
 _HEADER = (
@@ -30,8 +38,8 @@ _AXIA = (
     "1ª Emissão de Debêntures Simples;2019-11-15;2029-11-15;1250000;1250000000.00;"
     ";;;1066524000.00;Sim;Somente investidores qualificados;;;Sim;"
     "Resgate facultativo;"
-    # Quoted multi-line free text, as CVM ships it.
-    '"Vencimento: 15/11/2029.\nRemuneração: IPCA + 4,50% a.a.";'
+    # A cell quoted on purpose, with doubled inner quotes, as CVM ships them.
+    '"Vencimento: 15/11/2029. Remuneração: IPCA ""cheio"" + 4,50% a.a.";'
     "Assembleia;Ver escritura\n"
 )
 
@@ -56,10 +64,23 @@ _FIXTURE = (
 )
 
 
-def _rows():
+def _rows(text: str = _FIXTURE, *, use_config: bool = True):
     fetcher = CVMFetcher.__new__(CVMFetcher)
     fetcher.separator = ";"
-    return fetcher._parse_csv(_FIXTURE)
+    ds = dataset_config.get_dataset_config("cia_aberta", "fre_outro_valor_mobiliario")
+    return fetcher._parse_csv(
+        text, literal_fallback=ds.get("literal_fallback", False) if use_config else False)
+
+
+_COLUMNS = _HEADER.rstrip("\n").split(";")
+
+
+def _line(doc: str, **cells: str) -> str:
+    """One source line: the key cells of document ``doc`` plus ``cells``."""
+    values = dict.fromkeys(_COLUMNS, "")
+    values.update(CNPJ_Companhia="00.001.180/0001-26", Data_Referencia="2025-12-31",
+                  Versao="1", ID_Documento=doc, **cells)
+    return ";".join(values[c] for c in _COLUMNS) + "\n"
 
 
 def _run_ingest(monkeypatch, rows):
@@ -82,12 +103,124 @@ def test_field_map_matches_the_live_header():
         assert any(c in header for c in candidates), col
 
 
-def test_multiline_text_is_one_field():
-    rows = _rows()
-    assert len(rows) == 5
-    assert rows[0]["Caracteristicas_Valores_Mobiliarios_Divida"] == (
-        "Vencimento: 15/11/2029.\nRemuneração: IPCA + 4,50% a.a."
+def test_a_quoted_cell_is_read_as_before_and_keeps_its_row_hash():
+    """Rows that default quoting already reads right must not get a new key."""
+    text = (
+        _HEADER
+        + _AXIA
+        # A separator inside quotes: reading it literally would split the cell.
+        + _line("2", Caracteristicas_Valores_Mobiliarios_Divida='"IPCA; ou DI"')
+        # A quote inside or at the end of a cell is part of the text.
+        + _line("3", Outras_Caracteristicas_Relevantes='Série "A"')
+        + _line("4", Valor_Mobiliario='"Debêntures"', Outras_Caracteristicas_Relevantes='""')
     )
+    rows = _rows(text)
+    assert [row_hash(r) for r in rows] == [row_hash(r) for r in _rows(text, use_config=False)]
+    assert not any(RAGGED_ROW in r for r in rows)
+    assert rows[0]["Caracteristicas_Valores_Mobiliarios_Divida"] == (
+        'Vencimento: 15/11/2029. Remuneração: IPCA "cheio" + 4,50% a.a.'
+    )
+    assert rows[1]["Caracteristicas_Valores_Mobiliarios_Divida"] == "IPCA; ou DI"
+    assert rows[2]["Outras_Caracteristicas_Relevantes"] == 'Série "A"'
+
+
+def test_a_lone_quote_no_longer_swallows_the_rows_after_it(monkeypatch):
+    text = (
+        _HEADER
+        + _line("1", Descricao_Restricao_Circulacao='"Somente investidores')
+        + _line("2")
+        + _line("3")
+    )
+    # The premise: default quoting folds the three lines into one row.
+    assert len(_rows(text, use_config=False)) == 1
+    rows = _rows(text)
+    assert not any(RAGGED_ROW in r for r in rows)
+    # Read literally, so the quote stays as filed.
+    assert rows[0]["Descricao_Restricao_Circulacao"] == '"Somente investidores'
+    n, cap = _run_ingest(monkeypatch, rows)
+    assert n == 3
+    assert [r["id_documento"] for r in cap["records"]] == ["1", "2", "3"]
+
+
+def test_a_lone_quote_opening_the_last_cell_keeps_every_row():
+    """The count is right, so default quoting reads the line and drops the quote."""
+    last = "Outras_Caracteristicas_Relevantes"
+    rows = _rows(_HEADER + _line("1", **{last: '"sem fecho'}) + _line("2", **{last: '"fim'}))
+    assert [r[last] for r in rows] == ["sem fecho", "fim"]
+    assert not any(RAGGED_ROW in r for r in rows)
+
+
+def test_a_blank_line_takes_no_row_with_it():
+    rows = _rows(_HEADER + _line("1") + "   \r\n" + _line("2") + "  ")
+    assert [r["ID_Documento"] for r in rows] == ["1", "2"]
+    assert not any(RAGGED_ROW in r for r in rows)
+
+
+@pytest.mark.parametrize("column, cell", [
+    ("Caracteristicas_Valores_Mobiliarios_Divida",
+     '"Vencimento: 15/11/2029.\nRemuneração: IPCA + 4,50% a.a."'),
+    # Two separators in the first half give it, by chance, the header's width.
+    ("Caracteristicas_Valores_Mobiliarios_Divida", '"Juros; multa; mora:\nIPCA"'),
+    # In the last column the first half is as wide as a row.
+    ("Outras_Caracteristicas_Relevantes", '"Primeira parte\nsegunda parte"'),
+    ("Outras_Caracteristicas_Relevantes", '"Primeira parte\n\nsegunda; parte"'),
+    ("Outras_Caracteristicas_Relevantes", "Primeira parte\nsegunda parte"),
+])
+def test_a_real_line_break_is_flagged_dropped_and_counted(monkeypatch, caplog, column, cell):
+    text = _HEADER + _line("1") + _line("9", **{column: cell}) + _line("2")
+    rows = _rows(text)
+    broken = [r for r in rows if RAGGED_ROW in r]
+    assert len(broken) == 2  # both lines of the cell, never joined
+    with caplog.at_level(logging.WARNING):
+        n, cap = _run_ingest(monkeypatch, rows)
+    assert n == 2
+    assert [r["id_documento"] for r in cap["records"]] == ["1", "2"]
+    assert "2 source lines that are not a whole row" in caplog.text
+
+
+@pytest.mark.parametrize("line", [
+    ";".join(["00.001.180/0001-26", "2025-12-31", "1", "9"]) + "\n",  # too few cells
+    _line("9").rstrip("\n") + ";sobra\n",                           # too many
+    _line("9", Outras_Caracteristicas_Relevantes='"a";sobra'),       # both ways
+])
+def test_a_line_with_a_wrong_count_both_ways_is_dropped(monkeypatch, caplog, line):
+    rows = _rows(_HEADER + _line("1") + line + _line("2"))
+    with caplog.at_level(logging.WARNING):
+        n, cap = _run_ingest(monkeypatch, rows)
+    assert n == 2
+    assert [r["id_documento"] for r in cap["records"]] == ["1", "2"]
+    assert "1 source lines that are not a whole row" in caplog.text
+
+
+async def test_fetch_reads_the_zip_member_with_the_option(monkeypatch):
+    """The configured path, on the CRLF endings the source ships."""
+    body = (
+        _HEADER
+        + _line("1", Descricao_Restricao_Circulacao='"Somente investidores')
+        + _line("2")
+    ).replace("\n", "\r\n")
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("fre_cia_aberta_outro_valor_mobiliario_2025.csv", body.encode("latin-1"))
+
+    async def download(url):
+        return archive.getvalue()
+
+    fetcher = CVMFetcher()
+    monkeypatch.setattr(fetcher, "_download", download)
+    rows = await fetcher.fetch("cia_aberta", "fre_outro_valor_mobiliario", year=2025)
+    assert [r["ID_Documento"] for r in rows] == ["1", "2"]
+    assert not any(RAGGED_ROW in r for r in rows)
+
+
+def test_only_this_dataset_reads_with_the_option():
+    on = [
+        (entity, doc_type)
+        for entity in ("fi", "fidc", "fip", "fiagro", "fii", "securit", "cia_aberta", "oferta")
+        for doc_type in dataset_config.get_available_doc_types(entity)
+        if dataset_config.get_dataset_config(entity, doc_type).get("literal_fallback")
+    ]
+    assert on == [("cia_aberta", "fre_outro_valor_mobiliario")]
 
 
 def test_repeats_collapse_and_distinct_rows_survive(monkeypatch):
@@ -123,7 +256,6 @@ def test_values_as_filed(monkeypatch):
 
 def test_dataset_is_configured_and_wired():
     from src.fetchers.conditional import is_conditional_slice
-    from src.fetchers.cvm_config import dataset_config
 
     ds = dataset_config.get_dataset_config("cia_aberta", "fre_outro_valor_mobiliario")
     assert ds["csv_name_pattern"] == "fre_cia_aberta_outro_valor_mobiliario_{year}.csv"

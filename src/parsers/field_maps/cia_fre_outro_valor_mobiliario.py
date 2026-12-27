@@ -1,7 +1,7 @@
 """CIA_ABERTA FRE "outros valores mobiliários" field map (#1164).
 
 Source CSV: fre_cia_aberta_outro_valor_mobiliario_{YYYY}.csv (one member of
-            the yearly FRE ZIP, latin-1, ; delimited, quoted multi-line text).
+            the yearly FRE ZIP, latin-1, ; delimited, one row per line).
 URL:        {base}/CIA_ABERTA/DOC/FRE/DADOS/fre_cia_aberta_{YYYY}.zip
 Target:     cvm_fre_outro_valor_mobiliario  (UNIQUE on cnpj_cia, data_refer,
             versao, id_documento, row_hash — migration 86)
@@ -31,6 +31,10 @@ Notes
   ``Caracteristicas_Valores_Mobiliarios_Divida``, written differently by
   each company. The text is stored as filed and is never parsed.
 * The three flags hold "Sim" or nothing; nothing stays NULL.
+* Some cells are wrapped in quotes and some open with a lone quote, so the
+  file is read with ``literal_fallback`` (#1510). No line in 2010-2026 has a
+  wrong field count when read literally, so no cell holds a line break; one
+  that did would be dropped and counted.
 * Long free-text columns not mapped here fall through to ``raw``.
 """
 

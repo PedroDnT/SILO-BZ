@@ -610,6 +610,10 @@ class DatasetConfig:
             "is_zip": True,
             "multi_csv": False,
             "csv_name_pattern": "fre_cia_aberta_outro_valor_mobiliario_{year}.csv",
+            # A text that opens with a lone quote swallowed the rows after it
+            # (#1510). Not quote_none: the file also wraps cells in quotes on
+            # purpose, and reading those literally changes their row_hash.
+            "literal_fallback": True,
             "description": "FRE outros valores mobiliários — debt issues of listed companies, one CSV member of the yearly FRE ZIP",
         },
         # FRE governance members (#1458): shareholder positions, pay per body,
