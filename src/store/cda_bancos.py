@@ -10,6 +10,14 @@ from psycopg2.extras import Json, execute_values
 from src.parsers.fi_cda_bancos import PARSER_VERSION, positions
 
 
+def check_rehearsal_target(params: dict) -> None:
+    """Check both the planned URL and the effective parameters of pooled connections."""
+    if (params.get("host") not in ("127.0.0.1", "::1")
+            or params.get("dbname") != "silo_blc5_test"
+            or params.get("hostaddr") or params.get("service")):
+        raise ValueError("BLC_5 rehearsal requires an explicit loopback silo_blc5_test database")
+
+
 @dataclass(frozen=True)
 class Release:
     period: date
@@ -63,6 +71,7 @@ def store_release(client, r: Release, payload: bytes) -> int:
     need no deletion because readers choose exactly one accepted release.
     """
     with client.cursor() as cur, cur.connection:
+        check_rehearsal_target(cur.connection.info.dsn_parameters)
         cur.execute("SELECT pg_advisory_xact_lock(1523, %s)", (r.period.toordinal(),))
         cur.execute("""
             SELECT id, member_sha256, parser_version, unresolved_rows
