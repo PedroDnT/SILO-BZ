@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/1527-blc5-pilot-safeguards | **Guard the first August bank disclosure and its recovery (#1527).** Pin one receipt, verify the deployed reader and storage, enforce budgets, record each authorized attempt and allow a separately approved withdrawal without deleting history. Production remains on hold. |

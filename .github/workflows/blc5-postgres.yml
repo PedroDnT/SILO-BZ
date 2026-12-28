@@ -4,6 +4,12 @@ on:
   pull_request:
     paths:
       - .github/workflows/blc5-postgres.yml
+      - scripts/blc5_pilot.py
+      - src/store/blc5_preflight.py
+      - src/store/migrations/117_cda_bancos_withdrawal.sql
+      - src/store/analytical/31_api_portfolio.sql
+      - src/pipeline/gaps.py
+      - tests/test_blc5_pilot.py
       - src/pipeline/bank_month.py
       - src/store/cda_bancos.py
       - src/parsers/fi_cda_bancos.py
@@ -47,8 +53,13 @@ jobs:
           set -euo pipefail
           psql "$SILO_TEST_BLC5_DATABASE_URL" -X -v ON_ERROR_STOP=1 \
             -c "CREATE ROLE anon NOLOGIN" -c "CREATE ROLE authenticated NOLOGIN" \
-            -q -f src/store/schema.sql -f src/store/migrations/116_cda_bancos.sql
-          python -m pytest -v -rs tests/test_cda_bancos.py tests/test_bank_indexer.py tests/test_blc5_target.py \
+            -c "CREATE ROLE authenticator LOGIN NOINHERIT"
+          for file in src/store/schema.sql src/store/migrations/*.sql; do
+            psql "$SILO_TEST_BLC5_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f "$file" > /dev/null
+          done
+          POSTGRES_URL="$SILO_TEST_BLC5_DATABASE_URL" PGOPTIONS="-c silo.ci_smoke_bypass=on" bash scripts/apply_analytical.sh
+          python -m pytest -v -rs tests/test_cda_bancos.py tests/test_bank_indexer.py tests/test_blc5_target.py tests/test_blc5_pilot.py \
             | tee /tmp/blc5-tests.log
           grep -Fq 'test_bank_versions_local_postgres PASSED' /tmp/blc5-tests.log
+          grep -Fq 'test_pilot_transaction_and_withdrawal PASSED' /tmp/blc5-tests.log
           if grep -q ' skipped' /tmp/blc5-tests.log; then exit 1; fi

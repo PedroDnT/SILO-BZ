@@ -1874,6 +1874,24 @@ BEGIN
     EXCEPTION WHEN SQLSTATE '22023' THEN denied := true;
     END;
     IF NOT denied THEN RAISE EXCEPTION 'BLC_5 cap silently trimmed'; END IF;
+    -- A withdrawn first release leaves no bank filing until a new observation.
+    INSERT INTO public.cvm_fi_cda_bancos_withdrawal
+        (release_id, period, withdrawn_at, reason, approval_id)
+    VALUES (rel, '2026-05-01', '2026-08-31 12:00-03', 'fixture', gen_random_uuid())
+    ON CONFLICT ON CONSTRAINT uq_bancos_withdrawal DO NOTHING;
+    PERFORM set_config('silo.blc5_as_of', '2026-08-31 12:00-03', true);
+    IF (SELECT array_agg(asset_kind)
+        FROM api.portfolio_lookthrough(ARRAY['55555555000191'], '2026-05-01'))
+            IS DISTINCT FROM ARRAY['no_cda_filing'] THEN
+        RAISE EXCEPTION 'withdrawn bank-only filing leaked at withdrawal';
+    END IF;
+    PERFORM set_config('silo.blc5_as_of', '2026-08-31 12:01-03', true);
+    IF EXISTS (SELECT FROM api.portfolio_lookthrough(ARRAY['50088190000119'], '2026-05-01')
+               WHERE block = 5) THEN RAISE EXCEPTION 'withdrawn bank position leaked via quota'; END IF;
+    PERFORM set_config('silo.blc5_as_of', '2026-08-31 11:59:59-03', true);
+    SELECT sum(value_brl) INTO w FROM api.portfolio_lookthrough(ARRAY['55555555000191'], '2026-05-01')
+    WHERE block = 5;
+    IF w IS DISTINCT FROM 50 THEN RAISE EXCEPTION 'withdrawal erased earlier bank evidence'; END IF;
     -- A complete replacement has a changed lot. The earlier observation
     -- remains available, even after the new member is in the database.
     INSERT INTO public.cvm_fi_cda_bancos_release

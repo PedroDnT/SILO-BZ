@@ -179,6 +179,13 @@ def missing_fi_months(
 
     unpublished = _skipped_months(client, doc_type)
     gaps: List[MonthGap] = []
+    # A withdrawn first release leaves a receipt but no usable coverage.
+    active = ""
+    if doc_type == "cda_bancos":
+        active = """AND NOT EXISTS (
+            SELECT 1 FROM public.cvm_fi_cda_bancos_withdrawal w
+            WHERE w.release_id = r.id AND w.withdrawn_at <= statement_timestamp()
+        )"""
 
     for year, month in _month_range(start_year, end_year, today, PUBLICATION_LAG_MONTHS):
         if (year, month) in unpublished:
@@ -190,8 +197,8 @@ def missing_fi_months(
         # Table and column come from FI_MONTHLY_TABLES, never from user input.
         with client.cursor() as cur:
             cur.execute(
-                f"SELECT EXISTS (SELECT 1 FROM {table} "
-                f"WHERE {date_col} >= %s AND {date_col} < %s)",
+                f"SELECT EXISTS (SELECT 1 FROM {table} r "
+                f"WHERE {date_col} >= %s AND {date_col} < %s {active})",
                 (first, nxt),
             )
             if not cur.fetchone()[0]:
@@ -227,18 +234,23 @@ def bank_release_health(client, period: date) -> dict:
                 WHERE period = %s ORDER BY first_observed_at DESC LIMIT 1
             )
             SELECT r.id, r.source_rows, r.fund_count, r.reported_brl, r.unresolved_rows,
-                   a.rows, a.funds, a.brl, a.unresolved
-            FROM latest r CROSS JOIN LATERAL (
+                   a.rows, a.funds, a.brl, a.unresolved, w.withdrawn_at
+            FROM latest r
+            LEFT JOIN public.cvm_fi_cda_bancos_withdrawal w
+              ON w.release_id = r.id AND w.withdrawn_at <= statement_timestamp()
+            CROSS JOIN LATERAL (
                 SELECT count(*) AS rows, count(DISTINCT cnpj) AS funds,
                        sum(vl_merc_pos_final) AS brl,
                        count(*) FILTER (WHERE cnpj_emissor IS NULL) AS unresolved
-                FROM public.cvm_fi_cda_bancos WHERE release_id = r.id
+                FROM public.cvm_fi_cda_bancos WHERE release_id = r.id AND w.release_id IS NULL
             ) a
         """, (period,))
         row = cur.fetchone()
     if not row:
         return {"status": "unloaded"}
-    if row[1:5] != row[5:]:
+    if row[9] is not None:
+        return {"status": "withdrawn", "release_id": row[0]}
+    if row[1:5] != row[5:9]:
         raise ValueError("BLC_5 stored positions disagree with release")
     return {"status": "ok", "release_id": row[0], "rows": row[1],
             "funds": row[2], "brl": row[3], "unresolved": row[4]}
