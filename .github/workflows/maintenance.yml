@@ -1,0 +1,44 @@
+name: Daily maintenance triage
+
+on:
+  schedule:
+    - cron: '15 13,20 * * *' # 10:15 and 17:15 Brasília, to cover long recoveries
+  workflow_dispatch: {} # dry run only
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-maintenance-triage
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    if: github.repository == 'PedroDnT/SILO-BZ' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Reconcile machine-owned reports after recovery
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPLY: ${{ github.event_name == 'schedule' }}
+        run: |
+          args=()
+          if [ "$APPLY" = true ]; then args+=(--apply); fi
+          python3 -m scripts.agent_incidents "${args[@]}" | tee incidents.json
+          cat incidents.json >> "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - name: Explain repair eligibility without claiming work
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo '### Repair queue' >> "$GITHUB_STEP_SUMMARY"
+          python3 -m scripts.agent_queue --repair --summary >> "$GITHUB_STEP_SUMMARY"

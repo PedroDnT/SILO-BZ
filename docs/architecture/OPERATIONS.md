@@ -13,9 +13,11 @@ Times UTC-3; UTC in ( ).
                after ingest: B3 events · rates · ETF · FNET → diff → notices · private indicative prices
 after daily    health         read-only: errors, stuck, freshness, B3 sessions, disk, anon
 after daily    watchdog       stale/unhealed? rerun run_daily, B3 events, market, ETF;
-                              FNET, fnet-diff, RJ (own job) on own flags; fallback crons 07:30/07:40 (10:30/10:40)
-05:00 (08:00)  publish_check  public URL stale? promote; ERRORed → red
-after a run    publish_check  green daily run, or red with hook done: wait ≤45 min, promote (no-op, item 8)
+                              FNET, diff, notices and RJ by flag. Fallbacks 07:30/07:40
+05:00 (08:00)  publish_check  promote stale URL, ERRORed → red
+after a run    publish_check  hook ran or daily green → wait ≤45 min, promote (item 8)
+10:15 / 17:15  maintenance    reconcile reports, list repairs
+Wed 10:00      Builder        ≤1 repair draft, opt-in
 Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 ```
 
@@ -23,16 +25,15 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 
 ## A red day
 
-- A failed `run_daily` keeps landed rows. ANALYZE, apply and deploy still run.
+- Red `run_daily` keeps landed rows. ANALYZE, apply and deploy still run.
   Check `landed_at` and `api.coverage()` for lag.
-- Schema/apply failures hold publication until a successful run or
+- Schema/apply failure blocks publishing until green or
   `mode=analytics-only` with `rebuild_dashboard=true`.
-- Plain views (quotes, short interest) show new rows at once, not their
-  matview-fed columns: `days_to_cover` joins `mv_b3_adtv_21`;
+- Quotes and short interest update at once except matview columns. `days_to_cover` joins `mv_b3_adtv_21`;
   `fund_type` in `api.fund_quotas` falls back to `mv_b3_isin_subtype`.
 - Red ingest or DB Health opens/updates its failure issue.
-- Watchdog heals data without apply or deploy. It and DB Health count errors
-  in `src/pipeline/daily_window.py` slices.
+- Watchdog retries flagged slices, including notices. No deploy.
+  [Limits, report cleanup and Monday audit](../agents/agents-manual.md#recovery-and-verification).
 - Routine restatement diffs [defer unavailable downloads](../planning/DOCUMENTS.md#44-audit).
 
 ## Changes
@@ -40,14 +41,14 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 - PR → `test.yml` (pytest, SQL compile if SQL, Deno) → auto-merge;
   `gate_files.yml`: red if on for a gate file.
   Hook and PR CI share a DB-password guard.
-  PRs on `src/portfolio/`, `deploy/cloudflare/engine/` run
+  `src/portfolio/`, `deploy/cloudflare/engine/` →
   `engine_image.yml` (build, smoke, no publish).
-- A merge deploys nothing to the DB. Migrations apply on the next
-  workflow run, analytical SQL on the next scheduled run or `analytics-only`.
+- A merge deploys nothing to the DB. Migrations run on the next
+  schema apply, analytics on schedule or `analytics-only`.
   v2 needs `deploy_mcp.yml`; the Cloudflare demo
   `deploy_cloudflare.yml`, with a paid e2e report.
-- Dashboard merges do not publish (`vercel.json`); the deploy hook does, after a weekday scheduled apply or
-  `rebuild_dashboard=true`.
+- Dashboard publish via hook after scheduled weekday apply or
+  `rebuild_dashboard=true`. No publish on merge (`vercel.json`).
 - Dispatch one writer at a time. `supabase-ingest` replaces pending runs.
   Watchdog skips cancelled dailies.
 - Trace keys pending. Storage validates artifacts, writes the trace last,
@@ -63,8 +64,8 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 
 - `backfill.yml` rehearses `cda_bancos` locally. PRs test it on disposable Postgres 16.
 - `verify_pipeline.py`: manual, ✗ exits 1.
-- B3 events of all issuers once: `b3-corporate-events-full`.
-- DB Health checks lag on `fact_fund_monthly`; other views share its apply.
-- Codex: `codex.yml` (Builder gated), `codex_review.yml` (PRs). [Registry](../planning/AGENTS.md).
+- B3 events, all issuers once: `b3-corporate-events-full`.
+- DB Health checks `fact_fund_monthly` lag. Other views share apply.
+- [Builder and review](../planning/AGENTS.md).
 
 [Maintenance](../reference/DATABASE_MAINTENANCE.md) · [Supabase](../reference/supabase_operations.md) · [V2 keys](../reference/SILO_V2_INTEGRATION.md)

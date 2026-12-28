@@ -31,7 +31,9 @@ first.
   Three failures in a row stop the run early.
 
 The daily run takes the last ``DEFAULT_LOOKBACK_DAYS`` delivery days, today
-included (``daily_window``). History is
+included (``daily_window``). Only the watchdog (``--recovery``) also restricts
+late fund-link corrections to these days and reports deferred work as an error.
+History is
 ``backfill.yml`` with ``fnet_distribution`` over ``fnet_start..fnet_end``.
 
 One ``cvm_ingest_log`` row per run, entity ``fnet``, doc_type
@@ -76,6 +78,7 @@ MAX_CONSECUTIVE_FAILURES = 3
 
 _QUEUE_SQL = """
 SELECT d.fnet_id,
+       d.delivered_at::date AS delivery_day,
        b.parser_version AS stored_version,
        ARRAY(SELECT l.filter_value FROM fnet_document_filter l
              WHERE l.fnet_id = d.fnet_id AND l.filter_name = 'cnpjFundo'
@@ -163,12 +166,14 @@ class FnetDistributionIngestor:
         max_docs: int = DEFAULT_MAX_DOCS,
         budget_minutes: float = DEFAULT_BUDGET_MINUTES,
         clock: Callable[[], float] = time.monotonic,
+        recovery: bool = False,
     ) -> None:
         self._fetcher = fetcher or FnetFetcher()
         self._pg = get_pg_client()
         self._max_docs = max_docs          # 0 = no cap
         self._budget = budget_minutes * 60
         self._clock = clock
+        self._recovery = recovery
         self._stored = 0
 
     # ── storage ──────────────────────────────────────────────────────────
@@ -220,8 +225,15 @@ class FnetDistributionIngestor:
 
     async def _run(self, start: date, end: date) -> Outcome:
         self._stored = 0
+        if self._recovery and (start, end) != daily_window(date.today()):
+            raise ValueError("Recovery requires the current delivery window")
         work = self.queue(start, end)
-        todo = work[: self._max_docs] if self._max_docs else work
+        # The two link-repair branches of the SQL intentionally span all dates
+        # for ordinary runs. Filter before the cap, downloads and any writes.
+        eligible = ([c for c in work if start <= c["delivery_day"] <= end]
+                    if self._recovery else work)
+        deferred = len(work) - len(eligible)
+        todo = eligible[: self._max_docs] if self._max_docs else eligible
         deadline = self._clock() + self._budget
         statuses: Dict[str, int] = {}
         dropped: List[str] = []
@@ -260,7 +272,11 @@ class FnetDistributionIngestor:
                          + ", ".join(f"{s} {n}" for s, n in sorted(not_ok.items())))
         if dropped:
             notes.append(f"{len(dropped)} event(s) dropped: " + "; ".join(dropped[:20]))
-        if failed:
+        if deferred:
+            notes.insert(0, f"{deferred} out-of-window link repair(s) deferred to regular ingest")
+        if self._recovery and left > len(failed) + deferred:
+            notes.append("Recovery budget exhausted with pending documents")
+        if failed or (self._recovery and left):
             raise FnetDistributionIncomplete(
                 f"FNET distribution {start}..{end}: {len(failed)} document(s) failed "
                 f"({self._stored} rows stored from the rest; {left} left in the queue). "
@@ -308,7 +324,11 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
     p.add_argument("--to", dest="end", type=date.fromisoformat, help="last delivery day (default today)")
     p.add_argument("--max-docs", type=int, help="documents to land this run; 0 = no cap")
     p.add_argument("--budget-minutes", type=float, help="stop taking new documents after this long")
-    return p.parse_args(argv)
+    p.add_argument("--recovery", action="store_true", help="watchdog only, fixed window and caps")
+    args = p.parse_args(argv)
+    if args.recovery and any(v is not None for v in (args.start, args.end, args.max_docs, args.budget_minutes)):
+        p.error("--recovery cannot be combined with date or budget overrides")
+    return args
 
 
 async def _main(argv: Optional[Sequence[str]] = None) -> None:
@@ -318,6 +338,11 @@ async def _main(argv: Optional[Sequence[str]] = None) -> None:
     start = args.start or daily_window(end)[0]
     if start > end:
         raise SystemExit(f"--from {start} is after --to {end}")
+    if args.recovery:
+        # Do not inherit unlimited backfill settings from the environment.
+        rows = await FnetDistributionIngestor(recovery=True).update(start, end)
+        logger.info("FNET distribution recovery done: %d rows stored", rows)
+        return
     max_docs = args.max_docs if args.max_docs is not None else _env_number(
         "FNET_DISTRIBUTION_MAX_DOCS", DEFAULT_MAX_DOCS, int)
     budget = args.budget_minutes if args.budget_minutes is not None else _env_number(
