@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/1052-v2-release-checks | **Verify all 99 reads (#1052).** The smoke script checks all seven session-only POSTs with `--scope session` and both registries with `--scope all`. The standard contract check now covers exact gateway grants. |
