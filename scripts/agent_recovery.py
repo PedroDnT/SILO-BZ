@@ -6,7 +6,12 @@ recovery can request diagnosis, never a production action or a merge.
 from datetime import UTC, datetime
 import hashlib
 import json
+from http.client import HTTPException
+import os
 import subprocess
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from scripts.agent_incidents import BOT, REPO, RUNS, TRACKERS, cycle, original_report, unattended
 from scripts.agent_queue import gh, overlaps, pages, repair_files
@@ -49,6 +54,35 @@ def event_target(event_name, event):
     return None
 
 
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def _job_log(job_id):
+    """Only the fixed GitHub API URL receives credentials. Follow one signed redirect."""
+    opener = build_opener(_NoRedirect())
+    request = Request(f"https://api.github.com/repos/{REPO}/actions/jobs/{job_id}/logs")
+    request.add_unredirected_header("Authorization", "Bearer " + os.environ["GH_TOKEN"])
+    try:
+        with opener.open(request, timeout=20):
+            return None  # GitHub serves this endpoint through a 302, never inline.
+    except HTTPError as response:
+        with response:
+            if response.code != 302 or not (url := response.headers.get("Location")):
+                return None
+    target = urlsplit(url)
+    if (target.scheme != "https" or target.username is not None or target.port not in (None, 443)
+            or not (target.hostname or "").endswith((".blob.core.windows.net", ".actions.githubusercontent.com"))):
+        return None
+    # No automatic redirects, credential forwarding, CLI formatting or unbounded buffering.
+    with opener.open(Request(url), timeout=50) as response:
+        if response.status != 200:
+            return None
+        raw = response.read(MAX_LOG_BYTES + 1)
+    return raw.decode("utf-8-sig", "replace") if 0 < len(raw) <= MAX_LOG_BYTES else None
+
+
 def logs_for(name, run):
     """Read only the expected failed job. Do not propagate or archive raw output."""
     data = gh(REPO, f"actions/runs/{run['id']}/jobs?per_page=100")
@@ -61,9 +95,7 @@ def logs_for(name, run):
     if (job["run_id"] != run["id"] or job["run_attempt"] != 1 or job["conclusion"] != "failure"
             or failed != [STEPS[name]] or type(job["id"]) is not int):
         return None
-    raw = subprocess.run(["gh", "api", f"repos/{REPO}/actions/jobs/{job['id']}/logs"],
-                         capture_output=True, timeout=50, check=True).stdout
-    return raw.decode("utf-8-sig", "replace") if 0 < len(raw) <= MAX_LOG_BYTES else None
+    return _job_log(job["id"])
 
 
 def current_reports(runs, *, owner=False, claimed=None):
@@ -134,7 +166,7 @@ def inspect(target, *, claimed=None):
         return "reports missing, already handled or blocked", None
     try:
         logs = {name: logs_for(name, runs[name]) for name in STEPS}
-    except subprocess.SubprocessError:
+    except (subprocess.SubprocessError, OSError, HTTPException, ValueError):
         return "job evidence unavailable", None
     if not all(logs.values()):
         return "unverified or mixed failed jobs", None
