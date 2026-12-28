@@ -360,7 +360,7 @@ export const REGISTRY: Registry = {
       ],
       "kinds": {
         "history": {
-          "doc": "api.quote_history: one ticker, oldest first, 1 year to the latest session by default, paged with the function's p_after cursor. With no id: the research universe (the tickers held).",
+          "doc": "api.quote_history: one ticker, oldest first. The default window ends at the latest session and covers one year. Follow next_page_url for additional pages. Omit id to list the research universe.",
           "endpoint": "quote_history",
           "paging": { "method": "p_after", "key": ["trade_date"] }, "daily": true,
           "args": { "id": "p_ticker", "from": "p_from", "to": "p_to", "board": "p_board" },
@@ -1652,7 +1652,7 @@ export const REGISTRY: Registry = {
       ],
       "kinds": {
         "panel": {
-          "doc": "api.panel: long rows (id, id_type, asset_class, date, metric, value, source), 3 years back from to by default, paged with the function's p_after cursor.",
+          "doc": "api.panel: one row per identifier, asset class, date and metric, with its value and source. The default window covers three years ending on the requested end date. Follow next_page_url for additional pages.",
           "endpoint": "panel",
           "paging": { "method": "p_after", "key": ["date", "id", "metric", "asset_class"] }, "daily": { "parameter": "freq", "value": "day" },
           "args": { "id": "p_ids", "metric": "p_metrics", "from": "p_from", "to": "p_to", "freq": "p_freq", "family": "p_entity_type", "min_nav": "p_min_nav", "min_months": "p_min_months" }

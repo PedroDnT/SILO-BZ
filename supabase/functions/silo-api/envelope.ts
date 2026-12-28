@@ -5,7 +5,7 @@
 //
 // meta.request echoes every parameter the resource takes, with the default
 // that was applied, so a request can be pasted into a methods section and
-// replayed. next_page_url is present only when more rows remain; it carries
+// replayed. next_page_url is present when more rows may remain; it carries
 // one opaque cursor, set by resources/run.ts (#1059). Rows are passed
 // through as PostgREST returned them: nothing filled, null stays null.
 

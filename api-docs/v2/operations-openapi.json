@@ -9861,7 +9861,7 @@
         "tags": [
           "Research"
         ],
-        "description": "Long rows (id, id_type, asset_class, date, metric, value, source), 3 years back from to by default, paged with the function's p_after cursor.",
+        "description": "One row per identifier, asset class, date and metric, with its value and source. The default window covers three years ending on the requested end date. Follow next_page_url for additional pages.",
         "x-mint": {
           "href": "/api-docs/v2/operations/panel/panel"
         },

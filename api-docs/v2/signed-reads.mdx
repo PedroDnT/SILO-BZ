@@ -6,10 +6,14 @@ icon: "chart-column"
 keywords: ["class statistics", "signed reads", "funds", "credit", "POST"]
 ---
 
-[Sign in](https://silo-wev.vercel.app/signin) and store your user access token in
-`SILO_TOKEN`. Send it as a Bearer token with each JSON request. Both signed-in
-and Pro user sessions work. Integration keys, anonymous requests, single-call
-payments and MCP tools cannot run these operations.
+[Sign in](https://silo-wev.vercel.app/signin) and open the [API directory](https://silo-wev.vercel.app/api-directory).
+Choose one of the seven session-only reads, edit the fields and run it. The
+dashboard uses your current session and can fetch the next page.
+
+For REST, store your user access token privately in `SILO_TOKEN` and send it
+as a Bearer token with each JSON request. Signed-in and Pro sessions work.
+These reads are unavailable to integration keys, anonymous callers, single-call
+payments and MCP tools.
 
 [Request fields](#request-fields) · [Paging and errors](#paging-and-errors) · [OpenAPI schema](/api-docs/v2/signed-reads.openapi.json)
 
