@@ -670,6 +670,16 @@ and ingestion times. An undated observation cannot establish historical availabi
 
 ### Coverage gaps 2026-12-25
 
+**28 December 2026 · integrity checks.** Use the [newer observations](DATA_INVENTORY.md#integrity-update-for-28-december-2026)
+and [work packages](../../plan.md#acceptance-criteria-by-work-package) for current decisions.
+The dated governance and serving rows below no longer describe current presence.
+Verify complete filing versions across all 22 members. Separate the three active
+partial reads (#1532, #1533) from parser evidence (#1486, #1510). Require source
+and stored key differences before any replay. All three F5 names are now in the
+inspected registries. External parity remains open. Hold historical use of
+revision differences pending #1541. The ID-ordered diagnostic delivered by
+#1540 cannot detect a tie between two earlier candidates.
+
 **28 December 2026 · follow-up to priority 1.** [#1537](https://github.com/PedroDnT/SILO-BZ/issues/1537) tracks the
 [26 December counts and 27 December evidence review](DATA_INVENTORY.md#cnj-to-cnpj).
 The 4,280-case aggregate cannot reproduce the earlier cohort. Before drawing

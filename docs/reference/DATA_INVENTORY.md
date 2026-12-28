@@ -820,6 +820,19 @@ before evaluating historical coverage.
 The figures in §§1–4 are historical. Counts describe the warehouse at inspection,
 not the full universe published upstream.
 
+### Integrity update for 28 December 2026
+
+These bounded observations supersede the corresponding 25 December statements
+below. Keep the older tables as dated evidence. See [the acceptance criteria](../../plan.md#acceptance-criteria-by-work-package).
+
+| Scope | Observation | Still unknown |
+| --- | --- | --- |
+| Bank financials | Of 51 quarter ends from Q1 2014 through Q3 2026, the account and value tables have rows in Q2 and Q3 2026 only. | Check the published report universe by institution and revision. |
+| Governance | All 22 tables from 110, 112, 113 and 114 have 2026 rows. The 2010–2026 filing index has nine issuer/reference/version groups with more than one document ID. | Three 2026 member reads remain incomplete. Resolve each document and its receipt before using ownership evidence. |
+| Insider filings and opinions | A movement and exact filing matched in each of 72 months for 2019–2024. The 2025 annual opinion slice has 3,784 rows, including 677 independent-report first items. Annual and interim opinion rows were found in 2019–2026 only within the respective test ranges. | A monthly witness cannot certify all issuers or editions. Preserve item ordinals, filing ID and receipt evidence. |
+| Revisions | Of 13,018 compared v1 pairs in the measured window, nine pointed forward and two were simultaneous. Twenty more have tied earlier candidates. | The earlier-candidate ties are ambiguous. They do not prove a future delivery. Avoid historical use pending #1541. |
+| Serving | Live catalog v102 has 39 research keys. The audited checkout was at v103. Gateway v34 and MCP v2 build 31 contain the three F5 names. Bounded SQL returned rows for all three. | External responses, authorization, parity and historical availability still require separate verification. |
+
 ### Bank holdings in fund portfolios (#1523)
 
 **27 December 2026 · isolated PostgreSQL only.** The [August slice
