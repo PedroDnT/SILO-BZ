@@ -180,6 +180,13 @@ class DatasetConfig:
             "csv_name_pattern": "cda_fi_BLC_2_{year}{month:02d}.csv",
             "description": "Fund-of-fund holdings per fund (CDA block 2) — carries the held fund's CNPJ",
         },
+        # Explicit single-month rehearsal only (#1523). No automatic or HIST loads.
+        "cda_bancos": {
+            "url_pattern": "{base_url}/FI/DOC/CDA/DADOS/cda_fi_{year}{month:02d}.zip",
+            "is_zip": True,
+            "csv_name_pattern": "cda_fi_BLC_5_{year}{month:02d}.csv",
+            "description": "Bank deposits and other bank securities (CDA block 5)",
+        },
         "cda_debentures": {
             "url_pattern": "{base_url}/FI/DOC/CDA/DADOS/cda_fi_{year}{month:02d}.zip",
             "is_zip": True,

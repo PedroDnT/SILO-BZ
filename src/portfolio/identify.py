@@ -104,9 +104,9 @@ TESOURO_TP_TITPUB = {
 _TESOURO_RE = re.compile(r"^(?P<title>.+?)\s+(?P<mat>\d{4}-\d{2}-\d{2}|\d{2}/\d{2}/\d{4}|\d{4})$")
 
 UNSUPPORTED_REASON = {
-    "CDB": "O SILO não tem fonte para CDB (bloco 5 da CDA e registros de emissão bancária não ingeridos).",
-    "LCI": "O SILO não tem fonte para LCI.",
-    "LCA": "O SILO não tem fonte para LCA.",
+    "CDB": "O bloco 5 da CDA descreve posições de fundos. O SILO não identifica a emissão de um CDB direto.",
+    "LCI": "O SILO não identifica a emissão de uma LCI direta.",
+    "LCA": "O SILO não identifica a emissão de uma LCA direta.",
     "debênture": "Debênture detida diretamente sem código de registro no extrato: o SILO identifica debêntures só pelo código.",
     "CRI": "CRI detido diretamente sem código de registro no extrato: o SILO identifica CRI só pelo código.",
     "CRA": "CRA detido diretamente sem código de registro no extrato: o SILO identifica CRA só pelo código.",

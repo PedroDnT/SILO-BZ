@@ -1835,4 +1835,67 @@ BEGIN
 END $$;
 
 
+-- BLC_5 is optional at the default month. Query its own dated evidence.
+DO $bank$
+DECLARE rel bigint; n int; w numeric; denied boolean := false;
+BEGIN
+    INSERT INTO public.cvm_fi_cda_bancos_release
+        (period, first_observed_at, archive_sha256, member_sha256, member_name,
+         source_url, parser_version, source_rows, fund_count, reported_brl, unresolved_rows)
+    VALUES ('2026-05-01', '2026-08-20 12:00-03', repeat('a',64), repeat('b',64),
+            'cda_fi_BLC_5_202605.csv','fixture',1,1004,4,1141,0) RETURNING id INTO rel;
+    INSERT INTO public.cvm_fi_cda_bancos
+        (release_id, period, source_record, row_hash, cnpj, fund_as_filed,
+         dt_comptc, dt_confid_aplic, cnpj_emissor, vl_merc_pos_final, raw)
+    SELECT rel, '2026-05-01', i, repeat('c',64), holder, holder,
+           '2026-05-31', embargo, '00000000000191', v, '{}'
+    FROM (VALUES (1,'37525998000158',80,'2026-08-29'::date),
+                 (2,'55555555000191',50,NULL), (3,'00000000000191',10,NULL)
+          UNION ALL SELECT i,'10406511000161',1,NULL FROM generate_series(4,1004) g(i)
+    ) AS example(i,holder,v,embargo);
+    PERFORM set_config('silo.blc5_as_of', '2026-08-20 11:59-03', true);
+    IF EXISTS (SELECT FROM api.portfolio_lookthrough(ARRAY['55555555000191'], '2026-05-01')
+               WHERE asset_kind <> 'no_cda_filing') THEN RAISE EXCEPTION 'future release leaked'; END IF;
+    PERFORM set_config('silo.blc5_as_of', '2026-08-20 12:00-03', true);
+    SELECT count(*), sum(weight_in_root) INTO n,w
+    FROM api.portfolio_lookthrough(ARRAY['55555555000191'], '2026-05-01')
+    WHERE asset_kind='bank_credit' AND block=5 AND asset_key IS NULL;
+    IF n <> 1 OR w IS DISTINCT FROM 0.5 THEN RAISE EXCEPTION 'bank-only fund % %', n,w; END IF;
+    IF EXISTS (SELECT FROM api.portfolio_lookthrough(ARRAY['50088190000119'], '2026-05-01')
+               WHERE block=5) THEN RAISE EXCEPTION 'embargo leaked'; END IF;
+    PERFORM set_config('silo.blc5_as_of', '2026-08-30 12:00-03', true);
+    SELECT count(*), sum(weight_in_root) INTO n,w
+    FROM api.portfolio_lookthrough(ARRAY['50088190000119'], '2026-05-01') WHERE block=5;
+    IF n <> 2 OR w IS DISTINCT FROM 0.0265 THEN RAISE EXCEPTION 'two bank paths % %',n,w; END IF;
+    IF NOT EXISTS (SELECT FROM api.portfolio_lookthrough(ARRAY['00000000000191'], '2026-05-01')
+                   WHERE block=5 AND weight_in_root IS NULL) THEN RAISE EXCEPTION 'missing NAV'; END IF;
+    BEGIN
+        PERFORM * FROM api.portfolio_lookthrough(ARRAY['10406511000161'], '2026-05-01');
+    EXCEPTION WHEN SQLSTATE '22023' THEN denied := true;
+    END;
+    IF NOT denied THEN RAISE EXCEPTION 'BLC_5 cap silently trimmed'; END IF;
+    -- A complete replacement has a changed lot. The earlier observation
+    -- remains available, even after the new member is in the database.
+    INSERT INTO public.cvm_fi_cda_bancos_release
+        (period, first_observed_at, archive_sha256, member_sha256, member_name,
+         source_url, parser_version, source_rows, fund_count, reported_brl, unresolved_rows)
+    VALUES ('2026-05-01', '2026-09-01 12:00-03', repeat('d',64), repeat('e',64),
+            'cda_fi_BLC_5_202605.csv','fixture',1,4,4,116,0) RETURNING id INTO rel;
+    INSERT INTO public.cvm_fi_cda_bancos
+        (release_id, period, source_record, row_hash, cnpj, fund_as_filed,
+         dt_comptc, cnpj_emissor, vl_merc_pos_final, raw)
+    SELECT rel, '2026-05-01', i, repeat('f',64), holder, holder,
+           '2026-05-31', '00000000000191', v, '{}'
+    FROM (VALUES (1,'37525998000158',80), (2,'55555555000191',25),
+                 (3,'00000000000191',10), (4,'10406511000161',1)) x(i,holder,v);
+    SELECT sum(value_brl) INTO w FROM api.portfolio_lookthrough(ARRAY['55555555000191'], '2026-05-01')
+    WHERE block=5;
+    IF w IS DISTINCT FROM 50 THEN RAISE EXCEPTION 'amendment visible too early'; END IF;
+    PERFORM set_config('silo.blc5_as_of', '2026-09-01 12:00-03', true);
+    SELECT count(*),sum(value_brl) INTO n,w FROM api.portfolio_lookthrough(
+        ARRAY['55555555000191','10406511000161'], '2026-05-01') WHERE block=5;
+    IF n <> 2 OR w IS DISTINCT FROM 26 THEN RAISE EXCEPTION 'mixed or stale releases'; END IF;
+    RAISE NOTICE 'BLC_5 dates, bank-only, feeder weights, NAV and cap OK';
+END $bank$;
+
 ROLLBACK;

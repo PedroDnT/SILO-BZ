@@ -47,6 +47,7 @@ MONTHLY_DOC_TYPES = (
     "cda_acoes",
     "cda_cotas",
     "cda_debentures",
+    "cda_bancos",
     "lamina",
 )
 
