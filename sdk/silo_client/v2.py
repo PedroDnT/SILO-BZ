@@ -119,8 +119,11 @@ class V2Client:
             raise ValueError('Pagination URL changed origin or operation.')
         if url != expected_url:
             pairs = parse_qsl(actual.query, keep_blank_values=True, strict_parsing=True)
-            if len(pairs) != 1 or pairs[0][0] != 'cursor' or not pairs[0][1]:
-                raise ValueError('Pagination requires one nonempty cursor.')
+            # Detailed operations repeat details=true alongside the opaque cursor.
+            detailed = ('details', 'true') in parse_qsl(expected.query)
+            flags = [('details', 'true')] if detailed else []
+            if (not pairs or pairs[0][0] != 'cursor' or not pairs[0][1] or pairs[1:] != flags):
+                raise ValueError('Pagination requires one nonempty cursor and unchanged detail mode.')
         response = self._http.request(method, url, json=body, follow_redirects=False)
         if response.status_code != 200:
             from .client import SiloError

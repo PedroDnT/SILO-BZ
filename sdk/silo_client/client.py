@@ -89,26 +89,11 @@ class SiloTruncated(SiloError):
 
 
 class SiloOverCap(SiloError):
-    """The server REFUSED a function call whose result would exceed the
-    1000-row page (SQLSTATE 22023) rather than trim it. Not a bug: page it or
-    narrow the window, ids or metrics.
+    """The gateway refused an over-limit request.
 
-    Three functions page: panel (`iter_panel`/`panel_all`), quote_history
-    (`iter_quote_history`/`quote_history_all`) and fund_nav
-    (`iter_fund_nav`/`fund_nav_all`, which need an `entity_type`). The rest —
-    option_history, termo_history, financials, company_financials,
-    anbima_classes, inflation, inflation_items, fidc_cedentes, fidc_sacados,
-    fidc_portfolio, fidc_tranches, fidc_aging, fund_investors, fund_performance, fund_scorecard, fund_holdings,
-    fund_debentures, fund_documents, fund_restatements,
-    fund_restatement_diff, company_events, macro_series, ptax,
-    future_curve, future_series, curve, curve_history and the
-    screen_* functions — have no cursor: narrow the window instead (the fidc
-    concentration trio, fund_holdings and fund_debentures also take an
-    explicit `limit` for the newest N rows).
-
-    Since catalog v34 the server says WHY and HOW itself: its fix for the
-    function that refused is on `.server_hint` (PostgREST's `hint`), and
-    `.hint` leads with it."""
+    Check `server_hint` for the operation's guidance. When a v2 response
+    supplies a database hint, `hint` leads with it.
+    """
 
     def __init__(self, body: str, url: str) -> None:
         super().__init__(400, body, url)
@@ -123,9 +108,8 @@ class SiloOverCap(SiloError):
         if isinstance(parsed, dict) and isinstance(parsed.get("hint"), str):
             self.server_hint = parsed["hint"]
         sdk_hint = (
-            "the result is larger than one 1000-row page; page it with "
-            "the v2 cursor via iter_panel()/iter_quote_history()/iter_fund_nav(), "
-            "or narrow the request"
+            "narrow the request or use a supported v2 cursor through "
+            "iter_panel()/iter_quote_history()/iter_fund_nav()"
         )
         self.hint = f"{self.server_hint} ({sdk_hint})" if self.server_hint else sdk_hint
 
@@ -138,8 +122,8 @@ class SiloRevisionChanged(SiloError):
     move every earlier close_adj: combining the pages would splice two
     different adjustment bases into one series. prices() and
     quote_history_all() restart on it (REVISION_RETRIES times); this is raised
-    when the revisions still disagree, or from iter_quote_history, which has
-    already yielded rows and cannot restart.
+    when the revisions still disagree, or from iter_quote_history before it yields
+    any rows.
     """
 
     def __init__(self, revisions: Sequence[Any], url: str) -> None:

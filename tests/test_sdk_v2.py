@@ -58,7 +58,7 @@ def test_collection_refuses_foreign_url_without_sending_credentials():
         with pytest.raises(ValueError,match='origin'):result.collect(max_pages=2)
         assert len(calls)==1
 
-@pytest.mark.parametrize('query', ['?cursor=', '?cursor=x&cursor=y', '?limit=1', '?cursor=x&limit=1'])
+@pytest.mark.parametrize('query', ['?cursor=', '?cursor=x&cursor=y', '?limit=1', '?cursor=x&limit=1', '?cursor=x&details=true'])
 def test_follow_up_rejects_missing_or_ambiguous_cursor(query):
     calls = []
 

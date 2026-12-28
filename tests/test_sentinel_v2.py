@@ -93,7 +93,7 @@ def test_unknown_never_prints_rows_cursors_or_error_bodies(problem, gateway, cap
     elif problem == "empty_cursor":
         replies[2]["next_page_url"] = ""
     elif problem == "empty_middle":
-        replies.insert(2, page("freshness", [], next_page_url=NEXT + "2"))
+        replies.insert(2, page("freshness", [], next_page_url=NEXT.replace("opaque", "opaque2")))
     elif problem == "wrong_tier":
         replies[0]["meta"]["tier"] = "pro"
     elif problem in ("partial", "tier_cap_reached"):
@@ -103,7 +103,7 @@ def test_unknown_never_prints_rows_cursors_or_error_bodies(problem, gateway, cap
     elif problem == "loop":
         replies[2]["next_page_url"] = NEXT
     elif problem == "page_budget":
-        replies[2:] = [page("freshness", [SECOND], next_page_url=NEXT + str(n)) for n in range(4)]
+        replies[2:] = [page("freshness", [SECOND], next_page_url=NEXT.replace("opaque", "opaque" + str(n))) for n in range(4)]
     assert reader.main() == 1
     out, err = capsys.readouterr()
     assert not out and "Check C unknown" in err
