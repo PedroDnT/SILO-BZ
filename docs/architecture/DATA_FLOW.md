@@ -33,7 +33,7 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
   `daily_ingest` modes `b3-backfill`, `b3-trade-consolidated` (kept from
   2025-06-10), `b3-credit`, `b3-corporate-events-full`.
 - Scheduled CDA replaces filed fund-months (`rows_deleted`), FRE (110-114)
-  valid documents. Absent ones stay. Local BLC_5 (116) versions whole months.
+  valid documents. Absent ones stay. BLC_5 versions whole months (116). A separate withdrawal (117) hides a release from its withdrawal time.
 - B3 BDI (lending, flow): ratchet, no backfill ([SYSTEM](SYSTEM.md)).
 - OTC DEB (74, 102-3): raw, facts once by hash, knowledge time; gaps fail it.
 - ANBIMA debentures, CRI/CRA (80, 82): terms, agenda, 5-session rates; gap

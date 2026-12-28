@@ -1496,6 +1496,11 @@ BEGIN
     FROM public.cvm_fi_cda_bancos_release r
     WHERE r.period = v_period AND r.first_observed_at <= v_cutoff
       AND (r.published_at IS NULL OR r.published_at <= v_cutoff)
+      -- A withdrawal affects filing presence and every lot at the same instant.
+      AND NOT EXISTS (
+          SELECT 1 FROM public.cvm_fi_cda_bancos_withdrawal w
+          WHERE w.release_id = r.id AND w.withdrawn_at <= v_cutoff
+      )
     ORDER BY r.first_observed_at DESC LIMIT 1;
 
     RETURN QUERY
