@@ -45,6 +45,17 @@ def test_missing_skipped_and_partial_reference_denominators():
     assert doc_interval(0, 0) is None
 
 
+@pytest.mark.parametrize("prediction", [
+    row(nav_pct="0.02"), row(nav_pct="200"), row(page=2), row(identifier="22B0338248"),
+])
+def test_scale_physical_page_and_exact_identifier_are_independent_of_display_name(prediction):
+    expected = {1: record([row()])}
+    got = {1: record([prediction])}
+    result = score(expected, got, {}, ["holdings"], {1: [row()["quote"]]})["tasks"]["holdings"]
+    assert (result["tp"], result["fp"], result["fn"]) == (0, 1, 1)
+    assert result["full_positive_documents"] == 0 and result["positive_documents"] == 1
+
+
 def test_wrong_event_polarity_and_wrong_series_are_distinct():
     events = [
         {"page": 3, "subject": "waiver", "outcome": "approved", "identifier": "22B0338247", "quote": "aprovado"},

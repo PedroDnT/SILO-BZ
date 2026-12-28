@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 from src.pipeline.capture_filing_evidence import store_content
-from src.pipeline.filing_source_graph import read_graph_bytes
+from src.pipeline.filing_source_graph import filing_for_page, page_origins, read_graph_bytes
 
 OUTCOMES = {
     "acceleration_waived",
@@ -56,14 +56,14 @@ def _check(item, passages, nodes, origins):
         raise ValueError("invalid page or line coordinates")
     evidence = passages.get((page, start, end))
     if evidence is None:
-        raise ValueError("no review passage at the cited page and line range")
+        raise ValueError("no review passage with unambiguous evidence at the cited page and line range")
     if not isinstance(item["outcome"], str) or item["outcome"] not in OUTCOMES:
         raise ValueError("unsupported event outcome")
     for name in sorted({"decision_text"} | (OPTIONAL & item.keys())):
         _span(item[name], evidence["quote"], name)
     if item["outcome"] == "reserve_replenishment_due" and "due_date" not in item:
         raise ValueError("reserve_replenishment_due requires a literal due_date")
-    filing = nodes[origins[page]]
+    filing = filing_for_page(nodes, origins, page)
     raw = filing["register"]["raw"]
     return {
         "proposal": item,
@@ -96,15 +96,13 @@ def validate_proposals(graph_bytes: bytes, batch: dict) -> dict:
     graph = json.loads(graph_bytes)
     if graph.get("format") != "filing-source-graph/1":
         raise ValueError("unsupported filing source graph")
-    origins = {
-        e["to"]: e["from"] for e in graph["edges"] if e["relation"] == "has_page"
-    }
-    passages = {
-        (r["page_id"], r["evidence"]["line_start"], r["evidence"]["line_end"]): r[
-            "evidence"
-        ]
-        for r in graph["review"]
-    }
+    origins = page_origins(graph)
+    passages = {}
+    for review in graph["review"]:
+        evidence = review["evidence"]
+        location = (review["page_id"], evidence["line_start"], evidence["line_end"])
+        if passages.setdefault(location, evidence) != evidence:
+            passages[location] = None  # Conflicting citations stay unresolved in either order.
     checked, rejected, seen = [], [], set()
     for item in items:
         encoded = json.dumps(
