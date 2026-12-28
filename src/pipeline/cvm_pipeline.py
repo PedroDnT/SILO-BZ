@@ -930,7 +930,9 @@ class CVMIngestor:
                 conditional.current.reset(token)
         rows, fetched = result if isinstance(result, tuple) else (result, None)
         extra = {} if stats is None else {"deleted": stats.get("rows_deleted", 0)}
-        if (entity, doc_type) not in _INCREMENTAL_SLICES:
+        # BLC_5 reconciles the reviewed count and holder set inside its
+        # transaction. A reviewed withdrawal may legitimately halve the lots.
+        if (entity, doc_type) not in _INCREMENTAL_SLICES and doc_type != "cda_bancos":
             previous = self._previous_ok_rows(entity, doc_type, year, month)
             if previous is not None:
                 extra["previous"] = previous
@@ -1338,6 +1340,21 @@ class CVMIngestor:
     # ------------------------------------------------------------------
     # FI — portfolio composition  (CDA)
     # ------------------------------------------------------------------
+
+    async def ingest_fi_cda_bancos(self, period: date, receipt: dict, archive=None) -> int:
+        from src.pipeline.bank_month import local_target
+        from src.pipeline.ingest_fi import ingest_fi_cda_bancos
+
+        local_target(self._supabase.url)
+        year, month = period.year, period.month
+
+        async def work():
+            data = archive if archive is not None else await self._service.bank_archive(year, month)
+            url, _ = self._service._build_url("fi", "cda_bancos", year, month)
+            rows = await self._store(ingest_fi_cda_bancos, self._supabase, data, period, receipt, url)
+            return rows, receipt["source_rows"]
+
+        return await self._audited("fi", "cda_bancos", year, month, work)
 
     async def ingest_fi_cda(self, year: int, month: int) -> int:
         return await self._ingest_cda_block("cda", ingest_fi_cda, year, month)
@@ -2278,6 +2295,8 @@ class CVMIngestor:
         doc_type_filter: Optional[str] = None,
         months: Optional[List[Tuple[int, int]]] = None,
         cia_fre_only: bool = False,
+        bank_receipt: Optional[dict] = None,
+        bank_archive: Optional[bytes] = None,
     ) -> Dict[str, int]:
         """Full historical backfill for all entities from start_year to today.
 
@@ -2301,7 +2320,25 @@ class CVMIngestor:
         # backfill.yml's dropdown, run_backfill's argparse choices and
         # gaps.FI_MONTHLY_TABLES by a parity test — a value in one list and not
         # the others is a dispatch that dies before fetching anything.
+        if doc_type_filter == "cda_bancos":
+            if (entity_filter != "fi" or cia_fre_only or not bank_receipt
+                    or not months or len(months) != 1
+                    or not 2023 <= start_year == end_year == months[0][0]):
+                raise ValueError("BLC_5 requires a reviewed single FI month")
+            period = date(*months[0], 1)
+            if period.isoformat() != bank_receipt.get("period") or period > date.today():
+                raise ValueError("BLC_5 receipt period mismatch")
+            # Never enter the shared FI loop, registry seeds or ETF refresh.
+            n = await self.ingest_fi_cda_bancos(period, bank_receipt, bank_archive)
+            from src.pipeline.gaps import bank_release_health
+
+            if not n or bank_release_health(self._supabase, period)["status"] != "ok":
+                raise ValueError("BLC_5 no confirmed release")
+            return {"cvm_fi_cda_bancos": n}
+        if bank_receipt is not None or bank_archive is not None:
+            raise ValueError("BLC_5 inputs require cda_bancos")
         fi_doc_types = {
+            "cda_bancos",
             "inf_diario", "inf_diario_month_end", "cda", "cda_acoes", "cda_cotas", "cda_debentures",
             "perfil_mensal", "balancete", "lamina", "extrato",
         }

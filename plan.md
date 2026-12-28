@@ -68,6 +68,11 @@ Reconcile whole filing versions and preserve receipts. Stop on unexplained
 losses, key collisions or permission changes. Validate with offline fixtures
 and an isolated database. Never use a schema application script as a help check.
 
+**FI CDA bank credit, August 2026** · [Slice receipt and checks](docs/reference/research/blc5-acceptance.md)
+(#1523, part of #1513). Parser, migration 116, replay and portfolio look-through
+verified locally. Historical publication remains unknown. No production load
+or deployment. Approval for any pilot stays in #1527.
+
 ## Sentinel coverage dependencies
 
 On 25 December the owner [approved step 1 only](https://github.com/PedroDnT/SILO-BZ/issues/1489#issuecomment-8076194937).

@@ -56,6 +56,7 @@ FI_MONTHLY_TABLES: Dict[str, Tuple[str, str, Optional[int]]] = {
     # nothing about the others and each is repaired on its own.
     "cda_acoes":     ("cvm_fi_cda_acoes", "period",    2023),
     "cda_cotas":     ("cvm_fi_cda_cotas", "period",    2023),
+    "cda_bancos": ("cvm_fi_cda_bancos_release", "period", 2023),
     "cda_debentures": ("cvm_fi_cda_debentures", "period", 2023),
     # Month-end rows 2005-2018 from the yearly HIST archives (migration 94); a
     # month repair cannot fetch a HIST year, so missing_fi_months refuses it.
@@ -202,3 +203,42 @@ def missing_fi_months(
         f" — {', '.join(str(g) for g in gaps)}" if gaps else "",
     )
     return gaps
+
+
+def bank_revision_months(as_of: date) -> list[date]:
+    """Completed monthly archives for an opt-in revision probe. No scheduled I/O."""
+    from datetime import timedelta
+
+    month = as_of.replace(day=1)
+    months = []
+    for _ in range(12):
+        month = (month - timedelta(days=1)).replace(day=1)
+        if month.year >= 2023:
+            months.append(month)
+    return months
+
+
+def bank_release_health(client, period: date) -> dict:
+    """Reconcile a single accepted month independently of the daily CDA window."""
+    with client.cursor() as cur:
+        cur.execute("""
+            WITH latest AS (
+                SELECT * FROM public.cvm_fi_cda_bancos_release
+                WHERE period = %s ORDER BY first_observed_at DESC LIMIT 1
+            )
+            SELECT r.id, r.source_rows, r.fund_count, r.reported_brl, r.unresolved_rows,
+                   a.rows, a.funds, a.brl, a.unresolved
+            FROM latest r CROSS JOIN LATERAL (
+                SELECT count(*) AS rows, count(DISTINCT cnpj) AS funds,
+                       sum(vl_merc_pos_final) AS brl,
+                       count(*) FILTER (WHERE cnpj_emissor IS NULL) AS unresolved
+                FROM public.cvm_fi_cda_bancos WHERE release_id = r.id
+            ) a
+        """, (period,))
+        row = cur.fetchone()
+    if not row:
+        return {"status": "unloaded"}
+    if row[1:5] != row[5:]:
+        raise ValueError("BLC_5 stored positions disagree with release")
+    return {"status": "ok", "release_id": row[0], "rows": row[1],
+            "funds": row[2], "brl": row[3], "unresolved": row[4]}

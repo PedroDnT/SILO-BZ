@@ -190,6 +190,8 @@
 --                                   characters 3-6, never a CNPJ), anything
 --                                   else 'other_block4' (BDRs, options,
 --                                   borrowed-share liabilities...) as filed.
+--   block 5 cvm_fi_cda_bancos       'bank_credit' at the latest observed
+--                                   disclosure, independent of quota filings.
 --   block 6 cvm_fi_cda_debentures   'private_credit': issuer_cnpj only when
 --                                   PF_PJ_EMISSOR says PJ (a CPF is never
 --                                   served as a CNPJ), indexer as filed.
@@ -198,11 +200,11 @@
 -- weight = product of value / holder NAV down the path (root = 1). NAV is
 -- fact_fund_monthly.vl_patrim_liq (FI, the month's last daily NAV) at the same
 -- month as the CDA position - NOT the CDA blocks' own total, because blocks 3,
--- 5, 7 and 8 are not ingested and their sum is not the NAV. A holder with no
+-- 7 and 8 are not ingested and their sum is not the NAV. A holder with no
 -- NAV that month leaves the weight NULL below it, never guessed. A fund reached
 -- by two paths appears once per path, each with its own weight: sum
 -- weight_in_root over leaf rows (anything but 'fund_quota') for the exposure.
--- Weights cover blocks 1, 2, 4 and 6 only, so they need not sum to 1.
+-- Weights cover blocks 1, 2, 4, 5 and 6 only, so they need not sum to 1.
 --
 -- BIG TABLES. cvm_fi_cda_acoes (12 GB) and cvm_fi_cda_cotas (10 GB) have no
 -- index on period. Every read here is driven from the CNPJ set at one period,
@@ -1392,7 +1394,7 @@ COMMENT ON FUNCTION api.portfolio_fees(TEXT[], DATE) IS
 
 
 -- ---------------------------------------------------------------------------
--- portfolio_lookthrough - holdings through fund quotas, CDA blocks 1, 2, 4, 6
+-- portfolio_lookthrough - holdings through fund quotas, CDA blocks 1, 2, 4, 5, 6
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION api.portfolio_lookthrough(
     p_cnpjs     TEXT[],              -- the roots, 14-digit CNPJs (punctuation ignored); at most 200
@@ -1404,18 +1406,18 @@ RETURNS TABLE (
     path           TEXT[],   -- root .. holder: the fund-quota chain to this row's holder
     depth          INT,      -- 0 = the root's own holdings; n = n quota levels below it
     holder_cnpj    TEXT,     -- the fund that files this position
-    block          INT,      -- CDA block: 1 bonds, 2 fund quotas, 4 coded assets, 6 private credit; NULL for no_cda_filing
-    asset_kind     TEXT,     -- government_bond | repo | other_block1 | fund_quota | fund_quota_unfiled | fund_quota_depth_cap | fund_quota_cycle | stock | debenture | other_block4 | private_credit | no_cda_filing
+    block          INT,      -- CDA block: 1 bonds, 2 fund quotas, 4 coded assets, 5 bank credit, 6 private credit; NULL for no_cda_filing
+    asset_kind     TEXT,     -- government_bond | repo | other_block1 | fund_quota | fund_quota_unfiled | fund_quota_depth_cap | fund_quota_cycle | stock | debenture | other_block4 | bank_credit | private_credit | no_cda_filing
     asset_key      TEXT,     -- block 1 ISIN (else SELIC code); block 2 held CNPJ; block 4 ticker (else ISIN); block 6 CETIP code (else row_hash)
     asset_name     TEXT,     -- block 1 tp_titpub; block 2 nm_fundo_cota; block 4 ds_ativo; block 6 emissor; as filed
     isin           TEXT,
-    issuer_cnpj    TEXT,     -- block 6 only, and only when PF_PJ_EMISSOR = PJ
+    issuer_cnpj    TEXT,     -- block 5 establishment, or block 6 when PF_PJ_EMISSOR = PJ
     issuer_code    TEXT,     -- block 4: ISIN characters 3-6 (BRTAEEDBS0O9 -> TAEE); never a CNPJ
     tp_aplic       TEXT,
     tp_ativo       TEXT,
     tp_titpub      TEXT,     -- block 1: NTN-B, LFT, LTN... as filed
-    indexer_code   TEXT,     -- block 6 cd_indexador_posfx as filed (DI1, IAP, PRE, OUT...); NULL elsewhere
-    maturity       DATE,     -- blocks 1 and 6 dt_venc
+    indexer_code   TEXT,     -- blocks 5 and 6 cd_indexador_posfx as filed (DI1, IAP, PRE, OUT...); NULL elsewhere
+    maturity       DATE,     -- blocks 1, 5 and 6 dt_venc
     value_brl      NUMERIC,  -- vl_merc_pos_final as filed (block 2: summed per holder and held fund)
     weight_in_root NUMERIC,  -- share of the root's NAV through this path; NULL when a NAV on the path is unknown
     period         DATE,     -- the CDA month (first day)
@@ -1430,6 +1432,12 @@ AS $fn$
 DECLARE
     v_n      INT := COALESCE(cardinality(p_cnpjs), 0);
     v_period DATE;
+    -- Only BLC_5 is versioned. Older blocks and NAV remain latest-known.
+    -- A transaction-local research cutoff may only restrict visible evidence.
+    v_cutoff TIMESTAMPTZ := least(statement_timestamp(),
+        nullif(current_setting('silo.blc5_as_of', true), '')::timestamptz);
+    v_release BIGINT;
+    v_visible_day DATE := (v_cutoff AT TIME ZONE 'America/Sao_Paulo')::date;
     v_bad    TEXT;
 BEGIN
     IF v_n = 0 THEN
@@ -1449,7 +1457,7 @@ BEGIN
     END IF;
     SELECT x INTO v_bad
     FROM unnest(p_cnpjs) AS u(x)
-    WHERE x IS NULL OR regexp_replace(x, '\D', '', 'g') !~ '^[0-9]{1,14}$'
+    WHERE x IS NULL OR x !~ '^[0-9./ -]+$' OR regexp_replace(x, '\D', '', 'g') !~ '^[0-9]{1,14}$'
     LIMIT 1;
     IF FOUND THEN
         RAISE EXCEPTION 'portfolio_lookthrough: every p_cnpjs entry must be a fund''s CNPJ (up to 14 digits, punctuation ignored); got %',
@@ -1482,6 +1490,14 @@ BEGIN
         END IF;
     END IF;
 
+    -- One observation for the whole tree. A later release may remove a
+    -- position, so selecting the latest version per instrument would leak it.
+    SELECT r.id INTO v_release
+    FROM public.cvm_fi_cda_bancos_release r
+    WHERE r.period = v_period AND r.first_observed_at <= v_cutoff
+      AND (r.published_at IS NULL OR r.published_at <= v_cutoff)
+    ORDER BY r.first_observed_at DESC LIMIT 1;
+
     RETURN QUERY
     WITH RECURSIVE roots AS (
         SELECT DISTINCT lpad(regexp_replace(x, '\D', '', 'g'), 14, '0') AS cnpj
@@ -1495,7 +1511,7 @@ BEGIN
         FROM roots r
         UNION ALL
         SELECT t.root, e.cnpj_cota, t.depth + 1, t.path || e.cnpj_cota,
-               t.w * e.v / NULLIF(nav.v, 0)
+               CASE WHEN nav.v > 0 THEN t.w * e.v / nav.v END
         FROM tree t
         CROSS JOIN LATERAL (
             SELECT c.cnpj_cota, sum(c.vl_merc_pos_final) AS v
@@ -1518,11 +1534,14 @@ BEGIN
     ),
     node_nav AS (
         SELECT n.root, n.held, n.depth, n.path, n.w, f.vl_patrim_liq AS nav,
-               -- Filed = any position in blocks 1, 2, 4 or 6 at this month, each
+               -- Filed = any position in blocks 1, 2, 4, 5 or 6 at this month, each
                -- an index probe on the (cnpj, period, ...) unique index.
                (EXISTS (SELECT 1 FROM public.cvm_fi_cda x WHERE x.cnpj = n.held AND x.period = v_period)
                 OR EXISTS (SELECT 1 FROM public.cvm_fi_cda_cotas x WHERE x.cnpj = n.held AND x.period = v_period)
                 OR EXISTS (SELECT 1 FROM public.cvm_fi_cda_acoes x WHERE x.cnpj = n.held AND x.period = v_period)
+                OR EXISTS (SELECT 1 FROM public.cvm_fi_cda_bancos x
+                           WHERE x.cnpj = n.held AND x.period = v_period AND x.release_id = v_release
+                             AND (x.dt_confid_aplic IS NULL OR x.dt_confid_aplic <= v_visible_day))
                 OR EXISTS (SELECT 1 FROM public.cvm_fi_cda_debentures x WHERE x.cnpj = n.held AND x.period = v_period)) AS filed
         FROM nodes n
         LEFT JOIN public.fact_fund_monthly f
@@ -1592,6 +1611,22 @@ BEGIN
         FROM node_nav n
         JOIN public.cvm_fi_cda_acoes x ON x.cnpj = n.held AND x.period = v_period
     ),
+    -- No inferred security or group key. Equal rows represent separate lots.
+    b5 AS (
+        SELECT n.root, n.path, n.depth, n.held AS holder, 5 AS block,
+               'bank_credit'::text AS asset_kind,
+               coalesce(x.cd_ativo, x.cd_isin) AS asset_key, x.emissor AS asset_name,
+               x.cd_isin AS isin, x.cnpj_emissor AS issuer_cnpj, NULL::text AS issuer_code,
+               x.tp_aplic, x.tp_ativo, NULL::text AS tp_titpub,
+               x.cd_indexador_posfx AS indexer_code, x.dt_venc AS maturity,
+               x.vl_merc_pos_final AS value_brl,
+               CASE WHEN n.nav > 0 THEN n.w * x.vl_merc_pos_final / n.nav END AS weight,
+               FALSE AS is_cycle
+        FROM node_nav n
+        JOIN public.cvm_fi_cda_bancos x ON x.cnpj = n.held AND x.period = v_period
+             AND x.release_id = v_release
+             AND (x.dt_confid_aplic IS NULL OR x.dt_confid_aplic <= v_visible_day)
+    ),
     -- Block 6: private credit with the issuer's own CNPJ.
     b6 AS (
         SELECT n.root, n.path, n.depth, n.held AS holder, 6 AS block,
@@ -1622,6 +1657,7 @@ BEGIN
         SELECT * FROM b1
         UNION ALL SELECT * FROM b2
         UNION ALL SELECT * FROM b4
+        UNION ALL SELECT * FROM b5
         UNION ALL SELECT * FROM b6
         UNION ALL SELECT * FROM unfiled_roots
     ),
@@ -1656,7 +1692,7 @@ GRANT EXECUTE ON FUNCTION api.portfolio_lookthrough(TEXT[], DATE, INT) TO api_ga
 GRANT EXECUTE ON FUNCTION api.portfolio_lookthrough(TEXT[], DATE, INT) TO silo_api;
 
 COMMENT ON FUNCTION api.portfolio_lookthrough(TEXT[], DATE, INT) IS
-    'What a set of funds holds, looked through their fund quotas. One CDA month (p_month, or by default the last complete one: the newest month whose block-2 filing count reaches 90% of the median of the 12 before it, the /holdings rule). From each root, CDA block 2 (fund quotas) is followed recursively, cycle-guarded and capped at p_max_depth levels (1..6, default 4); every fund on the way, root included, lists its own holdings from block 1 (government_bond; repo collateral served apart as repo), block 2 (fund_quota when looked through, else fund_quota_unfiled / fund_quota_depth_cap / fund_quota_cycle), block 4 (stock, debenture with issuer_code = ISIN chars 3-6, other_block4) and block 6 (private_credit with the issuer''s CNPJ when it is a PJ and the indexer as filed). weight_in_root = value / holder NAV times the weights down the path, NAV = fact_fund_monthly.vl_patrim_liq of the same month (not the CDA blocks'' total: blocks 3, 5, 7, 8 are not ingested); NULL when a NAV on the path is unknown. A fund reached by two paths appears once per path; sum weight_in_root over every row but fund_quota for the exposure. A root with no CDA that month returns one no_cda_filing row. More than 200 CNPJs or more than 1000 rows RAISES 22023 (never trimmed): send fewer funds per call or lower p_max_depth.';
+    'What a set of funds holds, looked through their fund quotas. One CDA month (p_month, or by default the last complete one: the newest month whose block-2 filing count reaches 90% of the median of the 12 before it, the /holdings rule). From each root, CDA block 2 (fund quotas) is followed recursively, cycle-guarded and capped at p_max_depth levels (1..6, default 4); every fund on the way, root included, lists its own holdings from block 1 (government_bond; repo collateral served apart as repo), block 2 (fund_quota when looked through, else fund_quota_unfiled / fund_quota_depth_cap / fund_quota_cycle), block 4 (stock, debenture with issuer_code = ISIN chars 3-6, other_block4), block 5 (bank_credit, latest observed disclosure for the month, issuer establishment when validated, no inference of group or guarantee) and block 6 (private_credit with the issuer''s CNPJ when it is a PJ and the indexer as filed). weight_in_root = value / holder NAV times the weights down the path, NAV = fact_fund_monthly.vl_patrim_liq of the same month (not the CDA blocks'' total: blocks 3, 7, 8 are not ingested); NULL when a NAV on the path is unknown. A fund reached by two paths appears once per path; sum weight_in_root over every row but fund_quota for the exposure. A root with no CDA that month returns one no_cda_filing row. More than 200 CNPJs or more than 1000 rows RAISES 22023 (never trimmed): send fewer funds per call or lower p_max_depth.';
 
 -- ---------------------------------------------------------------------------
 -- portfolio_movement - is a fund's month unusual for its own class?

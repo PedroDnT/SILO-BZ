@@ -6,6 +6,19 @@ block1,tp_titpub,NOTAS DO TESOURO NACIONAL - SERIE F,pré-fixado,NTN-F
 block1,tp_titpub,NOTAS DO TESOURO NACIONAL SERIE B,inflação (IPCA),NTN-B (a CDA não separa NTN-B Principal)
 block1,tp_titpub,NOTAS DO TESOURO NACIONAL SERIE C,inflação (IGP-M),NTN-C
 block1,tp_titpub,NOTAS DO TESOURO NACIONAL SERIE I,câmbio,"NTN-I: indexada ao dólar, confirmar"
+block5,cd_indexador_posfx,DI1,pós-fixado (CDI),DI de um dia
+block5,cd_indexador_posfx,SEL,pós-fixado (Selic),
+block5,cd_indexador_posfx,IAP,inflação (IPCA),
+block5,cd_indexador_posfx,IGM,inflação (IGP-M),
+block5,cd_indexador_posfx,IGP,inflação (IGP),
+block5,cd_indexador_posfx,IPC,inflação (IPC-FIPE),
+block5,cd_indexador_posfx,INP,inflação (INPC),
+block5,cd_indexador_posfx,PRE,pré-fixado,
+block5,cd_indexador_posfx,DOL,câmbio,
+block5,cd_indexador_posfx,TR,pós-fixado (TR),
+block5,cd_indexador_posfx,TJL,pós-fixado (TJLP),
+block5,cd_indexador_posfx,OUT,sem classificação,"OUTROS na fonte: indexador não declarado"
+block5,cd_indexador_posfx,NULL,sem classificação,Indexador nulo na fonte
 block6,cd_indexador_posfx,DI1,pós-fixado (CDI),DI de um dia
 block6,cd_indexador_posfx,SEL,pós-fixado (Selic),
 block6,cd_indexador_posfx,IAP,inflação (IPCA),

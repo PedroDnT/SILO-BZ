@@ -32,8 +32,8 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
   otherwise. Deep history: `backfill.yml`, `market_backfill.yml`,
   `daily_ingest` modes `b3-backfill`, `b3-trade-consolidated` (kept from
   2025-06-10), `b3-credit`, `b3-corporate-events-full`.
-- A re-read CDA month replaces each filed fund's rows (`rows_deleted`), an all-valid
-  FRE doc (110-114) its own; absent ones stay.
+- Scheduled CDA replaces filed fund-months (`rows_deleted`), FRE (110-114)
+  valid documents. Absent ones stay. Local BLC_5 (116) versions whole months.
 - B3 BDI (lending, flow): ratchet, no backfill ([SYSTEM](SYSTEM.md)).
 - OTC DEB (74, 102-3): raw, facts once by hash, knowledge time; gaps fail it.
 - ANBIMA debentures, CRI/CRA (80, 82): terms, agenda, 5-session rates; gap
@@ -46,15 +46,13 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
 ## Analytical
 
 - Views follow new rows; `apply_analytical.sh` recreates matviews. API rebuilds commit definitions and gateway grants together; ADTV builds before swap.
-- `mv_b3_isin_subtype`, `mv_b3_monthly_activity` are in `schema.sql`; the same apply refreshes them
-  (`22_b3_tape_matviews.sql`) and `mv_b3_cash_event` (56; reads
-  `cia_ticker`): the cash events behind `close_total_return`.
-- `mv_fund_holdings_monthly` (`30_fund_holdings.sql`): one daily pass over
-  the CDA holdings tables (no period index); `/holdings` reads it.
+- `22_b3_tape_matviews.sql` refreshes `mv_b3_isin_subtype`, `mv_b3_monthly_activity`
+  and `mv_b3_cash_event` (56, `cia_ticker` → `close_total_return`).
+- `mv_fund_holdings_monthly` (30) scans CDA daily for `/holdings`.
 - `mv_fund_name_history` (`31_api_portfolio.sql`): every filed name, trigram-indexed
-  for `api.portfolio_resolve`. `portfolio_lookthrough` reads the CDA tables
-  only by CNPJ and one month; `portfolio_instruments` filters `cd_ativo` by
-  month; debenture returns use exact tickers and median PU from 3+ funds.
+  for `api.portfolio_resolve`. `portfolio_lookthrough` reads one CDA month by
+  CNPJ and one disclosed bank version. `portfolio_instruments` filters `cd_ativo`
+  by month. Debenture returns use exact tickers and median PU from 3+ funds.
 - `api.portfolio_fee_peers` (same file) groups the latest FI Extrato
   fees of active funds by class, FUNDO_COTAS and scope (30-peer minimum), plus
   ETFs via `portfolio_class_index` (reviewed YAML) and `etf_market_snapshot`. `class_return_distribution` reads `fact_fund_monthly`;

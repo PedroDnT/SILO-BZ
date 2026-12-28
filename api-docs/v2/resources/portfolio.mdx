@@ -16,7 +16,7 @@ Every parameter, kind and default: `GET /v2/portfolio?help=all`.
 | `resolve` (default) | api.portfolio_resolve: up to 5 ranked candidate funds per statement line (a printed CNPJ wins, then an ETF ticker, an exact name, a trigram match). | [Resolve portfolio entries](/api-docs/v2/operations/portfolio/resolve) |
 | `fees` | api.portfolio_fees: the disclosed fee and the fee estimated from the balancete, never mixed. | [Disclosed and estimated fees](/api-docs/v2/operations/portfolio/fees) |
 | `fee_peers` | api.portfolio_fee_peers: the admin fee against funds and ETFs of the same filed class, one row per CNPJ. | [Fee peer comparison](/api-docs/v2/operations/portfolio/fee_peers) |
-| `lookthrough` | api.portfolio_lookthrough: one CDA month, holdings followed through fund quotas up to max_depth levels. | [Portfolio look-through](/api-docs/v2/operations/portfolio/lookthrough) |
+| `lookthrough` | api.portfolio_lookthrough: one CDA month, holdings followed through fund quotas up to max_depth levels. Block 5 bank_credit uses the latest observed disclosure. The month is not a knowledge cutoff. | [Portfolio look-through](/api-docs/v2/operations/portfolio/lookthrough) |
 | `movement` | api.portfolio_movement: the fund's monthly quota return against its filed class (movimento incomum). | [Monthly return comparison](/api-docs/v2/operations/portfolio/movement) |
 | `instruments` | api.portfolio_instruments: CRA, CRI and debenture codes matched to their series, one line per code. | [Resolve credit instruments](/api-docs/v2/operations/portfolio/instruments) |
 | `fund_terms` | api.portfolio_fund_terms: manager, administrator and redemption terms as filed, one line per CNPJ. | [Fund redemption terms](/api-docs/v2/operations/portfolio/fund_terms) |

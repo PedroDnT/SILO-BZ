@@ -258,7 +258,7 @@ oversight, and each says what it would cost.
 
 ### CVM CDA — the unread blocks
 
-The monthly CDA archive holds eight blocks. We read four.
+The monthly CDA archive holds eight blocks. Four are scheduled. Block 5 has a separate local rehearsal.
 
 | Block | Content                  | Status                                                                                                                                                                      |
 | ----- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -266,7 +266,7 @@ The monthly CDA archive holds eight blocks. We read four.
 | BLC_2 | Cotas de fundos          | **ingested** (`cvm_fi_cda_cotas`)                                                                                                                                           |
 | BLC_4 | Ações / BDR              | **ingested** (`cvm_fi_cda_acoes`)                                                                                                                                           |
 | BLC_3 | Swaps                    | not ingested — no consumer asked                                                                                                                                            |
-| BLC_5 | Títulos privados         | not ingested                                                                                                                                                                |
+| BLC_5 | Depósitos a prazo e outros títulos de IF | [Local reader, versioned storage and portfolio tests](research/blc5-acceptance.md) (#1523). Production on hold (#1527). |
 | BLC_6 | Debêntures               | **ingested** (`cvm_fi_cda_debentures`) — a debenture has no `CD_ATIVO`, so the key ends in `row_hash` after (fund, month, issuer, maturity); see migration 35 for the audit |
 | BLC_7 | Investimento no exterior | not ingested                                                                                                                                                                |
 | BLC_8 | Disponibilidades         | not ingested — 28.9% of the archive by size for cash balances and a description of "Outros"                                                                                 |
@@ -658,6 +658,17 @@ stored data match.
 
 ## 5. Which code calls which service
 
+**Block 5 (#1523, 27 December 2026).** Run
+`python -m scripts.audit_cda_bancos path/to/monthly.zip --month 2026-08`
+from the repository root with a local archive. The audit reads exactly one
+monthly member, prints aggregate JSON and makes no network or database calls.
+The existing `cda` selector remains block 1. Only the explicit `cda_bancos`
+selector accepts a reviewed receipt for one monthly ZIP and a loopback test
+database. It can use local bytes or the shared archive fetcher. In backfill.yml
+the selector routes exclusively to a disposable PostgreSQL service. Daily and
+HIST jobs exclude it. The SQL consumer is `api.portfolio_lookthrough` and the
+portfolio engine reports `look_through.bank_credit` separately.
+
 **25 December 2026 · Brasília.** This map follows the interfaces in
 [`src/fetchers/`](../../src/fetchers/) and related direct readers at
 [17a31dd](https://github.com/PedroDnT/SILO-BZ/tree/17a31ddb59751b4dffc6548e80b886ef9ccfedaf).
@@ -808,6 +819,22 @@ before evaluating historical coverage.
 [§11](DATABASE_MAINTENANCE.md#coverage-gaps-2026-12-25) for unresolved checks.
 The figures in §§1–4 are historical. Counts describe the warehouse at inspection,
 not the full universe published upstream.
+
+### Bank holdings in fund portfolios (#1523)
+
+**27 December 2026 · isolated PostgreSQL only.** The [August slice
+record](research/blc5-acceptance.md) reconciles 95,884 occurrences, 3,119
+funds or classes, 179 issuer establishments and BRL 941,137,119,277.69.
+A holder × issuer × maturity key loses 33,467 positions. Migration 116 stores
+all occurrences by release and ordinal with earlier releases retained.
+Public availability before the first observation is unknown.
+
+The local RPC returned 71,699 rows across 3,117 holders. The other two
+exceeded the response cap and failed explicitly. Missing NAV leaves weights
+unknown. Issuer identity stops at a validated establishment. No IFData or
+conglomerate link is assumed. The block 5 cutoff, embargo and amendments were
+tested locally. Other blocks and NAV remain latest-known. Production schema,
+ingestion and serving have not been activated. Approval stays with #1527.
 
 ### CNJ to CNPJ
 

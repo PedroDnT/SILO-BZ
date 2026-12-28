@@ -1718,7 +1718,7 @@ export const REGISTRY: Registry = {
           "args": { "id": "p_cnpjs", "as_of": "p_as_of" }
         },
         "lookthrough": {
-          "doc": "api.portfolio_lookthrough: one CDA month, holdings followed through fund quotas up to max_depth levels.",
+          "doc": "api.portfolio_lookthrough: one CDA month, holdings followed through fund quotas up to max_depth levels. Block 5 bank_credit uses the latest observed disclosure. The month is not a knowledge cutoff.",
           "endpoint": "portfolio_lookthrough",
           "paging": { "method": "single_page", "reason": "a set of ids is the request: no cursor and no window; one call is the whole answer, refused over 1000 rows" },
           "args": { "id": "p_cnpjs", "month": "p_month", "max_depth": "p_max_depth" }

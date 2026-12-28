@@ -839,3 +839,26 @@ def ingest_fi_month_end_hist(conn: Any, raw_rows: List[Dict[str, Any]], year: in
         return 0
     return upsert_rows(conn, "cvm_fi_month_end_hist", records,
                        conflict_columns="cnpj,competencia")
+
+
+def ingest_fi_cda_bancos(client, archive: bytes, period: _date, receipt: dict, source_url: str) -> int:
+    """Match a separately reviewed audit receipt before allowing any replacement."""
+    from decimal import Decimal
+    from hashlib import sha256
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from src.parsers.fi_cda_bancos import PARSER_VERSION, select_member
+    from src.store.cda_bancos import Release, store_release
+
+    with ZipFile(BytesIO(archive)) as zf:
+        name, data = select_member(zf, period)
+    evidence = dict(period=period.isoformat(), archive_sha256=sha256(archive).hexdigest(),
+                    member_sha256=sha256(data).hexdigest(), member=name, parser_version=PARSER_VERSION)
+    if any(receipt.get(k) != v for k, v in evidence.items()):
+        raise ValueError("BLC_5 does not match reviewed month, parser or hashes")
+    amount = receipt["reported_brl"]
+    release = Release(period, evidence["archive_sha256"], evidence["member_sha256"], name,
+                      source_url, receipt["source_rows"], receipt["funds_or_classes"],
+                      Decimal(amount) if amount is not None else None, receipt.get("previous_id", 0))
+    return store_release(client, release, data)
