@@ -64,6 +64,24 @@ def test_first_seen_duplicate_and_revised_deadline():
         pilot.assess({"notice": NOTICE, "previous": revised["event"]}, now=NOW, manifest=MANIFEST)
 
 
+def test_republished_notice_is_replayable_without_backdating():
+    first = pilot.assess({"notice": NOTICE}, now=NOW, manifest=MANIFEST)["event"]
+    later = NOW + timedelta(days=1)
+    notice = dict(NOTICE, published="2026-12-29")
+    revision = pilot.assess({"notice": notice, "previous": first}, now=later, manifest=MANIFEST)
+    assert revision["change"] == "revised"
+    event = revision["event"]
+    assert event["first_seen"] == first["first_seen"]
+    assert event["revision_seen"] == later.isoformat()
+    replay = pilot.assess({"notice": notice, "previous": event},
+                          now=later + timedelta(days=1), manifest=MANIFEST)
+    assert replay["change"] == "duplicate" and replay["event"] == event
+    # 02:59 UTC is still December 28 in the source timezone.
+    impossible = dict(event, revision_seen="2026-12-29T02:59:00+00:00")
+    with pytest.raises(ValueError, match="checkpoint"):
+        pilot.assess({"notice": notice, "previous": impossible}, now=later, manifest=MANIFEST)
+
+
 @pytest.mark.parametrize("probe, expected", [
     (None, "unknown"), ({"status": 403}, "blocked"), ({"status": 200}, "unknown"),
     (dict(PROBE, rows=0), "unknown"),

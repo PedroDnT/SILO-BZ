@@ -69,6 +69,23 @@ Gate files (you merge by hand): `.github/`, `.claude/`, `CLAUDE.md`, `AGENTS.md`
 `docs/planning/AGENTS.md`, `scripts/verify_pipeline.py`. The list is
 `scripts/gate_files.py`.
 
+## Recovery and verification
+
+- Watchdog can run schema bootstrap. It does not rebuild analytical views or deploy.
+  A flagged distribution retry runs after the document register and diff jobs, before RJ.
+  It uses the current seven delivery days, 300 documents and 20 minutes to take new work.
+  A failed schema or register refresh stops that retry. Older link repairs stay with
+  the regular loader. Any remaining work keeps the retry red.
+- At 10:15 and 17:15, `maintenance.yml` compares the most recent scheduled daily,
+  health and watchdog results. The second pass covers long recoveries. It may
+  comment once per failed recovery or close an unattended bot report from a prior
+  cycle after a later all-green cycle. Human work and uncertain evidence are left
+  alone. A manual run only previews actions. Disable this workflow to stop both passes.
+- On Mondays the scheduled DB Health fallback reports revision order and identity
+  as aggregate counts for the 25,000 highest stored pair IDs. Warnings are diagnostic.
+  Reproduce with `scripts/health_diagnostics/20_revision_pair_audit.sql` in a read-only
+  transaction. The sample does not establish historical link availability.
+
 ## What only you do
 
 1. Merge a PR that changes a gate file.

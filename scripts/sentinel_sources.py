@@ -86,7 +86,7 @@ def assess(snapshot, *, now, manifest):
         if (previous["key"] != key or not first <= revised <= now
                 or first.utcoffset() != timedelta(0) or revised.utcoffset() != timedelta(0)
                 or not isinstance(previous_facts, dict) or previous_facts.keys() != facts.keys()
-                or date.fromisoformat(previous_facts["published"]) > first.astimezone(BRT).date()):
+                or date.fromisoformat(previous_facts["published"]) > revised.astimezone(BRT).date()):
             raise ValueError("Unrelated or invalid checkpoint")
         event["first_seen"] = first.isoformat()
         action = "revised"
