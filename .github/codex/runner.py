@@ -100,6 +100,7 @@ def prepare_incident(repo, event_name, event):
     if target[0] == "owner" and os.environ["GITHUB_ACTOR"] != recovery.OWNER:
         return
     reason, ticket = recovery.inspect(target)
+    print(f"Watchdog triage: {reason}")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
         summary.write(f"### Watchdog triage\n{reason}\n")
         if ticket:
@@ -116,7 +117,9 @@ def prepare_incident(repo, event_name, event):
     Path("prompt.md").write_text(template + "\n\nVerified Watchdog incident:\n" + json.dumps(context))
     for label in ("agent:builder", "P1-next", "bug"):
         gh(repo, f"labels/{label}")
-    if recovery.inspect(target)[1] != ticket:
+    reason, fresh = recovery.inspect(target)
+    if fresh != ticket:
+        print(f"Watchdog recheck changed: {reason}")
         return
     claim_incident(repo, number, recovery.claim_message(ticket, branch))
     if not owns(repo, number, branch):

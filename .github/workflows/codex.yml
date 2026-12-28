@@ -1,34 +1,219 @@
-name: Check recovery evidence (read only)
+name: Codex issue responder and Builder
+
 on:
-  push:
-    branches: [codex/recovery-evidence]
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+  workflow_run:
+    workflows: ["Ingest Watchdog", "DB Health", "Daily maintenance triage"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: Repair an existing reader or explicitly select a dataset or endpoint
+        type: choice
+        options: [repair, expansion]
+        default: repair
+      dry_run:
+        description: Show the eligible Builder queue without claiming or calling Codex
+        type: boolean
+        default: true
+  schedule:
+    - cron: '0 13 * * 3' # Wednesday 10:00 UTC-3 (13:00 UTC); repairs only.
+
 permissions:
   contents: read
-  actions: read
-  issues: read
-  pull-requests: read
+
+# Serialize Codex claims. Other agents still use the cooperative GitHub claim.
+concurrency:
+  group: codex-issue-worker
+  queue: max  # Preserve pending manual claims across consecutive workflow completions.
+  cancel-in-progress: false
+
 jobs:
-  inspect:
+  prepare:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) ||
+      (github.repository == 'PedroDnT/SILO-BZ' && vars.CODEX_BUILDER_ENABLED == 'true' &&
+       github.run_attempt == 1 && (
+         (github.event_name == 'workflow_run' &&
+          github.event.workflow_run.head_repository.full_name == github.repository &&
+          (github.event.workflow_run.conclusion == 'failure' ||
+           github.event.workflow_run.name == 'Daily maintenance triage')) ||
+         (github.event_name == 'issue_comment' && github.actor == github.repository_owner &&
+          github.event.comment.body == '/builder-retry' && !github.event.issue.pull_request)
+       )) ||
+      (github.event_name == 'schedule' && vars.CODEX_BUILDER_ENABLED == 'true') ||
+      (github.event_name == 'issues' && github.event.issue.user.type == 'User' &&
+       (contains(github.event.issue.body, '@codex') || contains(github.event.issue.title, '@codex'))) ||
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+       github.event.comment.user.type == 'User' && contains(github.event.comment.body, '@codex'))
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+      pull-requests: read
+    outputs:
+      # A retried consumer can depend on an earlier, successful producer.
+      artifact: codex-context-${{ github.run_attempt }}
+      run: ${{ steps.prepare.outputs.run }}
+      mode: ${{ steps.prepare.outputs.mode }}
+      incident: ${{ steps.prepare.outputs.incident }}
+      number: ${{ steps.prepare.outputs.number }}
+      branch: ${{ steps.prepare.outputs.branch }}
+      base: ${{ steps.prepare.outputs.base }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - name: Check aggregate observations only
+      - name: Check access, select queue and prepare context
+        id: prepare
         env:
           GH_TOKEN: ${{ github.token }}
+        run: python3 .github/codex/runner.py prepare
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.prepare.outputs.run == 'true'
+        with:
+          name: codex-context-${{ github.run_attempt }}
+          path: |
+            prompt.md
+            context.json
+          retention-days: 1
+
+  model:
+    needs: prepare
+    outputs:
+      artifact: codex-result-${{ github.run_attempt }}
+    if: needs.prepare.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.base }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.prepare.outputs.artifact }}
+          path: ${{ runner.temp }}/codex-context
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        if: needs.prepare.outputs.mode != 'respond'
+        with:
+          python-version: '3.12'
+      - name: Install offline test dependencies
+        if: needs.prepare.outputs.mode != 'respond'
+        run: python -m pip install -r requirements-dev.txt
+      - name: Prepare trusted Codex configuration and response directory
         run: |
-          python3 - <<'PY'
-          from scripts import agent_recovery as r, agent_signatures as s
-          import re, subprocess
-          from datetime import datetime, UTC
-          reason,ticket = r.inspect(("owner",1532))
-          print("triage",reason,flush=True)
-          assert reason == "p1-reader"
-          assert ticket["issue"]["related"]==1533
-          for label in ("agent:builder","P1-next","bug"):
-              assert r.gh(r.REPO,"labels/"+label)["name"] == label
-          assert r.inspect(("owner",1532))[1]==ticket
-          print("reports consistent")
-          PY
+          mkdir -p "$RUNNER_TEMP/codex-result" "$RUNNER_TEMP/codex-home"
+          if [ "${{ needs.prepare.outputs.mode }}" = "builder" ]; then
+            cp .github/codex/config.toml "$RUNNER_TEMP/codex-home/config.toml"
+          else
+            printf '%s\n' '[sandbox_workspace_write]' 'network_access = false' > "$RUNNER_TEMP/codex-home/config.toml"
+          fi
+      - name: Run Codex without GitHub write credentials
+        uses: openai/codex-action@72a8252ca7bc8723ad872daa57b92783c378dc11 # v1
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          codex-home: ${{ runner.temp }}/codex-home
+          prompt-file: ${{ runner.temp }}/codex-context/prompt.md
+          output-file: ${{ runner.temp }}/codex-result/response.md
+          sandbox: ${{ needs.prepare.outputs.mode == 'respond' && 'read-only' || 'workspace-write' }}
+          safety-strategy: drop-sudo
+      - name: Collect Builder patch
+        if: needs.prepare.outputs.mode != 'respond'
+        env:
+          PATCH_PATH: ${{ runner.temp }}/codex-result/changes.patch
+        run: |
+          git add --intent-to-add -- .
+          git diff --binary HEAD > "$PATCH_PATH"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: codex-result-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/codex-result/
+          if-no-files-found: error
+          retention-days: 1
+
+  # Test a downloaded copy of the immutable proposal. Publication downloads
+  # the same producer artifact independently, never this job's writable copy.
+  verify:
+    needs: [prepare, model]
+    if: needs.prepare.outputs.mode != 'respond' && needs.model.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.base }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.model.outputs.artifact }}
+          path: ${{ runner.temp }}/proposal
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Install offline test dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Prepare the downloaded patch for the full suite
+        shell: bash
+        run: |
+          patch="$RUNNER_TEMP/proposal/changes.patch"
+          test -f "$patch"
+          if [ -s "$patch" ]; then git apply --index "$patch"; fi
+      - name: Verify the repair against its unmodified base
+        if: needs.prepare.outputs.mode == 'repair'
+        shell: bash
+        env:
+          BASE_SHA: ${{ needs.prepare.outputs.base }}
+          PATCH_PATH: ${{ runner.temp }}/proposal/changes.patch
+        run: |
+          proposal="$PATCH_PATH"
+          unset PATCH_PATH
+          git show "$BASE_SHA:.github/codex/verify_repair.py" | python -I - "$BASE_SHA" "$proposal"
+      - name: Verify Builder offline suite
+        run: python -m pytest tests/ -q
+
+  publish:
+    needs: [prepare, model, verify]
+    if: always() && needs.prepare.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.base }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.model.result == 'success' && (needs.prepare.outputs.mode == 'respond' || needs.verify.result == 'success')
+        with:
+          name: ${{ needs.model.outputs.artifact }}
+          path: result
+      - name: Publish response or guarded draft PR; release failed claims
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INCIDENT: ${{ needs.prepare.outputs.incident }}
+          ISSUE_NUMBER: ${{ needs.prepare.outputs.number }}
+          MODE: ${{ needs.prepare.outputs.mode }}
+          BRANCH: ${{ needs.prepare.outputs.branch }}
+          MODEL_RESULT: ${{ needs.model.result == 'success' && (needs.prepare.outputs.mode == 'respond' || needs.verify.result == 'success') && 'success' || 'failure' }}
+          BASE_SHA: ${{ needs.prepare.outputs.base }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: python3 .github/codex/runner.py publish
