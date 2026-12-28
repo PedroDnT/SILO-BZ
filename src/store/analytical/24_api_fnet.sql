@@ -121,6 +121,7 @@ DECLARE
     r record;
     winner record;
     receipt public.fnet_document_pair%ROWTYPE;
+    body_status text;
 BEGIN
     SELECT d.fnet_id, d.categoria, d.tipo_documento, d.especie, d.reference_raw,
            d.versao, d.delivered_at,
@@ -212,13 +213,23 @@ BEGIN
         WHERE t.fnet_id = p_fnet_id AND t.filter_name = 'tipoFundo'
           AND t.filter_value = '2' AND t.fetched_at <= p_as_of
     ) AND r.tipo_documento = 'Informe Mensal Estruturado' THEN
-        IF receipt.status = 'compared' AND (
-            SELECT count(*) = 2 FROM public.fnet_document_body b
-            WHERE b.fnet_id IN (p_fnet_id, receipt.prev_fnet_id)
-              AND b.fetched_at <= p_as_of AND b.parse_status = 'ok'
-              AND (b.declared_cnpj IS NULL OR b.declared_cnpj = r.fund)
-              AND (b.declared_reference_raw IS NULL OR b.declared_reference_raw = btrim(r.reference_raw))
-        ) AND (
+        -- Match judge()'s precedence. A corrected reference can invalidate a
+        -- rejection without changing either ID. For a hash conflict, the
+        -- replacement bytes are intentionally absent. Keep the recorded finding.
+        SELECT CASE
+                 WHEN count(*) <> 2 THEN NULL
+                 WHEN receipt.status = 'body_hash_mismatch' THEN receipt.status
+                 WHEN bool_or(b.parse_status = 'not_xml') THEN 'body_not_xml'
+                 WHEN bool_or(b.parse_status = 'parse_error') THEN 'parse_error'
+                 WHEN bool_or(b.parse_status = 'unsupported_root') THEN 'unsupported_root'
+                 WHEN bool_or(b.declared_cnpj <> r.fund
+                              OR b.declared_reference_raw <> btrim(r.reference_raw)) THEN 'declared_mismatch'
+                 WHEN bool_and(b.parse_status = 'ok') THEN 'compared'
+               END INTO body_status
+        FROM public.fnet_document_body b
+        WHERE b.fnet_id IN (p_fnet_id, receipt.prev_fnet_id) AND b.fetched_at <= p_as_of;
+
+        IF receipt.status = 'compared' AND body_status = 'compared' AND (
             SELECT count(*) FILTER (WHERE x.change_kind = 'added') = receipt.n_added
                AND count(*) FILTER (WHERE x.change_kind = 'removed') = receipt.n_removed
                AND count(*) FILTER (WHERE x.change_kind NOT IN ('added','removed')) = receipt.n_changed
@@ -228,8 +239,7 @@ BEGIN
         ) THEN
             diff_status := receipt.status;
             n_fields_changed := receipt.n_changed + receipt.n_added + receipt.n_removed;
-        ELSIF receipt.status IN ('body_not_xml', 'parse_error', 'unsupported_root',
-                                 'declared_mismatch', 'body_hash_mismatch')
+        ELSIF receipt.status = body_status AND body_status <> 'compared'
               AND receipt.n_changed IS NULL AND receipt.n_added IS NULL AND receipt.n_removed IS NULL
               AND NOT EXISTS (SELECT 1 FROM public.fnet_document_diff x
                               WHERE x.fnet_id = p_fnet_id AND x.prev_fnet_id = receipt.prev_fnet_id) THEN

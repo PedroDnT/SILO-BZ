@@ -291,6 +291,69 @@ def test_missing_precision_waits_and_identical_reupload(f):
     assert sorted(f.downloads) == [11, 12]
 
 
+def test_preserve_editions_across_corrections_identical_reuploads_errors_and_ties(f):
+    f.add(11, 1, "21/01/2026 08:00", modality="AP", status="IC", value=100)
+    f.add(12, 2, "22/01/2026 14:00", status="IC", value=115)
+    f.add(13, 3, "24/01/2026 10:00", status="IC", value=115)
+    f.add(14, 4, "25/01/2026 16:00", modality="RC", status="CC")
+    f.xml[14] = b"<DOC_ARQ>"
+    f.add(15, 5, "25/01/2026 16:00", status="AC")
+    assert f.run() > 0 and f.run() == 0 and 15 not in f.downloads
+    docs = f.sql("SELECT * FROM api.fund_documents(%s,%s,%s) ORDER BY versao", FUND, START, END)
+    assert [(d["fnet_id"], d["versao"], d["status"]) for d in docs] == [
+        (11, 1, "IC"),
+        (12, 2, "IC"),
+        (13, 3, "IC"),
+        (14, 4, "CC"),
+        (15, 5, "AC"),
+    ]
+    events = f.sql("SELECT * FROM api.fund_restatements(%s,%s,%s) ORDER BY versao", FUND, START, END)
+    assert [(r["previous_fnet_id"], r["diff_status"], r["n_fields_changed"]) for r in events] == [
+        (11, "compared", 1),
+        (12, "compared", 0),
+        (13, "parse_error", None),
+        (None, None, None),
+    ]
+    fields = f.sql("SELECT * FROM api.fund_restatement_diff(%s,%s,%s)", FUND, START, END)
+    assert [(x["fnet_id"], x["old_value"], x["new_value"]) for x in fields] == [(12, "100", "115")]
+    assert all(r["restatement_count"] == 4 and r["has_fnet_diff"] for r in tracker(f))
+
+
+@pytest.mark.parametrize("rule", ["group_key_v1", "group_key_v2"])
+def test_corrected_register_reference_invalidates_an_old_rejection_with_the_same_ids(f, rule):
+    f.add(11, 1, "21/01/2026 08:00", ref="11/2025")
+    f.add(12, 2, "23/01/2026 09:00", ref="11/2025")
+    assert f.compare() == "declared_mismatch"
+    f.sql("UPDATE fnet_document_pair SET pair_rule=%s", rule)
+    assert f.event()["diff_status"] == "declared_mismatch" and not f.queue()
+    f.pair()  # The register now agrees with the references in the original XML.
+    assert f.event()["diff_status"] is None and not f.fields()
+    assert f.queue()[12]["held_legacy"] == (rule == "group_key_v1")
+    if rule == "group_key_v1":
+        assert f.run() == 0 and len(f.downloads) == 2
+        assert f.sql("SELECT status FROM fnet_document_pair") == [{"status": "declared_mismatch"}]
+    else:
+        assert f.run() > 0 and f.event()["diff_status"] == "compared"
+        assert f.event()["n_fields_changed"] == len(f.fields()) == 1
+
+
+@pytest.mark.parametrize(
+    "earlier,current,expected",
+    [
+        (b"%PDF", b"<DOC_ARQ>", "body_not_xml"),
+        (b"<DOC_ARQ>", b"<UNKNOWN/>", "parse_error"),
+        (b"<UNKNOWN/>", b"<DOC_ARQ/>", "unsupported_root"),
+    ],
+)
+def test_rejection_precedence_agrees_with_the_writer_on_either_side(f, earlier, current, expected):
+    f.pair()
+    f.xml[11], f.xml[12] = earlier, current
+    assert f.compare() == f.event()["diff_status"] == expected
+    assert not f.fields() and not f.queue()
+    f.sql("UPDATE fnet_document_pair SET status='declared_mismatch'")
+    assert f.event()["diff_status"] is None and 12 in f.queue()
+
+
 def test_retry_checks_body_hash_instead_of_reusing_a_previous_run(f):
     f.pair()
     assert f.run() > 0

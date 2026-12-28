@@ -363,7 +363,10 @@ delivery, modality and register status. A version can be an unchanged upload.
    A wait that still applies keeps its clock and rule. A changed selection or
    incompatible receipt cannot establish a difference. Reuse a v1 receipt
    only for the same fund and IDs, valid status, field algorithm, body
-   observations and field counts. Hold stale v1 comparisons for separate review.
+   observations and field counts. Recheck rejections too. A corrected reference
+   can remove a declared mismatch without changing either ID. Preserve a hash
+   conflict because the original body hash is retained. Hold stale v1 results
+   for separate review.
 5. Download outside the transaction. Lock register rows in ID order, repeat
    selection after waiting, and recheck stored hashes. Keep the first body
    hash on a mismatch. Commit bodies, replacement fields and the receipt
