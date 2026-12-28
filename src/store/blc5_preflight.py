@@ -37,30 +37,44 @@ _KEYS = {
 }
 
 
-def _check_timestamps(cur) -> None:
-    """Check presence and exact defaults. An absent default has no pg_attrdef row."""
+def _check_value_columns(cur) -> None:
+    """Verify unrounded numbers and full-precision dates, including absent defaults."""
     cur.execute("""
-        SELECT c.relname, a.attname, a.attnotnull, pg_get_expr(d.adbin, d.adrelid)
+        SELECT c.relname, a.attname, a.atttypid = 'timestamptz'::regtype AS is_timestamp,
+               a.attnotnull, pg_get_expr(d.adbin, d.adrelid)
         FROM pg_class c
         JOIN pg_attribute a ON a.attrelid = c.oid
         LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
         WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY(%s)
           AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''
-          AND a.atttypid = 'timestamptz'::regtype AND a.atttypmod = -1
+          AND a.atttypid IN ('timestamptz'::regtype, 'numeric'::regtype)
+          AND a.atttypmod = -1
     """, (list(_KEYS),))
-    if set(cur.fetchall()) != {
+    values = cur.fetchall()
+    if {(t, col, required, default) for t, col, is_time, required, default in values if is_time} != {
         (_RELEASE, "first_observed_at", True, None),
         (_RELEASE, "ingested_at", True, "clock_timestamp()"),
         (_RELEASE, "published_at", False, None),
         (_WITHDRAWAL, "withdrawn_at", True, "clock_timestamp()"),
     }:
         raise ValueError("BLC_5 timestamp preflight failed (type, nullability or default)")
+    # All five fields are unconstrained NUMERIC. Even a widened NUMERIC(p,s)
+    # can silently round a filed rate without affecting the BRL total.
+    if {(t, col) for t, col, is_time, required, default in values
+            if not is_time and not required and default is None} != {
+        (_RELEASE, "reported_brl"),
+        (_POSITIONS, "vl_merc_pos_final"),
+        (_POSITIONS, "pr_indexador_posfx"),
+        (_POSITIONS, "pr_cupom_posfx"),
+        (_POSITIONS, "pr_taxa_prefx"),
+    }:
+        raise ValueError("BLC_5 numeric preflight failed (precision, nullability or default)")
 
 
 def _check_storage(cur) -> None:
     """Run inside the writer transaction, before staging or inserting anything."""
     cur.execute("SET LOCAL search_path = pg_catalog, pg_temp")
-    _check_timestamps(cur)
+    _check_value_columns(cur)
     cur.execute("""
         SELECT c.relname, k.conname, pg_get_constraintdef(k.oid)
         FROM pg_class c
