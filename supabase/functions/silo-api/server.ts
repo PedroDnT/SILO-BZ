@@ -10,10 +10,10 @@
 //   GET/POST /v2/<group>/<name> explicit operations and signed POST reads
 //
 // Public: verify_jwt = false (supabase/config.toml, or --no-verify-jwt on
-// deploy). Every PostgREST request carries the publishable key. Signed-in
-// callers keep their Bearer JWT; anonymous calls may use the configured
-// gateway-role JWT (postgrest.ts).
-//
+// deploy). The gateway verifies user sessions with Auth. Every PostgREST
+// request uses the gateway credential and carries a verified user ID only
+// for a signed-in caller (postgrest.ts).
+
 // Paging (#1059): a request with `cursor` is the cursor's own walk. Its
 // parameters are parsed again like a fresh request; another parameter with a
 // different value is bad_request (paging.ts).
@@ -159,8 +159,10 @@ async function handle(
     if ("error" in cfg) throw new ApiError(503, "unavailable", "Gateway configuration unavailable.");
     return signedRead(signed, req, cfg, fetchImpl, gate, now, cursorKey);
   }
-  const operationPath = url.pathname.replace(/^\/functions\/v1/, "").replace(/^\/silo-api/, "").replace(/\/+$/, "").replace(/^\/v2/, "");
-  const operation = OPERATIONS_BY_PATH.get(operationPath);
+  // Removing an optional /v2 prefix also matches unversioned operations.
+  // Require the version before looking up any operation or parsing its inputs.
+  const path = url.pathname.replace(/^\/functions\/v1/, "").replace(/^\/silo-api/, "").replace(/\/+$/, "");
+  const operation = path.startsWith("/v2/") ? OPERATIONS_BY_PATH.get(path.slice(3)) : undefined;
   const route = operation?.resource ?? routeOf(url.pathname);
   const details = url.searchParams.get("details") === "true";
   const inputQuery = operation ? operationQuery(operation, url.searchParams) : url.searchParams;

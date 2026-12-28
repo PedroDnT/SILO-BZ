@@ -13,7 +13,7 @@ Every parameter, kind and default: `GET /v2/panel?help=all`.
 
 | Kind | Returns | Operation page |
 | --- | --- | --- |
-| `panel` (default) | api.panel: long rows (id, id_type, asset_class, date, metric, value, source), 3 years back from to by default, paged with the function's p_after cursor. | [Cross-asset panel](/api-docs/v2/operations/panel/panel) |
+| `panel` (default) | api.panel: one row per identifier, asset class, date and metric, with its value and source. The default window covers three years ending on the requested end date. Follow next_page_url for additional pages. | [Cross-asset panel](/api-docs/v2/operations/panel/panel) |
 
 ## Main parameters
 

@@ -89,9 +89,9 @@ Where every doc lives: [docs/README.md](docs/README.md).
 | Surface | What to use |
 | --- | --- |
 | [REST v2](api-docs/v2/endpoints.mdx) | 92 standard operations across 14 resources. Resolve a name with `search` and check `coverage`. A tier cap marks a partial result. |
-| [Signed reads](api-docs/v2/signed-reads.mdx) | Seven additional fund and credit POSTs require a user session and the matching gateway release. |
+| [Signed reads](api-docs/v2/signed-reads.mdx) | Sign in to run seven fund and credit POSTs in the [API directory](https://silo-wev.vercel.app/api-directory) or send a user token over REST. |
 | [MCP v2](api-docs/v2/mcp.mdx) | 14 resource tools, four Special Situations shortcuts and a dossier at `https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-mcp-v2`. |
-| [Web dashboard](https://github.com/PedroDnT/silo-wev) | Live v2 views, a searchable API directory and 22 dated reports. |
+| [Web dashboard](https://github.com/PedroDnT/silo-wev) | Live v2 views, all 99 REST paths and 22 dated reports. |
 | [Evidence snapshot](dashboard/README.md) | The separate weekly build includes `/dormant`, `/filings`, `/options` and `/recent`. The deploy hook runs after the Monday analytical refresh or an explicit rebuild. |
 | Local development | [SQL and Flask adapter](docs/reference/API.md) · [Company webapp](webapp/README.md) · [Notebooks](notebooks/) |
 
