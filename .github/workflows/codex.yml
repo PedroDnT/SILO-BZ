@@ -23,25 +23,43 @@ jobs:
           from scripts import agent_recovery as r, agent_signatures as s
           import re, subprocess
           from datetime import datetime, UTC
-          runs = r.cycle(datetime.now(UTC),followups=True)
-          print("cycle",len(runs))
-          if not runs:
-              exit()
-          reports = r.current_reports(runs,owner=True)
-          print("reports",bool(reports),"work",r.work_available(s.READER))
-          logs = {}
-          for name, run in runs.items():
-              try:
-                  raw = r.logs_for(name, run)
-              except subprocess.SubprocessError:
-                  print(name,"API failure")
-                  continue
-              logs[name] = raw
-              lines = [s.COLOR.sub("", s.STAMP.sub("", x)) for x in (raw or "").splitlines()]
-              print(name,"bytes",len(raw or ""),"lines",len(lines),"exit match",[x==s.EXIT for x in lines if x.startswith('##[error]')][:10],
-                    "errors",sum(bool(s.ERROR.match(x)) for x in lines),
-                    "daily",len(s._daily(lines)), "fails",sum(x.startswith("FAIL:") for x in lines))
-              print("infra/transient hits", [i for i,x in enumerate(lines) if not x.lstrip().startswith("# ") and re.search(r"(?i)authentication failed|permission denied|no space left|OperationalError|^FATAL:|CVMHostUnreachable|TimeoutError|HTTP (?:429|50[0234])\b",x)][:10])
-          print("signature",s.classify(logs)[0])
-          print("triage",r.inspect(("owner",1532))[0])
+          import os, urllib.request, urllib.error, urllib.parse, tempfile, zipfile
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):
+                  return None
+          alias="actions/jobs/161666837716/logs"
+          req=urllib.request.Request("https://api.github.com/repos/"+r.REPO+"/"+alias, headers={"Authorization":"Bearer "+os.environ["GH_TOKEN"]})
+          try:
+              reply=urllib.request.build_opener(NoRedirect).open(req,timeout=20)
+              print("reports status",reply.status)
+          except urllib.error.HTTPError as e:
+              print("reports first status",e.code)
+              if e.code==302:
+                  url = e.headers["Location"]
+                  u = urllib.parse.urlsplit(url)
+                  safe = u.scheme=="https" and (u.hostname.endswith(".blob.core.windows.net") or u.hostname.endswith(".actions.githubusercontent.com"))
+                  print("reports verified origin", safe)
+                  if safe:
+                      try:
+                          with urllib.request.urlopen(url,timeout=20) as reply:
+                              data = reply.read(8000001)
+                              print("reports raw",reply.status,len(data),s.EXIT.encode() in data)
+                      except urllib.error.HTTPError as e:
+                          print("reports second status",e.code)
+          for i,cmd in enumerate([["api","repos/"+r.REPO+"/"+alias],
+                                  ["api","repos/"+r.REPO+"/actions/runs/52276765935/logs"],
+                                  ["run","view","52276765935","--job","161666837716","--log"]]):
+              with tempfile.TemporaryFile() as output:
+                  response=subprocess.run(["gh",*cmd],stdout=output,stderr=subprocess.PIPE,timeout=40)
+                  err=response.stderr.decode(errors="ignore")
+                  print("triage",i,"rc",response.returncode,"len",output.tell(), "status",re.findall(r"HTTP (\d{3})",err),
+                        "kind",[x for x in ("redirect","forbidden","not found","denied","accessible","log","token","deprecated","download","rate","available","json","authorization","permission","re-run","expired","job") if x in err.lower()])
+                  output.seek(0)
+                  if zipfile.is_zipfile(output):
+                      with zipfile.ZipFile(output) as z:
+                          print("reports zip",len(z.namelist()))
+                  else:
+                      output.seek(0)
+                      lines=output.read(8000001).decode("utf-8-sig","replace").splitlines()
+                      print("reports log",len(lines),"exit tabs",[x.count(chr(9)) for x in lines if s.EXIT in x][:5])
           PY
