@@ -1,24 +1,22 @@
 # Notebooks
 
-Twelve runnable notebooks. Each one answers a real question end to end rather
-than touring methods. The first ten run over the SILO public read API, and each
-opens by calling `coverage()` and printing the as-of dates it is about to rely
-on — so a stale warehouse shows up in the output instead of being silently
-baked into a number. The eleventh, `10_dustin_br_model`, scores a model on the
-matrix the Research Build workflow uploads: its machinery cells run anywhere,
-and its warehouse cells need that matrix (`DUSTIN_BR_CSV`). The twelfth,
-`11_debentures_internal`, is for the owner only: it reads private tables
-directly with `POSTGRES_URL`, never the public API, and its output must not be
-shared.
+Notebooks 00–09 use [REST v2](https://octo-98895abd.mintlify.site/api-docs/v2/endpoints)
+through the [Python SDK](../sdk/README.md). Begin with 00 and 01 without a
+key. The other eight examples use an ordinary signed-in or Pro session for
+their data volumes. Notebook 06 calls the session-only class statistics POST.
+
+Notebook 10 reads the Research Build matrix when `DUSTIN_BR_CSV` is set.
+Notebook 11 is owner-only. It reads private tables using `POSTGRES_URL`.
+Keep that connection and its results private.
 
 Start at `00_start_here`.
 
 | # | Notebook | The question |
 | --- | --- | --- |
 | 0 | [`00_start_here`](00_start_here.ipynb) | Is the API fresh enough to answer a question about last month, what am I allowed to ask for, and how does it tell me when I have asked for too much? |
-| 1 | [`01_market_tape`](01_market_tape.ipynb) | What has PETR4 done since 2019, and how do I pull seven years of sessions without silently losing half of them? |
+| 1 | [`01_market_tape`](01_market_tape.ipynb) | How do I collect a complete price history across pages and check for missing sessions? |
 | 2 | [`02_fund_nav_flows`](02_fund_nav_flows.ipynb) | Did this fund's investors put money in or take it out — and did the quota keep up? |
-| 3 | [`03_fund_holdings`](03_fund_holdings.ipynb) | Which funds own PETR4, and who holds Petrobras' debentures? |
+| 3 | [`03_fund_holdings`](03_fund_holdings.ipynb) | Which funds held POMO4 shares and which held debt from the issuer of PETR4? |
 | 4 | [`04_fidc_credit`](04_fidc_credit.ipynb) | How delinquent and how concentrated is this receivables fund's book? |
 | 5 | [`05_listed_companies`](05_listed_companies.ipynb) | What did Petrobras earn last quarter, without double-counting it? |
 | 6 | [`06_anbima_classes`](06_anbima_classes.ipynb) | Where did the industry's money go this year, by ANBIMA class? |
@@ -44,60 +42,33 @@ pip install -r notebooks/requirements.txt
 jupyter lab notebooks/
 ```
 
-Auth is the shared publishable key printed in the docs, hard-coded as a default
-in each notebook's setup cell. It is **for testing** — everyone reading the docs
-has the same one — and it puts you on the **anonymous** tier: 3 `panel` ids per
-call, 25 `search_funds` rows, a 3-second statement timeout. Every notebook here
-runs inside those limits.
-
-To run signed in, get a token from
-[silo-bz-deloslabs.vercel.app/signin.html](https://silo-bz-deloslabs.vercel.app/signin.html) (GitHub)
-and export it before starting Jupyter:
+For notebooks 02–09, [sign in](https://silo-wev.vercel.app/signin) and set
+`SILO_TOKEN` to your user access token in the environment **before** you start
+Jupyter. Never paste credentials into a cell. For Bash, use a hidden prompt.
 
 ```bash
-export SILO_TOKEN="<access token>"       # lasts about an hour, expires silently
+read -rs -p "SILO user access token " SILO_TOKEN && export SILO_TOKEN
+jupyter lab notebooks/
+unset SILO_TOKEN
 ```
 
-## They are committed without output
+Check `meta.tier` and the live catalog before expanding a window. A signed-in
+user can make 30 requests per minute and a page can hold 100 rows. Running
+several examples together may return 429. Wait for the rate window to reset
+before repeating the affected cell. A 401 means you need a current session.
 
-Outputs and execution counts are stripped before commit, so the diffs stay
-readable and nothing stale is published as if it were current. The dates you see
-when you run them are the dates the warehouse holds *today*.
+## Verify a notebook
 
-The check that they actually run is:
+Run the notebook against the installed SDK and the intended tier, then clear
+outputs and execution counts before committing. Keep private notebooks out
+of a public test run.
 
 ```bash
-jupyter nbconvert --execute --inplace notebooks/*.ipynb && \
-  jupyter nbconvert --clear-output --inplace notebooks/*.ipynb
+jupyter nbconvert --execute --inplace notebooks/00_start_here.ipynb
+jupyter nbconvert --clear-output --inplace notebooks/00_start_here.ipynb
 ```
 
-A notebook that has never run is not a deliverable. The full pass takes a few
-minutes against the live API.
-
-## The two rules
-
-Both come from `AGENTS.md`'s data-integrity rules, and every notebook here obeys
-them:
-
-1. **Never fill a gap to make a chart look continuous.** A null is a null. No
-   forward-fill, no interpolation, no last-observation-carried-forward. Where a
-   line breaks, the filings break.
-2. **Always print the caveat beside the number that carries one** —
-   `coverage().notes`, `catalog().regime_breaks`, `catalog().applicability`,
-   `float_basis`. A caveat in a docstring is a caveat nobody reads.
-
-The contract these come from is
-[Conventions & limits](https://octo-98895abd.mintlify.site/api-docs/conventions);
-its machine-readable twin is `POST /rpc/catalog`.
-
-## One temporary workaround
-
-`08_short_interest` reads five views — `short_interest`,
-`short_interest_by_sector`, `investor_flow`, `lending_trades` and
-`lending_participants` — that are **live in production but not yet in
-`catalog().postgrest` (v26)**, and therefore not in `SiloClient.VIEWS`. Until
-first-class SDK methods land, that notebook calls PostgREST directly through a
-small `rest()` helper. When they land, `rest(...)` becomes
-`silo.short_interest(...)` and the helper can be deleted; nothing else changes.
-
-The key column on all five is **`ticker`**, not `codneg`.
+Read [the response guide](https://octo-98895abd.mintlify.site/api-docs/v2/responses).
+Use `coverage` for freshness and preserve nulls, missing dates, units and
+reporting boundaries. A sample page cannot support a market-wide conclusion.
+Require a complete result before computing totals or ranking the full series.
