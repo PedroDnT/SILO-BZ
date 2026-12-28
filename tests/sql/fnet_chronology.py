@@ -257,6 +257,25 @@ def test_exact_group_only(f, option):
     assert f.event()["previous_fnet_id"] == f.queue()[12]["prev_fnet_id"] == 11
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_editions_and_shared_bodies_are_independent_of_write_order(f, reverse):
+    # Two v2 deliveries. The later one has the smaller ID and wins for v3.
+    filings = [(91, 1, "08:00"), (42, 2, "08:02"), (22, 2, "08:03"), (10, 3, "08:05")]
+    for fid, version, at in reversed(filings) if reverse else filings:
+        f.add(fid, version, f"23/01/2026 {at}", modality="AP" if version == 1 else "RE")
+    pending = f.queue()
+    for fid in sorted(pending, reverse=reverse):
+        assert asyncio.run(f.engine.compare(None, pending[fid])) == "compared"
+    rows = f.sql("SELECT * FROM api.fund_restatement_diff(%s,%s,%s) ORDER BY fnet_id", FUND, START, END)
+    assert [(r["fnet_id"], r["previous_fnet_id"], r["old_value"], r["new_value"]) for r in rows] == [
+        (10, 22, "22", "10"),
+        (22, 91, "91", "22"),
+        (42, 91, "91", "42"),
+    ]
+    assert sorted(f.downloads) == [10, 22, 42, 91]
+    assert f.run() == 0 and not f.queue()
+
+
 @pytest.mark.parametrize("where", [11, 12])
 def test_multi_link_suppresses_comparison_without_erasing_versions_or_old_evidence(f, where):
     f.pair()
@@ -272,6 +291,12 @@ def test_multi_link_suppresses_comparison_without_erasing_versions_or_old_eviden
     assert len(events) == (2 if where == 12 else 1)
     assert all(not r["previous_fnet_id"] and not r["diff_status"] for r in events)
     assert not f.fields() and len(f.sql("SELECT * FROM fnet_document_diff")) == 1
+    f.sql("UPDATE fnet_document_body SET fetched_at='2026-01-23 09:05-03'")
+    f.sql("UPDATE fnet_document_pair SET compared_at='2026-01-23 09:10-03'")
+    f.sql("UPDATE fnet_document_filter SET fetched_at='2026-01-24 12:00-03' WHERE filter_value=%s", OTHER)
+    for cutoff, confirmed in [("2026-01-24 11:59:59-03", True), ("2026-01-24 12:00-03", False)]:
+        for row in tracker(f, cutoff):
+            assert row["restatement_count"] == 1 and row["has_fnet_diff"] is confirmed
 
 
 def test_missing_precision_waits_and_identical_reupload(f):
@@ -619,6 +644,18 @@ def test_register_changes_during_download_cancel_publication(f, monkeypatch):
     assert not f.sql("SELECT * FROM fnet_document_body")
     assert not f.sql("SELECT * FROM fnet_document_pair")
     assert f.queue()[12]["prev_fnet_id"] == 13
+
+
+def test_oversized_event_window_refuses_before_any_pair_lookup(f):
+    f.sql("""INSERT INTO fnet_document(fnet_id,delivered_at,versao)
+             SELECT k, '2026-01-23 08:00', 2 FROM generate_series(1,1001) k""")
+    # In this disposable database any attempt to evaluate a filing's
+    # delivery interval would fail with P0001 instead of the cap's 22023.
+    f.sql("""CREATE OR REPLACE FUNCTION public.fnet_delivery_end(p_at timestamp, p_printed text)
+             RETURNS timestamp LANGUAGE plpgsql AS $$
+             BEGIN RAISE EXCEPTION 'pair lookup before cap'; END $$""")
+    with pytest.raises(psycopg2.errors.InvalidParameterValue, match="fund_restatements"):
+        f.sql("SELECT * FROM api.fund_restatements(NULL,%s,%s)", START, END)
 
 
 def test_roles_and_refusal_boundaries(f):

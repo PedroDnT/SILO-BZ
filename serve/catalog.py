@@ -141,7 +141,7 @@ __all__ = [
 # cnpjFundo = X" from the fortnightly sweep, never the fund name), newest
 # delivery first, with FNET's own download link as source_url; and
 # api.fund_restatements — every document with versao > 1 (modalidade RE / RC as
-# published), paired with the version it most plausibly replaced by a STATED
+# published), one event per fund link. Select a predecessor by a stated
 # group key (cnpj link, categoria, tipo_documento, especie, reference_raw),
 # because FNET links no versions. See v104 for the current strict order.
 # Unlinked documents are served

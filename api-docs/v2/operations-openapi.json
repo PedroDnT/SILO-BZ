@@ -7506,7 +7506,7 @@
         "tags": [
           "Companies and funds"
         ],
-        "description": "One row per document with versao > 1, with the version it most plausibly replaced and whether SILO diffed the pair.",
+        "description": "One row per re-filing and fund link, including unlinked events. Ambiguous order leaves the predecessor unset. Only a verified comparison can confirm changed fields.",
         "x-mint": {
           "href": "/api-docs/v2/operations/events/restatements"
         },
@@ -7633,7 +7633,7 @@
         "tags": [
           "Companies and funds"
         ],
-        "description": "One row per field that changed between a restated document and its predecessor (the FIDC informe mensal for now).",
+        "description": "Changed fields for a verified, strictly earlier predecessor. Match both filing IDs and the fund to the list. Empty detail alone cannot confirm zero changes.",
         "x-mint": {
           "href": "/api-docs/v2/operations/events/restatement_diff"
         },

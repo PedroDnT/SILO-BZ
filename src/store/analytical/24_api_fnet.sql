@@ -6,10 +6,9 @@
 --
 --   api.fund_documents         every FNET document LINKED to one fund, newest
 --                              delivery first, with a source_url a caller can open.
---   api.fund_restatements      restatement events: documents with versao > 1,
---                              each paired with the version it most plausibly
---                              replaced, the lag between the two deliveries,
---                              and whether that pair has been diffed.
+--   api.fund_restatements      re-filings with versao > 1, one per fund link
+--                              or one unlinked event. Show an earlier edition
+--                              and its comparison only when supported.
 --   api.fund_restatement_diff  one row per field a restatement changed, for the
 --                              documents SILO has diffed (FIDC informe mensal).
 --
@@ -440,9 +439,10 @@ BEGIN
     END IF;
 
     RETURN QUERY
-    WITH restated AS (
-        SELECT d.fnet_id, l.filter_value AS cnpj, d.fund_name, d.categoria,
-               d.tipo_documento, d.especie, d.reference_raw, d.reference_date,
+    -- Count the bounded event page before resolving any predecessors.
+    WITH page AS (
+        SELECT d.fnet_id, l.filter_value AS cnpj, d.fund_name,
+               d.tipo_documento, d.reference_raw, d.reference_date,
                d.versao, d.modalidade, d.delivered_at
         FROM public.fnet_document d
         -- LEFT: a restated document the sweep has not linked yet is still an
@@ -462,37 +462,25 @@ BEGIN
                   AND t.filter_value = v_code))
         ORDER BY d.delivered_at DESC, d.fnet_id DESC, l.filter_value
         LIMIT 1001
-    ),
-    -- One page + one, then assert_row_cap REFUSES (22023). No cursor.
-    page (fnet_id, cnpj, tipo_fundo, fund_name, tipo_documento, reference_raw,
-          reference_date, versao, modalidade, delivered_at, previous_fnet_id,
-          previous_delivered_at, lag_days, n_fields_changed, diff_status) AS (
-        SELECT r.fnet_id, r.cnpj, tf.tipo_fundo, r.fund_name, r.tipo_documento,
-               r.reference_raw, r.reference_date, r.versao, r.modalidade,
-               r.delivered_at, rev.prev_fnet_id, rev.previous_delivered_at,
-               (r.delivered_at::date - rev.previous_delivered_at::date),
-               rev.n_fields_changed, rev.diff_status
-        FROM restated r
-        LEFT JOIN LATERAL (
-            SELECT string_agg(
-                       CASE t.filter_value WHEN '1' THEN 'FII' WHEN '2' THEN 'FIDC' WHEN '3' THEN 'ETF' END,
-                       ',' ORDER BY t.filter_value) AS tipo_fundo
-            FROM public.fnet_document_filter t
-            WHERE t.fnet_id = r.fnet_id
-              AND t.filter_name = 'tipoFundo'
-              AND t.filter_value IN ('1', '2', '3')
-        ) tf ON TRUE
-        LEFT JOIN LATERAL public.fnet_revision(r.fnet_id) rev ON TRUE
-        ORDER BY r.delivered_at DESC, r.fnet_id DESC, r.cnpj
-        LIMIT 1001
     )
-    SELECT g.fnet_id, g.cnpj, g.tipo_fundo, g.fund_name, g.tipo_documento,
-           g.reference_raw, g.reference_date, g.versao, g.modalidade,
-           g.delivered_at, g.previous_fnet_id, g.previous_delivered_at, g.lag_days,
-           g.n_fields_changed, g.diff_status
-    FROM page g
+    SELECT r.fnet_id, r.cnpj, tf.tipo_fundo, r.fund_name, r.tipo_documento,
+           r.reference_raw, r.reference_date, r.versao, r.modalidade,
+           r.delivered_at, rev.prev_fnet_id, rev.previous_delivered_at,
+           (r.delivered_at::date - rev.previous_delivered_at::date),
+           rev.n_fields_changed, rev.diff_status
+    FROM page r
+    LEFT JOIN LATERAL (
+        SELECT string_agg(
+                   CASE t.filter_value WHEN '1' THEN 'FII' WHEN '2' THEN 'FIDC' WHEN '3' THEN 'ETF' END,
+                   ',' ORDER BY t.filter_value) AS tipo_fundo
+        FROM public.fnet_document_filter t
+        WHERE t.fnet_id = r.fnet_id
+          AND t.filter_name = 'tipoFundo'
+          AND t.filter_value IN ('1', '2', '3')
+    ) tf ON TRUE
+    LEFT JOIN LATERAL public.fnet_revision(r.fnet_id) rev ON TRUE
     WHERE api.assert_row_cap((SELECT count(*) FROM page), FALSE, 'fund_restatements')
-    ORDER BY g.delivered_at DESC, g.fnet_id DESC, g.cnpj
+    ORDER BY r.delivered_at DESC, r.fnet_id DESC, r.cnpj
     LIMIT 1000;
 END;
 $fn$;
@@ -504,7 +492,7 @@ GRANT EXECUTE ON FUNCTION api.fund_restatements(TEXT, DATE, DATE, TEXT) TO api_g
 GRANT EXECUTE ON FUNCTION api.fund_restatements(TEXT, DATE, DATE, TEXT) TO silo_api;
 
 COMMENT ON FUNCTION api.fund_restatements(TEXT, DATE, DATE, TEXT) IS
-    'Restatement events from the B3 Fundos.NET (FNET) register: one row per document with versao > 1 (modalidade RE voluntary or RC CVM-required, as published), newest delivery first, with cnpj from its cnpjFundo link (NULL when SILO''s fortnightly sweep has not linked it yet — served, never dropped), tipo_fundo from its tipoFundo link (FII / FIDC / ETF; NULL when none), and previous_fnet_id / previous_delivered_at / lag_days for the version it most plausibly replaced. FNET DOES NOT LINK VERSIONS, so the pairing is by a stated group key — (cnpj link, categoria, tipo_documento, especie, reference_raw) — never by fund_name: require one fund link on both sides and the same nonblank reference. Choose the highest lower version with a strictly earlier delivery, then the latest eligible delivery. For several v1 documents, overlapping times, unknown precision or multiple links can leave previous_* NULL. Never break a tie by ID. lag_days is a calendar difference. diff_status identifies the validated comparison or wait (compared, unpairable_no_link, unpairable_no_reference, no_predecessor, body_not_xml, parse_error, unsupported_root, declared_mismatch, body_hash_mismatch). NULL means no supported result. A version alone proves neither an error nor changed content. n_fields_changed is how many rows api.fund_restatement_diff returns for it (NULL unless compared; 0 = re-filed with no field changed). Filter by p_cnpj (window verbatim, NULL = whole history) or by a delivery window (default the 30 days before p_to or today); p_tipo_fundo takes FII, FIDC or ETF and anything else raises 22023. More than 1000 rows RAISES 22023 (never trimmed): narrow the window or pin p_cnpj / p_tipo_fundo.';
+    'Restatement events from the B3 Fundos.NET (FNET) register: one row per fund link for each document with versao > 1, or one row if unlinked (modalidade RE voluntary or RC CVM-required, as published), newest delivery first, with cnpj from its cnpjFundo link (NULL when SILO''s fortnightly sweep has not linked it yet — served, never dropped), tipo_fundo from its tipoFundo link (FII / FIDC / ETF; NULL when none), and previous_fnet_id / previous_delivered_at / lag_days for the selected earlier version, when order is established. FNET DOES NOT LINK VERSIONS, so the pairing is by a stated group key — (cnpj link, categoria, tipo_documento, especie, reference_raw) — never by fund_name: require one fund link on both sides and the same nonblank reference. Choose the highest lower version with a strictly earlier delivery, then the latest eligible delivery. For several v1 documents, overlapping times, unknown precision or multiple links can leave previous_* NULL. Never break a tie by ID. lag_days is a calendar difference. diff_status identifies the validated comparison or wait (compared, unpairable_no_link, unpairable_no_reference, no_predecessor, body_not_xml, parse_error, unsupported_root, declared_mismatch, body_hash_mismatch). NULL means no supported result. A version alone proves neither an error nor changed content. n_fields_changed is how many rows api.fund_restatement_diff returns for it (NULL unless compared; 0 = re-filed with no field changed). Filter by p_cnpj (window verbatim, NULL = whole history) or by a delivery window (default the 30 days before p_to or today); p_tipo_fundo takes FII, FIDC or ETF and anything else raises 22023. More than 1000 rows RAISES 22023 (never trimmed): narrow the window or pin p_cnpj / p_tipo_fundo.';
 
 -- ---------------------------------------------------------------------------
 -- fund_restatement_diff — what a restatement changed, one row per field

@@ -107,7 +107,7 @@ def test_every_relation_is_schema_qualified():
         body = _stripped(_body(fn))
         # IS NOT DISTINCT FROM compares columns; it names no relation.
         for rel in re.findall(r"(?<!DISTINCT )\b(?:FROM|JOIN)\s+([a-z_][\w.]*)", body):
-            assert rel.startswith(("public.", "api.")) or rel in ("page", "restated", "compared", "LATERAL"), (
+            assert rel.startswith(("public.", "api.")) or rel in ("page", "compared", "LATERAL"), (
                 f"{fn}: {rel} is unqualified under search_path = ''"
             )
 
@@ -220,7 +220,7 @@ def test_a_restatement_is_versao_above_one_and_modalidade_is_served_as_published
 
 def test_an_unlinked_restatement_is_served_with_cnpj_null_never_dropped():
     body = _stripped(_body("fund_restatements"))
-    restated = body[body.index("WITH restated AS ("):body.index("page (")]
+    restated = body[body.index("WITH page AS ("):body.index("LIMIT 1001")]
     assert "LEFT JOIN public.fnet_document_filter l" in restated
     assert "l.filter_name = 'cnpjFundo'" in restated
     assert "(v_cnpj IS NULL OR l.filter_value = v_cnpj)" in restated
