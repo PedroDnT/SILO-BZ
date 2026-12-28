@@ -3,7 +3,7 @@
 #
 # On Cloudflare the Worker restricts the Container's egress to an allow-list,
 # which for HTTPS means the platform intercepts TLS and drops its own CA at
-# CF_CA shortly after the start. urllib (silo-mcp) and httpx (the LLM SDKs)
+# CF_CA shortly after the start. urllib (documents) and httpx (the v2 gateway and LLM SDKs)
 # both read SSL_CERT_FILE, so it points at a private bundle: certifi's roots at
 # once, and certifi plus that CA as soon as the file appears (written to a
 # temporary name, then moved, so a reader never sees half a file). Elsewhere
