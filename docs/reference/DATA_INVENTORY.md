@@ -838,6 +838,26 @@ ingestion and serving have not been activated. Approval stays with #1527.
 
 ### CNJ to CNPJ
 
+**26 December 2026 · aggregate follow-up.** [#1537](https://github.com/PedroDnT/SILO-BZ/issues/1537) tracks debtor identity.
+Separate reads counted 4,972 case rows for 4,280 distinct process keys and
+40,131 link records across 4,043 cases. Of 2,753 cases with a recorded 2xx,
+1,481 also had a name. Both signals came from the same source for 1,441 cases.
+The remaining 40 require a provenance check across sources. The direct debtor
+field remained empty. The net increase of one case was in the group with
+links, no recorded 2xx and no name. Aggregate counts cannot identify which
+cases entered or left.
+
+**27 December 2026 · validation status.** Batches 01–03 tested the queue,
+proof checks and transaction recovery on synthetic data. All 74 cutoff
+expectations and 12 adversarial checks passed. Seven local database schedules
+agreed on 1,003 artificial cases. The 500 selected keys were synthetic.
+Batch 04 found no reproducible real draw with dated filings, historical
+establishment records and independent labels in the reviewed materials.
+No real cases were scored. Precision and recall remain unknown. Keep
+automatic attribution and the later holdout on hold.
+
+**25 December 2026 · original baseline.**
+
 [Case collection #841](https://github.com/PedroDnT/SILO-BZ/issues/841) tracks links.
 Debtor identity is a separate research question. Count distinct 20-digit
 `numero_processo` across sources, then test for a matching key in `rj_document`.
