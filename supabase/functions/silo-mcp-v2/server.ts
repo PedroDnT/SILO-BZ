@@ -9,10 +9,9 @@
 //
 // Public: verify_jwt = false (supabase/config.toml, or --no-verify-jwt on
 // deploy). The MCP request's Authorization header and its client IP headers
-// (tier.ts CLIENT_IP_HEADERS) are copied to the gateway request: the gateway
-// forwards a user JWT so the signed-in tier applies, treats the publishable
-// key sent as a Bearer as anonymous, and counts an anonymous caller by its
-// address. Nothing else of the caller's is forwarded.
+// (tier.ts CLIENT_IP_HEADERS) are copied to the in-process gateway. It
+// verifies user sessions with Auth, treats a publishable key as anonymous
+// and counts anonymous requests by address. User tokens stay out of SQL.
 
 import { createMcpHandler, fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
 

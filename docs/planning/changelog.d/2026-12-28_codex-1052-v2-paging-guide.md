@@ -1,1 +1,1 @@
-| 2026-12-28 | codex/1052-v2-paging-guide | **Use the v2 cursor in public guides (#1052).** Link the seven live dashboard forms, explain the empty final page at the page boundary and replace SQL cursor directions in price and panel descriptions. |
+| 2026-12-28 | codex/1052-v2-paging-guide | **Use the v2 cursor in public guides (#1052).** Require `/v2` on named operations, link the seven live dashboard forms, explain the empty final page at the page boundary and replace SQL cursor directions in price and panel descriptions. |
