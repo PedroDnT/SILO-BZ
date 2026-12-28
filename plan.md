@@ -1,10 +1,10 @@
 # Coverage and data integrity after F1–F5
 
-**25 December 2026 · current baseline.** See the [coverage manifest](docs/reference/DATA_INVENTORY.md#6-coverage-and-entity-links)
+**25 December 2026 · baseline.** See the [coverage manifest](docs/reference/DATA_INVENTORY.md#6-coverage-and-entity-links)
 and [gap register](docs/reference/DATABASE_MAINTENANCE.md#coverage-gaps-2026-12-25).
 These observations supersede the earlier counts and deployment assumptions below.
 
-1. Prioritize [CNJ to CNPJ](docs/reference/DATA_INVENTORY.md#cnj-to-cnpj). Of 4,279 cases, 4,042 have document links and zero have a direct debtor CNPJ. Review the 1,481 cases with a name and recorded HTTP success first. Require the exact identifier and documented role. Keep the remaining cases in the denominator. [#841](https://github.com/PedroDnT/SILO-BZ/issues/841) covers links only.
+1. Track [CNJ to CNPJ](docs/reference/DATA_INVENTORY.md#cnj-to-cnpj) under [#1537](https://github.com/PedroDnT/SILO-BZ/issues/1537). The 26 December audit counted 4,280 cases, 4,043 with links and zero direct debtor IDs. The 1,481 cases with a name and recorded HTTP success are review leads. Keep all cases in the denominator. The 27 December inventory left the blind pilot and automatic attribution on hold pending a dated population, role evidence, registry history and independent labels. [#841](https://github.com/PedroDnT/SILO-BZ/issues/841) covers links only.
 2. Reconcile other [entity relationships](docs/reference/DATA_INVENTORY.md#other-entity-relationships) by date and version. All seven migration 112 tables now contain rows. The eight from 113 are empty and the three from 114 are absent. Resolve #1486 before governance replay. Verify the filing index before inferring ownership.
 3. Treat F5 as SQL delivery. The deployed REST and MCP v2 registries lack bank financials, insider trades and governance. Verify approved exposure and point-in-time behavior before relying on them.
 

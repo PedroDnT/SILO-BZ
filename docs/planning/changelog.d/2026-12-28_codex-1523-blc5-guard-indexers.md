@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/1523-blc5-guard-indexers | **Protect bank rehearsals and classify direct rates (#1523).** Reject inherited database routing and check pooled destinations. Use the existing statement rules to group direct rates with matching bank disclosures. Exercise the regression tests on disposable PostgreSQL. |

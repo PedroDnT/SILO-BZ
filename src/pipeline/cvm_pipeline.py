@@ -1344,8 +1344,13 @@ class CVMIngestor:
     async def ingest_fi_cda_bancos(self, period: date, receipt: dict, archive=None) -> int:
         from src.pipeline.bank_month import local_target
         from src.pipeline.ingest_fi import ingest_fi_cda_bancos
+        from src.store.cda_bancos import check_rehearsal_target
 
         local_target(self._supabase.url)
+        # A caller may have supplied an existing pool. Check it before even
+        # the audit log is touched. Storage checks its own checkout as well.
+        with self._supabase.cursor() as cur:
+            check_rehearsal_target(cur.connection.info.dsn_parameters)
         year, month = period.year, period.month
 
         async def work():

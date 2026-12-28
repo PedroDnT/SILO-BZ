@@ -10,6 +10,10 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from .signed_reads import READS
+
+SIGNED = {path: (fn, fields) for fn, (path, fields) in READS.items()}
+
 OPERATIONS = {o['path'].lstrip('/'): o for o in json.loads(Path(__file__).with_name('operations.json').read_text())}
 
 
@@ -85,7 +89,17 @@ class V2Client:
         return self._call('POST', operation, params, body)
 
     def _call(self, method: str, operation: str, params: dict, body: dict | None) -> V2Result:
-        definition = OPERATIONS.get(operation.strip('/'))
+        route = operation.strip('/')
+        if route in SIGNED:
+            _, fields = SIGNED[route]
+            if method != 'POST' or not isinstance(body, dict) or set(body) - fields.keys() or params:
+                raise ValueError('Use POST with the signed operation body.')
+            auth = self._http.headers.get('Authorization', '')
+            if not auth.startswith('Bearer ') or auth.startswith(('Bearer silo_int_', 'Bearer sb_')):
+                raise ValueError('This operation requires a user SILO_TOKEN.')
+            url = self._base + '/' + route
+            return self._request(method, url, body=json.loads(json.dumps(body)), expected_url=url)
+        definition = OPERATIONS.get(route)
         if not definition or definition['method'] != method:
             raise ValueError(f'Unknown {method} operation: {operation}')
         allowed = {p['name'] for p in definition['parameters']} | {'details'}
@@ -115,6 +129,10 @@ class V2Client:
                 raise ValueError('Data rows must be objects.')
             if payload['meta'].get('tier') not in {'anonymous', 'signed_in', 'pro'}:
                 raise ValueError('Missing or unknown tier.')
+            route = expected_url.split('?', 1)[0].removeprefix(self._base + '/')
+            if route in SIGNED and (payload['meta']['tier'] == 'anonymous' or
+                                    payload['meta'].get('endpoint') != 'api.' + SIGNED[route][0]):
+                raise ValueError('Signed operation or tier mismatch.')
             next_url = payload.get('next_page_url')
             if next_url is not None and not isinstance(next_url, str):
                 raise ValueError('Invalid next_page_url.')

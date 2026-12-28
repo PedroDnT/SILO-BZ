@@ -369,6 +369,7 @@ class SiloClient:
         timeout: float = 30.0,
         retries: int = 2,
         transport: Optional[httpx.BaseTransport] = None,
+        *, allow_legacy: bool = False,
     ) -> None:
         base = (url or os.environ.get("SILO_URL") or DEFAULT_URL).rstrip("/")
         self._key = key or os.environ.get("SILO_ANON_KEY") or DEFAULT_ANON_KEY
@@ -409,6 +410,7 @@ class SiloClient:
         #: next_page_url names its own backend host, which the origin check in
         #: _rpc_v2 refuses, so every call there stays on /rest/v1.
         self._v2_routing = _is_canonical(base)
+        self._allow_legacy = allow_legacy is True
         self.v2 = V2Client(self._http, self._v2_base)
 
     @property
@@ -478,6 +480,9 @@ class SiloClient:
         if not self._token or self._token.startswith(("silo_int_", "sb_")):
             raise SiloError(401, f"{name}: no equivalent anonymous v2 request. "
                             "Use an explicit v2 operation or sign in with SILO_TOKEN.", self._v2_base)
+        if not self._allow_legacy:
+            raise SiloError(400, f"{name}: no exact v2 operation for these arguments. "
+                            "Provide a bounded v2 request or explicitly enable allow_legacy.", self._v2_base)
         return {"Accept-Profile": "api", "Content-Profile": "api"}
 
     def _get(self, resource: str, params: Dict[str, Any],
@@ -488,6 +493,24 @@ class SiloClient:
 
     def _rpc(self, fn: str, body: Dict[str, Any], page: bool = False) -> Any:
         sent = {k: v for k, v in body.items() if v is not None}
+        if self._v2_routing:
+            from .signed_reads import READS
+            if fn == "rate_hit":
+                raise SiloError(403, "Rate accounting is internal to the gateway.", self._v2_base)
+            if fn == "my_tier":
+                # Reuse the verified tier on a normal, rate-accounted call.
+                tier = self.v2.get("coverage/catalog").meta.get("tier")
+                if tier not in ("anonymous", "signed_in", "pro"):
+                    raise SiloError(502, "Missing gateway tier", self._v2_base)
+                return tier
+            if fn in READS:
+                if not self._token or self._token.startswith(("silo_int_", "sb_")):
+                    raise SiloError(401, f"{fn} requires a user SILO_TOKEN", self._v2_base)
+                route, fields = READS[fn]
+                payload = {k.removeprefix("p_"): _v2_value(v) for k, v in sent.items()}
+                if not payload.keys() <= fields.keys():
+                    raise ValueError(f"Unsupported field for {fn}")
+                return self._rpc_v2("POST", self._v2_base + "/" + route, payload, False, expected=fn)
         plan = _v2_plan(fn, sent, signed_in=bool(self._token)) if self._v2_routing else None
         if plan is not None:
             method, path, v2_body, single = plan
@@ -507,7 +530,8 @@ class SiloClient:
         rows, _ = self._check(r, url, page=page)
         return rows
 
-    def _rpc_v2(self, method: str, url: str, body: Optional[Dict[str, Any]], single: bool) -> Any:
+    def _rpc_v2(self, method: str, url: str, body: Optional[Dict[str, Any]], single: bool,
+                *, expected: Optional[str] = None) -> Any:
         """One function call through the API v2 gateway, every page of it.
 
         The answer is the function's rows as the gateway passes them through.
@@ -527,6 +551,8 @@ class SiloClient:
             r = self._http.request(method, next_url, json=body, follow_redirects=False)
             payload = self._check_v2(r, next_url)
             meta = payload["meta"]
+            if expected and (meta.get("endpoint") != "api." + expected or len(seen) > 100):
+                raise SiloError(502, "Unexpected operation or excessive pages", url)
             if tier is not None and tier != meta["tier"]:
                 raise SiloError(502, "tier changed during pagination", url)
             tier = meta["tier"]

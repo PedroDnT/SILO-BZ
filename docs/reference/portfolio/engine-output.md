@@ -975,8 +975,12 @@ reading all pages in the fund's delivery window. Screens, the instrument
 registry and other current snapshots are contextual datasets. This report
 does not establish historical availability of those snapshots.
 
-The gateway has no equivalent for `portfolio_credit_returns` or
-`class_return_distribution`. Affected calculations stay unknown, with the
+The signed POST operations `portfolio/credit-returns` and
+`funds/class-return-distribution` serve CRA/CRI accounting returns and class
+quartiles. The first keeps the order of codes, series and classes, including
+null placeholders. The second retains the class and fund-of-funds flag.
+Both preserve the requested month. Neither establishes filing availability
+at that month. An unavailable read leaves the calculation unknown with the
 reason in section errors. Debenture returns remain a distinct operation.
 There is no automatic retry on a retired endpoint. Authentication failures
 and incomplete pages prevent report generation. Use `--client fake` only for

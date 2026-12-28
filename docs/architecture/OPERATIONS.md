@@ -62,7 +62,7 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 
 ## Manual checks and agents
 
-- `backfill.yml` isolates `cda_bancos` on disposable Postgres.
+- `backfill.yml` rehearses `cda_bancos` locally. PRs test it on disposable Postgres 16.
 - `verify_pipeline.py`: manual, ✗ exits 1.
 - B3 events, all issuers once: `b3-corporate-events-full`.
 - DB Health checks `fact_fund_monthly` lag. Other views share apply.

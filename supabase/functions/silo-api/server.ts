@@ -29,6 +29,7 @@
 // source (the canonical /v2 request), endpoint (the api.* read) and
 // data_through (api.coverage()'s as_of for the dataset, cached per gateway).
 
+import { signedPath, signedRead } from "./signed_reads.ts";
 import { OPERATIONS_BY_PATH, operationQuery, operationBody, operationResponse } from "./operations.ts";
 import { ApiError } from "./errors.ts";
 import { HIGHER_TIER, type Tier, TIERS } from "./config.ts";
@@ -151,6 +152,11 @@ async function handle(
   if (req.method !== "GET" && req.method !== "POST") throw new ApiError(405, "bad_request", `${req.method} is not served; v2 is GET, and POST for portfolio.`);
 
   const url = new URL(req.url);
+  const signed = signedPath(url.pathname);
+  if (signed) {
+    if ("error" in cfg) throw new ApiError(503, "unavailable", "Gateway configuration unavailable.");
+    return signedRead(signed, req, cfg, fetchImpl, gate, now, cursorKey);
+  }
   const operationPath = url.pathname.replace(/^\/functions\/v1/, "").replace(/^\/silo-api/, "").replace(/\/+$/, "").replace(/^\/v2/, "");
   const operation = OPERATIONS_BY_PATH.get(operationPath);
   const route = operation?.resource ?? routeOf(url.pathname);
