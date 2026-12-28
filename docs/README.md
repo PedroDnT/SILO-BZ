@@ -1,5 +1,16 @@
 # docs/
 
+## Common tasks
+
+| I need to… | Start with |
+| --- | --- |
+| Follow a record from ingestion to a reader | [Data flow](architecture/DATA_FLOW.md) and [inventory](reference/DATA_INVENTORY.md) |
+| Check a dataset before estimating a signal | [Research examples](reference/research/README.md) and the [FIDC data guide](reference/research/FIDC_RESEARCH.md) |
+| Understand a serving contract | [API reference](reference/API.md) and [modeling guide](reference/DATA_MODELING.md) |
+| Check a decision or find open work | [Decisions](architecture/DECISIONS.md) and [planning index](planning/README.md) |
+
+## Where a document belongs
+
 Five places, one question each. A doc that answers a different question than the
 folder it is in is in the wrong folder.
 
