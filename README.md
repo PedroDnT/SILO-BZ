@@ -13,6 +13,15 @@ It is built for financial accountability, not for choosing investments: there is
 | Caller docs | [Mintlify](https://octo-98895abd.mintlify.site/) — REST/MCP guides and interactive operations, built from `docs.json` and `api-docs/` |
 | For agents  | [`skill.md`](skill.md), [`llms.txt`](llms.txt)                                                                                        |
 
+## Find the right guide
+
+| Task | Guide |
+| --- | --- |
+| Trace a field to its source and understand the data model | [Data inventory](docs/reference/DATA_INVENTORY.md) · [Data modeling](docs/reference/DATA_MODELING.md) |
+| Reconstruct an FIDC review using only filings available at the decision date | [Aging, subordination and filing versions](docs/reference/research/FIDC_RESEARCH.md) |
+| Reproduce a research example or check its limitations | [Research guide](docs/reference/research/README.md) |
+| Operate or change the system | [Architecture](docs/architecture/SYSTEM.md) · [Documentation index](docs/README.md) · [Open items](docs/planning/OPEN_ITEMS.md) |
+
 ## The five rules
 
 Every change is held to these (`AGENTS.md`) by the offline test suite.

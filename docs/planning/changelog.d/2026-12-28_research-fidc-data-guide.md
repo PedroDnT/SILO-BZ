@@ -1,0 +1,1 @@
+| 2026-12-28 | research/fidc-data-guide | Link the research and operations guides from the README. Document FIDC filing versions, coverage and contractual subordination checks for historical analysis. Documentation only. |
