@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/1537-cnj-cnpj-evidence | **Recheck Batch 04 evidence (#1537).** A read-only audit reconciles 4,280 cases and preserves unlinked cases. Four court numbers recur in company reports. The blind pilot remains on hold. See `docs/reference/research/rj-evidence-audit.md`. |
