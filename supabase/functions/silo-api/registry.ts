@@ -1813,3 +1813,7 @@ export const SHARED_NAMES: string[] = Object.keys(REGISTRY.shared_parameters);
 export const RESOURCES_BY_NAME: Map<string, ResourceSpec> = new Map(
   REGISTRY.resources.map((r) => [r.name, r]),
 );
+
+// The signed POST supplement has no anonymous, paid-keyless or MCP surface.
+// Keep it outside the public resource block used by discovery and MCP.
+export { default as SIGNED_READS } from "./signed_reads.json" with { type: "json" };

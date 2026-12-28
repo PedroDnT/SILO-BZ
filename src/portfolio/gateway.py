@@ -48,11 +48,28 @@ _ROUTES = {
     **{f"screen_{name}": ("screens/" + name.replace("_", "-"), {}, ()) for name in (
         "zombie_growth", "captive_vehicles", "evergreen_aging", "restatements", "late_filers", "silent_filers")},
 }
+_SIGNED = {
+    "portfolio_credit_returns": ("portfolio/credit-returns", {"codes", "end_month"}, {"series", "classes"}),
+    "class_return_distribution": ("funds/class-return-distribution", {"classe_anbima", "fundo_cotas"}, {"month"}),
+}
 _WINDOWED = {"short_interest", "fund_nav", "quote_history", "trade_consolidated_history", "macro_series", "inflation",
              "company_financials", "company_events", "fidc_portfolio", "fund_restatements", "fund_restatement_diff"}
 
 
 def _plan(tool: str, args: dict):
+    if tool in _SIGNED:
+        route, required, optional = _SIGNED[tool]
+        if any(not key.startswith("p_") for key in args):
+            raise ToolError(tool, "Unsupported argument for v2")
+        body = {k[2:]: v for k, v in args.items() if v is not None}
+        if not required <= body.keys() or not body.keys() <= required | optional:
+            raise ToolError(tool, "Missing or unsupported fields")
+        if "codes" in body:
+            codes = body["codes"]
+            if (not isinstance(codes, list) or not 1 <= len(codes) <= 70 or
+                    any(not isinstance(body[k], list) or len(body[k]) != len(codes) for k in optional & body.keys())):
+                raise ToolError(tool, "Misaligned portfolio inputs")
+        return route, {}, body
     if tool not in _ROUTES:
         raise ToolError(tool, "No equivalent v2 operation for this calculation")
     path, aliases, lists = _ROUTES[tool]
@@ -158,7 +175,7 @@ class GatewayClient(SiloClient):
                     data = response.json()
                     meta, page = data["meta"], data["data"]
                     tier = meta["tier"]
-                    if (meta.get("endpoint", f"api.{tool}") != f"api.{tool}"
+                    if (meta.get("endpoint", None if tool in _SIGNED else f"api.{tool}") != f"api.{tool}"
                             or tier not in ("signed_in", "pro") or self._tier not in (None, tier)
                             or not isinstance(page, list) or not all(isinstance(r, dict) for r in page)
                             or meta.get("partial", False) is not False or meta.get("tier_cap_reached", False) is not False):

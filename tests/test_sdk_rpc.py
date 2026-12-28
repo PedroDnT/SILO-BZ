@@ -29,7 +29,7 @@ from silo_client import DEFAULT_URL, SiloClient  # noqa: E402
 V2 = "/functions/v1/silo-api/v2"
 
 
-def _recording_client(rows=None, meta=None, token=None, url=DEFAULT_URL):
+def _recording_client(rows=None, meta=None, token=None, url=DEFAULT_URL, *, allow_legacy=False):
     """Records (path, body) of a v1 call and (path, query, body) of a v2 call.
 
     On the canonical host by default: a custom one keeps every call on v1."""
@@ -46,7 +46,7 @@ def _recording_client(rows=None, meta=None, token=None, url=DEFAULT_URL):
         return httpx.Response(200, json=data)
 
     client = SiloClient(
-        url=url, key="test-key", token=token,
+        url=url, key="test-key", token=token, allow_legacy=allow_legacy,
         transport=httpx.MockTransport(handler),
     )
     return client, sent
@@ -110,7 +110,7 @@ def test_a_required_parameter_left_out_is_refused():
 
 def test_the_named_methods_send_what_they_sent_before():
     """The pass-through methods are rpc() underneath; the body is unchanged."""
-    silo, sent = _recording_client(token="user-jwt")
+    silo, sent = _recording_client(token="user-jwt", allow_legacy=True)
     silo.termo_history("PETRT100", start=date(2026, 1, 2))
     silo.option_exercises(" petr ", end="2026-03-01", limit=10)
     silo.curve()
@@ -124,13 +124,13 @@ def test_the_named_methods_send_what_they_sent_before():
 
 
 def test_credit_rpc_preserves_explicit_capture_cutoff():
-    silo, sent = _recording_client([{"quantity": None}], token="user-jwt")
+    silo, sent = _recording_client([{"quantity": None}], {"endpoint": "api.credit_market_history"}, token="user-jwt")
     assert silo.rpc("credit_market_history", p_code="TEST01",
                     p_from=date(2026, 10, 2), p_to=date(2026, 10, 8),
                     p_as_of="2026-10-09T05:00:00-03:00") == [{"quantity": None}]
-    assert sent == [("/rest/v1/rpc/credit_market_history", {
-        "p_code": "TEST01", "p_from": "2026-10-02", "p_to": "2026-10-08",
-        "p_as_of": "2026-10-09T05:00:00-03:00"})]
+    assert sent == [(V2 + "/prices/credit-market-history", {}, {
+        "code": "TEST01", "from": "2026-10-02", "to": "2026-10-08",
+        "as_of": "2026-10-09T05:00:00-03:00"})]
     with pytest.raises(ValueError, match="requires p_code"):
         silo.rpc("credit_market_history", p_from="2026-10-02")
     assert len(sent) == 1
@@ -142,19 +142,19 @@ def test_credit_rpc_preserves_explicit_capture_cutoff():
 def test_a_call_without_a_bound_the_gateway_would_fill_stays_on_v1():
     """v2 fills an omitted `from` with its own window; the SQL has another
     default. The answer would differ, so the call keeps the function's."""
-    silo, sent = _recording_client(token="user-jwt")
+    silo, sent = _recording_client(token="user-jwt", allow_legacy=True)
     silo.rpc("termo_history", p_codneg="PETRT100")
     assert sent == [("/rest/v1/rpc/termo_history", {"p_codneg": "PETRT100"})]
 
 
-def test_a_function_v2_does_not_serve_stays_on_v1():
-    silo, sent = _recording_client(token="user-jwt")
-    silo.rpc("class_return_distribution", **{p: "x" for p in silo_contract("class_return_distribution")})
-    assert sent[0][0] == "/rest/v1/rpc/class_return_distribution"
+def test_distribution_uses_a_signed_route():
+    silo, sent = _recording_client(meta={"endpoint": "api.class_return_distribution"}, token="user-jwt")
+    silo.rpc("class_return_distribution", p_classe_anbima="RF", p_fundo_cotas="N")
+    assert sent == [(V2 + "/funds/class-return-distribution", {}, {"classe_anbima": "RF", "fundo_cotas": "N"})]
 
 
 def test_an_empty_id_that_v2_reads_as_a_listing_stays_on_v1():
-    silo, sent = _recording_client(token="user-jwt")
+    silo, sent = _recording_client(token="user-jwt", allow_legacy=True)
     silo.rpc("ptax", p_currency="all", p_from="2026-01-02")
     assert sent == [("/rest/v1/rpc/ptax", {"p_currency": "all", "p_from": "2026-01-02"})]
 
@@ -163,7 +163,7 @@ def test_only_exact_enum_translations_take_v2():
     """The gateway maps, aliases or drops enum labels (owner decision
     2026-12-11): `individual` is SQL's `ind`, `all` sends no argument. A call
     that sends one keeps the function's own reading of the value."""
-    silo, sent = _recording_client(token="user-jwt")
+    silo, sent = _recording_client(token="user-jwt", allow_legacy=True)
     silo.rpc("company_financials", p_id="PETR4", p_from="2024-01-01", p_scope="ind")
     silo.rpc("company_financials", p_id="PETR4", p_from="2024-01-01", p_scope="individual")
     silo.rpc("signal_forced_sellers", p_asset_type="cri")
@@ -238,7 +238,7 @@ def test_signal_forced_sellers_sends_a_small_float_as_a_decimal():
 
 
 def test_prices_project_the_default_and_blank_lookup_requires_compatibility():
-    silo, sent = _recording_client(token="user-jwt")
+    silo, sent = _recording_client(token="user-jwt", allow_legacy=True)
     silo.rpc("quote_history", p_ticker="PETR4", p_from="2026-01-02")
     silo.rpc("lookup", p_query="")
     assert [s[0] for s in sent] == [f"{V2}/prices/history", "/rest/v1/rpc/lookup"]
@@ -355,7 +355,7 @@ def test_a_next_page_url_on_another_port_is_refused():
 
 def test_a_value_the_gateway_drops_stays_on_v1():
     """v2 sends no SQL argument for its 'all' alias; the function rejects 'all'."""
-    silo, sent = _recording_client(token="user-jwt")
+    silo, sent = _recording_client(token="user-jwt", allow_legacy=True)
     silo.rpc("signal_forced_sellers", p_asset_type="all")
     # A string parameter the gateway drops at the same value (not an enum).
     silo.rpc("company_events", p_id="PETR4", p_from="2026-01-02", p_category="all")
@@ -366,7 +366,7 @@ def test_a_value_the_gateway_drops_stays_on_v1():
 
 
 def test_a_whitespace_only_id_is_empty_and_stays_on_v1():
-    silo, sent = _recording_client(token="user-jwt")
+    silo, sent = _recording_client(token="user-jwt", allow_legacy=True)
     silo.rpc("lookup", p_query="   ")
     assert sent == [("/rest/v1/rpc/lookup", {"p_query": "   "})]
 
@@ -427,7 +427,7 @@ def test_signed_compatibility_sets_api_profile_and_keeps_cutoff():
         assert json.loads(req.content)["p_as_of"] == "2025-01-28"
         return httpx.Response(200, json=[])
 
-    c = SiloClient(token="token", transport=httpx.MockTransport(handler))
+    c = SiloClient(token="token", allow_legacy=True, transport=httpx.MockTransport(handler))
     assert c.financials("X", "DRE", start="2025-01-01", as_of="2025-01-28") == []
 
 
@@ -575,3 +575,70 @@ def test_focus_preserves_survey_horizon_and_window(endpoint, family, horizon):
     with pytest.raises(SiloError, match="SILO_TOKEN"):
         c.rpc("focus_expectations", p_endpoint=endpoint, p_horizon=" ", p_from="2025-01-01")
     assert len(sent) == 1
+
+
+def test_signed_read_contract_is_current_and_only_covers_existing_reads():
+    from scripts.gen_signed_reads import READS, outputs
+    from silo_client.v2 import OPERATIONS
+    from src.portfolio.gateway import _SIGNED
+    for path, payload in outputs().items():
+        assert json.loads(path.read_text()) == payload
+    assert len(READS) == 7
+    assert not {"rate_hit", "my_tier"} & READS.keys()
+    assert not {route for route, _ in READS.values()} & OPERATIONS.keys()
+    for fn, (route, required, optional) in _SIGNED.items():
+        assert READS[fn][0] == route and READS[fn][1].keys() == required | optional
+
+
+@pytest.mark.parametrize("fn,body", [
+    ("portfolio_credit_returns", {"codes": ["A", "B"], "series": [None, 2],
+                                  "classes": ["X", None], "end_month": "2026-01-01"}),
+    ("credit_market_history", {"code": "A", "as_of": "2025-01-01T09:00:00-03:00"}),
+    ("credit_market_session_status", {"as_of": "2025-01-01T00:00:00Z"}),
+    ("credit_implied_rate", {"code": "A"}),
+    ("anbima_classes", {"level": "category"}),
+    ("class_return_distribution", {"classe_anbima": "X", "fundo_cotas": "N"}),
+    ("get_fidc_subordination_tracker", {"cnpjs": ["00000000000001"], "limit": 17,
+        "include_restatement_meta": False, "as_of_date": "2025-01-01T09:00:00-03:00"}),
+])
+def test_signed_sdk_and_native_post_use_exact_same_body(fn, body):
+    from silo_client.signed_reads import READS
+    path = READS[fn][0]
+    c, sent = _recording_client([{"metric": None}], {"endpoint": "api." + fn}, token="user-jwt")
+    assert c.rpc(fn, **{"p_" + k: v for k, v in body.items()}) == [{"metric": None}]
+    assert c.v2.post(path, body=body).data == [{"metric": None}]
+    assert sent == [(V2 + "/" + path, {}, body)] * 2
+
+
+def test_signed_default_has_no_implicit_legacy_or_rate_counter():
+    from silo_client import SiloError
+    c, sent = _recording_client(token="user-jwt")
+    for call in (lambda: c.view("funds"), lambda: c.quote_history("TEST3"),
+                 lambda: c.rpc("rate_hit"), lambda: c.rpc("panel", p_after="old")):
+        with pytest.raises((SiloError, ValueError)):
+            call()
+    assert not sent
+    assert c.rpc("my_tier") == "signed_in"
+    assert sent[0][0] == V2 + "/coverage/catalog"
+
+
+@pytest.mark.parametrize("token", [None, "silo_int_example", "sb_publishable_test"])
+def test_signed_reads_require_a_user_even_in_compatibility_mode(token, monkeypatch):
+    from silo_client import SiloError
+    monkeypatch.delenv("SILO_TOKEN", raising=False)
+    c, sent = _recording_client(token=token, allow_legacy=True)
+    with pytest.raises(SiloError):
+        c.rpc("credit_market_session_status")
+    assert sent == []
+
+
+def test_refused_signed_request_never_retried_even_when_legacy_opted_in():
+    from silo_client import SiloError
+    calls = []
+    def answer(r):
+        calls.append(r.url.path)
+        return httpx.Response(404, json={"error": {"code": "bad_request"}})
+    c = SiloClient(token="user", allow_legacy=True, transport=httpx.MockTransport(answer))
+    with pytest.raises(SiloError):
+        c.rpc("credit_implied_rate", p_code="TEST")
+    assert calls == [V2 + "/prices/credit-implied-rate"]

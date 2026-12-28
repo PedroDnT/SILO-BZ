@@ -30,8 +30,8 @@ direct mappings. The adapters also restore `coverage().as_of` from
 `data_through` and translate latest prices, bounded quote, index and forward
 history, fund NAV by family, identifier panels, statements and their versions,
 bank reports, governance, curve snapshots and history, Focus surveys and
-level-one inflation groups. The SDK can route at least one argument combination for 82 of 91 RPCs
-through v2. Item-level inflation filters stay on the compatibility path because
+level-one inflation groups. The SDK has a v2 route for at least one request shape for each of
+the 89 data functions in this revision. Item-level inflation filters stay on the compatibility path because
 the gateway clears the level when given an item. Provide an
 explicit start date for series. The SQL default and the gateway calendar
 window differ. Statement reads retain `as_of`, scope and filing type.
@@ -44,10 +44,49 @@ cap or partial answer raises `SiloTruncated`. A refusal never triggers a retry
 over another transport. Anonymous limits include 10 rows per page, 50 per
 call and one panel identifier. Portfolio and screens require a user token.
 
-Views, SQL cursors supplied by the caller, unmapped functions and incompatible
-arguments require `token=` or `SILO_TOKEN` for signed-in compatibility on
-schema `api`. Anonymous clients fail locally before any direct request.
+On the default host, signing in alone no longer enables direct SQL views,
+SQL cursors or incompatible argument combinations. Prefer explicit windows
+and v2 cursors. To request the older semantics deliberately, construct
+`SiloClient(token=user_jwt, allow_legacy=True)`. Even then, a gateway refusal
+never triggers a retry through the older transport.
 Custom hosts preserve the original direct transport for RPCs and views.
+
+## Signed reads
+
+Deploy the matching gateway revision before upgrading clients. These reads
+need a user JWT in `SILO_TOKEN`. No gateway secret or integration key is
+accepted. Each operation uses POST with a JSON object. The internal RPC
+argument names lose their leading `p_` on the wire. An empty request uses
+`{}`. Subsequent pages must repeat the same body.
+
+| Data function | POST path under `/v2/` |
+| --- | --- |
+| `anbima_classes` | `funds/class-statistics` |
+| `class_return_distribution` | `funds/class-return-distribution` |
+| `portfolio_credit_returns` | `portfolio/credit-returns` |
+| `credit_market_history` | `prices/credit-market-history` |
+| `credit_market_session_status` | `prices/credit-market-sessions` |
+| `credit_implied_rate` | `prices/credit-implied-rate` |
+| `get_fidc_subordination_tracker` | `fidc/subordination` |
+
+See the [signed operation schemas](../api-docs/v2/signed-reads.openapi.json).
+Use an offset-aware timestamp for capture or filing cutoffs. A month
+selects an observation and does not establish when it became available.
+The implied yield is calculated. A class distribution uses fund quotas.
+Neither is a historical executable quote. The server declines an
+inconsistent count or a change in rows during a paginated read.
+
+```python
+with SiloClient() as client:  # SILO_TOKEN comes from the environment
+    tier = client.rpc("my_tier")
+    status = client.rpc("credit_market_session_status", p_from="2026-10-02",
+                        p_to="2026-10-08", p_as_of="2026-10-09T05:00:00-03:00")
+```
+
+The SDK reads `my_tier` from the gateway's catalog response metadata.
+The gateway handles `rate_hit` internally. Clients cannot call it directly
+on the default host. These seven signed operations add no anonymous or MCP
+tools and change no grants.
 
 ## Two things that will bite you if nobody says them
 
@@ -170,7 +209,7 @@ snapshot published T+2, and it never differences across a month boundary.
 Check `flow_basis` on every row: `unknown_opening_snapshot` rows carry `None`
 flows by construction and must never be read or summed as zeros.
 
-**Signing in raises four ceilings, and not the fifth.** Pass a user JWT as
+**Underlying SQL limits in compatibility mode.** Pass a user JWT as
 `token=` (or set `SILO_TOKEN`) and the request moves from the anonymous role to
 `authenticated`:
 
@@ -194,7 +233,7 @@ warns (`SiloCatalogDrift`) on a mismatch — a newer server has endpoints or
 limits the wrappers do not know; an older one lacks some they call. It never
 refuses: everything read off the catalog itself keeps working.
 
-**Any function, by name.** `rpc(name, **params)` calls any published function,
+**Data functions by name.** `rpc(name, **params)` calls published reads,
 including the ones with no named method, with the SQL's own argument names:
 
 ```python

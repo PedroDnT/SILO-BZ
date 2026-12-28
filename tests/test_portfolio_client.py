@@ -10,7 +10,7 @@ import pytest
 from src.portfolio import diagnosis, server
 from src.portfolio.client import FakeClient, ToolError, load_fake_rows
 from src.portfolio.common import SiloUnavailable, call_tool
-from src.portfolio.gateway import BASE, GatewayClient, _ROUTES, _WINDOWED
+from src.portfolio.gateway import BASE, GatewayClient, _ROUTES, _SIGNED, _WINDOWED
 from src.portfolio.statement import read_statement
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -100,7 +100,7 @@ def test_refusals_never_become_empty_or_reach_a_second_host(response):
 def test_no_legacy_fallback_and_no_fabrication():
     c = gateway(lambda req: ok([]))
     assert c.call("lookup", {"p_query": "A"}) == []
-    for tool in ("portfolio_credit_returns", "class_return_distribution", "unknown"):
+    for tool in ("unknown", "rate_hit", "credit_market_captures"):
         with pytest.raises(ToolError, match="No equivalent"):
             c.call(tool)
         assert c.provenance[-1].row_count is None
@@ -140,6 +140,7 @@ def test_template_through_v2_to_report_preserves_totals_and_records_missing_cove
     canned = load_fake_rows(ROOT / "tests/fixtures/portfolio/fake_silo_rows.json")
     expected = diagnosis.diagnose(stmt, lambda: FakeClient(canned), provider_name="fake")
     by_path = {v[0]: k for k, v in _ROUTES.items()}
+    by_path.update({v[0]: k for k, v in _SIGNED.items()})
     seen = []
     def respond(req):
         name = by_path[str(req.url).split("?")[0][len(BASE) + 1:]]
@@ -153,7 +154,7 @@ def test_template_through_v2_to_report_preserves_totals_and_records_missing_cove
             return httpx.Response(400)
         if name == "quote_history":
             rows = [dict(r, data_revision="fixture") for r in rows]
-        return ok(rows, "pro")
+        return httpx.Response(200, json={"data": rows, "meta": {"tier": "pro", "endpoint": "api." + name}})
     c = gateway(respond)
     actual = diagnosis.diagnose(stmt, lambda: c, provider_name="fake")
     assert "Resumo para a reuni" in actual.html
@@ -209,3 +210,29 @@ def test_reject_mixed_price_revisions():
         c.call("quote_history", {"p_ticker": "X", "p_from": "2026-01-01",
                                  "p_to": "2026-01-02", "p_fields": ["close"]})
     assert c.blocked
+
+
+@pytest.mark.parametrize("fn,body", [
+    ("portfolio_credit_returns", {"codes": ["AAA", "BBB"], "classes": [None, "X"], "series": [1, None],
+                                 "end_month": "2025-09-01"}),
+    ("class_return_distribution", {"classe_anbima": "X", "fundo_cotas": "S", "month": "2025-09-01"}),
+])
+def test_signed_calculations_follow_the_same_post_and_preserve_nulls(fn, body):
+    path = BASE + "/" + _SIGNED[fn][0]
+    calls = []
+    def answer(req):
+        calls.append((req.method, str(req.url), json.loads(req.content)))
+        out = {"data": [{"value": None}], "meta": {"tier": "signed_in", "endpoint": "api." + fn}}
+        if len(calls) == 1:
+            out["next_page_url"] = path + "?cursor=next"
+        return httpx.Response(200, json=out)
+    c = gateway(answer)
+    assert c.call(fn, {"p_" + k: v for k, v in body.items()}) == [{"value": None}] * 2
+    assert calls == [("POST", path, body), ("POST", path + "?cursor=next", body)]
+    assert c.provenance[-1].pages == 2
+
+
+def test_misaligned_securitization_list_is_never_sent():
+    c = gateway(lambda req: pytest.fail("not a valid positional request"))
+    with pytest.raises(ToolError, match="Misaligned"):
+        c.call("portfolio_credit_returns", {"p_codes": ["A"], "p_end_month": "2026-01-01", "p_series": [1, 2]})

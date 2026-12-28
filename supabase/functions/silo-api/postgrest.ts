@@ -99,7 +99,7 @@ function upstreamError(ctx: CallContext, status: number, text: string, endpoint:
 }
 
 /** POST /rpc/<endpoint> on schema api. Returns the parsed JSON, or throws ApiError. */
-export async function callRpc(ctx: CallContext, endpoint: string, args: Record<string, unknown>): Promise<unknown> {
+export async function callRpc(ctx: CallContext, endpoint: string, args: Record<string, unknown>, exactCount = false): Promise<unknown> {
   const headers: Record<string, string> = {
     apikey: ctx.cfg.anonKey,
     Accept: "application/json",
@@ -107,6 +107,7 @@ export async function callRpc(ctx: CallContext, endpoint: string, args: Record<s
     "Content-Profile": "api",
     "Content-Type": "application/json",
   };
+  if (exactCount) headers.Prefer = "count=exact";
   authorize(ctx, headers);
   const path = `/rpc/${endpoint}`;
 
@@ -128,8 +129,17 @@ export async function callRpc(ctx: CallContext, endpoint: string, args: Record<s
   const text = await res.text();
   if (!res.ok) throw upstreamError(ctx, res.status, text, `api.${endpoint}`);
   try {
+    if (exactCount) {
+      const rows = JSON.parse(text);
+      const total = /\/(\d+)$/.exec(res.headers.get("content-range") ?? "");
+      if (!total || !Array.isArray(rows) || Number(total[1]) !== rows.length) {
+        throw new ApiError(503, "unavailable", "Upstream count missing or incomplete.");
+      }
+      return rows;
+    }
     return text === "" ? null : JSON.parse(text);
-  } catch {
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
     throw new ApiError(500, "internal", `api.${endpoint} answered HTTP ${res.status} with a body that is not JSON.`);
   }
 }
