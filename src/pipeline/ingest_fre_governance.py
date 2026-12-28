@@ -412,6 +412,49 @@ def _check_year(dataset: str, year: Optional[int], years: Set[int]) -> None:
         )
 
 
+def _diagnose_documents(stored, parsed: Parsed, *, index=None, as_of=None):
+    """Report distinct stored tuples offline. Index hints overlap failures.
+
+    Supply typed filing records and an inclusive receipt-date cutoff. Only
+    a unique latest filing for the company and reference date is a hint.
+    """
+    if index is not None and type(as_of) is not date:
+        raise ValueError("filing index requires an as_of date")
+    filings = {}
+    for row in index or ():
+        company, ident, version = (row.get(k) for k in DOC_KEY)
+        ref, received = row.get("data_referencia"), row.get("data_recebimento")
+        if (type(ref) is date and type(received) is date and ref <= received <= as_of
+                and isinstance(company, str) and validate_cnpj(company)
+                and type(ident) is int and ident > 0 and type(version) is int and version > 0):
+            filings.setdefault((company, ref), set()).add((version, ident, received))
+
+    report = {"invalid": [], "absent": [], "superseded": [], "index_only": []}
+    newest = {}
+    for key in parsed.kept_docs:
+        group = (key[0], parsed.refs[key])
+        newest[group] = max(newest.get(group, 0), key[2])
+    for doc in sorted(set(stored)):
+        company, ident, version, ref = doc
+        key = doc[:3]
+        if key in parsed.kept_docs:
+            continue
+        group = (company, ref)
+        if newest.get(group, 0) > version:
+            report["superseded"].append(doc)
+            continue
+        report["invalid" if key in parsed.valid_docs else "absent"].append(doc)
+        candidates = filings.get(group, set())
+        if candidates:
+            latest, other, received = max(candidates)
+            if (latest > version and other != ident
+                    and (company, other, latest) not in parsed.valid_docs
+                    and all(v < latest and d != other and r <= received
+                            for v, d, r in candidates - {(latest, other, received)})):
+                report["index_only"].append(doc)
+    return report
+
+
 def stale_documents(stored: List[tuple], kept: Set[tuple], refs: Dict[tuple, date]) -> List[tuple]:
     """The stored documents this read neither carries nor supersedes.
 
