@@ -622,6 +622,15 @@ def test_metric_coverage_is_served_and_separate_from_coverage():
 # ---------------------------------------------------------------------------
 
 
+def test_sdk_installs_its_request_validation_dependency():
+    # Importing SiloClient also imports the v2 FIDC request models.
+    import re
+
+    project = (Path(__file__).resolve().parents[1] / "sdk" / "pyproject.toml").read_text()
+    dependencies = re.search(r"^dependencies\s*=\s*\[([^\]]+)\]", project, re.MULTILINE)
+    assert dependencies and "pydantic>=2" in dependencies.group(1)
+
+
 def test_pandas_is_a_hard_dependency():
     """Not an extra: the documented first call must work on a bare install."""
     import re
