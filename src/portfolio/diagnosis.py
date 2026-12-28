@@ -1,7 +1,7 @@
 """One portfolio diagnosis, from the uploaded statements to the report: the entry point every caller shares.
 
     stmt = read_uploads([(data, "xlsx")], workdir)               # the readers, then consolidate.py
-    result = diagnose(stmt, client_factory=McpClient, pdf_renderer=html_to_pdf, workdir=workdir)
+    result = diagnose(stmt, client_factory=GatewayClient, pdf_renderer=html_to_pdf, workdir=workdir)
     result.engine_json, result.view, result.html, result.narrative, result.pdf, result.record
 
 ``diagnose`` runs the steps ``server.py``'s ``/diagnose`` and the two CLIs
@@ -34,7 +34,8 @@ from pathlib import Path
 from typing import Any
 
 from src.portfolio import client_fit, trace
-from src.portfolio.client import McpClient, PostgrestClient, SiloClient
+from src.portfolio.client import SiloClient
+from src.portfolio.gateway import GatewayClient
 from src.portfolio.engine import default_params, dumps, run_engine
 from src.portfolio.report import adapt, build, llm, redator
 from src.portfolio.report.render import Narrative
@@ -113,14 +114,10 @@ def read_uploads(parts: Sequence[tuple[bytes, str]], workdir: Path) -> Statement
         raise UnreadableStatement(type(exc).__name__) from None
 
 
-def make_client(kind: str) -> SiloClient:
-    """Build a live SILO client by name (``mcp`` or ``postgrest``)."""
-    chosen = (kind or "mcp").strip().lower()
-    if chosen == "mcp":
-        return McpClient()
-    if chosen == "postgrest":
-        return PostgrestClient()
-    raise ValueError(f"unknown SILO client {kind!r} (expected mcp or postgrest)")
+def make_client(kind: str = "v2") -> SiloClient:
+    if (kind or "v2").strip().lower() != "v2":
+        raise ValueError(f"unknown SILO client {kind!r} (expected v2)")
+    return GatewayClient()
 
 
 def render_report(

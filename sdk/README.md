@@ -20,49 +20,34 @@ silo.coverage()                   # as_of (elapsed) vs complete_through (served)
 silo.metric_coverage()            # which (family, metric) pairs are filed, since when
 silo.lookup("petrobras")          # company rows carry tickers=["PETR3","PETR4"]
 
-df = silo.panel(
-    ["PETR4", "05754060000113"],
-    metrics=["close_return", "delinquency"],
-)                                 # wide DataFrame, (date) x (id, metric)
-df.corr()                         # reductions happen HERE, not over HTTP
-
-silo.panel("PETR4", "close")      # one id, one metric — brackets optional
+df = silo.panel("PETR4", "close", start="2025-01-01", end="2025-02-28")
 ```
 
-## Which API a call goes through
+## Routing and completeness
 
-A function call (`rpc()` and the named methods built on it) goes through API v2,
-the `silo-api` gateway, when a v2 operation answers it unchanged:
-`contract.json`'s `v2` block names the operation and the parameter each `p_`
-argument becomes (`scripts/gen_sdk_contract.py`). The gateway's tier limits then
-apply: anonymously 10 rows a page, 50 rows a call and 10 calls a minute; a call
-the gateway stops short of raises `SiloTruncated` with the rows it sent. Pass
-`token=` to sign in. Portfolio, screen and signal functions go through v2 only
-for a signed-in client: v2 refuses them to the anonymous tier.
+On the default host the SDK uses the v2 gateway. The generated contract covers
+direct mappings. The adapters also restore `coverage().as_of` from
+`data_through` and translate latest prices, bounded quote, index and forward
+history, fund NAV by family, identifier panels, statements and their versions,
+bank reports, governance, curve snapshots and history, Focus surveys and
+level-one inflation groups. The SDK can route at least one argument combination for 82 of 91 RPCs
+through v2. Item-level inflation filters stay on the compatibility path because
+the gateway clears the level when given an item. Provide an
+explicit start date for series. The SQL default and the gateway calendar
+window differ. Statement reads retain `as_of`, scope and filing type.
+A statement filter or period kind without an exact translation stays on the
+compatibility path. Use `silo.v2.get("coverage/freshness")` for native field
+names and metadata. Its `collect(max_pages=...)` is explicit.
 
-A call stays on PostgREST (`/rest/v1`) when any of these holds:
+Mapped RPCs and iterators collect gateway pages before returning rows. A tier
+cap or partial answer raises `SiloTruncated`. A refusal never triggers a retry
+over another transport. Anonymous limits include 10 rows per page, 50 per
+call and one panel identifier. Portfolio and screens require a user token.
 
-- the client's `url=` (or `SILO_URL`) is not the project host the SDK ships with
-  (`DEFAULT_URL`): behind a custom host or reverse proxy, every call stays on v1;
-- it sends an argument the gateway types as an enum (`p_scope`, `p_doc_type`,
-  `p_entity_type`, `p_asset_type`, `p_family`, ...): the gateway maps, aliases or
-  drops enum labels, so the function would not get the value sent;
-- no v2 operation answers the function unchanged, or the function needs an enum
-  argument: `anbima_classes`, `balance_sheets`, `cash_flow_statements`,
-  `class_return_distribution`, `company_financials`, `coverage`, the three
-  `credit_*` functions, `curve`, `curve_history`, `financial_statement_history`,
-  `financials`, `income_statements`, `index_history`, `inflation_items`, `my_tier`,
-  `panel`, `portfolio_credit_returns`, `quote_history`, `quote_latest`, `rate_hit`,
-  `trade_consolidated_history`;
-- it sends an argument v2 has no parameter for (`p_after`, so the `iter_*`
-  walkers, and `p_limit`), an empty list, a blank id, or a value the gateway drops
-  (`all`), or it leaves out one the gateway would fill with its own default (most
-  often `p_from`).
-
-View reads (`view()`, `view_all()` and the view wrappers) stay on PostgREST too.
-
-**Every call on PostgREST needs a signed-in token.** API v1 is retired (#1065):
-schema `api` refuses anonymous callers. Pass `token=` or set `SILO_TOKEN`.
+Views, SQL cursors supplied by the caller, unmapped functions and incompatible
+arguments require `token=` or `SILO_TOKEN` for signed-in compatibility on
+schema `api`. Anonymous clients fail locally before any direct request.
+Custom hosts preserve the original direct transport for RPCs and views.
 
 ## Two things that will bite you if nobody says them
 

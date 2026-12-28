@@ -87,6 +87,10 @@ def compute_restatements(
             else:
                 n_diff_calls += 1
                 dargs = {"p_cnpj": li.cnpj, "p_fnet_id": d.get("fnet_id")}
+                # The gateway has a delivery window but no document filter.
+                # Read the complete bounded set, then match the exact document.
+                if client.kind == "v2":
+                    dargs.update(p_from=p_from, p_to=p_to)
                 dr = call_tool(client, "fund_restatement_diff", dargs, sec.errors)
                 if not dr.ok:
                     entry["diff_note"] = "fund_restatement_diff falhou (erro literal em errors da seção)."

@@ -276,3 +276,61 @@ def test_migration_and_schema_agree():
         assert "UNIQUE (cnpj_cia, data_refer, versao, id_documento, row_hash)" in sql
         assert "REVOKE ALL ON cvm_fre_outro_valor_mobiliario FROM PUBLIC" in sql
     assert "GRANT" not in mig
+
+
+def test_recover_across_filings_without_changing_valid_keys(monkeypatch):
+    """A merged record can have 24 cells. Count alone does not detect it (#1510)."""
+    field = "Caracteristicas_Valores_Mobiliarios_Divida"
+    first = _line("100", **{field: '"Risco de crédito'})
+    repeat = _line("101", **{field: '"Taxa ""A""; série 1"'})
+    # The old reader closes the open cell inside a later filing. Use a
+    # closing quote in the same column, giving a plausible 24-column row.
+    second = _line("102", **{field: "Outro título"})
+    end = _line("103", **{field: 'Resgate final"'})
+    # A restatement and an exact repeat must have different outcomes.
+    revision = second.replace(";1;102;", ";2;102;")
+    text = _HEADER + first + second + end + revision + repeat + repeat
+    old = _rows(text, use_config=False)
+    assert len(old) == 4 and len(old[0]) == len(_COLUMNS)
+    assert "Outro título" in old[0][field] and "\n" in old[0][field]
+    rows = _rows(text)
+    assert [r[field] for r in rows] == [
+        '"Risco de crédito', "Outro título", 'Resgate final"',
+        "Outro título", 'Taxa "A"; série 1', 'Taxa "A"; série 1',
+    ]
+    assert [row_hash(r) for r in rows[3:]] == [row_hash(r) for r in old[1:]]
+    assert row_hash(old[0]) not in {row_hash(r) for r in rows}
+
+    def replay():
+        count, cap = _run_ingest(monkeypatch, _rows(text))
+        assert cap["conflict"] == ",".join(fm.CONFLICT)
+        assert count == 5
+        return {tuple(r[c] for c in fm.CONFLICT): r for r in cap["records"]}
+
+    saved = replay()
+    assert len(saved) == 5
+    assert {(r["id_documento"], r["versao"]) for r in saved.values()} == {
+        ("100", 1), ("101", 1), ("102", 1), ("102", 2), ("103", 1)
+    }
+    assert all(str(r["data_refer"]) == "2025-12-31" for r in saved.values())
+    assert replay() == saved
+
+
+def test_shifted_tail_keeps_columns_and_does_not_create_a_spurious_version(monkeypatch):
+    """A quote can eat columns on a single line without swallowing a record."""
+    line = _line("104", Caracteristicas_Valores_Mobiliarios_Divida='"Oferta',
+                 Condicao_Alteracao_Direitos='Assembleia"', Outras_Caracteristicas_Relevantes="Fim")
+    text = _HEADER + line + _AXIA
+    old = _rows(text, use_config=False)
+    assert old[0]["Outras_Caracteristicas_Relevantes"] is None
+    rows = _rows(text)
+    assert len(rows) == len(old) == 2
+    assert row_hash(rows[0]) != row_hash(old[0])
+    assert row_hash(rows[1]) == row_hash(old[1])
+    count, cap = _run_ingest(monkeypatch, rows)
+    assert count == 2
+    repaired = cap["records"][0]
+    assert repaired["caracteristicas_divida"] == '"Oferta'
+    assert repaired["raw"]["Condicao_Alteracao_Direitos"] == 'Assembleia"'
+    assert repaired["raw"]["Outras_Caracteristicas_Relevantes"] == "Fim"
+    assert repaired["versao"] == 1 and repaired["id_documento"] == "104"

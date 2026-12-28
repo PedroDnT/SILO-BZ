@@ -46,12 +46,16 @@ CATALOG = {
 
 
 def make_client(handler):
-    return SiloClient(
-        url=DEFAULT_URL,
-        key="test-key",
-        # The SDK's v2 calls answered by the v1 handler (tests/sdk_v2_shim.py, #1398).
-        transport=httpx.MockTransport(legacy(handler)),
-    )
+    # The canonical project requires a user token for non-translatable calls.
+    return SiloClient(url=DEFAULT_URL, key="test-key", token="user-jwt",
+                      transport=httpx.MockTransport(legacy(handler)))
+
+
+def direct_client(handler):
+    # These tests exercise SQL page keys, field selections and Content-Range.
+    # The v2 projection and opaque cursor have separate wire tests in test_sdk_rpc.
+    return SiloClient(url="https://compat.example", key="test-key",
+                      transport=httpx.MockTransport(handler))
 
 
 def catalog_then(responder):
@@ -95,7 +99,7 @@ def _header_probe():
 
     def responder(request):
         seen.update(request.headers)
-        return httpx.Response(200, json=[])
+        return httpx.Response(200, json={"data": [], "meta": {"tier": "signed_in" if "authorization" in seen else "anonymous"}})
 
     return seen, responder
 
@@ -103,7 +107,7 @@ def _header_probe():
 def test_anonymous_sends_the_key_and_no_bearer():
     """Without a caller token the request must stay in the anon role."""
     seen, responder = _header_probe()
-    c = make_client(catalog_then(responder))
+    c = SiloClient(url=DEFAULT_URL, key="test-key", transport=httpx.MockTransport(responder))
     assert c.tier == "anon"
     c.coverage()
     assert seen.get("apikey") == "test-key"
@@ -117,7 +121,7 @@ def test_new_held_data_sdk_methods_send_bounded_rpc_arguments():
         requests.append((request.url.path, json.loads(request.content)))
         return httpx.Response(200, json=[])
 
-    c = make_client(catalog_then(responder))
+    c = direct_client(catalog_then(responder))
     c.financial_statement_history("PETR4", "DFC_MD", start="2024-01-01")
     c.fii_property_history("12.345.678/0001-90", start="2024-01-01")
     c.focus_expectations("ExpectativasMercadoAnuais", "2027", "IPCA", start="2024-01-01")
@@ -146,7 +150,7 @@ def test_a_token_moves_the_caller_to_the_authenticated_tier():
     seen, responder = _header_probe()
     c = SiloClient(
         url=DEFAULT_URL, key="test-key", token="jwt-abc",
-        transport=httpx.MockTransport(legacy(catalog_then(responder))),
+        transport=httpx.MockTransport(responder),
     )
     assert c.tier == "authenticated"
     c.coverage()
@@ -159,7 +163,7 @@ def test_the_token_can_come_from_the_environment(monkeypatch):
     seen, responder = _header_probe()
     c = SiloClient(
         url=DEFAULT_URL, key="test-key",
-        transport=httpx.MockTransport(legacy(catalog_then(responder))),
+        transport=httpx.MockTransport(responder),
     )
     c.coverage()
     assert seen.get("authorization") == "Bearer env-jwt"
@@ -168,7 +172,7 @@ def test_the_token_can_come_from_the_environment(monkeypatch):
 def test_the_server_is_asked_to_count():
     """Without count=exact a capped response is indistinguishable from a whole one."""
     seen, responder = _header_probe()
-    c = make_client(catalog_then(responder))
+    c = direct_client(catalog_then(responder))
     c.coverage()
     assert "count=exact" in seen.get("prefer", "")
 
@@ -200,7 +204,7 @@ def test_a_capped_response_raises_instead_of_returning_a_short_series():
             headers={"Content-Range": f"0-{SERVER_ROW_CAP - 1}/4382"},
         )
 
-    c = make_client(catalog_then(responder))
+    c = direct_client(catalog_then(responder))
     with pytest.raises(SiloTruncated) as exc:
         c.quote_history("PETR4", start="2019-01-01")
     assert exc.value.returned == SERVER_ROW_CAP
@@ -245,7 +249,7 @@ def test_a_truncated_error_carries_the_partial_page_for_inspection():
             200, json=rows, headers={"Content-Range": f"0-{SERVER_ROW_CAP - 1}/1906"},
         )
 
-    c = make_client(catalog_then(responder))
+    c = direct_client(catalog_then(responder))
     with pytest.raises(SiloTruncated) as exc:
         c.quote_history("PETR4", start="2019-01-01")
     assert len(exc.value.rows) == SERVER_ROW_CAP
@@ -690,7 +694,7 @@ def _panel_rows(n, start=0, id_="PETR4", asset_class="equity", metric="close"):
 
 
 def test_a_refused_panel_is_its_own_error_and_names_the_way_out():
-    c = make_client(catalog_then(lambda r: httpx.Response(400, text=_OVER_CAP_BODY)))
+    c = direct_client(catalog_then(lambda r: httpx.Response(400, text=_OVER_CAP_BODY)))
     with pytest.raises(SiloOverCap) as exc:
         c.panel(["PETR4"], metrics=["close"], start="2019-01-01", freq="day")
     assert exc.value.status == 400
@@ -739,7 +743,7 @@ def test_iter_panel_walks_pages_with_the_last_rows_key_and_stops_on_a_short_page
         rows = page1 if body.get("p_after") == "" else page2
         return httpx.Response(200, json=rows, headers={"Content-Range": f"0-{len(rows)-1}/*"})
 
-    c = make_client(catalog_then(responder))
+    c = direct_client(catalog_then(responder))
     rows = list(c.iter_panel(["PETR4"], metrics=["close"], start="2019-01-01", freq="day"))
     assert len(rows) == SERVER_ROW_CAP + 3
     last = page1[-1]
@@ -835,7 +839,7 @@ def test_iter_quote_history_walks_pages_with_the_last_rows_trade_date():
         return httpx.Response(200, json=rows,
                               headers={"Content-Range": f"0-{len(rows)-1}/*"})
 
-    c = make_client(catalog_then(responder))
+    c = direct_client(catalog_then(responder))
     rows = list(c.iter_quote_history("PETR4", start="2019-01-01"))
     assert len(rows) == SERVER_ROW_CAP + 7
     # The cursor is the bare date of the last row, not a composite key.
@@ -1034,7 +1038,7 @@ def test_prices_defaults_to_close_adj_and_returns_a_sorted_polars_frame():
         bodies.append(body)
         return httpx.Response(200, json=_price_rows(body["p_ticker"], 3))
 
-    c = make_client(catalog_then(responder))
+    c = direct_client(catalog_then(responder))
     df = c.prices(["VALE3", "PETR4", "VALE3"], "2020-01-01", "2020-12-31")
     assert isinstance(df, pl.DataFrame)
     assert df.columns == ["ticker", "trade_date", "close_adj"]
@@ -1054,7 +1058,7 @@ def test_prices_raw_close_is_an_explicit_selection():
         bodies.append(body)
         return httpx.Response(200, json=_price_rows(body["p_ticker"], 2, field="close"))
 
-    c = make_client(catalog_then(responder))
+    c = direct_client(catalog_then(responder))
     df = c.prices("PETR4", "2020-01-01", "2020-12-31", fields=["close"])
     assert df.columns == ["ticker", "trade_date", "close"]
     assert bodies[0]["p_fields"] == ["close", "data_revision"]
@@ -1070,7 +1074,7 @@ def test_prices_walks_every_page_of_every_ticker():
             return httpx.Response(200, json=_price_rows(body["p_ticker"], SERVER_ROW_CAP))
         return httpx.Response(200, json=_price_rows(body["p_ticker"], 5, start=SERVER_ROW_CAP))
 
-    c = make_client(catalog_then(responder))
+    c = direct_client(catalog_then(responder))
     df = c.prices(["PETR4", "VALE3"], "2019-01-01", "2026-01-01")
     assert df.height == 2 * (SERVER_ROW_CAP + 5)
     assert [p for p in seen if p[0] == "PETR4"][1][1] != ""
@@ -1088,7 +1092,7 @@ def test_prices_restarts_when_the_data_revision_changes_mid_walk():
         rev = "R1" if calls["n"] == 1 else "R2"
         return httpx.Response(200, json=_price_rows(body["p_ticker"], 2, rev=rev))
 
-    c = make_client(catalog_then(responder))
+    c = direct_client(catalog_then(responder))
     df = c.prices(["PETR4", "VALE3"], "2020-01-01", "2020-12-31")
     assert df.height == 4
     assert calls["n"] == 4, "attempt 1: PETR4 (R1), VALE3 (R2) -> restart; attempt 2: both R2"
@@ -1103,7 +1107,7 @@ def test_prices_gives_up_when_the_revision_never_settles():
         calls["n"] += 1
         return httpx.Response(200, json=_price_rows(body["p_ticker"], 1, rev=f"R{calls['n']}"))
 
-    c = make_client(catalog_then(responder))
+    c = direct_client(catalog_then(responder))
     with pytest.raises(SiloRevisionChanged):
         c.prices(["PETR4", "VALE3"], "2020-01-01", "2020-12-31")
 
@@ -1119,7 +1123,7 @@ def test_prices_surfaces_a_refusal_instead_of_dropping_the_ticker():
             })
         return httpx.Response(200, json=_price_rows(body["p_ticker"], 2))
 
-    c = make_client(catalog_then(responder))
+    c = direct_client(catalog_then(responder))
     from silo_client import SiloRefusals
     with pytest.raises(SiloRefusals) as exc:
         c.prices(["SUBS3", "PETR4", "XXXX3"], "2020-01-01", "2020-12-31")
@@ -1137,7 +1141,7 @@ def test_iter_quote_history_refuses_to_splice_two_revisions():
             return httpx.Response(200, json=_price_rows("PETR4", SERVER_ROW_CAP, rev="R1"))
         return httpx.Response(200, json=_price_rows("PETR4", 3, start=SERVER_ROW_CAP, rev="R2"))
 
-    c = make_client(catalog_then(responder))
+    c = direct_client(catalog_then(responder))
     with pytest.raises(SiloRevisionChanged):
         list(c.iter_quote_history("PETR4", "2019-01-01", "2026-01-01"))
 
@@ -1149,7 +1153,7 @@ def test_quote_history_passes_the_field_selection():
         bodies.append(json.loads(request.content))
         return httpx.Response(200, json=[])
 
-    c = make_client(catalog_then(responder))
+    c = direct_client(catalog_then(responder))
     c.quote_history("PETR4", "2020-01-01", "2020-02-01")
     c.quote_history("PETR4", "2020-01-01", "2020-02-01", fields="close")
     assert "p_fields" not in bodies[0], "no selection = the server's default"
@@ -1214,7 +1218,7 @@ def test_index_history_sends_the_spec_parameters_and_never_a_ticker_default():
                                           "level": 161125.37, "divisor_step": False,
                                           "source": "b3_index_statistics"}])
 
-    c = make_client(catalog_then(responder))
+    c = direct_client(catalog_then(responder))
     rows = c.index_history("IBOV", start="2025-12-30", end="2025-12-30")
     assert rows[0]["level"] == 161125.37
     assert sent == [{"p_index": "IBOV", "p_from": "2025-12-30", "p_to": "2025-12-30"}]
@@ -1236,7 +1240,7 @@ def test_iter_index_history_walks_pages_with_the_last_rows_trade_date():
         rows = page1 if body.get("p_after") == "" else page2
         return httpx.Response(200, json=rows, headers={"Content-Range": f"0-{len(rows) - 1}/*"})
 
-    c = make_client(catalog_then(responder))
+    c = direct_client(catalog_then(responder))
     rows = c.index_history_all("IBOV", start="1968-01-02")
     assert len(rows) == SERVER_ROW_CAP + 7
     assert seen == ["", page1[-1]["trade_date"]]
@@ -1245,7 +1249,7 @@ def test_iter_index_history_walks_pages_with_the_last_rows_trade_date():
 def test_index_history_over_one_page_raises_over_cap_like_every_function():
     body = ('{"code":"22023","message":"index_history: refused, this request would return '
             'more than 1000 rows."}')
-    c = make_client(catalog_then(lambda r: httpx.Response(400, text=body)))
+    c = direct_client(catalog_then(lambda r: httpx.Response(400, text=body)))
     with pytest.raises(SiloOverCap):
         c.index_history("IBOV", start="1968-01-02")
 
@@ -1259,7 +1263,7 @@ def test_trade_consolidated_history_sends_the_spec_parameters():
         return httpx.Response(200, json=[{"ticker": "IMAB11", "trade_date": "2026-09-29",
                                           "last_price": 119.16, "ref_price": None}])
 
-    c = make_client(catalog_then(responder))
+    c = direct_client(catalog_then(responder))
     rows = c.trade_consolidated_history("IMAB11", start="2026-09-29", end="2026-09-29")
     assert rows[0]["last_price"] == 119.16
     assert sent == [{"p_ticker": "IMAB11", "p_from": "2026-09-29", "p_to": "2026-09-29"}]
@@ -1276,7 +1280,7 @@ def test_iter_trade_consolidated_history_walks_pages_with_the_last_rows_trade_da
         rows = page1 if body.get("p_after") == "" else page2
         return httpx.Response(200, json=rows, headers={"Content-Range": f"0-{len(rows) - 1}/*"})
 
-    c = make_client(catalog_then(responder))
+    c = direct_client(catalog_then(responder))
     rows = c.trade_consolidated_history_all("IMAB11", start="2025-06-10")
     assert len(rows) == SERVER_ROW_CAP + 1
     assert seen == ["", page1[-1]["trade_date"]]

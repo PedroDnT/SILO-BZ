@@ -113,7 +113,7 @@ live run. Its spend is inside the same US$1.00 cap (at most US$0.30 of it) and i
 `X-Silo-Cost-Usd`.
 
 Egress (`EGRESS` var): `allowlist` (default) starts the Container with internet
-off and lets out only `zcjbtpxuhdekpwcxmepn.supabase.co` (silo-mcp),
+off and lets out only `zcjbtpxuhdekpwcxmepn.supabase.co` (authenticated v2 gateway),
 `api.openai.com` and the investigator's sources `fnet.bmfbovespa.com.br`,
 `www.rad.cvm.gov.br` and `api.exa.ai`, through `@cloudflare/containers`' `allowedHosts` with
 `interceptHttps`. HTTPS is then terminated by the platform's proxy, whose CA the
