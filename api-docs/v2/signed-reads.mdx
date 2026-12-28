@@ -1,0 +1,57 @@
+---
+title: "Fund and credit reads with a user session"
+description: "Send a signed-in user token and a JSON body to seven additional REST operations."
+---
+
+These routes require a gateway release that includes the signed reads. An older
+deployment returns HTTP 404. Use the [standard directory](/api-docs/v2/endpoints)
+for routes that support other access methods.
+
+[Sign in](https://silo-wev.vercel.app/signin) and supply your user access token
+as a Bearer credential. Both signed-in and Pro **user sessions** work.
+Anonymous access, integration keys, paid single calls and MCP tools cannot
+run these reads. Keep the token in a secret store.
+
+## Check debenture publication for a week
+
+```bash
+curl --fail-with-body -sS \
+  -H "Authorization: Bearer ${SILO_TOKEN}" \
+  -H 'Content-Type: application/json' \
+  -d '{"from":"2026-10-02","to":"2026-10-08"}' \
+  'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/prices/credit-market-sessions'
+```
+
+Read `trade_date`, `publication_status` and `available_at` in each row.
+A missing date gives no evidence either way. Only an explicit
+`not_published_by_source` records a publication gap.
+
+## Request bodies
+
+POST a JSON object to the path under `/v2/`. Use `{}` when all fields are
+optional and you want the defaults. Omit unused fields.
+
+| Path | Required | Optional |
+| --- | --- | --- |
+| `funds/class-statistics` | — | `category`, `metric`, `level`, `from`, `to` |
+| `funds/class-return-distribution` | `classe_anbima`, `fundo_cotas` | `month` |
+| `prices/credit-implied-rate` | `code` | `from`, `to` |
+| `prices/credit-market-history` | `code` | `from`, `to`, `as_of` |
+| `prices/credit-market-sessions` | — | `from`, `to`, `as_of` |
+| `fidc/subordination` | `cnpjs` or `date_from` (or both) | `date_to`, `as_of_date`, `include_restatement_meta`, `limit` |
+| `portfolio/credit-returns` | `codes`, `end_month` | `series`, `classes` |
+
+- Use `YYYY-MM-DD` for dates. Cutoffs (`as_of` and `as_of_date`) require a timestamp with a UTC offset. An observation month alone cannot establish when the data became available.
+- Use `"S"` or `"N"` for `fundo_cotas`. For subordination, pass CNPJs as 14-digit strings in an array and a Boolean for `include_restatement_meta`. The optional `limit` accepts 1–1,000 and defaults to 200. More matching rows cause a refusal. A `date_to` alone is insufficient.
+- Supply up to 70 credit codes. If present, `series` and `classes` must match the order and length of `codes`. Use null for an unspecified entry.
+- An implied rate is calculated. Check market history for actual observations. Subordination ratios alone cannot establish a minimum covenant.
+
+## Paging and errors
+
+Inspect `data` and `meta.tier`. If `next_page_url` is present, POST the **same
+body** to that URL at the same tier. Only `cursor` belongs in the query string.
+Keep credentials on the same SILO gateway and path. If the data changes,
+HTTP 409 means discard earlier pages and restart. Narrow an over-limit
+request. A refusal ends the read.
+
+[Signed OpenAPI schema](/api-docs/v2/signed-reads.openapi.json) · [Python client](/api-docs/v2/python) · [Response guide](/api-docs/v2/responses)

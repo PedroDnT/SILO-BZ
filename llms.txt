@@ -15,6 +15,8 @@ The REST API and MCP v2 are live. Anonymous data calls need no key. To sign in, 
 - [v2 for researchers](https://octo-98895abd.mintlify.site/api-docs/v2/researchers.md): Point-in-time queries, survivorship, adjustments, reproducibility and citation.
 - [v2 OpenAPI](https://octo-98895abd.mintlify.site/api-docs/v2/openapi.json): Machine-readable REST contract for the 14 resources.
 
+- [Standard operation schemas](https://octo-98895abd.mintlify.site/api-docs/v2/operations-openapi.json) for the named REST routes.
+- [Additional signed reads](https://octo-98895abd.mintlify.site/api-docs/v2/signed-reads.md) and [their schema](https://octo-98895abd.mintlify.site/api-docs/v2/signed-reads.openapi.json) require a matching release. Use a user token over REST only.
 - [Agent onboarding](https://octo-98895abd.mintlify.site/api-docs/v2/agents.md): Give an agent the SILO skill and a reproducible research workflow.
 - [MCP connection guide](https://octo-98895abd.mintlify.site/api-docs/v2/mcp.md): Configure Streamable HTTP and make the first tool calls.
 
@@ -161,6 +163,6 @@ One short page per resource: what it returns, its main parameters, tier limits, 
 ## Optional
 
 - [Notebooks](https://github.com/PedroDnT/SILO-BZ/tree/main/notebooks): Eleven runnable notebooks, `00_start_here` through `10_dustin_br_model` — each one a real question answered end to end.
-- [Sign in](https://silo-bz-deloslabs.vercel.app/signin.html): GitHub OAuth. Returns a user token that raises the tier ceilings for about an hour.
-- [Dashboard](https://silo-bz-deloslabs.vercel.app/): The Evidence.dev site — fund health plus B3 market, short-interest, investor-flow and macro pages. A nightly static snapshot, not the API.
+- [Sign in](https://silo-wev.vercel.app/signin): GitHub OAuth. Returns a user token that raises the tier ceilings for about an hour.
+- [Dashboard](https://silo-wev.vercel.app/) combines live v2 queries with 22 dated reports.
 - [Repository](https://github.com/PedroDnT/SILO-BZ): The ingestion pipeline that writes the warehouse these pages read.

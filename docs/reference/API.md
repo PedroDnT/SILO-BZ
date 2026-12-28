@@ -1,29 +1,19 @@
 # Schema `api` and the local `serve/` adapter
 
-> **If you call SILO, you are in the wrong file.**
->
-> The public API is **v2**, the `silo-api` gateway and MCP v2:
->
-> ```
-> https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/
-> ```
->
-> Its documentation is the published site. Start at
-> [llms.txt](https://octo-98895abd.mintlify.site/llms.txt) or the
-> [quickstart](https://octo-98895abd.mintlify.site/api-docs/v2/quickstart).
->
-> This file describes the layer under it: schema `api` on Postgres, and
-> `serve/app.py`, a read-only Flask adapter you can run on your own machine.
+For applications, start with [REST v2](../../api-docs/v2/quickstart.mdx),
+[session-only reads](../../api-docs/v2/signed-reads.mdx) or
+[MCP v2](../../api-docs/v2/mcp.mdx). Discover the public metric catalog with
+`GET /v2/coverage/catalog`. See the [release checklist](V2_CUTOVER.md) for
+remaining retirement work.
 
-**API v1 is retired (#1065).** `anon` holds no grant on schema `api`, and the
-v1 MCP server is deleted. The `POST /rest/v1/rpc/<name>` routes below are the
-database routes the gateway calls. Direct access needs a signed-in token
-(`authenticated`). `api.catalog()` lists them in its `postgrest` section; the
-`/v1/*` routes in `endpoints` are the `serve/` adapter's.
+This reference covers database functions and the local Flask adapter.
+`/rest/v1/rpc/` is the internal database transport. `/v1/` here belongs to
+`serve/app.py`. Anonymous database access is restricted. The gateway still
+uses authenticated grants for user reads.
 
 ## Newly served held-data RPCs
 
-These are database functions of schema `api`, not `serve/` `/v1` routes. Discover them through `POST /rest/v1/rpc/catalog`.
+These are database functions of schema `api`, not `serve/` `/v1` routes. The internal SQL catalog lists them under `postgrest`.
 
 - `financial_statement_history(p_id, p_statement, p_from, p_to, p_scope,
   p_doc_type)` returns raw CIA account lines for one required statement across

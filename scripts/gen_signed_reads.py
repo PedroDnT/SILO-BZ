@@ -32,6 +32,9 @@ def outputs():
         operations[path] = dict(endpoint=fn, fields=fields, required=required)
         body = {"type": "object", "additionalProperties": False, "required": required,
                 "properties": {k: TYPES[v] for k, v in fields.items()}}
+        if path == "fidc/subordination":
+            # SQL requires one of these filters even though both have defaults.
+            body["anyOf"] = [{"required": ["cnpjs"]}, {"required": ["date_from"]}]
         paths["/" + path] = {"post": {
             "operationId": fn, "summary": "Read api." + fn + " in the caller's user session",
             "parameters": [{"in": "query", "name": "cursor", "schema": {"type": "string"}}],
@@ -42,7 +45,7 @@ def outputs():
         ROOT / "supabase/functions/silo-api/signed_reads.json": operations,
         ROOT / "api-docs/v2/signed-reads.openapi.json": {
             "openapi": "3.1.0", "info": {"title": "SILO signed reads", "version": "2.0.0"},
-            "servers": [{"url": "/functions/v1/silo-api/v2"}],
+            "servers": [{"url": "https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2"}],
             "security": [{"user": []}],
             "components": {"securitySchemes": {"user": {"type": "http", "scheme": "bearer"}}},
             "paths": paths},

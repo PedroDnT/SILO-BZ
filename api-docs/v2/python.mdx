@@ -1,6 +1,6 @@
 ---
 title: "Python: pandas and Polars"
-description: "Read a series and convert it locally to a DataFrame."
+description: "Read the latest closing price and convert it locally to a DataFrame."
 ---
 
 Install the SDK from the repository release containing operation routes:
@@ -13,11 +13,15 @@ pip install 'silo-client @ git+https://github.com/PedroDnT/SILO-BZ.git#subdirect
 from silo_client import SiloClient
 
 with SiloClient() as silo:  # reads SILO_TOKEN when set
-    result = silo.v2.get("macro/series", series="CDI")
+    result = silo.v2.get("prices/latest", ticker="PETR4")
     result = result.collect(max_pages=10)
     df = result.to_pandas()  # or result.to_polars()
     print(result.meta["tier"])
 ```
+
+If your network requires `HTTPS_PROXY` and the default connection fails,
+try `SiloClient(retries=0)`. This uses the HTTP client's environment proxy
+settings and disables connection retries.
 
 `collect` makes additional requests, up to the supplied page count including the first page.
 A failed page raises an error. A tier cap or remaining page makes the result incomplete:
@@ -27,12 +31,19 @@ Conversion itself makes no requests. Identifiers stay strings, missing values st
 and JSON decimals retain their precision. No values are filled or annualized.
 Inspect `result.meta` for units-related warnings and access limits; units returned in rows remain columns.
 
-For operations with a request body:
+For [session-only reads](/api-docs/v2/signed-reads), set `SILO_TOKEN` to a user
+access token. Use the matching gateway release and put all inputs in the body.
 
 ```python
-result = silo.v2.post("portfolio/fees", body={"cnpjs": fund_cnpjs})
+with SiloClient() as silo:
+    result = silo.v2.post(
+        "prices/credit-market-sessions",
+        body={"from": "2026-10-02", "to": "2026-10-08"},
+    ).collect(max_pages=10)
+    print(result.to_pandas())
 ```
 
-Some SDK methods have no v2 route (`quote_history`, `financials`, `panel` and the view reads among them).
-Those calls need a signed-in token: the database API refuses anonymous callers. See the [operation directory](/api-docs/v2/endpoints)
-for routes and the [response guide](/api-docs/v2/responses) for pagination and errors.
+Named helpers route compatible requests through v2 on the default host.
+Unsupported argument combinations fail locally. A rejected call never
+switches to direct database access. See the [operation directory](/api-docs/v2/endpoints)
+and the [response guide](/api-docs/v2/responses).

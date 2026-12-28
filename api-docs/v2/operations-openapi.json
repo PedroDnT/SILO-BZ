@@ -2816,6 +2816,21 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Envelope"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "cd_cvm": "9512",
+                      "cnpj": "33000167000101",
+                      "section": "board",
+                      "reference_date": "2026-12-31",
+                      "version": 15,
+                      "person_type": null
+                    }
+                  ],
+                  "meta": {
+                    "tier": "anonymous"
+                  }
                 }
               }
             }
@@ -2950,6 +2965,20 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Envelope"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "cod_inst": "28195667",
+                      "period": "2026-09-30",
+                      "report": "1",
+                      "account": "140200",
+                      "value": 28639488060.88
+                    }
+                  ],
+                  "meta": {
+                    "tier": "anonymous"
+                  }
                 }
               }
             }
@@ -3782,9 +3811,22 @@
                   "$ref": "#/components/schemas/Envelope"
                 },
                 "example": {
-                  "data": [],
+                  "data": [
+                    {
+                      "cnpj": "00322699000106",
+                      "run_end_month": "2026-10-01",
+                      "method_version": "1",
+                      "horizon_y": 1,
+                      "category": "Renda Fixa CDI",
+                      "ret_ann": 0.142949649933529,
+                      "bench_ann": 0.14243756509245253,
+                      "excess_ann": 0.0005120848410764545,
+                      "rank": 137,
+                      "n_ranked": 844
+                    }
+                  ],
                   "meta": {
-                    "tier": "pro"
+                    "tier": "anonymous"
                   }
                 }
               }
@@ -3873,9 +3915,19 @@
                   "$ref": "#/components/schemas/Envelope"
                 },
                 "example": {
-                  "data": [],
+                  "data": [
+                    {
+                      "category": "Ações",
+                      "run_end_month": "2026-10-01",
+                      "method_version": "1",
+                      "horizon_y": 1,
+                      "n_start": 955,
+                      "pct_underperform": 0.8366492146596859,
+                      "survivorship": 0.9109947643979057
+                    }
+                  ],
                   "meta": {
-                    "tier": "pro"
+                    "tier": "anonymous"
                   }
                 }
               }
@@ -7230,6 +7282,24 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Envelope"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "cd_cvm": "9512",
+                      "reference_date": "2026-11-01",
+                      "delivered_on": "2026-12-10",
+                      "insider_group": "Controlador ou Vinculado",
+                      "movement_type": "Saldo Inicial",
+                      "trade_date": null,
+                      "quantity": 3740470811,
+                      "unit_price": null,
+                      "volume": null
+                    }
+                  ],
+                  "meta": {
+                    "tier": "anonymous"
+                  }
                 }
               }
             }
@@ -11348,12 +11418,12 @@
                   "data": [
                     {
                       "kind": "catalog",
-                      "version": 83,
+                      "version": 102,
                       "primitive": "panel"
                     }
                   ],
                   "meta": {
-                    "tier": "pro"
+                    "tier": "anonymous"
                   }
                 }
               }

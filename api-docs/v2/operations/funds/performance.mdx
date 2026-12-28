@@ -28,19 +28,32 @@ import { OperationQuery } from "/snippets/operation-query.jsx";
 ## Example
 
 ```bash
-curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/funds/performance?cnpj=05943661000174&limit=1' \
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/funds/performance?cnpj=00322699000106&limit=1' \
   --header "Authorization: Bearer $SILO_TOKEN"
 ```
 
 ## Example response
 
-No complete fund performance run existed when this page was built, so the endpoint returned no rows. This excerpt omits pagination links.
+Anonymous REST response on 2026-12-28. This excerpt omits fields and pagination links.
 
 ```json
 {
-  "data": [],
+  "data": [
+    {
+      "cnpj": "00322699000106",
+      "run_end_month": "2026-10-01",
+      "method_version": "1",
+      "horizon_y": 1,
+      "category": "Renda Fixa CDI",
+      "ret_ann": 0.142949649933529,
+      "bench_ann": 0.14243756509245253,
+      "excess_ann": 0.0005120848410764545,
+      "rank": 137,
+      "n_ranked": 844
+    }
+  ],
   "meta": {
-    "tier": "pro"
+    "tier": "anonymous"
   }
 }
 ```
