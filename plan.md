@@ -1,6 +1,6 @@
 # Coverage and data integrity after F1–F5
 
-**28 December 2026 · Brasília · owner approved local work under [#1541](https://github.com/PedroDnT/SILO-BZ/issues/1541).** Freeze feature expansion. Continue incident response. Apply the contract below on an isolated branch. No deployment, replay or change to production is authorized.
+**28 December 2026 · Brasília · owner approved local work under [#1541](https://github.com/PedroDnT/SILO-BZ/issues/1541).** Freeze feature expansion. Continue incident response. The local branch implements the contract below. No deployment, replay or change to production is authorized.
 
 | Order | Keep, fix or defer | Exit condition |
 | --- | --- | --- |
@@ -75,7 +75,7 @@ Of 13,018 comparisons, the proposed selection keeps 12,987 IDs, changes 9 and wi
 - Keep each filing ID, version, delivery, modality and status. A re-filing is evidence of a submission. Only a verified pair establishes a changed field. Preserve unchanged comparisons, rejected bodies and ambiguous filings separately. Never infer an error, a legal correction or a cause from the version number.
 - Keep gaps visible internally. Consecutive-only pairing remains a sensitivity check. Keep nullable comparison fields and private reasons. Count all revision events in the tracker. Enabled false means no confirmed field, disabled null means unrequested.
 - Reuse exact, validated v1 results with their original rule. Hold stale legacy comparisons for separate review. Keep one current comparison per filing. Retaining every prior computation or exposing a new status would need a separate design and approval.
-- Local base `3702a3f5` includes the #1542 pilot safeguards. #1527 remains on hold. The original 99 PostgreSQL checks on this base reproduced 40 failures before the fix. Require separate approval for production, historical repairs and merging.
+- Local base `3702a3f5` includes the #1542 pilot safeguards. #1527 remains on hold. The original 99 PostgreSQL checks reproduced 40 failures on this base and passed after the local fix. The [synthetic suite](tests/sql/fnet_chronology.py) also covers interrupted writes, shared bodies, equivalent retries, grants and caps. Require separate approval for production, historical repairs and merging.
 
 ### 2 · Identity, versions and parser evidence
 
@@ -86,6 +86,8 @@ Of 13,018 comparisons, the proposed selection keeps 12,987 IDs, changes 9 and wi
 | Governance parsers (#1486) | #1495 and #1509 shipped. Stored counts and successful receipts agree with the corrected totals for eight cited member-years. | Check leading quotes, widths, text, rejects, ordinals and version sets for the three members. Preserve the shareholder dialect. Stop on stale or shifted rows. Do not repeat a broad replay. |
 | Debt issues (#1510) | #1518 and #1522 shipped. Historical receipts for 2010–2025 still use v8. In 13 flagged years, 24 stored rows have 76 embedded record starts. One group crosses issuers. | Exclude suspect text from attribution. Compare source and stored composite keys, including obsolete hashes. The 2026 v9 receipt cannot clear old keys. No blanket literal parsing, deletion or replay. |
 | Events and roles | Keep report close, register reference and filed date distinct. | Recover a date-only filing as specified by [event SQL](src/store/analytical/26_api_events_macro.sql). Do not infer intraday order from midnight storage. Keep role, event time and knowledge time separate. |
+
+**Local evidence.** The [FRE reader](src/pipeline/fre_filings.py) retains tied IDs and withholds selection when the highest version and receipt day cannot distinguish them. Reordered fixtures preserve native interests, auditor IDs and repeated opinion ordinals. The [event regression](tests/sql/filing_event_behaviour.sql) separates the report title, register reference and date-only delivery. The existing citation readers reject missing or conflicting parents, pages and passages. These checks cannot certify all historical data.
 
 Check [identifiers](src/cnpj.py), [coercion](src/parsers/mapping.py), [member dialects](src/fetchers/cvm_config.py), [scope validation](src/pipeline/ingest_fre_governance.py) and [debt-issue ingestion](src/pipeline/ingest_cia.py). Preserve raw evidence privately.
 

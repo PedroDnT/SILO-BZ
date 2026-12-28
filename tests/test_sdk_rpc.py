@@ -52,6 +52,24 @@ def _recording_client(rows=None, meta=None, token=None, url=DEFAULT_URL, *, allo
     return client, sent
 
 
+def test_restatement_id_requires_explicit_legacy_and_v2_uses_the_delivery_window():
+    from silo_client import SiloError
+
+    fund = "99999990000001"
+    client, sent = _recording_client(token="synthetic")
+    with client:
+        with pytest.raises(SiloError, match="no exact v2 operation"):
+            client.fund_restatement_diff(fnet_id=23)
+        assert not sent
+        client.fund_restatement_diff(fund, start="2026-01-01", end="2026-01-31")
+    assert len(sent) == 1 and sent[0][0].startswith(V2)
+    assert sent[0][1] == {"cnpj": fund, "from": "2026-01-01", "to": "2026-01-31", "limit": "1000"}
+    client, sent = _recording_client(token="synthetic", allow_legacy=True)
+    with client:
+        client.fund_restatement_diff(fnet_id=23)
+    assert sent == [("/rest/v1/rpc/fund_restatement_diff", {"p_fnet_id": 23})]
+
+
 def test_the_bundled_contract_is_current():
     expected = gen_sdk_contract.render(
         json.loads(gen_sdk_contract.OPENAPI.read_text(encoding="utf-8"))

@@ -680,6 +680,14 @@ inspected registries. External parity remains open. Hold historical use of
 revision differences pending #1541. The ID-ordered diagnostic delivered by
 #1540 cannot detect a tie between two earlier candidates.
 
+The local #1541 resolver withholds those ties and rechecks every served pair.
+The original 99 synthetic checks went from 40 failures on `3702a3f5` to zero.
+Before release, reconcile the retained receipts, including waits, rejects and
+missing pairs, against both diagnostics. Measure changed IDs and fields by
+rule, reference and delivery. Keep legacy reprocessing disabled. Reverting code
+cannot restore an overwritten comparison, body observation or tranche value.
+See [the selection and recovery limits](../planning/DOCUMENTS.md#5-how-versions-are-paired).
+
 **28 December 2026 · follow-up to priority 1.** [#1537](https://github.com/PedroDnT/SILO-BZ/issues/1537) tracks the
 [26 December counts and 27 December evidence review](DATA_INVENTORY.md#cnj-to-cnpj).
 The 4,280-case aggregate cannot reproduce the earlier cohort. Before drawing

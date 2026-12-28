@@ -107,7 +107,7 @@ def test_every_relation_is_schema_qualified():
         body = _stripped(_body(fn))
         # IS NOT DISTINCT FROM compares columns; it names no relation.
         for rel in re.findall(r"(?<!DISTINCT )\b(?:FROM|JOIN)\s+([a-z_][\w.]*)", body):
-            assert rel.startswith(("public.", "api.")) or rel in ("page", "restated", "LATERAL"), (
+            assert rel.startswith(("public.", "api.")) or rel in ("page", "restated", "compared", "LATERAL"), (
                 f"{fn}: {rel} is unqualified under search_path = ''"
             )
 
@@ -228,24 +228,29 @@ def test_an_unlinked_restatement_is_served_with_cnpj_null_never_dropped():
 
 def test_versions_pair_by_the_stated_group_key_and_tie_rule():
     body = _stripped(_body("fund_restatements"))
-    pair = body[body.index("SELECT p.fnet_id, p.delivered_at"):]
-    pair = pair[: pair.index(") pv ON TRUE")]
-    assert "pl.filter_name = 'cnpjFundo'" in pair and "pl.filter_value = r.cnpj" in pair, (
+    assert "public.fnet_revision(r.fnet_id)" in body
+    pair = _stripped(SQL.split("CREATE OR REPLACE FUNCTION public.fnet_revision(")[1].split("$fn$;")[0])
+    assert "pl.filter_name = 'cnpjFundo'" in pair and "pl.filter_value = r.fund" in pair, (
         "the group is the cnpj LINK; an unlinked r.cnpj (NULL) pairs with nothing"
     )
     assert "p.versao < r.versao" in pair
     for col in ("categoria", "tipo_documento", "especie"):
         assert f"p.{col}" in pair and f"IS NOT DISTINCT FROM r.{col}" in pair, col
     assert "p.reference_raw = r.reference_raw" in pair, "no reference text, no pair"
-    assert "ORDER BY p.versao DESC, p.fnet_id DESC" in pair, "highest lower versao, greatest fnet_id on a tie"
+    assert "ORDER BY versao DESC, delivered_at DESC" in pair
+    assert "winner.until_at > r.delivered_at OR winner.contested" in pair
+    assert "c.until_at > b.delivered_at" in pair
+    assert "r.n > 1" in pair and "winner.multi_link" in pair
+    assert "btrim(r.reference_raw)" in pair and "unknown_precision" in pair
+    assert "fnet_id DESC" not in pair and "fund_name" not in pair
     assert "LIMIT 1" in pair
-    assert "(r.delivered_at::date - pv.delivered_at::date)" in body, "lag_days is delivery days"
+    assert "(r.delivered_at::date - rev.previous_delivered_at::date)" in body, "lag_days is delivery days"
 
 
 def test_the_pairing_rule_is_documented_where_callers_read_it():
     comment = SQL[SQL.index("COMMENT ON FUNCTION api.fund_restatements"):]
     for phrase in ("FNET DOES NOT LINK VERSIONS", "(cnpj link, categoria, tipo_documento, especie, reference_raw)",
-                   "greatest fnet_id", "several v1 documents", "never dropped",
+                   "strictly earlier delivery", "Never break a tie by ID", "several v1 documents", "never dropped",
                    "never by fund_name"):
         assert phrase in comment, phrase
 
@@ -278,15 +283,15 @@ def test_fund_restatements_changed_shape_so_it_is_dropped_first():
 
 def test_diff_columns_come_from_the_pair_row_of_this_exact_pair():
     body = _stripped(_body("fund_restatements"))
-    assert "LEFT JOIN public.fnet_document_pair dp" in body
-    assert "dp.fnet_id = r.fnet_id" in body
-    assert "dp.prev_fnet_id IS NOT DISTINCT FROM pv.fnet_id" in body, (
-        "a diff made against another predecessor is not this pair's diff"
-    )
-    assert "CASE WHEN dp.status = 'compared'" in body
-    assert "THEN dp.n_changed + dp.n_added + dp.n_removed END" in body, (
-        "n_fields_changed counts the diff rows: added and removed fields are changes too"
-    )
+    assert "rev.n_fields_changed, rev.diff_status" in body
+    assert "dp.fnet_id = p_fnet_id" in SQL
+    assert "dp.cnpj IS NOT DISTINCT FROM fnet_revision.cnpj" in SQL
+    assert "dp.prev_fnet_id IS NOT DISTINCT FROM fnet_revision.prev_fnet_id" in SQL
+    assert "receipt.status = 'compared'" in SQL
+    assert "receipt.n_changed + receipt.n_added + receipt.n_removed" in SQL
+    for kind in ("n_changed", "n_added", "n_removed"):
+        assert f"= receipt.{kind}" in SQL
+    assert "x.prev_fnet_id = receipt.prev_fnet_id" in SQL
 
 
 def test_fund_restatement_diff_return_shape_and_arguments():
@@ -316,7 +321,8 @@ def test_fund_restatement_diff_serves_only_compared_pairs_with_their_link():
     assert "FROM public.fnet_document_pair pr" in body
     assert "JOIN public.fnet_document_diff x" in body
     assert "x.fnet_id = pr.fnet_id" in body and "x.prev_fnet_id = pr.prev_fnet_id" in body
-    assert "pr.status = 'compared'" in body
+    assert "pr.status = 'compared'" in body and "rev.diff_status = 'compared'" in body
+    assert "rev.prev_fnet_id = pr.prev_fnet_id AND rev.cnpj = pr.cnpj" in body
     assert "(v_cnpj IS NULL OR pr.cnpj = v_cnpj)" in body, "the fund is the pair's link, never a name"
     assert "fund_name" not in body
     assert "(x.new_num - x.old_num)" in body, "delta is NULL unless both sides are numbers"
@@ -382,7 +388,7 @@ def test_the_catalog_names_both_and_states_the_limits():
         assert f"{fn}_rows" not in cat["limits"]["tiers"]["anon"], "raise-only, not tier-clamped"
     text = " ".join(cat["constraints"])
     assert "THE FNET REGISTER KNOWS A DOCUMENT'S FUND ONLY BY LINK, AND LINKS NO VERSIONS" in text
-    for phrase in ("never joined on", "once a fortnight", "greatest fnet_id", "AS OF fetched_at",
+    for phrase in ("never joined on", "once a fortnight", "strictly earlier delivery", "AS OF fetched_at",
                    "(cnpj link, categoria, tipo_documento, especie, reference_raw)"):
         assert phrase in text, phrase
     embedded = SQL19[SQL19.index("SELECT $json$") + len("SELECT $json$"):SQL19.index("$json$::jsonb")]

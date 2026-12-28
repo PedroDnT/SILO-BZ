@@ -385,6 +385,36 @@ def test_restatements_reported_not_assessed(doc):
     assert len(calls) == 3 and all("p_fnet_id" in c["args"] for c in calls)
 
 
+@pytest.mark.parametrize("field,value", [
+    ("cnpj", "32113885000202"), ("fnet_id", 33), ("previous_fnet_id", 22), ("versao", 3),
+    ("reference_raw", "01/1999"), ("tipo_documento", "Other"), ("modalidade", "RC"),
+    ("previous_delivered_at", "2026-08-14 17:34:01"), ("delivered_at", "2026-08-21 13:04:01"),
+    ("lag_days", 8), ("diff_version", 2), ("diff_version", True), ("field_path", "  "),
+    ("duplicate_path", None), ("missing_row", None), ("empty", None), ("zero", 0),
+])
+def test_inconsistent_or_empty_details_keep_the_filing_but_withhold_every_field(field, value):
+    canned = load_fake_rows(FAKE_ROWS)
+    header = canned["fund_restatements"][0]["rows"][0]
+    fields = canned["fund_restatement_diff"][0]["rows"]
+    assert len(fields) == header["n_fields_changed"] == 2 and fields[0]["fnet_id"] == header["fnet_id"]
+    if field == "duplicate_path":
+        fields[1]["field_path"] = fields[0]["field_path"]
+    elif field == "missing_row":
+        fields.pop()
+    elif field in ("empty", "zero"):
+        fields.clear()
+        if field == "zero":
+            header["n_fields_changed"] = 0
+    else:
+        fields[1][field] = value
+    section = run(canned)["restatements"]
+    line = next(r for r in section["lines"] if r["cnpj"] == header["cnpj"])
+    entry = next(r for r in line["restatements"] if r["fnet_id"] == header["fnet_id"])
+    assert section["status"] == line["status"] == "partial"
+    assert line["n_restatements"] == 3 and entry["n_fields_changed"] == header["n_fields_changed"]
+    assert not entry["leaves"] and not entry["leaves_complete"] and entry["diff_note"]
+
+
 def test_risk_signals_match_by_cnpj_and_pin_dormant(doc):
     s = doc["risk_signals"]
     mn = next(l for l in s["lines"] if l["cnpj"] == "32113885000121")

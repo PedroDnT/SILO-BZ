@@ -14,12 +14,50 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
+from src.parsers.fnet_xml import DIFF_VERSION
 from src.portfolio.client import SiloClient
 from src.portfolio.common import STATUS_NOT_APPLICABLE, Section, add_months, call_tool, dec, ratio
 from src.portfolio.identify import LineId
 
 NOT_ASSESSED = "reapresentado, não avaliado"
 RESTATEMENT_TIPOS = ("FIDC", "FII")
+
+
+_PAIR_KEYS = (
+    "cnpj", "fnet_id", "previous_fnet_id", "versao", "tipo_documento", "reference_raw",
+    "modalidade", "delivered_at", "previous_delivered_at", "lag_days",
+)
+
+
+def _matches_pair(doc: dict, rows: list[dict]) -> bool:
+    """A second read has no snapshot token. Only attach a complete, exact set."""
+    count = doc.get("n_fields_changed")
+    if not rows or type(count) is not int or len(rows) != count:
+        return False
+    if (type(doc.get("previous_fnet_id")) is not int or doc["previous_fnet_id"] <= 0
+            or doc["previous_fnet_id"] == doc["fnet_id"] or type(doc.get("lag_days")) is not int):
+        return False
+    if not isinstance(doc.get("reference_raw"), str) or not doc["reference_raw"].strip():
+        return False
+    try:
+        previous = dt.datetime.fromisoformat(str(doc.get("previous_delivered_at")))
+        current = dt.datetime.fromisoformat(str(doc["delivered_at"]))
+        if previous >= current or doc.get("lag_days") != (current.date() - previous.date()).days:
+            return False
+    except (TypeError, ValueError):
+        return False
+    paths: set[str] = set()
+    for row in rows:
+        if any(k not in row or k not in doc or type(row[k]) is not type(doc[k]) or row[k] != doc[k]
+               for k in _PAIR_KEYS):
+            return False
+        path = row.get("field_path")
+        if not isinstance(path, str) or not path.strip() or path in paths:
+            return False
+        if type(row.get("diff_version")) is not int or row["diff_version"] != DIFF_VERSION:
+            return False
+        paths.add(path)
+    return True
 
 
 def compute_restatements(
@@ -54,14 +92,19 @@ def compute_restatements(
         docs = sorted(rr.rows or [], key=lambda r: str(r.get("delivered_at") or ""), reverse=True)
         entries: list[dict[str, Any]] = []
         n_diff_calls = 0
+        partial = False
         for d in docs:
+            if (d.get("cnpj") != li.cnpj or type(d.get("fnet_id")) is not int or d["fnet_id"] <= 0
+                    or type(d.get("versao")) is not int or d["versao"] < 2
+                    or not p_from <= str(d.get("delivered_at") or "")[:10] <= p_to):
+                partial = True
+                sec.degrade(f"reapresentação incompatível com a linha {li.line_no}.", code="resposta_inconsistente")
+                continue
             entry: dict[str, Any] = {
                 "fnet_id": d.get("fnet_id"),
                 "previous_fnet_id": d.get("previous_fnet_id"),
                 "tipo_documento": d.get("tipo_documento"),
-                "tipo_documento": d.get("tipo_documento"),
                 "reference": d.get("reference_raw"),
-                "reference_date": d.get("reference_date"),
                 "reference_date": d.get("reference_date"),
                 "versao": d.get("versao"),
                 "modalidade": d.get("modalidade"),
@@ -76,10 +119,11 @@ def compute_restatements(
             }
             if d.get("diff_status") != "compared":
                 entry["diff_note"] = (
-                    f"Diff indisponível (diff_status = {d.get('diff_status')!r}): o documento foi reapresentado, "
-                    "mas o SILO não comparou os campos."
+                    f"Reapresentação registrada. Comparação indisponível para este par (diff_status = {d.get('diff_status')!r})."
                 )
             elif n_diff_calls >= max_diff_docs:
+                partial = True
+                entry["leaves_complete"] = False
                 entry["diff_note"] = (
                     f"Diff não buscado: limite de {max_diff_docs} documentos por fundo (os mais recentes foram buscados)."
                 )
@@ -93,20 +137,33 @@ def compute_restatements(
                     dargs.update(p_from=p_from, p_to=p_to)
                 dr = call_tool(client, "fund_restatement_diff", dargs, sec.errors)
                 if not dr.ok:
+                    partial = True
+                    entry["leaves_complete"] = False
                     entry["diff_note"] = "fund_restatement_diff falhou (erro literal em errors da seção)."
                     sec.degrade(f"diff do documento {d.get('fnet_id')} falhou.", code="consulta_falhou")
                 else:
-                    entry["leaves"] = [_leaf(x) for x in dr.rows or []]
-                    entry["n_leaves"] = len(entry["leaves"])
-                    entry["leaves_complete"] = entry["n_leaves"] == d.get("n_fields_changed")
                     entry["sources"].append(dr.src(d.get("reference_date")))
+                    if _matches_pair(d, dr.rows or []):
+                        entry["leaves"] = [_leaf(x) for x in dr.rows]
+                    else:
+                        partial = True
+                        entry["diff_note"] = (
+                            "A lista registrou zero alterações. O detalhe vazio não confirma o par."
+                            if not dr.rows and d.get("n_fields_changed") == 0 else
+                            "O detalhe não confirma a identidade e a contagem do par. Campos omitidos."
+                        )
+                        sec.degrade(f"detalhe inconclusivo do documento {d['fnet_id']}.", code="resposta_inconsistente")
+                    entry["n_leaves"] = len(entry["leaves"])
+                    entry["leaves_complete"] = bool(entry["leaves"])
             entries.append(entry)
         out.append(
             {
                 "line_no": li.line_no,
                 "cnpj": li.cnpj,
-                "status": "complete" if entries else "none_found",
-                "reason": None if entries else f"Nenhuma reapresentação entre {p_from} e {p_to}.",
+                "status": "partial" if partial else ("complete" if entries else "none_found"),
+                "reason": "Cobertura incompleta das reapresentações." if partial else (
+                    None if entries else f"Nenhuma reapresentação entre {p_from} e {p_to}."
+                ),
                 "n_restatements": len(entries),
                 "restatements": entries,
             }

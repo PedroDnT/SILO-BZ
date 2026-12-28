@@ -1570,16 +1570,12 @@ CREATE TABLE IF NOT EXISTS fnet_document_body (
 --   predecessor it was compared with, or why it could not be.
 --   Grain: (fnet_id, prev_fnet_id); NULLS NOT DISTINCT (as migration 43) lets
 --   an unpairable document hold exactly one row with prev_fnet_id NULL.
---   The predecessor is chosen by api.fund_restatements' own group key
---   (analytical 24): same cnpjFundo link, categoria, tipo_documento, especie
---   and reference_raw; the highest lower versao, the greatest fnet_id on a
---   tie. pair_rule names that rule. cnpj is the link that made the pair,
---   never a name. A pair that compared clean is status 'compared' with
---   n_changed = 0, so "no change" and "not compared" are never the same row.
---   Statuses that are waits (unpairable_no_link: the fortnightly sweep has
---   not linked the fund yet; no_predecessor: the register holds no lower
---   version yet) are retried on later runs; the rest are terminal for their
---   diff_version.
+--   Analytical 24 validates the exact fund, category, type, species and
+--   reference. group_key_v2 selects the highest eligible lower version
+--   and latest strictly earlier delivery. Unresolved ties stay in the
+--   register without a new receipt. A legacy rule retains its provenance.
+--   A validated compared receipt with n_changed + n_added + n_removed = 0
+--   records zero differences. Waits are rechecked against each new snapshot.
 CREATE TABLE IF NOT EXISTS fnet_document_pair (
     id                   BIGSERIAL    PRIMARY KEY,
     fnet_id              BIGINT       NOT NULL CHECK (fnet_id > 0),
