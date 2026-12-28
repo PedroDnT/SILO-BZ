@@ -199,13 +199,17 @@ Every capped function **refuses** above one 1,000-row page (`22023`, with a why/
 message built by `assert_row_cap`) — none trims silently. Callers reach schema `api`
 through the v2 gateway (`supabase/functions/silo-api/`); all tiers use `api_gateway`.
 Grant new reads to `api_gateway` and the internal `silo_api` reader when needed.
-Never grant schema `api` access to `authenticated`, `anon` or `PUBLIC` (#1065). A new endpoint also needs a catalog entry, a
-regenerated `openapi.json` (`scripts/gen_openapi.py`, the internal contract of schema
-`api`), a plan and operation in `silo-api/registry.ts` when v2 serves it (MCP v2 reads
-that registry), and then `python scripts/gen_contracts.py --write`. A new or changed
-signature also regenerates the SDK's `sdk/silo_client/contract.json`
-(`scripts/gen_sdk_contract.py`), which `SiloClient.rpc()` checks calls against;
-`tests/test_sdk_rpc.py` fails while it is stale.
+Never grant schema `api` access to `authenticated`, `anon` or `PUBLIC` (#1065).
+Keep the grant in the definition's transaction. Run
+`python scripts/gen_contracts.py --write --only gateway_grants` before
+rebuilding analytics so file 54 retains the exact view or function signature.
+
+Update the catalog and internal `openapi.json` (`scripts/gen_openapi.py`).
+Add the plan and operation to the v2 registry, or a session-only POST to
+`silo-api/signed_reads.json`. Include a bounded case in `scripts/smoke_api_v2.py`.
+Run `python scripts/gen_contracts.py --write` for SDK and public contracts.
+Check the dashboard directory against the same revision with
+[the sync command](https://github.com/PedroDnT/silo-wev#api-directory-and-live-reads).
 
 A change to an API surface ships as **one pull request** (owner's rule): SQL, catalog,
 `openapi.json`, v2 registry, SDK, tests and docs together. A catalog change bumps

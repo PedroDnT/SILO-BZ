@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_check_passes_on_the_committed_artifacts(capsys):
     assert gen_contracts.main(["--check"]) == 0
-    assert "4 contract targets current" in capsys.readouterr().out
+    assert "5 contract targets current" in capsys.readouterr().out
 
 
 def test_check_runs_one_target():
@@ -95,3 +95,18 @@ def test_catalog_counts_beyond_two_digits():
 
     assert _number_word(99) == "ninety-nine"
     assert _number_word(100) == "100"
+
+
+def test_gateway_grants_can_be_checked_and_regenerated(tmp_path, monkeypatch):
+    from scripts import gen_gateway_grants
+
+    target = tmp_path / gen_gateway_grants.TARGET.name
+    original = gen_gateway_grants.TARGET.read_text(encoding="utf-8")
+    target.write_text(original.replace("api.my_tier()", "api.obsolete()"), encoding="utf-8")
+    monkeypatch.setattr(gen_gateway_grants, "TARGET", target)
+    only = ["--only", "gateway_grants"]
+    assert gen_contracts.main(["--check", *only]) == 1
+    assert "api.obsolete()" in target.read_text()
+    assert gen_contracts.main(["--write", *only]) == 0
+    assert target.read_text() == original
+    assert gen_contracts.main(["--check", *only]) == 0
