@@ -41,13 +41,13 @@ exact passage or its correction history at the cutoff.
 
 The latest 2025 quarterly archive contained 7,075 text items against 7,081
 in the database. The fingerprints of all 36 items matching the court-number
-pattern agreed. The cause of the six-item difference remains unknown. The
-other three latest annual and quarterly archives for 2025–2026 matched
-the full stored item fingerprints.
+pattern agreed, as did all 123 items from the same 26 editions. The cause
+of the six-item difference remains unknown. The other three latest annual
+and quarterly archives for 2025–2026 matched the full stored item fingerprints.
 
 ## Live reconciliation
 
-The [read-only query](../../../scripts/audit_rj_evidence.sql) at 15:55
+The [read-only query](../../../scripts/audit_rj_evidence.sql) at 16:17
 São Paulo time counted 4,972 case-source rows, 4,280 distinct cases and
 40,131 links. No case had a direct debtor CNPJ. An independent lookup by
 case number reproduced the six counts below.
@@ -61,13 +61,16 @@ case number reproduced the six counts below.
 
 - Of 1,441 cases with a name and a recorded 2xx from the same source,
   1,410 had a completed success on that source's latest run. The other 31
-  had an earlier success followed by a skipped run.
+  had an earlier success followed by a skipped run. A recorded success
+  requires an OK status and a finish timestamp. An inverted interval or
+  future finish is counted separately. Neither appeared in this read.
 - The remaining 40 leads combine two sources. Seven lack a matching receipt
   for the source of the name. Across the full population, 43 case-source
   rows lack a matching site receipt. Timing alone cannot tie a row to a
   resolver run. A successful run cannot authenticate an individual filing.
 - Of all links, 35,083 lack a publication date and 2,097 lack a recorded
-  status. Only 1,571 cases have a link with both a date and a recorded 2xx.
+  status. Only 2,993 links across 1,571 cases have both a date and a
+  recorded 2xx.
 
 ## Reproduction and decision
 
@@ -82,7 +85,9 @@ or receipt stays visible in the counts.
 Run the [regression test](../../../tests/sql/rj_evidence_audit.sql) from the
 repository root on an empty, disposable local database over a Unix socket.
 Use the schema in `src/store/schema.sql` and a local owner with role creation
-rights. The fixtures and temporary reader roll back.
+rights. The fixtures and temporary reader roll back. The existing
+[RJ SQL suite](../../../tests/sql/rj_listed_documents_behaviour.sql)
+also runs this test on the disposable CI database.
 
 ```sh
 psql -X -d silo_rj_audit_test -f tests/sql/rj_evidence_audit.sql

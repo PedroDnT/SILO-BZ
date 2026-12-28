@@ -3,11 +3,18 @@
 \set ON_ERROR_STOP on
 BEGIN;
 SET LOCAL plpgsql.check_asserts = on;
+\if :{?rj_actions}
+    SELECT :'rj_actions' = 'true' AND current_database() = 'silo_ci'
+           AND (:'HOST' = 'localhost' OR inet_server_addr() IS NULL) AS rj_test_db \gset
+\else
+    SELECT current_database() = 'silo_rj_audit_test' AND inet_server_addr() IS NULL AS rj_test_db \gset
+\endif
+\if :rj_test_db
+\else
+    DO $$ BEGIN RAISE EXCEPTION 'Use the disposable local database or the SQL CI job'; END $$;
+\endif
 DO $$
 BEGIN
-    IF current_database() <> 'silo_rj_audit_test' OR inet_server_addr() IS NOT NULL THEN
-        RAISE EXCEPTION 'Use the disposable local database over a Unix socket';
-    END IF;
     IF EXISTS (SELECT FROM public.rj_case LIMIT 1)
        OR EXISTS (SELECT FROM public.rj_document LIMIT 1)
        OR EXISTS (SELECT FROM public.cvm_ingest_log LIMIT 1) THEN
@@ -100,18 +107,36 @@ BEGIN
     ASSERT result @> '{
         "case_rows":12, "cases":9, "links":11, "direct_id_cases":1,
         "links_without_publication_date":10, "links_without_status":1,
+        "dated_2xx_links":1, "dated_2xx_cases":1, "ok_clock_anomalies":0,
         "links_without_case":0, "links_without_case_source":0,
-        "same_source_name_2xx":2, "same_source_latest_ok":1,
+        "same_source_name_2xx":2, "same_source_latest_ok":1, "same_source_skipped_prior_ok":1,
         "cross_source_only_name_2xx":2, "cross_source_no_name_success":1,
+        "cross_source_no_name_receipt":1,
         "strata":{"named_2xx":4,"unnamed_2xx":1,"named_link_no_2xx":1,
                   "unnamed_link_no_2xx":1,"named_no_link":1,"unnamed_no_link":1},
-        "receipts":5, "case_receipts":{"missing":2,"no_completed_success":2,
+        "receipts":5, "case_receipts":{"missing":2,"missing_site":1,"no_completed_success":2,
                                       "latest_skipped":1,"latest_not_ok_or_missing":3}
     }'::jsonb, result::text;
     ASSERT result::text !~ '(Synthetic|test[.]invalid|example|COURT|00000000000000)';
     ASSERT (SELECT count(*) = 3 AND bool_and(value ~ '^[a-f0-9]{64}$')
             FROM jsonb_each_text(result->'digests'));
 END $$;
+
+SAVEPOINT check_receipt_semantics;
+-- An explicit error for a naming site is different from a missing receipt.
+-- Simulate a finish that inserted its own start row and a fast client clock.
+UPDATE public.cvm_ingest_log SET entity = 'rj', status = 'error' WHERE id = 6;
+UPDATE public.cvm_ingest_log SET finished_at = started_at - interval '1 second' WHERE id = 1;
+UPDATE public.cvm_ingest_log SET finished_at = statement_timestamp() + interval '1 day' WHERE id = 2;
+UPDATE public.rj_document SET data_publicacao = DATE '2026-01-03' WHERE id = 2;
+DO $$
+BEGIN
+    ASSERT (SELECT inventory @> '{"dated_2xx_links":2,"dated_2xx_cases":1,
+        "same_source_latest_ok":1,"ok_clock_anomalies":2,"cross_source_no_name_receipt":0,
+        "cross_source_no_name_success":1,"case_receipts":{"missing":1,"missing_site":0,
+        "no_completed_success":2}}' FROM audit_result), 'receipt status, clock and source';
+END $$;
+ROLLBACK TO check_receipt_semantics;
 
 SET LOCAL TIME ZONE 'Asia/Tokyo';
 SET LOCAL DateStyle = 'SQL, DMY';
