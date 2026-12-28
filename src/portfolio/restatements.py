@@ -14,14 +14,14 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
-from src.parsers.fnet_xml import DIFF_VERSION
 from src.portfolio.client import SiloClient
 from src.portfolio.common import STATUS_NOT_APPLICABLE, Section, add_months, call_tool, dec, ratio
 from src.portfolio.identify import LineId
 
 NOT_ASSESSED = "reapresentado, não avaliado"
 RESTATEMENT_TIPOS = ("FIDC", "FII")
-
+# The standalone portfolio image only accepts the field format it understands.
+_SUPPORTED_DIFF_VERSION = 1
 
 _PAIR_KEYS = (
     "cnpj", "fnet_id", "previous_fnet_id", "versao", "tipo_documento", "reference_raw",
@@ -54,7 +54,7 @@ def _matches_pair(doc: dict, rows: list[dict]) -> bool:
         path = row.get("field_path")
         if not isinstance(path, str) or not path.strip() or path in paths:
             return False
-        if type(row.get("diff_version")) is not int or row["diff_version"] != DIFF_VERSION:
+        if type(row.get("diff_version")) is not int or row["diff_version"] != _SUPPORTED_DIFF_VERSION:
             return False
         paths.add(path)
     return True
@@ -147,9 +147,10 @@ def compute_restatements(
                         entry["leaves"] = [_leaf(x) for x in dr.rows]
                     else:
                         partial = True
+                        count = d.get("n_fields_changed")
                         entry["diff_note"] = (
                             "A lista registrou zero alterações. O detalhe vazio não confirma o par."
-                            if not dr.rows and d.get("n_fields_changed") == 0 else
+                            if not dr.rows and type(count) is int and count == 0 else
                             "O detalhe não confirma a identidade e a contagem do par. Campos omitidos."
                         )
                         sec.degrade(f"detalhe inconclusivo do documento {d['fnet_id']}.", code="resposta_inconsistente")
