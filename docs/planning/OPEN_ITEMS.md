@@ -140,7 +140,7 @@ Assessment 2026-10-13 (item 24): the Receita Federal CNPJ register, a federal ca
 **Blocked 2026-09-25:** needs a PyPI account/project name and a token secret;
 no repo change unblocks it.
 
-`pip install silo-client` does not resolve; callers vendor the directory. See
+Install 0.11.0 from the [repository](../../sdk/README.md). See
 [SDK.md](SDK.md) for what else the client is missing (PyPI, wheel CI, async).
 
 ## 12. ~~The inflation history is two one-off loads that have not run~~ (done)
@@ -954,6 +954,7 @@ Rollout and acceptance (Brasília):
   restricted anonymous database access. Diagnosis moved to authenticated v2
   in #1530. SDK routing and seven user-only POSTs followed in #1529 and #1535.
   On 28 December catalog 103 and all seven authentication gates went live.
+  SDK 0.11.0, the credit demo and live evaluations use v2 exclusively.
   The old MCP and direct signed access remain active. Keep [#1052](https://github.com/PedroDnT/SILO-BZ/issues/1052)
   open for the [deployment, consumer and retirement checks](../reference/V2_CUTOVER.md).
 - **Sentinel public mode.** [The v2 reader](https://github.com/PedroDnT/SILO-BZ/pull/1503)

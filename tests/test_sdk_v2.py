@@ -58,6 +58,21 @@ def test_collection_refuses_foreign_url_without_sending_credentials():
         with pytest.raises(ValueError,match='origin'):result.collect(max_pages=2)
         assert len(calls)==1
 
+@pytest.mark.parametrize('query', ['?cursor=', '?cursor=x&cursor=y', '?limit=1', '?cursor=x&limit=1'])
+def test_follow_up_rejects_missing_or_ambiguous_cursor(query):
+    calls = []
+
+    def handle(req):
+        calls.append(req)
+        return response(next_page_url=BASE + query)
+
+    with client(handle) as silo:
+        result = silo.v2.get('macro/series', series='CDI')
+        with pytest.raises(ValueError, match='cursor'):
+            result.collect(max_pages=2)
+        assert len(calls) == 1
+
+
 def test_middle_page_error_raises_instead_of_returning_partial_success():
     def handle(req):
         return httpx.Response(503,json={'error':{'message':'unavailable'}}) if 'cursor' in req.url.params else response([{'value':1}],next_page_url=BASE+'?cursor=next')

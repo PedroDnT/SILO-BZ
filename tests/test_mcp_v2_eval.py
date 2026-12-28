@@ -249,9 +249,9 @@ def test_evaluation_entry_point_dispatches_mcp_v2(monkeypatch, arguments, forwar
 
 @pytest.mark.parametrize(("arguments", "message"), [
     (["--run"], "requires an explicit transport"),
-    (["--transport", "mcp-v2", "--preflight-report", "v1.json"], "a v1 report cannot authorize it"),
-    (["--transport", "mcp-v2", "--public-demo"], "--public-demo applies only to v1"),
-    (["--transport", "v1", "--preflight"], "--preflight requires --transport mcp-v2"),
+    (["--transport", "mcp-v2", "--preflight-report", "v1.json"], "unrecognized arguments: --preflight-report"),
+    (["--transport", "mcp-v2", "--public-demo"], "unrecognized arguments: --public-demo"),
+    (["--transport", "v1", "--preflight"], "invalid choice"),
 ])
 def test_evaluation_entry_point_rejects_ambiguous_invocations(monkeypatch, capsys, arguments, message):
     def unexpected(*args, **kwargs):
