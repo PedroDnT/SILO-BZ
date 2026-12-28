@@ -273,3 +273,17 @@ def test_untrusted_verification_cannot_replace_the_published_patch():
     assert 'git apply --index "$patch"' in steps[-3]
     assert "verify_repair.py" in steps[-2]
     assert "pytest tests/" in steps[-1]
+
+
+@pytest.mark.parametrize("job", ["model", "verify"])
+def test_builder_has_ci_test_tools_before_running_any_proposal(job):
+    workflows = ROOT / ".github/workflows"
+    ci = yaml.safe_load((workflows / "test.yml").read_text())["jobs"]["pytest"]["steps"]
+    steps = yaml.safe_load((workflows / "codex.yml").read_text())["jobs"][job]["steps"]
+    names = ["Install PDF tools", "Set up Node.js 22", "Install dependencies", "Verify test tools are available"]
+    boundary = next(i for i, s in enumerate(steps) if "openai/codex-action@" in s.get("uses", "")
+                    or "git apply --index" in s.get("run", ""))
+    for name in names:
+        reference = next(s for s in ci if s.get("name") == name)
+        matches = [s for s in steps[:boundary] if s.get("name") == name]
+        assert matches == [dict(reference, **({"if": "needs.prepare.outputs.mode != 'respond'"} if job == "model" else {}))]
