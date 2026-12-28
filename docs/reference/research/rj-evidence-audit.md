@@ -47,7 +47,7 @@ and quarterly archives for 2025–2026 matched the full stored item fingerprints
 
 ## Live reconciliation
 
-The [read-only query](../../../scripts/audit_rj_evidence.sql) at 16:17
+The [read-only query](../../../scripts/audit_rj_evidence.sql) at 16:29
 São Paulo time counted 4,972 case-source rows, 4,280 distinct cases and
 40,131 links. No case had a direct debtor CNPJ. An independent lookup by
 case number reproduced the six counts below.
@@ -76,14 +76,14 @@ case number reproduced the six counts below.
 
 Inspect the query plan for indexed access before any authorized read.
 The statement returns counts and three SHA-256 fingerprints of the selected
-fields in row ID order. Identical fingerprints on two reads support
+fields in row ID order. Identical fingerprints on four reads support
 repeatability over that interval. They cannot reconstruct the rows.
 Active row security, an empty case population or exceeding 20,000 case rows,
 100,000 links or 50,000 receipts suppresses the inventory. A missing link
 or receipt stays visible in the counts.
 
 Run the [regression test](../../../tests/sql/rj_evidence_audit.sql) from the
-repository root on an empty, disposable local database over a Unix socket.
+repository root on an empty, disposable local PostgreSQL 15+ database over a Unix socket.
 Use the schema in `src/store/schema.sql` and a local owner with role creation
 rights. The fixtures and temporary reader roll back. The existing
 [RJ SQL suite](../../../tests/sql/rj_listed_documents_behaviour.sql)

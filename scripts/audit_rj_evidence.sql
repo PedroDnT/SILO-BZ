@@ -71,18 +71,18 @@ WITH case_rows AS MATERIALIZED (
                (finished_at < started_at OR finished_at > statement_timestamp())) AS ok_clock_anomalies,
            encode(sha256(string_agg(fingerprint, ''::bytea ORDER BY id)), 'hex') AS receipts_sha256
     FROM receipts
-), bounds AS (
-    -- One extra row is a refusal, never a partial denominator or partial digest.
+), bounds AS MATERIALIZED (
+    -- Stop before the joins and ordered digests on a refusal. Check visibility
+    -- first so an RLS-filtered empty result cannot be mistaken for no cases.
     SELECT CASE
         WHEN row_security_active('public.rj_case') OR row_security_active('public.rj_document')
           OR row_security_active('public.cvm_ingest_log') THEN 'restricted_visibility'
-        WHEN c.case_rows > 20000 THEN 'case_limit'
-        WHEN l.links > 100000 THEN 'link_limit'
-        WHEN r.receipts > 50000 THEN 'receipt_limit'
-        WHEN c.case_rows = 0 THEN 'empty_frame'
+        WHEN NOT EXISTS (SELECT FROM case_rows LIMIT 1) THEN 'empty_frame'
+        WHEN EXISTS (SELECT FROM case_rows LIMIT 1 OFFSET 20000) THEN 'case_limit'
+        WHEN EXISTS (SELECT FROM links LIMIT 1 OFFSET 100000) THEN 'link_limit'
+        WHEN EXISTS (SELECT FROM receipts LIMIT 1 OFFSET 50000) THEN 'receipt_limit'
         ELSE 'inventory_only'
-    END AS status, c.*, l.*, r.*
-    FROM case_stats c CROSS JOIN link_stats l CROSS JOIN receipt_stats r
+    END AS status
 ), last_receipt AS (
     -- Source-level context only. Never assign a resolver run to a specific case.
     SELECT DISTINCT ON (doc_type) doc_type, status, completed_ok AS latest_ok,
@@ -117,13 +117,8 @@ SELECT status,
            SELECT jsonb_build_object(
                'observed_brt', to_char(statement_timestamp() AT TIME ZONE 'America/Sao_Paulo',
                                       'YYYY-MM-DD"T"HH24:MI:SS.US"-03:00"'),
-               'case_rows', b.case_rows,
                'cases', count(*) FILTER (WHERE in_frame),
                'direct_id_cases', count(*) FILTER (WHERE in_frame AND direct_id),
-               'links', b.links,
-               'links_without_publication_date', b.links_without_publication_date,
-               'links_without_status', b.links_without_status,
-               'dated_2xx_links', b.dated_2xx_links,
                'dated_2xx_cases', count(*) FILTER (WHERE in_frame AND dated_2xx),
                'links_without_case', coalesce(sum(unmatched_links) FILTER (WHERE NOT in_frame), 0),
                'links_without_case_source', coalesce(sum(unmatched_links), 0),
@@ -144,8 +139,6 @@ SELECT status,
                    'named_no_link', count(*) FILTER (WHERE named AND NOT linked),
                    'unnamed_no_link', count(*) FILTER (WHERE in_frame AND NOT named AND NOT linked)
                ),
-               'receipts', b.receipts,
-               'ok_clock_anomalies', b.ok_clock_anomalies,
                'case_receipts', (SELECT jsonb_build_object(
                    'missing', count(*) FILTER (WHERE latest_status IS NULL),
                    'missing_site', count(*) FILTER
@@ -153,9 +146,16 @@ SELECT status,
                    'no_completed_success', count(*) FILTER (WHERE last_ok IS NULL),
                    'latest_skipped', count(*) FILTER (WHERE latest_status = 'skipped'),
                    'latest_not_ok_or_missing', count(*) FILTER (WHERE NOT latest_ok)
-               ) FROM checked_cases),
-               'digests', jsonb_build_object('cases_sha256', b.cases_sha256,
-                   'links_sha256', b.links_sha256, 'receipts_sha256', b.receipts_sha256)
+               ) FROM checked_cases)
            ) FROM frame
+       ) || (
+           SELECT jsonb_build_object(
+               'case_rows', c.case_rows, 'links', l.links, 'receipts', r.receipts,
+               'links_without_publication_date', l.links_without_publication_date,
+               'links_without_status', l.links_without_status,
+               'dated_2xx_links', l.dated_2xx_links, 'ok_clock_anomalies', r.ok_clock_anomalies,
+               'digests', jsonb_build_object('cases_sha256', c.cases_sha256,
+                   'links_sha256', l.links_sha256, 'receipts_sha256', r.receipts_sha256)
+           ) FROM case_stats c CROSS JOIN link_stats l CROSS JOIN receipt_stats r
        ) END AS inventory
-FROM bounds b;
+FROM bounds;

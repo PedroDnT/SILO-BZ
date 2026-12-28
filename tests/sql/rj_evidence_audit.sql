@@ -24,7 +24,7 @@ END $$;
 
 -- Run the actual standalone query, including its limits and visibility guard.
 \set audit_sql `cat scripts/audit_rj_evidence.sql`
-CREATE TEMP VIEW audit_result AS :audit_sql;
+CREATE TEMP VIEW audit_result WITH (security_invoker = true) AS :audit_sql;
 DO $$
 BEGIN
     ASSERT (SELECT status = 'empty_frame' AND inventory IS NULL FROM audit_result);
@@ -90,10 +90,14 @@ FROM (VALUES
 CREATE TEMP TABLE baseline AS SELECT * FROM audit_result;
 SAVEPOINT restricted_reader;
 CREATE ROLE rj_evidence_test_reader NOLOGIN;
+GRANT USAGE ON SCHEMA public TO rj_evidence_test_reader;
+GRANT SELECT ON public.rj_case, public.rj_document, public.cvm_ingest_log TO rj_evidence_test_reader;
 GRANT SELECT ON audit_result TO rj_evidence_test_reader;
 SET LOCAL ROLE rj_evidence_test_reader;
 DO $$
 BEGIN
+    ASSERT NOT EXISTS (SELECT FROM public.rj_case) AND NOT EXISTS (SELECT FROM public.rj_document),
+           'the restricted role must see no case or link rows';
     ASSERT (SELECT status = 'restricted_visibility' AND inventory IS NULL FROM audit_result),
            'a restricted reader must never get an apparent population';
 END $$;
@@ -191,7 +195,14 @@ ROLLBACK TO check_case_cap;
 SAVEPOINT check_link_cap;
 INSERT INTO public.rj_document (id, numero_processo, source, url, found_on, tipo)
 SELECT i, '00000000000000000001', 'aj_site:a.example', 'https://test.invalid/' || i,
-       'https://test.invalid/link-page', 'outros' FROM generate_series(100000, 199987) i;
+       'https://test.invalid/link-page', 'outros' FROM generate_series(100000, 199986) i;
+DO $$
+BEGIN
+    ASSERT (SELECT inventory->>'links' = '100000' FROM audit_result), 'exact link cap is valid';
+END $$;
+INSERT INTO public.rj_document (id, numero_processo, source, url, found_on, tipo)
+VALUES (199987, '00000000000000000001', 'aj_site:a.example', 'https://test.invalid/199987',
+        'https://test.invalid/link-page', 'outros');
 DO $$
 BEGIN
     ASSERT (SELECT status = 'link_limit' AND inventory IS NULL FROM audit_result);
@@ -199,7 +210,12 @@ END $$;
 ROLLBACK TO check_link_cap;
 
 INSERT INTO public.cvm_ingest_log (id, entity, doc_type)
-SELECT i, 'rj', 'resolver' FROM generate_series(100, 50095) i;
+SELECT i, 'rj', 'resolver' FROM generate_series(100, 50094) i;
+DO $$
+BEGIN
+    ASSERT (SELECT inventory->>'receipts' = '50000' FROM audit_result), 'exact receipt cap is valid';
+END $$;
+INSERT INTO public.cvm_ingest_log (id, entity, doc_type) VALUES (50095, 'rj', 'resolver');
 DO $$
 BEGIN
     ASSERT (SELECT status = 'receipt_limit' AND inventory IS NULL FROM audit_result);
