@@ -8,8 +8,8 @@
 //     the same request again (paging.ts, #1059);
 //   * apikey is the public anon / publishable key;
 //   * an error comes back verbatim (errors.ts maps it to a v2 code).
-// Authorization forwards the caller's own JWT for signed-in tiers. For an
-// anonymous call it uses the dedicated gateway-role JWT when configured.
+// Only the dedicated gateway role calls PostgREST. Supabase Auth verifies
+// user sessions separately. Never forward inbound identity headers.
 
 import {
   type BridgeConfig as PublicBridgeConfig,
@@ -20,12 +20,12 @@ import type { Tier } from "./config.ts";
 import { ApiError, fromPostgrest } from "./errors.ts";
 
 export interface BridgeConfig extends PublicBridgeConfig {
-  /** Server-only PostgREST credential for anonymous requests. */
+  /** Server-only PostgREST credential for all tiers. */
   gatewayJwt?: string;
 }
 
 /** Check the configured token's shape and role. PostgREST verifies the signature and expiry. */
-function isAnonymousGatewayJwt(token: string): boolean {
+function isGatewayJwt(token: string): boolean {
   const parts = token.split(".");
   if (parts.length !== 3 || parts.some((part) => !/^[A-Za-z0-9_-]+$/.test(part))) return false;
   try {
@@ -46,14 +46,14 @@ export function configFromEnv(get: EnvGetter): BridgeConfig | { error: string } 
     return { error: "SILO_GATEWAY_JWT requires an HTTPS SUPABASE_URL." };
   }
   const gatewayJwt = token.trim();
-  if (!isAnonymousGatewayJwt(gatewayJwt)) {
+  if (!isGatewayJwt(gatewayJwt)) {
     return { error: "SILO_GATEWAY_JWT must be a signed api_gateway JWT without a user subject." };
   }
   return { ...cfg, gatewayJwt };
 }
 
 /**
- * The caller's token to forward, or null for the anonymous tier. A publishable
+ * The caller's token for Supabase Auth, or null for the anonymous tier. A publishable
  * key sent as a Bearer is not a sign-in, so it is
  * not forwarded. A secret key is refused outright: it must never travel.
  */
@@ -75,24 +75,23 @@ export interface CallContext {
   cfg: BridgeConfig;
   fetchImpl: FetchLike;
   bearer: string | null;
-  /**
-   * The caller's tier: api.my_tier() for a bearer, anonymous without one
-   * (#1064, tier.ts). PostgREST verifies the token on every call (an invalid
-   * one is refused as unauthorized); the gateway does not decode it.
-   */
+  /** Set only by the gate after Supabase Auth verifies a non-guest session. */
+  userId?: string;
   tier?: Tier;
   /** The clock, in ms (tests move it); Date.now when absent. */
   now?: () => number;
 }
 
 function authorize(ctx: CallContext, headers: Record<string, string>): void {
-  const token = ctx.bearer ?? ctx.cfg.gatewayJwt;
-  if (token) headers["Authorization"] = `Bearer ${token}`;
+  if (ctx.cfg.gatewayJwt) {
+    headers.Authorization = `Bearer ${ctx.cfg.gatewayJwt}`;
+    if (ctx.userId) headers["X-Silo-User-Id"] = ctx.userId;
+  }
 }
 
 function upstreamError(ctx: CallContext, status: number, text: string, endpoint: string): ApiError {
   const token = ctx.cfg.gatewayJwt;
-  if (token && ctx.bearer === null && (status === 401 || status === 403)) {
+  if (token && (status === 401 || status === 403)) {
     return new ApiError(503, "unavailable", "PostgREST rejected the gateway credential.");
   }
   return fromPostgrest(status, token ? text.replaceAll(token, "[redacted]") : text, endpoint);

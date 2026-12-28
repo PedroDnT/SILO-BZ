@@ -2,13 +2,21 @@
 
 [API epic #1052](https://github.com/PedroDnT/SILO-BZ/issues/1052) · [REST](../../api-docs/v2/endpoints.mdx) · [Signed reads](../../api-docs/v2/signed-reads.mdx) · [MCP](../../api-docs/v2/mcp.mdx) · [Dashboard](https://github.com/PedroDnT/silo-wev)
 
-**28 December 2026, Brasília. Retirement is incomplete.** The hosted gateway
-and MCP v2 are live. The anonymous REST catalog reported version 102.
-The repository defines version 103. The deployment inventory still lists `silo-mcp` as
-active. The seven user-session routes from #1535 all answered HTTP 404
-on unauthenticated POST requests. An updated handler rejects missing user
-credentials with HTTP 401. Removing a function from source does not remove
-its deployment.
+**28 December 2026, Brasília.** Catalog 103 is live after the
+[analytics run](https://github.com/PedroDnT/SILO-BZ/actions/runs/52368529410).
+The [deployment](https://github.com/PedroDnT/SILO-BZ/actions/runs/52377641823)
+published gateway 36 and MCP v2 revision 33. All seven POSTs returned data
+for signed-in and Pro users. Missing sessions and integration keys returned
+401. A 196-row request returned 100 then 96 rows for signed-in and a single
+page for Pro. Changing the cursor body or requesting 1,001 rows returned 400.
+The old MCP and direct authenticated access still need removal.
+
+The next release separates user verification from database access.
+Apply analytical files 19 and 39 before deploying both Edge bundles. Auth
+verifies each session, including cache hits. PostgREST receives the
+server-only gateway token and a verified user ID. SQL accepts this ID only
+for the dedicated gateway role. Guest sessions have no user ID for data
+access. Keep the previous signed path available until both tiers pass.
 
 The anonymous smoke test passed all 92 standard cases. Sixty-nine returned
 HTTP 200, including three valid empty results. The 23 restricted operations
@@ -28,6 +36,10 @@ identify the underlying read. Verify inputs and results for each caller.
 
 The hosting prefix `/functions/v1/` remains part of both v2 URLs.
 The local `serve/` adapter and the database catalog have a separate contract.
+
+After final verification, delete the temporary users. Dispatch `retire_v1.yml`
+from main with `confirmed=true` to remove only the recorded old MCP and
+temporary setup deployments. Check the inventory and both MCP URLs.
 
 ## Release order
 

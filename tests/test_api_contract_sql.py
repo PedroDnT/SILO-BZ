@@ -91,6 +91,7 @@ CAPPED_FUNCTIONS = PAGED_FUNCTIONS + RAISE_ONLY_FUNCTIONS
 # function that is neither fails test_all_expected_api_functions_present.
 INTERNAL_FUNCTIONS = {
     "api.caller_tier",
+    "api.gateway_user_id",
     "api.assert_panel_ids",
     "api.assert_row_cap",
     # #1119: the option functions' head-limit and whole-match refusals.

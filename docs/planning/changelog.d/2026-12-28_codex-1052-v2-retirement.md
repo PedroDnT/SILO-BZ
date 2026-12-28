@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/1052-v2-retirement | **Separate identity verification from database access (#1052).** REST and MCP v2 verify sessions with Supabase Auth. The gateway passes only its own credential and a verified user ID to PostgREST. SQL validates the role and preserves per-user tiers and counters while the previous deployment rolls off. |

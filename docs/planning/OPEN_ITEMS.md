@@ -953,8 +953,8 @@ Rollout and acceptance (Brasília):
 - **V1 retirement (#1065).** [#1499](https://github.com/PedroDnT/SILO-BZ/pull/1499)
   restricted anonymous database access. Diagnosis moved to authenticated v2
   in #1530. SDK routing and seven user-only POSTs followed in #1529 and #1535.
-  The 28 December check still found the legacy MCP active and all seven paths
-  returning 404. Keep [#1052](https://github.com/PedroDnT/SILO-BZ/issues/1052)
+  On 28 December catalog 103 and all seven authentication gates went live.
+  The old MCP and direct signed access remain active. Keep [#1052](https://github.com/PedroDnT/SILO-BZ/issues/1052)
   open for the [deployment, consumer and retirement checks](../reference/V2_CUTOVER.md).
 - **Sentinel public mode.** [The v2 reader](https://github.com/PedroDnT/SILO-BZ/pull/1503)
   merged on 25 December. Before the revoke, the reader returned all 39 distinct

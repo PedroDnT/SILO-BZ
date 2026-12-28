@@ -1,0 +1,67 @@
+name: Retire legacy SILO functions
+
+# One-time owner dispatch after signed and Pro acceptance (#1052).
+# No checkout, user-supplied URLs or general-purpose deletion parameters.
+on:
+  workflow_dispatch:
+    inputs:
+      confirmed:
+        description: "Both v2 tiers passed and the temporary users were removed"
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-mcp
+  cancel-in-progress: false
+
+jobs:
+  retire:
+    if: github.ref == 'refs/heads/main' && inputs.confirmed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      PROJECT_REF: zcjbtpxuhdekpwcxmepn
+    steps:
+      - name: Require live v2 reads, tools and session gates
+        run: |
+          set -euo pipefail
+          base="https://$PROJECT_REF.supabase.co/functions/v1"
+          curl -fsS "$base/silo-api/v2/coverage/catalog?details=true" |
+            jq -e '(.data[0].version | tonumber) >= 103 and .meta.tier == "anonymous"'
+          curl -fsS "$base/silo-mcp-v2" -H 'Content-Type: application/json' \
+            -H 'Accept: application/json, text/event-stream' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' |
+            sed -e 's/^data: *//' -e '/^event:/d' |
+            jq -e '(.result.tools | length) == 19 and any(.result.tools[]; .name == "silo_coverage")'
+          for route in funds/class-statistics funds/class-return-distribution \
+              prices/credit-implied-rate prices/credit-market-history prices/credit-market-sessions \
+              fidc/subordination portfolio/credit-returns; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' "$base/silo-api/v2/$route" \
+              -H 'Content-Type: application/json' -d '{}')
+            test "$code" = 401
+          done
+
+      - name: Remove only the two recorded deployments
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          root="https://api.supabase.com/v1/projects/$PROJECT_REF/functions"
+          auth="Authorization: Bearer $SUPABASE_ACCESS_TOKEN"
+          retire() {
+            local slug=$1 expected=$2 status
+            status=$(curl -sS -o "$RUNNER_TEMP/function.json" -w '%{http_code}' -H "$auth" "$root/$slug")
+            if [ "$status" = 404 ]; then echo "$slug already absent"; return 0; fi
+            test "$status" = 200
+            jq -e --arg slug "$slug" --arg id "$expected" \
+              '.slug == $slug and .id == $id' "$RUNNER_TEMP/function.json"
+            curl -fsS -X DELETE -H "$auth" -o /dev/null "$root/$slug"
+            test "$(curl -sS -o /dev/null -w '%{http_code}' -H "$auth" "$root/$slug")" = 404
+            echo "Removed $slug"
+          }
+          retire silo-v2-acceptance 087d1dfc-706e-42b2-bc86-5670d4b8ea1e
+          retire silo-mcp 50e9d538-b0ff-41ce-a63d-a43cdb7fd938

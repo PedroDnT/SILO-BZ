@@ -98,6 +98,36 @@ REVOKE GRANT OPTION FOR USAGE ON SCHEMA api FROM api_gateway;
 -- question. The reverse — anonymous callers silently getting signed-in limits
 -- — would be a hole, so it is unreachable by construction.
 -- ---------------------------------------------------------------------------
+-- PostgREST sets both the database role and verified JWT claims. A client
+-- can supply arbitrary HTTP headers, but only the server-held gateway role
+-- may assert an identity. No identity is the safe default for anonymous reads.
+CREATE OR REPLACE FUNCTION api.gateway_user_id()
+RETURNS UUID
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+    claims jsonb;
+    headers jsonb;
+BEGIN
+    IF current_setting('role', true) IS DISTINCT FROM 'api_gateway' THEN
+        RETURN NULL;
+    END IF;
+    claims := NULLIF(current_setting('request.jwt.claims', true), '')::jsonb;
+    IF claims ->> 'role' IS DISTINCT FROM 'api_gateway' OR claims ? 'sub' THEN
+        RETURN NULL;
+    END IF;
+    headers := NULLIF(current_setting('request.headers', true), '')::jsonb;
+    RETURN (headers ->> 'x-silo-user-id')::uuid;
+EXCEPTION WHEN invalid_text_representation THEN
+    RETURN NULL;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION api.gateway_user_id() FROM PUBLIC;
+
 CREATE OR REPLACE FUNCTION api.caller_tier()
 RETURNS TEXT
 LANGUAGE plpgsql
@@ -120,7 +150,7 @@ BEGIN
         -- reason not to trust them.
         RETURN 'anon';
     END;
-    IF v_role = 'authenticated' THEN
+    IF v_role = 'authenticated' OR api.gateway_user_id() IS NOT NULL THEN
         RETURN 'authenticated';
     END IF;
     RETURN 'anon';

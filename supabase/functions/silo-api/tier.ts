@@ -1,22 +1,9 @@
 // silo-api: the caller's tier and the requests-per-minute limit (#1064).
 //
-// Both are counted in Postgres, through PostgREST, with the caller's own token:
-//   api.my_tier()          anonymous | signed_in | pro (39_api_tiers.sql)
-//   api.rate_hit(p_bucket) one hit in this minute's bucket; returns the count
-// The numbers are config.ts TIERS.requests_per_minute; SQL only counts.
-//
-// Tier: no Bearer (or the publishable key sent as one) is anonymous with no
-// call. Any other token asks api.my_tier() once and the answer is cached per
-// token for TIER_CACHE_MS in this isolate's memory. An invalid token is
-// refused by PostgREST as unauthorized, which is passed on.
-//
-// Bucket: chosen by the resolved tier, never by whether a Bearer was sent
-// (#1101). A signed-in or pro caller's is u:<user id>, chosen by SQL from
-// auth.uid() (p_bucket is not sent, and SQL ignores it anyway). An anonymous
-// caller's is ip:<address>, from clientIp() below, and is sent with or without
-// a Bearer: a Supabase anonymous sign-in, or a JWT with no sub, carries a token
-// that api.my_tier() calls anonymous, and api.rate_hit refuses such a caller
-// without a bucket (22023).
+// Supabase Auth authenticates the user before each tier-cache lookup. Only
+// the gateway credential and the verified UUID reach PostgREST. The private
+// tier table and minute counters stay in Postgres. A guest is counted by IP.
+// No bearer tokens are cached here. Anonymous calls need no Auth round trip.
 //
 // Failure: fail closed. When the tier or the count cannot be read (network,
 // timeout, a missing function) the request is refused as `unavailable` and no
@@ -27,21 +14,21 @@ import { HIGHER_TIER, type Tier, TIERS } from "./config.ts";
 import { ApiError } from "./errors.ts";
 import { callRpc, type CallContext } from "./postgrest.ts";
 
-/** How long a token's tier is trusted without asking api.my_tier() again. */
+/** How long a verified user's tier is trusted without asking api.my_tier() again. */
 export const TIER_CACHE_MS = 60_000;
-/** Tokens kept in the cache at most; the oldest goes first. */
+/** User IDs kept in the cache at most; the oldest goes first. */
 export const TIER_CACHE_MAX = 1000;
 
 const TIER_NAMES: readonly Tier[] = ["anonymous", "signed_in", "pro"];
 
 /** What the server needs from Postgres. Tests inject one; production uses postgresGate(). */
 export interface Gate {
-  /** The caller's tier. */
+  /** Verify the session and set ctx.userId for a signed-in user. */
   tier(ctx: CallContext): Promise<Tier>;
   /**
    * Count one request; the bucket's hits this minute, this one included.
    * `ipBucket` is ip:<address> when the resolved tier is anonymous (sent as
-   * p_bucket), null otherwise (SQL buckets by auth.uid()).
+   * p_bucket), null otherwise (SQL buckets by the verified ID).
    */
   hit(ctx: CallContext, ipBucket: string | null): Promise<number>;
 }
@@ -61,12 +48,45 @@ function failClosed(what: string, e: unknown): never {
   throw unavailable(what, e);
 }
 
+const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Only the configured Auth server receives the caller's bearer. Reject redirects
+ * and suppress response bodies and errors, which can contain credentials. */
+async function verifiedUser(ctx: CallContext): Promise<string | undefined> {
+  if (!ctx.bearer) return undefined;
+  const failure = new ApiError(503, "unavailable", "Could not verify the user session.");
+  let response: Response;
+  try {
+    response = await ctx.fetchImpl(new URL("/auth/v1/user", ctx.cfg.restUrl).href, {
+      method: "GET",
+      headers: { apikey: ctx.cfg.anonKey, Authorization: `Bearer ${ctx.bearer}` },
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch {
+    throw failure;
+  }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    if ([400, 401, 403].includes(response.status)) {
+      throw new ApiError(401, "unauthorized", "Invalid or expired user session.", "Authorization");
+    }
+    throw failure;
+  }
+  const user = await response.json().catch(() => null);
+  if (user?.role !== "authenticated" || typeof user.id !== "string" || !USER_ID.test(user.id) ||
+      typeof user.is_anonymous !== "boolean") throw failure;
+  return user.is_anonymous ? undefined : user.id;
+}
+
 export function postgresGate(now: () => number = () => Date.now()): Gate {
   const cache = new Map<string, { tier: Tier; at: number }>();
   return {
     async tier(ctx) {
-      if (!ctx.bearer) return "anonymous";
-      const hit = cache.get(ctx.bearer);
+      if (!ctx.cfg.gatewayJwt) throw new ApiError(503, "unavailable", "Gateway credential missing.");
+      ctx.userId = await verifiedUser(ctx);
+      if (!ctx.userId) return "anonymous";
+      const hit = cache.get(ctx.userId);
       if (hit && now() - hit.at < TIER_CACHE_MS) return hit.tier;
       let value: unknown;
       try {
@@ -77,8 +97,11 @@ export function postgresGate(now: () => number = () => Date.now()): Gate {
       if (typeof value !== "string" || !TIER_NAMES.includes(value as Tier)) {
         throw new ApiError(500, "internal", `api.my_tier answered ${JSON.stringify(value)}, not one of ${TIER_NAMES.join(", ")}.`);
       }
-      cache.delete(ctx.bearer);
-      cache.set(ctx.bearer, { tier: value as Tier, at: now() });
+      if (value === "anonymous") {
+        throw new ApiError(503, "unavailable", "The database did not recognize the verified user.");
+      }
+      cache.delete(ctx.userId);
+      cache.set(ctx.userId, { tier: value as Tier, at: now() });
       while (cache.size > TIER_CACHE_MAX) cache.delete(cache.keys().next().value as string);
       return value as Tier;
     },
