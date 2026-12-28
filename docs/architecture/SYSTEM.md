@@ -49,6 +49,7 @@ it read-only. Four infrastructures, four products.
    versions and rejects missing holders.
 7. **Stateless diagnosis.** The engine keeps no user portfolio in Supabase;
    masked traces go to R2 only ([DECISIONS](DECISIONS.md)).
+   Filing detail must match the listed pair and field count.
 8. **v2 tiers.** `silo-api` asks `api.my_tier()` for the caller's tier (pro
    is a private `api_user_tier` row: `manual`, or `stripe` from the signed
    `silo-billing` webhook) and counts requests with `api.rate_hit()`.
