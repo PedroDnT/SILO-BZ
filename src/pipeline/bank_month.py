@@ -1,25 +1,32 @@
 """One inspected CDA release per rehearsal. No production dispatcher (#1527)."""
 
 import json
+import os
 import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from psycopg2.extensions import parse_dsn
+
 from psycopg2 import ProgrammingError
+from psycopg2.extensions import parse_dsn
 
 from src.fetchers.cvm_config import DatasetConfig
 from src.parsers.fi_cda_bancos import PARSER_VERSION
+from src.store.cda_bancos import check_rehearsal_target
 
 
 def local_target(url: str) -> None:
+    # parse_dsn only sees the URI. libpq also reads a service profile and
+    # can route by hostaddr independently of the explicitly supplied host.
+    for key in ("PGHOSTADDR", "PGSERVICE"):
+        if key in os.environ:
+            raise ValueError(f"BLC_5 rehearsal requires {key} to be unset")
+    if not url.startswith(("postgres://", "postgresql://")) or "?" in url or "#" in url:
+        raise ValueError("BLC_5 requires a local PostgreSQL URL without options")
     try:
         target = parse_dsn(url)
-    except ProgrammingError as exc:
-        raise ValueError("BLC_5 requires a local PostgreSQL URL") from exc
-    if (not url.startswith(("postgres://", "postgresql://")) or "?" in url or "#" in url
-            or target.get("host") not in ("127.0.0.1", "::1")
-            or target.get("dbname") != "silo_blc5_test"):
-        raise ValueError("BLC_5 rehearsal requires a loopback silo_blc5_test database")
+    except ProgrammingError:
+        raise ValueError("BLC_5 requires a local PostgreSQL URL") from None
+    check_rehearsal_target(target)
 
 
 def plan(args, url: str) -> tuple[date, dict]:

@@ -4,7 +4,7 @@ Classes come from the versioned rules table ``rules/indexer_rules.csv``
 (columns: source, field, value, indexer_class, note) applied to PUBLISHED
 fields only: CDA block 1 ``tp_aplic`` / ``tp_titpub``, blocks 5 and 6
 ``cd_indexador_posfx``, block 4 ``tp_aplic``, and for direct positions the
-Tesouro title or the statement type. Nothing is inferred from a name. A value
+Tesouro title, statement type or printed credit rate. Nothing is inferred from a name. A value
 with no rule is ``sem classificação`` and the value is named in the output.
 
 ``sem classificação`` is always shown, and it also holds what the CDA does not
@@ -21,11 +21,13 @@ import unicodedata
 from collections import defaultdict
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.portfolio.common import UNCLASSIFIED, brl, pct, ratio
 from src.portfolio.identify import LineId
-from src.portfolio.lookthrough import Exposure
+
+if TYPE_CHECKING:
+    from src.portfolio.lookthrough import Exposure
 
 RULES_PATH = Path(__file__).parent / "rules" / "indexer_rules.csv"
 INDEXER_RULES_VERSION = "2026-10-04.1"
@@ -107,6 +109,20 @@ def classify(e: Exposure, rules: dict) -> tuple[str, str, str | None]:
             return r["indexer_class"], f"block4/tp_aplic={e.tp_aplic}", r["note"] or None
         return UNCLASSIFIED, "", f"sem regra para tp_aplic={e.tp_aplic!r} (bloco 4)"
     return UNCLASSIFIED, "", f"sem regra para o bloco {e.block!r}"
+
+
+def bank_indexer_bucket(e: Exposure, rules: dict) -> str:
+    """Group direct rates with filed codes without assigning a filing to the statement."""
+    if e.block == "5":
+        return e.indexer_code or "unknown"
+    if e.asset_kind != "credito_direto":
+        return "unknown"
+    cls, _, _ = classify(e, rules)
+    if cls == UNCLASSIFIED:
+        return "unknown"
+    codes = [code for (src, field, code), rule in rules.items()
+             if src == "block5" and field == "cd_indexador_posfx" and rule["indexer_class"] == cls]
+    return codes[0] if len(codes) == 1 else "unknown"
 
 
 def compute_indexer(
