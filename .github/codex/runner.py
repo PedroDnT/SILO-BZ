@@ -178,7 +178,7 @@ def publish():
                 or sum(any(n.startswith("agent:") for n in names) for names in labels) >= 3):
             raise RuntimeError("Builder budget filled during execution")
         changed = [f["filename"] for pr in pulls for f in pages(repo, f"pulls/{pr['number']}/files")]
-        if overlaps(issue_paths(issue), changed):
+        if overlaps(issue_paths(issue, for_overlap=True), changed):
             raise RuntimeError("Issue now overlaps an open PR")
         if any((e.get("source") or {}).get("issue", {}).get("pull_request")
                and e["source"]["issue"].get("state") == "open"

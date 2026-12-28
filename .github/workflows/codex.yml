@@ -43,6 +43,8 @@ jobs:
       issues: write
       pull-requests: read
     outputs:
+      # A retried consumer can depend on an earlier, successful producer.
+      artifact: codex-context-${{ github.run_attempt }}
       run: ${{ steps.prepare.outputs.run }}
       mode: ${{ steps.prepare.outputs.mode }}
       number: ${{ steps.prepare.outputs.number }}
@@ -61,7 +63,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.prepare.outputs.run == 'true'
         with:
-          name: codex-context
+          name: codex-context-${{ github.run_attempt }}
           path: |
             prompt.md
             context.json
@@ -69,6 +71,8 @@ jobs:
 
   model:
     needs: prepare
+    outputs:
+      artifact: codex-result-${{ github.run_attempt }}
     if: needs.prepare.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -82,7 +86,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: codex-context
+          name: ${{ needs.prepare.outputs.artifact }}
           path: ${{ runner.temp }}/codex-context
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         if: needs.prepare.outputs.mode != 'respond'
@@ -128,7 +132,7 @@ jobs:
         run: python -m pytest tests/ -q
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: codex-result
+          name: codex-result-${{ github.run_attempt }}
           path: ${{ runner.temp }}/codex-result/
           if-no-files-found: error
           retention-days: 1
@@ -152,7 +156,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.model.result == 'success'
         with:
-          name: codex-result
+          name: ${{ needs.model.outputs.artifact }}
           path: result
       - name: Publish response or guarded draft PR; release failed claims
         if: always()

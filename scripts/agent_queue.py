@@ -43,7 +43,9 @@ FIX = re.compile(r"(?im)^#{1,4}\s+(?:done|acceptance(?: criteria)?|crit[eé]rios
 PRIORITIES = {"P0-critical", "P1-next"}
 
 
-def issue_paths(issue):
+def issue_paths(issue, *, for_overlap=False):
+    # Compare proposed paths against open PRs even when neither the path nor
+    # its parent has landed on main. Only scope selection needs a known root.
     # Strip URLs before matching. Keep explicit repo links, including links to
     # directories. A public data URL or a ratio like 30/90 is not a work path.
     body = issue.get("body") or ""
@@ -53,11 +55,11 @@ def issue_paths(issue):
     paths = {match.rstrip(".") for match in PATH.findall(body)
              if not {"", ".", ".."}.intersection(match.split("/"))
              and all(len(part.encode()) <= 255 for part in match.split("/"))
-             and (ROOT / match.split("/")[0]).is_dir()
+             and (for_overlap or (ROOT / match.split("/")[0]).is_dir())
              and not match.startswith(".git/")}
     paths.update(name for name in (match.rstrip(".") for match in
                                   re.findall(r"(?<![\w/])[\w-]+\.[\w.-]+", body))
-                 if len(name.encode()) <= 255 and Path(name).is_file())
+                 if len(name.encode()) <= 255 and (for_overlap or Path(name).is_file()))
     return sorted(paths)
 
 
@@ -107,11 +109,11 @@ def skip_reason(issue, *, blocked=(), linked_pr=False, changed=(), builder=False
         return "blocked by an open issue" + "".join(f" #{n}" for n in numbers)
     if linked_pr:
         return "already referenced by an open PR"
+    if changed and overlaps(issue_paths(issue, for_overlap=True), changed):
+        return "files overlap an open PR"
     paths = issue_paths(issue)
     if not paths:
         return "no repository paths in issue body"
-    if overlaps(paths, changed):
-        return "files overlap an open PR"
     if repair:
         return repair_reason(issue, labels, paths)
     if builder:

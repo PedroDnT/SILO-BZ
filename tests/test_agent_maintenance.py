@@ -210,3 +210,48 @@ def test_model_job_requires_the_same_failing_regression_to_pass(tmp_path, case, 
                                  "PATCH_PATH": str(patch)}, text=True, capture_output=True)
     assert (result.returncode == 0) == ok, (result.stdout, result.stderr)
     assert git("worktree", "list", "--porcelain").count(b"worktree ") == 1
+
+
+@pytest.mark.parametrize("planned,created", [
+    ("new_reports/monthly.sql", "new_reports/monthly.sql"),
+    ("new_readers/parser", "new_readers/parser/source.py"),
+    ("new_data/*.csv", "new_data/rows.csv"),
+    ("FUTURE.md", "FUTURE.md"),
+])
+def test_overlap_with_unmerged_new_paths_even_when_an_existing_reader_is_named(planned, created):
+    row = repair(body=f"Change {CODE} and {planned}.\n## Done\nRead all rows")
+    assert q.skip_reason(row, changed=[created], repair=True) == "files overlap an open PR"
+    assert q.skip_reason(row, changed=[created]) == "files overlap an open PR"
+    external = repair(body=f"Change {CODE}, see https://example.org/{planned}.\n## Done\nRead all rows")
+    assert q.skip_reason(external, changed=[created], repair=True) is None
+
+
+@pytest.mark.parametrize("workflow,producer,consumer", [
+    ("codex_review", "model", "publish"), ("codex", "prepare", "model"),
+    ("codex", "model", "publish"),
+])
+def test_retries_consume_only_the_exact_producer_artifact(workflow, producer, consumer):
+    jobs = yaml.safe_load((ROOT / f".github/workflows/{workflow}.yml").read_text())["jobs"]
+    upload = next(s for s in jobs[producer]["steps"] if "upload-artifact@" in s.get("uses", ""))
+    download = next(s for s in jobs[consumer]["steps"] if "download-artifact@" in s.get("uses", ""))
+    name = upload["with"]["name"]
+    assert name.endswith("-${{ github.run_attempt }}")
+    assert jobs[producer]["outputs"]["artifact"] == name
+    assert download["with"]["name"] == "${{ needs." + producer + ".outputs.artifact }}"
+
+
+@pytest.mark.parametrize("head,ok", [("reviewed", True), ("changed", False), ("", False)])
+def test_review_checks_current_revision_before_commenting(tmp_path, head, ok):
+    jobs = yaml.safe_load((ROOT / ".github/workflows/codex_review.yml").read_text())["jobs"]
+    assert jobs["model"]["outputs"]["head"] == "${{ steps.pr.outputs.head }}"
+    step = jobs["publish"]["steps"][-1]
+    assert step["env"]["REVIEWED_HEAD"] == "${{ needs.model.outputs.head }}"
+    (tmp_path / "result").mkdir()
+    (tmp_path / "result/review.md").write_text("Verdict: OK")
+    stub = 'gh() { if [ "$2" = "-X" ]; then touch sent; else echo "$CURRENT"; fi; }\n'
+    result = subprocess.run(["bash", "-eo", "pipefail", "-c", stub + step["run"]],
+                            cwd=tmp_path, capture_output=True, text=True,
+                            env={"MODEL_RESULT": "success", "REVIEWED_HEAD": "reviewed", "CURRENT": head})
+    assert (result.returncode == 0) == (tmp_path / "sent").exists() == ok
+    if ok:
+        assert "Revision: reviewed" in (tmp_path / "comment.md").read_text()
