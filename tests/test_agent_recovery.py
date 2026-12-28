@@ -194,6 +194,7 @@ def signed_log(monkeypatch):
     client.url = "https://logs.blob.core.windows.net/job?signed"
     client.response = BytesIO(b"0123456789abc")
     client.response.status = 200
+    client.response.headers = {}
     client.calls = calls
     monkeypatch.setenv("GH_TOKEN", "sample")
     monkeypatch.setattr(recovery, "build_opener", lambda handler: client)
@@ -211,6 +212,12 @@ def test_log_uses_one_unprivileged_bounded_download(signed_log, monkeypatch, lim
                                 (signed_log.url, None)]
     assert reads == [limit + 1]
     assert recovery._NoRedirect().redirect_request() is None
+
+
+@pytest.mark.parametrize("declared, accepted", [("13", True), ("14", False), ("12", False), ("?", False)])
+def test_reject_inconsistent_job_log_length(signed_log, declared, accepted):
+    signed_log.response.headers["Content-Length"] = declared
+    assert bool(recovery._job_log(201)) is accepted
 
 
 @pytest.mark.parametrize("url", ["http://logs.blob.core.windows.net/job", "https://unexpected.invalid/job",

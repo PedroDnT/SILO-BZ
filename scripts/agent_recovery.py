@@ -80,6 +80,9 @@ def _job_log(job_id):
         if response.status != 200:
             return None
         raw = response.read(MAX_LOG_BYTES + 1)
+        declared = response.headers.get("Content-Length")
+        if declared is not None and declared.strip() != str(len(raw)):
+            return None  # A bounded read can end early without raising IncompleteRead.
     return raw.decode("utf-8-sig", "replace") if 0 < len(raw) <= MAX_LOG_BYTES else None
 
 
