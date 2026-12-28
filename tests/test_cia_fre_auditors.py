@@ -148,6 +148,18 @@ def _filing(versao, received, id_documento=None):
             "id_documento": id_documento or 1000 + versao, "data_recebimento": received}
 
 
+def test_a_known_filing_can_describe_an_auditor_whose_service_has_not_started():
+    cutoff = date(2025, 9, 1)
+    current = filings.filings_as_of(_parse(DOC).records, cutoff)[(GP, REF)]
+    raw = {**_rows(AUD)[0], "Data_Inicio_Contratacao": "2025-08-01",
+           "Data_Inicio_Prestacao_Servico": "2025-10-01"}
+    (contract,) = _parse(AUD, [raw]).records
+    assert current.certain and current.filing["id_documento"] == contract["id_documento"]
+    assert current.filing["data_recebimento"] <= cutoff
+    assert contract["data_inicio_contratacao"] <= cutoff < contract["data_inicio_prestacao_servico"]
+    assert contract["data_fim_contratacao"] is None and "id_responsavel" not in contract
+
+
 def test_a_later_amendment_is_not_seen_by_an_earlier_cutoff():
     index = _parse(DOC).records
     before = filings.filings_as_of(index, date(2025, 8, 19))[(GP, REF)]

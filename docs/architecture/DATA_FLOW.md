@@ -41,10 +41,7 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
   offerings (81): backfill. B3 DEB implied rates (83): calculated, private. FRE
   and escritura (IPE) rate/indexer (88, 91): model-read, gated, private.
 - Fund performance (95): monthly, calculated, `fund_perf_*`; a run counts once `complete`.
-- FNET keeps each filed version (42). Analytical 24 selects the earlier
-  document for the writer, API, tracker and dashboard. Migration 46 holds
-  hashes, fields and a current receipt. Ambiguous events remain visible.
-  Only distribution notices (107) keep the raw XML of all versions.
+- FNET keeps all versions (42), strictly earlier pairs (24, 46) and raw notices (107).
 
 ## Analytical
 

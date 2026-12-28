@@ -90,7 +90,8 @@ def databases():
             def url(db):
                 return f"postgresql://fixture_owner@/{db}?host={quote(root, safe='')}&port={PORT}&sslmode=disable"
 
-            with patch.dict(os.environ, {"POSTGRES_URL": url("template1")}):
+            # A libpq service or PGHOSTADDR must never redirect the template connection.
+            with patch.dict(os.environ, {**env, "POSTGRES_URL": url("template1")}, clear=True):
                 pg = get_pg_client()
                 try:
                     (info,) = sql(
