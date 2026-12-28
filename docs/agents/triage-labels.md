@@ -88,6 +88,12 @@ For an already discussed pair, only the repository owner can post exactly
 `/builder-retry` on the daily issue to request its first evidence-checked
 investigation. The command cannot override existing assignments, a prior claim,
 other active PRs, the global switch, stale evidence or the one-draft limit.
+An unclaimed owner request can continue after delayed checks on the same daily
+cycle, provided the command remains unedited and the only later activity is
+an automated health reminder. Diagnosis can ignore a manual run of the daily
+workflow only after both its CVM probe and daily collection step explicitly
+show skipped. Newer health and Watchdog runs still take precedence. This
+exception never applies to closure.
 
 #### Ordinary queue
 

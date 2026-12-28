@@ -101,9 +101,49 @@ def logs_for(name, run):
     return _job_log(job["id"])
 
 
+def _pending_request(pair, daily):
+    """Carry an unclaimed owner command through a delayed check of this daily run only."""
+    if set(pair) != {"daily_ingest", "health"}:
+        return False
+    issue, comments, history = pair["daily_ingest"]
+    if not comments:
+        return False
+    cmd = comments[-1]
+    stamp = cmd["created_at"]
+    if not (cmd["body"] == REPLAY and cmd["user"]["login"] == OWNER
+            and cmd.get("author_association") == "OWNER" and daily["updated_at"] < stamp
+            and stamp == cmd["updated_at"] and history and history[-1].get("event") == "commented"
+            and history[-1].get("id") == cmd["id"] and _same_update(issue["updated_at"], stamp)):
+        return False
+    health, notices, timeline = pair["health"]
+    if any(c["updated_at"] >= stamp for c in comments[:-1]):
+        return False
+    if any(c["updated_at"] >= stamp and c["created_at"] != c["updated_at"] for c in notices):
+        return False
+    # Only an unedited, automatic health refresh can follow the command.
+    latest = stamp
+    for event in timeline:
+        if not event.get("created_at"):
+            return False
+        if event["created_at"] < stamp:
+            continue
+        if (event["event"] != "commented" or (event.get("user") or {}).get("login") != BOT
+                or event["created_at"] != event["updated_at"]
+                or not event["body"].startswith("DB Health failed again: " + RUNS)):
+            return False
+        latest = max(latest, event["created_at"])
+    return health["updated_at"] < stamp or (latest > stamp and _same_update(health["updated_at"], latest))
+
+
+def _same_update(updated, comment):
+    # GitHub may persist the parent issue one second after the timeline event.
+    return 0 <= (datetime.fromisoformat(updated) - datetime.fromisoformat(comment)).total_seconds() <= 1
+
+
 def current_reports(runs, *, owner=False, claimed=None):
     """Match original templates and run URLs, including a bot's repeated notification."""
-    reports = {}
+    reports, pair = {}, {}
+    discussed = False
     for issue in pages(REPO, "issues?state=open&creator=github-actions%5Bbot%5D"):
         if issue["title"] not in TRACKERS:
             continue
@@ -113,9 +153,10 @@ def current_reports(runs, *, owner=False, claimed=None):
         labels = sorted(l["name"] for l in issue["labels"])
         if (role in reports or not original_report(issue)
                 or [a["login"] for a in issue["assignees"]] != assigned
-                or set(labels) - {"needs-triage", "P1-next", "bug"}
-                or (not claimed and not owner and not unattended(issue))):
+                or set(labels) - {"needs-triage", "P1-next", "bug"}):
             return None
+        if not claimed and not owner and not unattended(issue):
+            discussed = True
         if any(x["state"] == "open" for x in pages(REPO, f"issues/{number}/dependencies/blocked_by")):
             return None
         history = pages(REPO, f"issues/{number}/timeline")
@@ -142,8 +183,11 @@ def current_reports(runs, *, owner=False, claimed=None):
             if claimed and not {"bug", "P1-next"}.issubset(labels):
                 return None
             labels = sorted(set(labels) | {"bug", "P1-next"})
+        pair[role] = issue, comments, history
         reports[role] = {"number": number, "labels": labels,
                          "comments": [(c["id"], c["updated_at"]) for c in comments]}
+    if (discussed or (owner and not claimed)) and not _pending_request(pair, runs["daily_ingest"]):
+        return None
     return reports if len(reports) == 2 else None
 
 
