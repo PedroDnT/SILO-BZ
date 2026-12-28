@@ -72,7 +72,7 @@ def spec_functions(spec) -> set[str]:
 
 
 def test_every_granted_view_is_in_the_spec(spec_views):
-    """A view granted to anon/authenticated but absent here shipped undocumented."""
+    """A view granted to api_gateway but absent here shipped undocumented."""
     missing = sorted(granted_views() - spec_views)
     assert not missing, (
         "granted api.* views missing from openapi.json (this is exactly how "
@@ -94,7 +94,7 @@ def test_no_spec_view_has_vanished_from_sql(spec_views):
     """The other direction: a documented endpoint that the SQL no longer grants."""
     stale = sorted(spec_views - granted_views())
     assert not stale, (
-        "openapi.json documents api.* views that no SQL GRANTs to anon/authenticated "
+        "openapi.json documents api.* views that no SQL GRANTs to api_gateway "
         "— the docs would 404 a reader: " + ", ".join(stale)
     )
 
@@ -210,15 +210,13 @@ def test_fund_nav_paging_requires_entity_type(spec):
     assert "p_entity_type" in props
 
 
-def test_tier_split_is_documented(spec):
-    """Signing in raises ceilings; it must never widen the object set."""
+def test_internal_api_needs_a_gateway_credential(spec):
     schemes = spec["components"]["securitySchemes"]
     assert schemes["apikey"]["in"] == "header"
     assert schemes["apikey"]["name"] == "apikey"
     assert schemes["bearerAuth"]["scheme"] == "bearer"
-    assert "authenticated" in schemes["bearerAuth"]["description"]
-    # The bearer token is OPTIONAL: apikey alone is a valid security option.
-    assert {"apikey": []} in spec["security"]
+    assert "api_gateway" in schemes["bearerAuth"]["description"]
+    assert spec["security"] == [{"apikey": [], "bearerAuth": []}]
 
 
 def test_error_bodies_carry_the_sqlstate(spec):

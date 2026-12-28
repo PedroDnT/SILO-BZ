@@ -955,7 +955,8 @@ Rollout and acceptance (Brasília):
   in #1530. SDK routing and seven user-only POSTs followed in #1529 and #1535.
   On 28 December catalog 103 and all seven authentication gates went live.
   SDK 0.11.0, the credit demo and live evaluations use v2 exclusively.
-  The old MCP and direct signed access remain active. Keep [#1052](https://github.com/PedroDnT/SILO-BZ/issues/1052)
+  #1555 moved user verification to the gateway. Migration 118 and every
+  analytical rebuild remove direct access. Keep [#1052](https://github.com/PedroDnT/SILO-BZ/issues/1052)
   open for the [deployment, consumer and retirement checks](../reference/V2_CUTOVER.md).
 - **Sentinel public mode.** [The v2 reader](https://github.com/PedroDnT/SILO-BZ/pull/1503)
   merged on 25 December. Before the revoke, the reader returned all 39 distinct

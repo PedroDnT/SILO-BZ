@@ -149,15 +149,8 @@ SELECT month,
     cdi
 FROM mv_savings_flow_monthly;
 
--- 12_grants_and_rls.sql (the repo's usual home for these) runs BEFORE this
--- file, and CASCADE now actually drops+recreates both objects on every apply
--- (they used to never be reached at all, since the drop was silently failing
--- upstream — see 04_fact_fund_monthly.sql's comment). Without granting here,
--- every apply would recreate them with default privileges and anon/
--- authenticated would silently lose PostgREST access — caught by Cursor
--- Bugbot on PR #83 before it ever reached production.
--- REVOKED, deliberately (owner decision, 2026-08-27).
---
+-- Revoke privileges here too. This refresh can recreate the objects after
+-- file 12 has already run. The decision dates to 2026-08-27.
 -- The two GRANTs that used to live here made mv_savings_flow_monthly readable
 -- by anon in BOTH public and api. That was invisible while schema api was not
 -- exposed on the Data API — but exposing api (the Supabase-native serving
@@ -174,12 +167,9 @@ FROM mv_savings_flow_monthly;
 -- The public surface should be exactly what was decided, so the grants are
 -- revoked rather than merely omitted: a plain omission would leave the existing
 -- production grants in place forever, since a GRANT persists until revoked.
--- USAGE ON SCHEMA api stays granted — 19_api_contract.sql needs it for the real
--- API surface, and USAGE alone exposes nothing without object privileges.
---
--- If this matview should be public, add it to 19_api_contract.sql with the rest
--- of the contract and document it in api-docs/ — not here.
-GRANT USAGE ON SCHEMA api TO authenticated;
+-- The v2 gateway owns schema access. A refresh of savings data must never
+-- restore USAGE for a client role.
+REVOKE ALL ON SCHEMA api FROM anon, authenticated;
 REVOKE ALL ON mv_savings_flow_monthly     FROM anon, authenticated;
 REVOKE ALL ON api.mv_savings_flow_monthly FROM anon, authenticated;
 

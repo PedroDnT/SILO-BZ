@@ -133,7 +133,7 @@ def test_internal_helpers_are_granted_to_nobody(name: str) -> None:
 @pytest.mark.parametrize("name", ["financials", "company_financials"])
 def test_public_functions_are_granted_to_both_tiers(name: str) -> None:
     assert re.search(
-        rf"GRANT EXECUTE ON FUNCTION api\.{name}\([^)]*\)\s*TO authenticated;", SQL
+        rf"GRANT EXECUTE ON FUNCTION api\.{name}\([^)]*\)\s*TO api_gateway;", SQL
     )
     assert re.search(rf"GRANT EXECUTE ON FUNCTION api\.{name}\([^)]*\)\s*TO silo_api;", SQL)
 

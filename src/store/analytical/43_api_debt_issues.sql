@@ -24,8 +24,8 @@
 -- code, never a name. An id that resolves to nothing returns no rows.
 --
 -- PRIVILEGES, ROW CAP: 41's. SECURITY DEFINER, empty pinned search_path, every
--- relation schema-qualified; EXECUTE revoked from PUBLIC, granted to api_gateway /
--- authenticated and silo_api. One page plus one row, then api.assert_row_cap
+-- relation schema-qualified; EXECUTE revoked from PUBLIC, granted to api_gateway
+-- and silo_api. One page plus one row, then api.assert_row_cap
 -- REFUSES with 22023 above 1000 rows: narrow p_from / p_to.
 --
 -- Ordering: after 19 (api.assert_row_cap, api.company_ref).
@@ -123,7 +123,6 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.debt_issues(TEXT, DATE, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.debt_issues(TEXT, DATE, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.debt_issues(TEXT, DATE, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.debt_issues(TEXT, DATE, DATE) TO silo_api;
 

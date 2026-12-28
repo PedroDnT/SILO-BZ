@@ -32,7 +32,7 @@ SILO stores Brazilian financial data in Postgres for read-only access.
 
 ## Boundaries that matter
 
-1. **`api` vs `public`.** Clients use `api`. `anon` has no grant. The Evidence dashboard and research job read `public` directly.
+1. **`api` vs `public`.** REST and MCP access `api` as `api_gateway`. Client roles have no grants. The Evidence dashboard and research job read `public` directly.
 2. **Landed vs complete.** `landed_at` is our health; `complete_through` is
    the source's filing calendar.
 3. **View vs matview.** A plain view is live; a matview is only as fresh as the

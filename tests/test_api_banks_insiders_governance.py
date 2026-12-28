@@ -115,7 +115,7 @@ def test_function_is_declared_granted_and_refuses_above_one_page(name):
     assert body.count("LIMIT 1001") == n_check
     assert body.count("LIMIT 1000;") == n_check
     sig = FUNCTIONS[name][0]
-    for grantee in ("authenticated", "api_gateway", "silo_api"):
+    for grantee in ("api_gateway", "silo_api"):
         assert f"GRANT EXECUTE ON FUNCTION api.{name}({sig}) TO {grantee};" in CODE
     assert f"REVOKE ALL ON FUNCTION api.{name}({sig}) FROM PUBLIC;" in CODE
 

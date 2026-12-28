@@ -23,7 +23,9 @@
 --   * Bitemporal cutoff: p_as_of_date (default now()) bounds fetched_at on
 --     CVM tables and delivered_at (America/Sao_Paulo) on FNET documents.
 --
--- PRIVILEGES:
+-- Only api_gateway and the optional silo_api reader retain EXECUTE.
+-- Migration 118 closes the earlier client grants.
+-- ORIGINAL PRIVILEGES (historical):
 --   * STABLE SECURITY DEFINER with empty pinned search_path; every relation is
 --     schema-qualified. EXECUTE revoked from PUBLIC and granted to anon,
 --     authenticated, and (when present) silo_api.
@@ -85,6 +87,8 @@ LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
+-- Preserve the previous signed-only budget through PostgREST.
+SET statement_timeout = '8s'
 AS $fn$
 #variable_conflict use_column
 DECLARE
@@ -296,8 +300,6 @@ COMMENT ON FUNCTION api.get_fidc_subordination_tracker(text[], date, date, times
     'FIDC subordination tracker over public.cvm_fidc_tranche LEFT JOIN public.cvm_fidc_mensal with optional FNET restatement metadata (versao > 1) and diff presence. Classifies CVM-175-safe tranche tiers (senior, mezanino, subordinada, other), computes implied_tranche_pl and subordination ratios without silent zero-imputation (cushion_vs_min_bps stays NULL; missing_source_fields enumerates absent/NULL fields), supports point-in-time cutoff via p_as_of_date, and enforces a pre-return LIMIT 1001 row-cap probe raising SQLSTATE 22023 above 1000 or p_limit.';
 
 REVOKE ALL ON FUNCTION api.get_fidc_subordination_tracker(text[], date, date, timestamptz, boolean, integer) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.get_fidc_subordination_tracker(text[], date, date, timestamptz, boolean, integer)
-    TO authenticated;
 GRANT EXECUTE ON FUNCTION api.get_fidc_subordination_tracker(text[], date, date, timestamptz, boolean, integer)
     TO api_gateway;
 

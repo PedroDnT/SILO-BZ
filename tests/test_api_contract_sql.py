@@ -53,7 +53,7 @@ def _statements(sql: str) -> list[str]:
 
 FUNCS = function_chunks(SQL19_PATH)
 
-# Every public function 19 defines: granted to authenticated, as
+# Every public function 19 defines: granted to api_gateway, as
 # serve/endpoint_manifest.py reads the GRANTs. The grant tests below then check
 # each one role by role.
 EXPECTED_FUNCTIONS = {
@@ -138,7 +138,7 @@ def test_internal_helpers_are_never_granted_to_client_roles():
     for fn in sorted(INTERNAL_FUNCTIONS):
         assert not re.search(
             rf"GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+{re.escape(fn)}", grants, re.I
-        ), f"{fn} is internal and must not be granted to authenticated"
+        ), f"{fn} is internal and must not be granted to api_gateway"
 
 
 def test_internal_helpers_are_revoked_from_public():
@@ -1003,16 +1003,16 @@ def test_panel_cap_applies_after_deterministic_order():
 # Grants cover every function for every client role
 # ---------------------------------------------------------------------------
 
-def test_every_api_function_granted_to_authenticated():
+def test_every_api_function_granted_to_gateway():
     grants = "\n".join(
         s for s in _statements(SQL19) if re.match(r"GRANT\b", s, re.I)
     )
     for fn in sorted(EXPECTED_FUNCTIONS):
         assert re.search(
-            rf"GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+{re.escape(fn)}\s*\([^)]*\)\s+TO\s+authenticated",
+            rf"GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+{re.escape(fn)}\s*\([^)]*\)\s+TO\s+api_gateway",
             grants,
             re.I,
-        ), f"missing GRANT EXECUTE ... {fn} TO authenticated"
+        ), f"missing GRANT EXECUTE ... {fn} TO api_gateway"
 
 
 def test_every_api_function_revoked_from_public():
@@ -1112,9 +1112,10 @@ def test_catalog_limits_are_the_sql_tier_clamps():
     )
     assert limits["page"]["size"] == PANEL_PAGE
     assert limits["rows_per_response"]["value"] == 1000
-    # The timeouts are Supabase's per-role defaults, stated in the SQL header.
+    # The internal catalog records the original role defaults. Gateway
+    # permissions and per-RPC budgets are exercised against real Postgres.
     header = SQL19[:SQL19.index("CREATE OR REPLACE FUNCTION api.caller_tier")]
-    assert "`anon` a 3s" in header and "`authenticated` 8s" in header
+    assert "api_gateway defaults to 3s" in header
     assert (anon["statement_timeout_seconds"], auth["statement_timeout_seconds"]) == (3, 8)
 
 
@@ -1217,7 +1218,7 @@ class TestExerciseAndAuctionEvents:
         assert "CREATE OR REPLACE VIEW api.auctions" in SQL19
         assert "v.instrument_type = 'auction'" in SQL19
         assert "ALTER VIEW api.auctions SET (security_invoker = false)" in SQL19
-        assert "GRANT SELECT ON api.auctions TO authenticated" in SQL19
+        assert "GRANT SELECT ON api.auctions TO api_gateway" in SQL19
         assert "GRANT SELECT ON api.auctions TO silo_api" in SQL19
 
 
