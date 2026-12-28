@@ -28,8 +28,11 @@ cd notebooks/fund_performance && jupyter lab
 
 Run the notebooks in order. Notebook 01 downloads about 1.5 GB the first time
 (CVM daily reports since 2005) and takes 30 to 90 minutes; each month is
-cached, so later runs take minutes. No credentials are needed: every source is
-public, and the SILO API is read with the shared publishable key.
+cached, so later runs take minutes. The default history begins in 2005.
+It needs a Pro `SILO_TOKEN` for the long index series through REST v2.
+Set it privately [before launching Jupyter](../README.md#running-them).
+The other inputs are public. Shorter runs must also fit the gateway window,
+including the two months before the requested start.
 
 Settings are environment variables:
 
