@@ -1,8 +1,8 @@
 # Restatement diffs: what a fund changed between versions
 
 The initial FIDC slice shipped in catalog v40 (migrations 42 and 46).
-[Issue #1541](../../plan.md) revises
-selection locally in catalog v104. Production rollout and replay remain on hold.
+[Issue #1541](../../plan.md) revises how catalog v104 selects earlier editions.
+Production rollout and replay remain on hold.
 The September measurements and sizing below describe the original study.
 
 ## 1. The problem
@@ -377,8 +377,10 @@ observation by its cutoff. Positive evidence requires both filings, supporting
 links, both bodies and completed comparison by that time. Count distinct events
 by reference month for each matching tranche month. A zero-change receipt
 counts as an event. It cannot set `has_fnet_diff`. Disabled metadata is NULL.
-These tables retain the latest derived result, so an old operational snapshot
-cannot always be reconstructed. A legal minimum still requires dated evidence.
+Keep each filing ID and edition in the register. The owner chose one current
+comparison per filing. Earlier calculations can be replaced, so an old
+operational snapshot cannot always be reconstructed. A legal minimum still
+requires dated evidence.
 
 Run `python -m pytest -q tests/sql/fnet_chronology.py` with local PostgreSQL 16
 tools. It creates a private socket-only cluster and synthetic documents. On a

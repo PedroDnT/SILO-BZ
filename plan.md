@@ -1,6 +1,6 @@
 # Coverage and data integrity after F1–F5
 
-**28 December 2026 · Brasília · owner approved local work under [#1541](https://github.com/PedroDnT/SILO-BZ/issues/1541).** Freeze feature expansion. Continue incident response. The local branch implements the contract below. No deployment, replay or change to production is authorized.
+**28 December 2026 · Brasília · owner approved work on an isolated branch under [#1541](https://github.com/PedroDnT/SILO-BZ/issues/1541).** Freeze feature expansion. Continue incident response. The branch may be pushed for review. Deployment, replay, production changes and merging remain on hold.
 
 | Order | Keep, fix or defer | Exit condition |
 | --- | --- | --- |
@@ -74,8 +74,8 @@ Of 13,018 comparisons, the proposed selection keeps 12,987 IDs, changes 9 and wi
 
 - Keep each filing ID, version, delivery, modality and status. A re-filing is evidence of a submission. Only a verified pair establishes a changed field. Preserve unchanged comparisons, rejected bodies and ambiguous filings separately. Never infer an error, a legal correction or a cause from the version number.
 - Keep gaps visible internally. Consecutive-only pairing remains a sensitivity check. Keep nullable comparison fields and private reasons. Count all revision events in the tracker. Enabled false means no confirmed field, disabled null means unrequested.
-- Reuse exact, validated v1 results with their original rule. Hold stale legacy comparisons for separate review. Keep one current comparison per filing. Retaining every prior computation or exposing a new status would need a separate design and approval.
-- The local branch starts at `3702a3f5`, including the #1542 pilot safeguards. Later main at `7284e37d` includes #1545 and #1549 for incident routing and #1546 for v2 guidance. #1532 and #1533 remain open. Track environment-dependent tests under #1547 and documentation links under #1548 separately. #1527 remains on hold. The original 99 PostgreSQL checks reproduced 40 failures on this base and passed after the local fix. The [synthetic suite](tests/sql/fnet_chronology.py) also covers interrupted writes, shared bodies, equivalent retries, grants and caps. Require separate approval for production, historical repairs and merging.
+- Reuse exact, validated v1 results with their original rule. Hold stale legacy comparisons for separate review. The owner chose to retain each filing edition and only the current comparison per filing. An archive of prior calculations is out of scope. Keep the existing public statuses.
+- The branch starts at `3702a3f5`, including the #1542 pilot safeguards. As of `445feb4e`, main includes #1545, #1549 and #1552 for incident response and #1546 for v2 guidance. #1550 closed #1548. #1532 and #1533 remain open. Track environment-dependent tests under #1547. #1527 remains on hold. The original 99 PostgreSQL checks reproduced 40 failures on this base and passed after the local fix. The [synthetic suite](tests/sql/fnet_chronology.py) also covers interrupted writes, shared bodies, equivalent retries, grants and caps. Require separate approval for production, historical repairs and merging.
 
 ### 2 · Identity, versions and parser evidence
 
