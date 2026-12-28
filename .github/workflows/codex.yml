@@ -23,31 +23,12 @@ jobs:
           from scripts import agent_recovery as r, agent_signatures as s
           import re, subprocess
           from datetime import datetime, UTC
-          runs = r.cycle(datetime.now(UTC),followups=True)
-          print("cycle",len(runs))
-          if not runs:
-              exit()
-          reports = r.current_reports(runs,owner=True)
-          print("reports",bool(reports),"work",r.work_available(s.READER))
-          logs = {}
-          for name, run in runs.items():
-              try:
-                  raw = r.logs_for(name, run)
-              except subprocess.SubprocessError:
-                  print(name,"API failure")
-                  continue
-              logs[name] = raw
-              lines = [s.COLOR.sub("", s.STAMP.sub("", x)) for x in (raw or "").splitlines()]
-              print(name,"bytes",len(raw or ""),"lines",len(lines),"exit match",[x==s.EXIT for x in lines if x.startswith('##[error]')][:10],
-                    "errors",sum(bool(s.ERROR.match(x)) for x in lines),
-                    "daily",len(s._daily(lines)), "fails",sum(x.startswith("FAIL:") for x in lines))
-              print("infra/transient hits", [i for i,x in enumerate(lines) if not x.lstrip().startswith("# ") and re.search(r"(?i)authentication failed|permission denied|no space left|OperationalError|^FATAL:|CVMHostUnreachable|TimeoutError|HTTP (?:429|50[0234])\b",x)][:10])
-          print("signature",s.classify(logs)[0])
-          print("triage",r.inspect(("owner",1532))[0])
-          PY
           reason,ticket = r.inspect(("owner",1532))
-          print("triage",reason)
+          print("triage",reason,flush=True)
           assert reason == "p1-reader"
           assert ticket["issue"]["related"]==1533
-          print("reports",r.inspect(("owner",1532))[1]==ticket)
+          for label in ("agent:builder","P1-next","bug"):
+              assert r.gh(r.REPO,"labels/"+label)["name"] == label
+          assert r.inspect(("owner",1532))[1]==ticket
+          print("reports consistent")
           PY
