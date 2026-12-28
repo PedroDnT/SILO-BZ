@@ -32,7 +32,7 @@ const BASE = "https://example-ref.supabase.co/functions/v1/silo-api";
 /** meta.data_through's coverage read, stubbed (#1176): no request, fixed dates. */
 const FRESH: Freshness = () => Promise.resolve(new Map([["quotes", "2026-10-30"], ["funds_fidc", "2026-09-01"], ["fund_nav", "2026-10-31"]]));
 
-// A user JWT: the signed-in tier (#1059). PostgREST verifies it; the stub does not.
+// Synthetic user and gateway credentials for the injected transports.
 const JWT = "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYXV0aGVudGljYXRlZCJ9.sig";
 const SIGNED = { Authorization: `Bearer ${JWT}` };
 function testJwt(claims: Record<string, unknown>): string {
@@ -359,11 +359,11 @@ Deno.test("an invalid upstream catalog cannot become a plausible empty dictionar
 
 // ---------------------------------------------------------------- auth --
 
-Deno.test("a caller's JWT is forwarded; a publishable key is not; a secret key is refused", async () => {
+Deno.test("a caller's JWT and publishable key stay off the data connection, a secret key is refused", async () => {
   const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYXV0aGVudGljYXRlZCJ9.sig";
   const signed = await get("/v2/coverage", 200, "[]", { Authorization: `Bearer ${jwt}` });
   const h = signed.calls[0].init.headers as Record<string, string>;
-  assertEquals(h["Authorization"], `Bearer ${jwt}`);
+  assertEquals(h["Authorization"], undefined);
   assertEquals(h["apikey"], "test-anon-key", "apikey is always the gateway's publishable key");
 
   const cfg = configFromEnv(env);
@@ -1706,6 +1706,7 @@ interface GateCall {
   fn: string;
   body: unknown;
   auth: string | null;
+  user?: string;
 }
 
 /**
@@ -1713,14 +1714,28 @@ interface GateCall {
  * the next number of `hits` (or `rateStatus` when set), and every data call
  * with []. It records which function was called, with what and by whom.
  */
-function gateStub(opts: { tier?: unknown; tierStatus?: number; hits?: number[]; rateStatus?: number; rateThrows?: boolean }) {
+const VERIFIED = "00000000-0000-4000-8000-000000000001";
+function gateStub(opts: { tier?: unknown; authStatus?: number; user?: unknown; tierStatus?: number; hits?: number[]; rateStatus?: number; rateThrows?: boolean }) {
   const calls: GateCall[] = [];
+  const sessions: string[] = [];
   let n = 0;
   const impl: FetchLike = (input, init) => {
     const url = String(input);
     const fn = url.includes("/rpc/") ? url.slice(url.indexOf("/rpc/") + 5) : url.slice(url.lastIndexOf("/") + 1);
     const headers = (init.headers ?? {}) as Record<string, string>;
-    calls.push({ fn, body: init.body ? JSON.parse(String(init.body)) : null, auth: headers["Authorization"] ?? null });
+    if (url.endsWith("/auth/v1/user")) {
+      assertEquals(url, "https://example-ref.supabase.co/auth/v1/user");
+      assertEquals(init.method, "GET");
+      assertEquals(init.redirect, "error");
+      assertEquals(headers.apikey, ENV.SUPABASE_ANON_KEY);
+      assertEquals(headers["X-Silo-User-Id"], undefined);
+      sessions.push(headers.Authorization);
+      return Promise.resolve(Response.json(opts.user ?? {
+        role: "authenticated", id: VERIFIED, is_anonymous: opts.tier === "anonymous",
+      }, { status: opts.authStatus ?? 200 }));
+    }
+    calls.push({ fn, body: init.body ? JSON.parse(String(init.body)) : null, auth: headers["Authorization"] ?? null,
+      user: headers["X-Silo-User-Id"] });
     const reply = (status: number, body: unknown) =>
       Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
     if (fn === "my_tier") {
@@ -1735,14 +1750,14 @@ function gateStub(opts: { tier?: unknown; tierStatus?: number; hits?: number[]; 
     }
     return reply(200, []);
   };
-  return { calls, impl };
+  return { calls, impl, sessions };
 }
 
 /** 2026-11-03 21:30:15 UTC-3 (00:30:15 UTC): 45 s left in the minute. */
 const NOW = Date.UTC(2026, 10, 4, 0, 30, 15);
 
 function gated(stub: { impl: FetchLike }, clock: { t: number } = { t: NOW }) {
-  return makeHandler({ freshness: FRESH, fetchImpl: stub.impl, env, now: () => clock.t });
+  return makeHandler({ freshness: FRESH, fetchImpl: stub.impl, env: gatewayEnv, now: () => clock.t });
 }
 
 const fns = (calls: GateCall[]) => calls.map((c) => c.fn);
@@ -1753,7 +1768,8 @@ Deno.test("tier: no Bearer is anonymous with no my_tier call; the bucket is ip:<
   assertEquals(res.status, 200);
   assertEquals(fns(stub.calls), ["rate_hit", "coverage"]);
   assertEquals(stub.calls[0].body, { p_bucket: "ip:203.0.113.7" });
-  assertEquals(stub.calls[0].auth, null);
+  assertEquals(stub.calls[0].auth, `Bearer ${GATEWAY_JWT}`);
+  assertEquals(stub.calls[0].user, undefined);
   assertEquals(res.headers.get("RateLimit-Limit"), String(TIERS.anonymous.requests_per_minute));
   assertEquals(res.headers.get("RateLimit-Remaining"), String(TIERS.anonymous.requests_per_minute - 1));
 });
@@ -1765,14 +1781,15 @@ Deno.test("tier: the publishable key sent as a Bearer is anonymous, never a my_t
   assertEquals(fns(stub.calls), ["rate_hit", "coverage"]);
 });
 
-Deno.test("tier: a Bearer asks api.my_tier with that token; rate_hit sends no bucket (SQL uses auth.uid())", async () => {
+Deno.test("tier: only Auth gets the session, only the verified user ID reaches rate_hit", async () => {
   const stub = gateStub({ tier: "signed_in" });
   const res = await gated(stub)(new Request(`${BASE}/v2/coverage`, { headers: SIGNED }));
   assertEquals(res.status, 200);
   assertEquals(fns(stub.calls), ["my_tier", "rate_hit", "coverage"]);
-  assertEquals(stub.calls[0].auth, `Bearer ${JWT}`);
+  assertEquals(stub.sessions, [`Bearer ${JWT}`]);
+  assert(stub.calls.every(c => c.user === VERIFIED));
   assertEquals(stub.calls[1].body, {});
-  assertEquals(stub.calls[1].auth, `Bearer ${JWT}`);
+  assert(stub.calls.every(c => c.auth === `Bearer ${GATEWAY_JWT}`));
   assertEquals(res.headers.get("RateLimit-Limit"), String(TIERS.signed_in.requests_per_minute));
 });
 
@@ -1788,13 +1805,15 @@ Deno.test("The dedicated gateway bearer counts anonymous requests and reads view
   assertEquals((await res.json()).meta.tier, "anonymous");
 });
 
-Deno.test("Signed-in requests keep their own JWT and tier with a dedicated gateway credential", async () => {
+Deno.test("Forged identity headers cannot affect signed-in requests or the Pro tier", async () => {
   const stub = gateStub({ tier: "pro" });
   const handler = makeHandler({ freshness: FRESH, fetchImpl: stub.impl, env: gatewayEnv });
-  const res = await handler(new Request(`${BASE}/v2/coverage`, { headers: SIGNED }));
+  const res = await handler(new Request(`${BASE}/v2/coverage`, {
+    headers: { ...SIGNED, "x-silo-user-id": "00000000-0000-4000-8000-000000000002" },
+  }));
   assertEquals(res.status, 200);
   assertEquals(fns(stub.calls), ["my_tier", "rate_hit", "coverage"]);
-  assertEquals(stub.calls.map((call) => call.auth), [`Bearer ${JWT}`, `Bearer ${JWT}`, `Bearer ${JWT}`]);
+  assert(stub.calls.every(c => c.user === VERIFIED && c.auth === `Bearer ${GATEWAY_JWT}`));
   assertEquals((await res.json()).meta.tier, "pro");
 });
 
@@ -1813,7 +1832,7 @@ Deno.test("An upstream rejection of the gateway credential fails closed without 
   assertEquals(response.includes(GATEWAY_JWT), false);
 });
 
-Deno.test("tier: a Bearer my_tier calls anonymous (is_anonymous sign-in) sends its ip bucket and is served (#1101)", async () => {
+Deno.test("tier: a verified guest is served and counted by IP (#1101)", async () => {
   // A Supabase anonymous sign-in: a real JWT whose claims carry is_anonymous: true.
   const b64 = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
   const anonJwt = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: "00000000-0000-4000-8000-000000000001", role: "authenticated", is_anonymous: true })}.sig`;
@@ -1822,13 +1841,13 @@ Deno.test("tier: a Bearer my_tier calls anonymous (is_anonymous sign-in) sends i
     new Request(`${BASE}/v2/coverage`, { headers: { Authorization: `Bearer ${anonJwt}`, "cf-connecting-ip": "198.51.100.4" } }),
   );
   assertEquals(res.status, 200);
-  assertEquals(fns(stub.calls), ["my_tier", "rate_hit", "coverage"]);
-  assertEquals(stub.calls[1].body, { p_bucket: "ip:198.51.100.4" });
-  assertEquals(stub.calls[1].auth, `Bearer ${anonJwt}`);
+  assertEquals(fns(stub.calls), ["rate_hit", "coverage"]);
+  assertEquals(stub.calls[0].body, { p_bucket: "ip:198.51.100.4" });
+  assert(stub.calls.every(c => c.user === undefined && c.auth === `Bearer ${GATEWAY_JWT}`));
   assertEquals(res.headers.get("RateLimit-Limit"), String(TIERS.anonymous.requests_per_minute));
 });
 
-Deno.test("tier: my_tier is cached per token for 60 s, then asked again", async () => {
+Deno.test("tier: cache by verified user for 60 s but verify every session", async () => {
   const stub = gateStub({ tier: "signed_in" });
   const clock = { t: NOW };
   const handler = gated(stub, clock);
@@ -1840,9 +1859,10 @@ Deno.test("tier: my_tier is cached per token for 60 s, then asked again", async 
   clock.t += 2;
   await once();
   assertEquals(fns(stub.calls).filter((f) => f === "my_tier").length, 2);
-  // Another token is its own entry.
+  // Token refresh for the same user keeps the tier cache.
   await handler(new Request(`${BASE}/v2/coverage`, { headers: { Authorization: "Bearer other.user.jwt" } }));
-  assertEquals(fns(stub.calls).filter((f) => f === "my_tier").length, 3);
+  assertEquals(fns(stub.calls).filter((f) => f === "my_tier").length, 2);
+  assertEquals(stub.sessions.length, 4);
 });
 
 Deno.test("tier: pro is what my_tier says, and replaces 'any Bearer is signed_in'", async () => {
@@ -1854,12 +1874,12 @@ Deno.test("tier: pro is what my_tier says, and replaces 'any Bearer is signed_in
   const signed = gateStub({ tier: "signed_in", hits: [TIERS.signed_in.requests_per_minute + 1] });
   const refused = await gated(signed)(new Request(`${BASE}/v2/coverage`, { headers: SIGNED }));
   assertEquals(refused.status, 429);
-  // A token my_tier calls anonymous (an anonymous sign-in) gets anonymous limits: screens are refused.
+  // A verified guest gets anonymous limits.
   const anon = gateStub({ tier: "anonymous" });
   const screens = await gated(anon)(new Request(`${BASE}/v2/screens`, { headers: SIGNED }));
   assertEquals(screens.status, 403);
   assertEquals((await screens.json()).error.code, "forbidden_for_tier");
-  assertEquals(fns(anon.calls), ["my_tier"]);
+  assertEquals(fns(anon.calls), []);
 });
 
 Deno.test("rate: above the tier's requests per minute is 429 rate_limited with Retry-After, and no data is read", async () => {
@@ -1910,15 +1930,60 @@ Deno.test("fail closed: rate_hit unreachable or missing is unavailable, and no d
 });
 
 Deno.test("fail closed: an invalid token is unauthorized (passed on); a bad my_tier answer is internal", async () => {
-  const expired = gateStub({ tierStatus: 401 });
+  const expired = gateStub({ authStatus: 401 });
   const res = await gated(expired)(new Request(`${BASE}/v2/coverage`, { headers: SIGNED }));
   assertEquals(res.status, 401);
   assertEquals((await res.json()).error.code, "unauthorized");
-  assertEquals(fns(expired.calls), ["my_tier"]);
+  assertEquals(fns(expired.calls), []);
   const odd = gateStub({ tier: "gold" });
   const bad = await gated(odd)(new Request(`${BASE}/v2/coverage`, { headers: SIGNED }));
   assertEquals(bad.status, 500);
   assertEquals((await bad.json()).error.code, "internal");
+});
+
+Deno.test("a missing gateway key or unverified identity never reaches PostgREST", async () => {
+  const missing = gateStub({});
+  const req = () => new Request(`${BASE}/v2/coverage`, { headers: SIGNED });
+  assertEquals((await makeHandler({ env, fetchImpl: missing.impl })(req())).status, 503);
+  assertEquals(missing.sessions.length + missing.calls.length, 0);
+  for (const bad of [
+    { authStatus: 503 }, { authStatus: 429 }, { user: { role: "authenticated", id: VERIFIED } },
+    { user: { id: "bad", role: "authenticated", is_anonymous: false } },
+    { user: { id: VERIFIED, role: "anon", is_anonymous: false } },
+  ]) {
+    const stub = gateStub(bad);
+    const res = await gated(stub)(req());
+    assertEquals(res.status, 503);
+    assertEquals(stub.calls.length, 0);
+    assert(!(await res.text()).includes(JWT));
+  }
+});
+
+Deno.test("expired sessions are rejected even when the tier is cached", async () => {
+  const state = { authStatus: 200 };
+  const stub = gateStub(state);
+  const handler = gated(stub);
+  const read = () => handler(new Request(`${BASE}/v2/coverage`, { headers: SIGNED }));
+  assertEquals((await read()).status, 200);
+  state.authStatus = 401;
+  assertEquals((await read()).status, 401);
+  assertEquals(stub.sessions.length, 2);
+  assertEquals(fns(stub.calls), ["my_tier", "rate_hit", "coverage"]);
+});
+
+Deno.test("session-only POST uses the same verified identity for tier, rate and rows", async () => {
+  const stub = gateStub({});
+  const handler = gated({ impl: async (input, init) => {
+    const response = await stub.impl(input, init);
+    if (input.endsWith("/rpc/anbima_classes")) response.headers.set("content-range", "*/0");
+    return response;
+  } });
+  const res = await handler(new Request(`${BASE}/v2/funds/class-statistics`, {
+    method: "POST", headers: { ...SIGNED, "Content-Type": "application/json" }, body: "{}",
+  }));
+  assertEquals(res.status, 200);
+  assertEquals(fns(stub.calls), ["my_tier", "rate_hit", "anbima_classes"]);
+  assert(stub.calls.every(c => c.user === VERIFIED && c.auth === `Bearer ${GATEWAY_JWT}`));
 });
 
 Deno.test("clientIp: cf-connecting-ip, else x-forwarded-for's first hop, else one shared bucket", () => {

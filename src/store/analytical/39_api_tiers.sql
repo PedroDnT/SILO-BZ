@@ -4,15 +4,13 @@
 -- requests-per-minute count, kept in Postgres (catalog v82, #1064; owner
 -- decisions 2026-11-03, #1061).
 --
--- The gateway (supabase/functions/silo-api) calls both through PostgREST with
--- the caller's own token, so auth.uid() is the caller's:
---   my_tier()   'pro' when auth.uid() has a row in public.api_user_tier,
---               'signed_in' when auth.uid() is set, else 'anonymous'. A Supabase
---               anonymous sign-in (claim is_anonymous = true) is 'anonymous':
---               it proves no identity.
+-- The gateway sends its own credential and a verified UUID. During rollout
+-- the previous gateway can still send an authenticated Supabase user JWT.
+--   my_tier()   'pro' for a verified ID in public.api_user_tier, 'signed_in'
+--               for another verified user, 'anonymous' for guests or no ID.
 --   rate_hit()  adds one hit to the current minute of the caller's bucket and
 --               returns the new count. A signed-in caller's bucket is always
---               'u:<auth.uid()>': p_bucket is ignored, so no user can charge
+--               'u:<verified UUID>': p_bucket is ignored, so no user can charge
 --               another user's bucket. An anonymous caller's bucket is p_bucket,
 --               which must be 'ip:<address>' (22023 otherwise). Then it deletes
 --               at most 100 rows older than one hour, by minute (an index range,
@@ -55,7 +53,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $fn$
 DECLARE
-    v_uid    UUID := auth.uid();
+    v_uid    UUID := COALESCE(api.gateway_user_id(), auth.uid());
     v_claims TEXT := current_setting('request.jwt.claims', true);
 BEGIN
     IF v_uid IS NULL THEN
@@ -96,7 +94,7 @@ DECLARE
     v_hits   INTEGER;
 BEGIN
     IF api.my_tier() <> 'anonymous' THEN
-        v_bucket := 'u:' || auth.uid()::text;
+        v_bucket := 'u:' || COALESCE(api.gateway_user_id(), auth.uid())::text;
     ELSE
         v_bucket := btrim(p_bucket);
         IF v_bucket IS NULL OR v_bucket !~ '^ip:[0-9A-Fa-f:.]{2,45}$' THEN

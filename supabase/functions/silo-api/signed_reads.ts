@@ -1,4 +1,4 @@
-// Authenticated-only operations use the caller's existing SQL grants. These
+// Only verified user sessions can use these operations. These
 // paths are deliberately separate from anonymous discovery, MCP and payments.
 import { SIGNED_READS } from "./registry.ts";
 import { SQL_PAGE, TIERS } from "./config.ts";
@@ -6,7 +6,7 @@ import { json } from "./envelope.ts";
 import { ApiError } from "./errors.ts";
 import { bodyDigest, openCursor, sealCursor, slicePage, type Row } from "./paging.ts";
 import { minusMonths, todayUtcMinus3 } from "./params.ts";
-import { callRpc, type BridgeConfig, type FetchLike, callerBearer } from "./postgrest.ts";
+import { callRpc, type BridgeConfig, type CallContext, type FetchLike, callerBearer } from "./postgrest.ts";
 import { type Gate, enforceRate } from "./tier.ts";
 
 type Spec = { endpoint: string; fields: Record<string, string>; required: string[] };
@@ -106,9 +106,10 @@ export async function signedRead(
   if (req.method !== "POST") throw new ApiError(405, "bad_request", "POST required.");
   const bearer = callerBearer(req.headers.get("authorization"), cfg);
   if (!bearer || bearer.startsWith("silo_int_")) throw new ApiError(401, "unauthorized", "A user session is required.");
-  const tier = await gate.tier({ cfg, fetchImpl, bearer });
+  const ctx: CallContext = { cfg, fetchImpl, bearer, now };
+  const tier = await gate.tier(ctx);
   if (tier !== "signed_in" && tier !== "pro") throw new ApiError(403, "forbidden_for_tier", "User session required.");
-  const ctx = { cfg, fetchImpl, bearer, tier, now };
+  ctx.tier = tier;
   const rate = await enforceRate(gate, ctx, tier, req.headers, now);
   const query = new URL(req.url).searchParams;
   if ([...query.keys()].some(k => k !== "cursor") || query.getAll("cursor").length > 1) {

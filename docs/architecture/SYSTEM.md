@@ -46,10 +46,10 @@ SILO stores Brazilian financial data in Postgres for read-only access.
    versions and rejects missing holders.
 7. **Stateless diagnosis.** The engine keeps no user portfolio in Supabase;
    masked traces go to R2 only ([DECISIONS](DECISIONS.md)).
-8. **v2 tiers.** `silo-api` asks `api.my_tier()` for the caller's tier (pro
-   is a private `api_user_tier` row: `manual`, or `stripe` from the signed
-   `silo-billing` webhook) and counts requests with `api.rate_hit()`.
-   Keyless is `ip:`, else `u:`; direct PostgREST is not. A cursor is
+8. **v2 tiers.** Supabase Auth verifies each session. Only `api_gateway`
+   carries the verified UUID to `api.my_tier()` and `api.rate_hit()`.
+   Private `api_user_tier` rows grant Pro (manual or Stripe webhook).
+   Guests count by IP and users by ID. A cursor is
    HMAC-signed (`SILO_CURSOR_KEY`); a POST cursor needs the first body.
    x402 (`X402_PAY_TO`): a keyless call past a tier limit gets 402 and may
    pay for one call at pro limits (`x402.ts`).

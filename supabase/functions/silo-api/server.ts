@@ -19,7 +19,7 @@
 // different value is bad_request (paging.ts).
 //
 // Tier and rate (#1064, tier.ts): the tier is api.my_tier() for a Bearer
-// token (cached 60 s per token), anonymous without one; then api.rate_hit()
+// token (cached 60 s per verified user), anonymous without one; then api.rate_hit()
 // counts the request in the bucket the tier picks (an anonymous tier sends its
 // ip bucket even with a Bearer, #1101); a count above the tier's requests per
 // minute is rate_limited (429, Retry-After). Index and ?help read no data and are not
@@ -219,7 +219,8 @@ async function handle(
   const presented = callerBearer(req.headers.get("authorization"), cfg);
   const integration = integrationKey(presented);
   const bearer = integration ? await resolveIntegration(presented, cfg) : presented;
-  let tier: Tier = await gate.tier({ cfg, fetchImpl, bearer });
+  const ctx: CallContext = { cfg, fetchImpl, bearer, now };
+  let tier: Tier = await gate.tier(ctx);
   if (integration && tier !== "pro") {
     throw new ApiError(403, "forbidden_for_tier", "The integration identity does not have Pro access.", "Authorization");
   }
@@ -239,7 +240,7 @@ async function handle(
   let rate: { limit: number; remaining: number };
   try {
     gateTier(resource, tier);
-    const ctx: CallContext = { cfg, fetchImpl, bearer, tier, now };
+    ctx.tier = tier;
     rate = await enforceRate(gate, ctx, tier, req.headers, now);
     // #1176: the coverage read runs beside the data call (cached, so usually no round trip).
     const fresh = freshness(ctx).then((map) => ({ map }), (e) => ({ error: e instanceof Error ? e.message : String(e) }));
