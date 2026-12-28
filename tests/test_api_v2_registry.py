@@ -164,7 +164,7 @@ def test_every_endpoint_exists_and_is_granted():
         for kind, plan in _plans(r):
             ep = plan["endpoint"]
             assert ep in m, f"{r['name']} kind {kind}: api.{ep} is not in serve/endpoint_manifest.py"
-            assert m[ep].granted, f"{r['name']} kind {kind}: api.{ep} is not granted to anon/authenticated"
+            assert m[ep].granted, f"{r['name']} kind {kind}: api.{ep} is not granted to api_gateway"
             want = "view" if plan.get("view") else "rpc"
             assert m[ep].kind == want, f"{r['name']} kind {kind}: api.{ep} is a {m[ep].kind}; the plan says {want}"
             for view in plan.get("view_by", {}).get("views", {}).values():  # #1055

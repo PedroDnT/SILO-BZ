@@ -197,9 +197,9 @@ Monthly datasets use a gap-aware daily lookback (`CVM_DAILY_LOOKBACK_MONTHS`, de
 
 Every capped function **refuses** above one 1,000-row page (`22023`, with a why/how
 message built by `assert_row_cap`) — none trims silently. Callers reach schema `api`
-through the v2 gateway (`supabase/functions/silo-api/`); `anon` holds no grant on it
-(API v1 is retired, #1065). Grant a new function to `authenticated`, `api_gateway` and
-`silo_api`, never to `anon` or `PUBLIC`. A new endpoint also needs a catalog entry, a
+through the v2 gateway (`supabase/functions/silo-api/`); all tiers use `api_gateway`.
+Grant new reads to `api_gateway` and the internal `silo_api` reader when needed.
+Never grant schema `api` access to `authenticated`, `anon` or `PUBLIC` (#1065). A new endpoint also needs a catalog entry, a
 regenerated `openapi.json` (`scripts/gen_openapi.py`, the internal contract of schema
 `api`), a plan and operation in `silo-api/registry.ts` when v2 serves it (MCP v2 reads
 that registry), and then `python scripts/gen_contracts.py --write`. A new or changed
@@ -358,8 +358,8 @@ project `silo-bz` in team `deloslabs`; any static host also works).
   redeploy them. Apply analytics first, then dispatch `deploy_mcp.yml` target `v2` (needs
   the `SUPABASE_ACCESS_TOKEN` secret; it checks that `/v2/` answers), or run
   `supabase functions deploy <name> --project-ref zcjbtpxuhdekpwcxmepn --no-verify-jwt`
-  locally; never `supabase config push`. Anonymous calls need the `SILO_GATEWAY_JWT`
-  function secret: without it the gateway falls back to `anon`, which reads nothing.
+  locally; never `supabase config push`. All data calls require the server-only
+  `SILO_GATEWAY_JWT`. Supabase Auth verifies user sessions separately.
 
 Schema rollout = commit `schema.sql` + a new `migrations/NNN_*.sql`, then either let CI apply it
 or run `scripts/apply_schema.py` against Supabase. Idempotent via `CREATE TABLE IF NOT EXISTS` +

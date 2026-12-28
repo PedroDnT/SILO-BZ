@@ -9,14 +9,10 @@ published gateway 36 and MCP v2 revision 33. All seven POSTs returned data
 for signed-in and Pro users. Missing sessions and integration keys returned
 401. A 196-row request returned 100 then 96 rows for signed-in and a single
 page for Pro. Changing the cursor body or requesting 1,001 rows returned 400.
-The old MCP and direct authenticated access still need removal.
-
-The next release separates user verification from database access.
-Apply analytical files 19 and 39 before deploying both Edge bundles. Auth
-verifies each session, including cache hits. PostgREST receives the
-server-only gateway token and a verified user ID. SQL accepts this ID only
-for the dedicated gateway role. Guest sessions have no user ID for data
-access. Keep the previous signed path available until both tiers pass.
+[Gateway 37 and MCP v2 revision 34](https://github.com/PedroDnT/SILO-BZ/actions/runs/52381368233)
+verify sessions with Auth. PostgREST receives the gateway credential and
+a verified ID for users. Both signed tiers passed the seven reads again.
+Apply migration 118 only after this transition.
 
 The anonymous smoke test passed all 92 standard cases. Sixty-nine returned
 HTTP 200, including three valid empty results. The 23 restricted operations
@@ -59,20 +55,16 @@ temporary setup deployments. Check the inventory and both MCP URLs.
    rejection without a user session, identical bodies across pages, HTTP 409
    on changed data and refusal of over-limit requests. Check the new dashboard
    reads against the same release before announcing them.
-4. **Migrate remaining clients.** Confirm the deployed diagnosis worker has a
-   current `SILO_USER_JWT` and a rotation plan. Run a synthetic portfolio
-   through diagnosis, the credit demo and the benchmark preflight. Replace
-   the demo's original MCP and direct calls. Archive v1 evaluation mode.
-   Audit opt-in SDK compatibility, custom hosts, views and notebooks before
-   removing the last direct callers. Record traffic and migration results.
-5. **Retire old access with owner approval.** Once callers have moved, remove
-   only the old hosted `silo-mcp` and verify it stops listing tools. Verify both
-   v2 services still answer. Anonymous database reads are already restricted.
-   Signed reads rely on authenticated grants. File
-   [54](../../src/store/analytical/54_api_gateway_access.sql) copies grants for
-   gateway access. Isolate gateway identity and preserve user tier checks,
-   auditing and rate enforcement before revoking direct authenticated reads.
-   Test denials and successful gateway reads after a fresh analytical apply.
+4. **Check consumers.** The diagnosis Worker renews its session from
+   `SILO_DIAGNOSIS_AUTH` in Worker secrets. Verify the deployed engine
+   revision. Exercise the Python client, credit demo and benchmark using v2.
+5. **Remove direct access.** Apply migration 118 and rebuild analytics.
+   Each SQL definition grants its gateway reads. File
+   [54](../../src/store/analytical/54_api_gateway_access.sql) revokes
+   client grants and reconciles gateway privileges on every rebuild.
+   Regenerate its list with `python scripts/gen_gateway_grants.py` after
+   changing grants. Test denials for both client roles
+   and check the two gateway tiers again before removing the old MCP.
 
 Stop the release on a failed check. Restore the last compatible gateway and
 client pair if necessary. Keep callers on v2 during recovery. Attach deployment

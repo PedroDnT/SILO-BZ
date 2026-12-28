@@ -130,7 +130,7 @@ def preflight(cur) -> None:
     cur.execute("""
         SELECT p.prosrc FROM pg_proc p
         WHERE p.oid = to_regprocedure('api.portfolio_lookthrough(text[],date,integer)')
-          AND p.prosecdef AND p.provolatile = 's' AND p.proconfig = ARRAY['search_path=""']
+          AND p.prosecdef AND p.provolatile = 's' AND p.proconfig = ARRAY['search_path=""','statement_timeout=8s']
           AND NOT EXISTS (
               SELECT FROM pg_class c JOIN pg_roles owner_role ON owner_role.oid = p.proowner
               WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY(%s)
@@ -140,13 +140,13 @@ def preflight(cur) -> None:
           AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
           AND (SELECT count(*) FROM pg_roles r
                WHERE r.rolname IN ('anon','authenticated','api_gateway','silo_api')
-                 AND has_function_privilege(r.oid, p.oid, 'EXECUTE') = (r.rolname <> 'anon')
-                 AND has_schema_privilege(r.oid, p.pronamespace, 'USAGE') = (r.rolname <> 'anon')
+                 AND has_function_privilege(r.oid, p.oid, 'EXECUTE') = (r.rolname IN ('api_gateway','silo_api'))
+                 AND has_schema_privilege(r.oid, p.pronamespace, 'USAGE') = (r.rolname IN ('api_gateway','silo_api'))
               ) = 4
           AND NOT EXISTS (
               SELECT FROM aclexplode(p.proacl) a
               WHERE a.grantee <> p.proowner AND (a.is_grantable OR a.grantee NOT IN
-                  (SELECT oid FROM pg_roles WHERE rolname IN ('authenticated','api_gateway','silo_api')))
+                  (SELECT oid FROM pg_roles WHERE rolname IN ('api_gateway','silo_api')))
           )
     """, (list(_KEYS),))
     if _WITHDRAWAL not in body or cur.fetchone() != (body,):

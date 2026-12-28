@@ -4,8 +4,7 @@
 -- requests-per-minute count, kept in Postgres (catalog v82, #1064; owner
 -- decisions 2026-11-03, #1061).
 --
--- The gateway sends its own credential and a verified UUID. During rollout
--- the previous gateway can still send an authenticated Supabase user JWT.
+-- The gateway sends its own credential and the UUID verified by Auth.
 --   my_tier()   'pro' for a verified ID in public.api_user_tier, 'signed_in'
 --               for another verified user, 'anonymous' for guests or no ID.
 --   rate_hit()  adds one hit to the current minute of the caller's bucket and
@@ -20,18 +19,8 @@
 -- These two are plumbing for the gateway, not data: they are in openapi.json,
 -- the internal contract of schema api.
 --
--- HONEST LIMIT. A signed-in caller can call PostgREST directly and skip the
--- gateway and its limit. anon holds nothing here since v1 was retired (#1065).
--- The limit protects the v2 surface from ordinary overuse, not from an attacker.
---
--- PRIVILEGES. SECURITY DEFINER with an empty pinned search_path, every relation
--- schema-qualified. EXECUTE revoked from PUBLIC, granted to api_gateway and
--- authenticated only: not to silo_api, whose transactions are read-only and
--- which never calls the gateway. The tables (migration 84) have no client grant.
---
--- auth.uid() exists on Supabase only. A plpgsql body is not resolved when it is
--- created, so this file applies on a plain Postgres (the CI SQL compile) too;
--- calling either function there fails, which is correct: there is no caller.
+-- Only the gateway can execute these SECURITY DEFINER functions. All
+-- relations are schema-qualified, and the private tables have no client grant.
 -- =============================================================================
 
 BEGIN;
@@ -53,20 +42,11 @@ SECURITY DEFINER
 SET search_path = ''
 AS $fn$
 DECLARE
-    v_uid    UUID := COALESCE(api.gateway_user_id(), auth.uid());
-    v_claims TEXT := current_setting('request.jwt.claims', true);
+    v_uid UUID := api.gateway_user_id();
 BEGIN
     IF v_uid IS NULL THEN
         RETURN 'anonymous';
     END IF;
-    BEGIN
-        IF COALESCE((NULLIF(btrim(v_claims), '')::jsonb ->> 'is_anonymous')::boolean, FALSE) THEN
-            RETURN 'anonymous';
-        END IF;
-    EXCEPTION WHEN others THEN
-        -- Unparseable claims are a reason not to trust them, never a raise.
-        RETURN 'anonymous';
-    END;
     IF EXISTS (SELECT 1 FROM public.api_user_tier t WHERE t.user_id = v_uid AND t.tier = 'pro') THEN
         RETURN 'pro';
     END IF;
@@ -78,7 +58,6 @@ COMMENT ON FUNCTION api.my_tier() IS
     'The caller''s API v2 tier: pro when the signed-in user has a row in the private api_user_tier table, signed_in for any other signed-in user, anonymous otherwise (no token, the publishable key, or a Supabase anonymous sign-in). The v2 gateway calls it once per token and applies that tier''s limits (supabase/functions/silo-api/config.ts). Gateway plumbing: not an MCP tool. Returns one value, never a row set.';
 
 REVOKE ALL ON FUNCTION api.my_tier() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.my_tier() TO authenticated;
 GRANT EXECUTE ON FUNCTION api.my_tier() TO api_gateway;
 
 CREATE OR REPLACE FUNCTION api.rate_hit(p_bucket TEXT DEFAULT NULL)
@@ -94,7 +73,7 @@ DECLARE
     v_hits   INTEGER;
 BEGIN
     IF api.my_tier() <> 'anonymous' THEN
-        v_bucket := 'u:' || COALESCE(api.gateway_user_id(), auth.uid())::text;
+        v_bucket := 'u:' || api.gateway_user_id()::text;
     ELSE
         v_bucket := btrim(p_bucket);
         IF v_bucket IS NULL OR v_bucket !~ '^ip:[0-9A-Fa-f:.]{2,45}$' THEN
@@ -128,7 +107,6 @@ COMMENT ON FUNCTION api.rate_hit(TEXT) IS
     'Counts one API v2 request in the current minute and returns the bucket''s hits so far this minute. A signed-in caller''s bucket is u:<user id> and p_bucket is ignored, so no user can charge another''s; an anonymous caller''s bucket is p_bucket, which must be ip:<address> (22023 otherwise). Deletes at most 100 rows older than one hour on each call. The v2 gateway compares the count with the tier''s requests per minute and answers 429 above it. Gateway plumbing: not an MCP tool. It writes a counter row and nothing else.';
 
 REVOKE ALL ON FUNCTION api.rate_hit(TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.rate_hit(TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.rate_hit(TEXT) TO api_gateway;
 
 COMMIT;

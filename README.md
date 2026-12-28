@@ -95,8 +95,9 @@ Where every doc lives: [docs/README.md](docs/README.md).
 | [Evidence snapshot](dashboard/README.md) | The separate weekly build includes `/dormant`, `/filings`, `/options` and `/recent`. The deploy hook runs after the Monday analytical refresh or an explicit rebuild. |
 | Local development | [SQL and Flask adapter](docs/reference/API.md) · [Company webapp](webapp/README.md) · [Notebooks](notebooks/) |
 
-Use v2 for new integrations. The [retirement checklist](docs/reference/V2_CUTOVER.md)
-tracks the remaining hosted MCP and direct database access checks.
+Use REST or MCP v2 for all integrations. Pass user sessions to the gateway.
+Direct reads from schema `api` are disabled for client roles. See the
+[release checklist](docs/reference/V2_CUTOVER.md).
 
 ## Operating it
 

@@ -141,13 +141,19 @@ BEGIN
  EXCEPTION WHEN invalid_parameter_value THEN
      IF SQLERRM NOT LIKE 'credit_market_session_status: refused, this request would return more than 1000 rows.%' THEN RAISE; END IF;
  END;
- FOREACH role_name IN ARRAY ARRAY['authenticated','silo_api','api_gateway'] LOOP
+ FOREACH role_name IN ARRAY ARRAY['anon','authenticated','silo_api','api_gateway'] LOOP
  IF has_function_privilege(role_name,'api.credit_market_captures(date,date,timestamptz)','EXECUTE') THEN RAISE EXCEPTION 'internal capture selector exposed'; END IF;
- IF NOT has_function_privilege(role_name,'api.credit_market_session_status(date,date,timestamptz)','EXECUTE') THEN RAISE EXCEPTION 'status serving grant missing'; END IF;
+ IF has_function_privilege(role_name,'api.credit_market_session_status(date,date,timestamptz)','EXECUTE')
+    IS DISTINCT FROM (role_name IN ('silo_api','api_gateway')) THEN
+   RAISE EXCEPTION 'unexpected credit_market_session_status access for %', role_name;
+ END IF;
  END LOOP;
- FOREACH role_name IN ARRAY ARRAY['authenticated','silo_api','api_gateway'] LOOP
+ FOREACH role_name IN ARRAY ARRAY['anon','authenticated','silo_api','api_gateway'] LOOP
  IF has_table_privilege(role_name,'public.b3_credit_capture','SELECT') OR has_table_privilege(role_name,'public.fact_credit_market','SELECT') THEN RAISE EXCEPTION 'landing exposed'; END IF;
- IF NOT has_function_privilege(role_name,'api.credit_market_history(text,date,date,timestamptz)','EXECUTE') THEN RAISE EXCEPTION 'serving grant missing'; END IF;
+ IF has_function_privilege(role_name,'api.credit_market_history(text,date,date,timestamptz)','EXECUTE')
+    IS DISTINCT FROM (role_name IN ('silo_api','api_gateway')) THEN
+   RAISE EXCEPTION 'unexpected credit_market_history access for %', role_name;
+ END IF;
  END LOOP;
 END $test$;
 -- #1388: the same answers after the fixture moves to facts stored once per

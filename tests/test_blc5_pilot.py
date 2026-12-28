@@ -140,6 +140,10 @@ def local_db():
     "ALTER TABLE public.cvm_fi_cda_bancos_withdrawal DROP CONSTRAINT cvm_fi_cda_bancos_withdrawal_reason_check",
     "CREATE RULE block_audit AS ON INSERT TO public.cvm_ingest_log DO INSTEAD NOTHING",
     "GRANT EXECUTE ON FUNCTION api.portfolio_lookthrough(text[],date,integer) TO anon",
+    "GRANT EXECUTE ON FUNCTION api.portfolio_lookthrough(text[],date,integer) TO authenticated",
+    "GRANT USAGE ON SCHEMA api TO authenticated",
+    "ALTER FUNCTION api.portfolio_lookthrough(text[],date,integer) RESET statement_timeout",
+    "REVOKE EXECUTE ON FUNCTION api.portfolio_lookthrough(text[],date,integer) FROM api_gateway",
 ])
 def test_drift_stops_pilot_before_audit(local_db, ddl):
     _, conn = local_db

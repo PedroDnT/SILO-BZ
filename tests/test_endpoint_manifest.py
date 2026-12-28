@@ -110,7 +110,7 @@ def test_the_postgrest_map_is_the_granted_surface():
         else:
             assert verb == "GET" and path.startswith("/rest/v1/"), (key, route)
             name, kind = path[len("/rest/v1/"):], "view"
-        assert name in PUBLIC, f"{route} names nothing granted to anon/authenticated"
+        assert name in PUBLIC, f"{route} names nothing granted to api_gateway"
         assert PUBLIC[name].kind == kind, f"{route}: api.{name} is a {PUBLIC[name].kind}"
         seen.add(name)
     assert set(PUBLIC) - seen == {"catalog"}, sorted(set(PUBLIC) - seen - {"catalog"})
