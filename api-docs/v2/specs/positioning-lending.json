@@ -51,7 +51,8 @@
             "description": "Trading symbol.",
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "PETR4"
           },
           {
             "name": "from",
@@ -61,7 +62,8 @@
             "schema": {
               "type": "string",
               "format": "date"
-            }
+            },
+            "example": "2026-11-01"
           },
           {
             "name": "to",
@@ -71,7 +73,8 @@
             "schema": {
               "type": "string",
               "format": "date"
-            }
+            },
+            "example": "2026-11-30"
           },
           {
             "name": "limit",
@@ -81,7 +84,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -119,6 +123,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Envelope"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "trade_date": "2026-11-30",
+                      "ticker": "PETR4",
+                      "trades": 543,
+                      "quantity": 17717807
+                    }
+                  ],
+                  "meta": {
+                    "tier": "pro"
+                  }
                 }
               }
             }

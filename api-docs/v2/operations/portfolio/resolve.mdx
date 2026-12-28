@@ -21,7 +21,7 @@ Coverage varies by dataset and date. [Check current dataset coverage](/api-docs/
 
 import { OperationQuery } from "/snippets/operation-query.jsx";
 
-<OperationQuery operation={{"resource": "portfolio", "kind": "resolve", "path": "/portfolio/resolve", "method": "POST", "title": "Resolve portfolio entries", "group": "Portfolio analysis", "description": "Up to 5 ranked candidate funds per statement line (a printed CNPJ wins, then an ETF ticker, an exact name, a trigram match).", "parameters": [{"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}], "body": [{"name": "cnpjs", "target": "id", "description": "Fund CNPJs (14 digits each).", "schema": {"name": "id", "items": "string", "default": null, "default_doc": "none: required by every kind except resolve", "doc": "The list: fund CNPJs (fees, fee_peers, lookthrough, movement, fund_terms; resolve: the CNPJ each line prints, parallel to names), instrument codes (instruments), filed ANBIMA class labels (equivalents) or debenture tickers (debenture_returns). Null entries are allowed where the function takes them."}}, {"name": "names", "target": "names", "description": "Fund names as printed, one per statement line.", "schema": {"name": "names", "items": "string", "default": null, "default_doc": "none: required by resolve", "doc": "resolve: one statement line each, the fund name as printed."}}, {"name": "quotas", "target": "quotas", "description": "Printed quota values, aligned with names.", "schema": {"name": "quotas", "items": "number", "default": null, "default_doc": "none", "doc": "resolve: the quota value each line prints, parallel to names, for the tie-break."}}, {"name": "quota_dates", "target": "quota_dates", "description": "Quota dates, aligned with names.", "schema": {"name": "quota_dates", "items": "date", "default": null, "default_doc": "none", "doc": "resolve: the date each quota refers to, parallel to names."}}]}} />
+<OperationQuery operation={{"resource": "portfolio", "kind": "resolve", "path": "/portfolio/resolve", "method": "POST", "title": "Resolve portfolio entries", "group": "Portfolio analysis", "description": "Up to 5 ranked candidate funds per statement line (a printed CNPJ wins, then an ETF ticker, an exact name, a trigram match).", "parameters": [{"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": false, "example": 1}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}], "body": [{"name": "cnpjs", "target": "id", "description": "Fund CNPJs (14 digits each).", "schema": {"name": "id", "items": "string", "default": null, "default_doc": "none: required by every kind except resolve", "doc": "The list: fund CNPJs (fees, fee_peers, lookthrough, movement, fund_terms; resolve: the CNPJ each line prints, parallel to names), instrument codes (instruments), filed ANBIMA class labels (equivalents) or debenture tickers (debenture_returns). Null entries are allowed where the function takes them."}}, {"name": "names", "target": "names", "description": "Fund names as printed, one per statement line.", "schema": {"name": "names", "items": "string", "default": null, "default_doc": "none: required by resolve", "doc": "resolve: one statement line each, the fund name as printed."}}, {"name": "quotas", "target": "quotas", "description": "Printed quota values, aligned with names.", "schema": {"name": "quotas", "items": "number", "default": null, "default_doc": "none", "doc": "resolve: the quota value each line prints, parallel to names, for the tie-break."}}, {"name": "quota_dates", "target": "quota_dates", "description": "Quota dates, aligned with names.", "schema": {"name": "quota_dates", "items": "date", "default": null, "default_doc": "none", "doc": "resolve: the date each quota refers to, parallel to names."}}], "bodyExample": {"cnpjs": ["00322699000106"], "names": [null]}}} />
 
 [Request and response schema](/api-docs/v2/specs/portfolio-resolve.json)
 
@@ -31,22 +31,21 @@ import { OperationQuery } from "/snippets/operation-query.jsx";
 curl --request POST 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/portfolio/resolve?limit=1' \
   --header "Authorization: Bearer $SILO_TOKEN" \
   --header 'Content-Type: application/json' \
-  --data '{"names": ["ITAU RF"]}'
+  --data '{"cnpjs": ["00322699000106"], "names": [null]}'
 ```
 
 ## Example response
 
-Successful response from a Pro request on 2026-11-13. This excerpt omits fields and pagination links.
+Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.
 
 ```json
 {
   "data": [
     {
       "line_no": 1,
-      "input_name": "ITAU RF",
-      "candidate_cnpj": "11858554000140",
-      "candidate_name": "ITAÚ RF MIX CRED PRIV FIF DA CLASSE DE INVESTIMENTO EM COTAS RESP LIMITADA",
-      "matched_name": "ITAÚ RF MIX CRED PRIV FIF DA CLASSE DE INVESTIMENTO EM COTAS RESP LIMITADA"
+      "matched_period": "2026-08-01",
+      "rank": 1,
+      "ambiguous": false
     }
   ],
   "meta": {

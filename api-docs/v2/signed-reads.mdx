@@ -166,8 +166,10 @@ Inspect `data` and `meta.tier`. If `next_page_url` is present, POST the **same
 body** to that URL at the same tier. Only `cursor` belongs in the query string.
 Keep credentials on the same SILO gateway and path.
 
-- **HTTP 404** can mean the gateway deployment predates these routes.
+- **HTTP 401** means the user session is missing or invalid. Sign in again.
+- **HTTP 404** means the route was not found. Check the `/silo-api/v2/` prefix and operation name.
 - **HTTP 409** means the data changed. Discard earlier pages and restart.
+- **HTTP 504** means the query timed out. Retry later with the same inputs. If you change a filter, start a new request without the cursor.
 - **Over limit** means the request needs narrower filters or a shorter date range.
 
 [Standard operations](/api-docs/v2/endpoints) · [Python client](/api-docs/v2/python) · [Response guide](/api-docs/v2/responses)

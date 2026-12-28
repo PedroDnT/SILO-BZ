@@ -166,6 +166,33 @@ def test_operation_navigation_and_request_examples():
             assert "id" not in media["schema"]["properties"]
 
 
+def test_published_examples_match_working_v2_requests():
+    from scripts.gen_v2_operation_docs import artifacts
+    from scripts.smoke_api_v2 import CASES, SESSION_CASES
+
+    files, _ = artifacts()
+    samples = json.loads((ROOT / "api-docs/v2/examples/operation-responses.json").read_text())
+    assert set(samples) == set(CASES) - set(SESSION_CASES)
+    for path, sample in samples.items():
+        assert sample["status"] == 200, path
+        if not sample.get("prefill"):
+            continue
+        case = CASES[path]
+        assert sample["params"] == {"limit": 1, **case.params}
+        assert sample["body"] == case.body
+        assert sample["excerpt"]["data"], path
+        slug = path.lstrip("/").replace("-", "_")
+        mdx = files[f"api-docs/v2/operations/{slug}.mdx"]
+        props = mdx.split("<OperationQuery operation={", 1)[1].split("} />", 1)[0]
+        operation = json.loads(props)
+        initial = {
+            p["name"]: p["example"] for p in operation["parameters"]
+            if "example" in p and not p["advanced"]
+        }
+        assert initial == sample["params"], path
+        assert operation.get("bodyExample") == sample["body"], path
+
+
 def test_signed_read_guide_matches_the_separate_contract():
     import re
 

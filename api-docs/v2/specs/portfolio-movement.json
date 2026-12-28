@@ -62,7 +62,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -95,11 +96,9 @@
                 "example": {
                   "data": [
                     {
-                      "cnpj": "33000167000101",
-                      "fund_name": null,
-                      "month": "2026-10-01",
-                      "class": null,
-                      "subclass": null
+                      "month": "2026-11-01",
+                      "class_as_of": "2026-11-24",
+                      "n_peers": 446
                     }
                   ],
                   "meta": {

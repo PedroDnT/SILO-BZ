@@ -20,7 +20,7 @@
 	},
 	// Not secrets. The LLM defaults of src/portfolio/report/llm.py, set
 	// explicitly; the US$1.00 cost cap is in the code (COST_CAP_USD).
-	// EGRESS "allowlist" limits the Container to silo-mcp, api.openai.com and the
+	// EGRESS "allowlist" limits the Container to the v2 gateway, api.openai.com and the
 	// investigator's sources (src/index.ts); "open" turns its internet on.
 	"vars": {
 		"SILO_LLM_PROVIDER": "openai",

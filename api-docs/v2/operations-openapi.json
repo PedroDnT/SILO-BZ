@@ -252,7 +252,7 @@
             "schema": {
               "type": "string"
             },
-            "example": "PETR4"
+            "example": "00322699000106"
           },
           {
             "name": "family",
@@ -280,7 +280,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -320,7 +321,13 @@
                   "$ref": "#/components/schemas/Envelope"
                 },
                 "example": {
-                  "data": [],
+                  "data": [
+                    {
+                      "first_period": "2019-01-02",
+                      "last_period": "2026-12-23",
+                      "latest_aum": 5844829795.61
+                    }
+                  ],
                   "meta": {
                     "tier": "pro"
                   }
@@ -3280,7 +3287,8 @@
             "description": "Fund CNPJ (14 digits).",
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "00322699000106"
           },
           {
             "name": "from",
@@ -3310,7 +3318,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -3359,7 +3368,13 @@
                   "$ref": "#/components/schemas/Envelope"
                 },
                 "example": {
-                  "data": [],
+                  "data": [
+                    {
+                      "period": "2026-08-01",
+                      "qt_pos_final": 66209,
+                      "vl_merc_pos_final": 69407967.75
+                    }
+                  ],
                   "meta": {
                     "tier": "pro"
                   }
@@ -3400,7 +3415,8 @@
             "description": "Fund CNPJ (14 digits).",
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "00322699000106"
           },
           {
             "name": "from",
@@ -3430,7 +3446,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -3479,7 +3496,13 @@
                   "$ref": "#/components/schemas/Envelope"
                 },
                 "example": {
-                  "data": [],
+                  "data": [
+                    {
+                      "period": "2026-08-01",
+                      "maturity": "2031-08-10",
+                      "vl_merc_pos_final": 12457817.9
+                    }
+                  ],
                   "meta": {
                     "tier": "pro"
                   }
@@ -3520,7 +3543,8 @@
             "description": "Fund CNPJ (14 digits).",
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "07122725000100"
           },
           {
             "name": "from",
@@ -3550,7 +3574,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -3590,7 +3615,13 @@
                   "$ref": "#/components/schemas/Envelope"
                 },
                 "example": {
-                  "data": [],
+                  "data": [
+                    {
+                      "reference_date": "2026-09-30",
+                      "period_year": 2026,
+                      "version": 1
+                    }
+                  ],
                   "meta": {
                     "tier": "pro"
                   }
@@ -4102,7 +4133,8 @@
             "description": "Fund CNPJ (14 digits).",
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "05754060000113"
           },
           {
             "name": "from",
@@ -4132,7 +4164,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -4182,7 +4215,13 @@
                   "$ref": "#/components/schemas/Envelope"
                 },
                 "example": {
-                  "data": [],
+                  "data": [
+                    {
+                      "period": "2024-12-31",
+                      "quotas": 32876638.226875,
+                      "quota_value": 46.433519
+                    }
+                  ],
                   "meta": {
                     "tier": "pro"
                   }
@@ -4223,7 +4262,8 @@
             "description": "Fund CNPJ (14 digits).",
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "05754060000113"
           },
           {
             "name": "from",
@@ -4253,7 +4293,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -4293,7 +4334,14 @@
                   "$ref": "#/components/schemas/Envelope"
                 },
                 "example": {
-                  "data": [],
+                  "data": [
+                    {
+                      "period": "2024-12-31",
+                      "days_from": 1,
+                      "days_to": 30,
+                      "value": 0
+                    }
+                  ],
                   "meta": {
                     "tier": "pro"
                   }
@@ -4334,7 +4382,8 @@
             "description": "Fund CNPJ (14 digits).",
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "05754060000113"
           },
           {
             "name": "from",
@@ -4364,7 +4413,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -4414,7 +4464,13 @@
                   "$ref": "#/components/schemas/Envelope"
                 },
                 "example": {
-                  "data": [],
+                  "data": [
+                    {
+                      "period": "2026-11-30",
+                      "seq": 1,
+                      "share_pct": 49.92
+                    }
+                  ],
                   "meta": {
                     "tier": "pro"
                   }
@@ -4455,7 +4511,8 @@
             "description": "Fund CNPJ (14 digits).",
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "05754060000113"
           },
           {
             "name": "from",
@@ -4485,7 +4542,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -4525,7 +4583,13 @@
                   "$ref": "#/components/schemas/Envelope"
                 },
                 "example": {
-                  "data": [],
+                  "data": [
+                    {
+                      "period": "2026-11-30",
+                      "seq": 1,
+                      "valor": 1011242181.13
+                    }
+                  ],
                   "meta": {
                     "tier": "pro"
                   }
@@ -4685,7 +4749,8 @@
             "description": "Trading symbol.",
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "PETRA104"
           },
           {
             "name": "from",
@@ -4715,7 +4780,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -4755,7 +4821,14 @@
                   "$ref": "#/components/schemas/Envelope"
                 },
                 "example": {
-                  "data": [],
+                  "data": [
+                    {
+                      "codneg": "PETRA104",
+                      "trade_date": "2026-11-05",
+                      "strike": 10.44,
+                      "expiry": "2027-01-15"
+                    }
+                  ],
                   "meta": {
                     "tier": "pro"
                   }
@@ -5026,7 +5099,8 @@
             "description": "Trading symbol.",
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "DI1F27"
           },
           {
             "name": "from",
@@ -5036,7 +5110,8 @@
             "schema": {
               "type": "string",
               "format": "date"
-            }
+            },
+            "example": "2026-11-01"
           },
           {
             "name": "to",
@@ -5046,7 +5121,8 @@
             "schema": {
               "type": "string",
               "format": "date"
-            }
+            },
+            "example": "2026-11-30"
           },
           {
             "name": "limit",
@@ -5056,7 +5132,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -5094,6 +5171,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Envelope"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "trade_date": "2026-11-03",
+                      "ticker": "DI1F27",
+                      "contract_month": "2027-01-01",
+                      "settlement_rate": 13.63
+                    }
+                  ],
+                  "meta": {
+                    "tier": "pro"
+                  }
                 }
               }
             }
@@ -6883,7 +6973,8 @@
             "description": "Trading symbol.",
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "PETR4"
           },
           {
             "name": "from",
@@ -6893,7 +6984,8 @@
             "schema": {
               "type": "string",
               "format": "date"
-            }
+            },
+            "example": "2026-11-01"
           },
           {
             "name": "to",
@@ -6903,7 +6995,8 @@
             "schema": {
               "type": "string",
               "format": "date"
-            }
+            },
+            "example": "2026-11-30"
           },
           {
             "name": "limit",
@@ -6913,7 +7006,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -6951,6 +7045,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Envelope"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "trade_date": "2026-11-30",
+                      "ticker": "PETR4",
+                      "trades": 543,
+                      "quantity": 17717807
+                    }
+                  ],
+                  "meta": {
+                    "tier": "pro"
+                  }
                 }
               }
             }
@@ -6988,7 +7095,8 @@
             "description": "Trading symbol.",
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "PETR4"
           },
           {
             "name": "from",
@@ -6998,7 +7106,8 @@
             "schema": {
               "type": "string",
               "format": "date"
-            }
+            },
+            "example": "2026-11-01"
           },
           {
             "name": "to",
@@ -7008,7 +7117,8 @@
             "schema": {
               "type": "string",
               "format": "date"
-            }
+            },
+            "example": "2026-11-30"
           },
           {
             "name": "limit",
@@ -7018,7 +7128,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -7056,6 +7167,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Envelope"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "trade_date": "2026-11-30",
+                      "ticker": "PETR4",
+                      "quantity_lent": 9338,
+                      "quantity_borrowed": 9338
+                    }
+                  ],
+                  "meta": {
+                    "tier": "pro"
+                  }
                 }
               }
             }
@@ -7477,7 +7601,8 @@
             "description": "Fund CNPJ (14 digits).",
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "07122725000100"
           },
           {
             "name": "from",
@@ -7507,7 +7632,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -7547,7 +7673,13 @@
                   "$ref": "#/components/schemas/Envelope"
                 },
                 "example": {
-                  "data": [],
+                  "data": [
+                    {
+                      "fnet_id": 1348552,
+                      "reference_date": "2026-09-01",
+                      "versao": 1
+                    }
+                  ],
                   "meta": {
                     "tier": "pro"
                   }
@@ -7846,8 +7978,7 @@
             "description": "Company ticker or CNPJ.",
             "schema": {
               "type": "string"
-            },
-            "example": "PETR4"
+            }
           },
           {
             "name": "from",
@@ -7877,7 +8008,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -7917,7 +8049,13 @@
                   "$ref": "#/components/schemas/Envelope"
                 },
                 "example": {
-                  "data": [],
+                  "data": [
+                    {
+                      "delivery_date": "2026-12-22",
+                      "reference_date": "2026-12-22",
+                      "version": 1
+                    }
+                  ],
                   "meta": {
                     "tier": "pro"
                   }
@@ -8493,7 +8631,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -8570,7 +8709,8 @@
                 "stable"
               ],
               "default": "all"
-            }
+            },
+            "example": "consistent_worsening"
           },
           {
             "name": "details",
@@ -8590,6 +8730,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Envelope"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "window_from": "2025-12-01",
+                      "window_to": "2026-11-01",
+                      "n_months": 12,
+                      "months_missing": 0
+                    }
+                  ],
+                  "meta": {
+                    "tier": "pro"
+                  }
                 }
               }
             }
@@ -8632,7 +8785,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -8661,7 +8815,8 @@
             "schema": {
               "type": "number",
               "minimum": 0
-            }
+            },
+            "example": 1000000000
           },
           {
             "name": "dormancy",
@@ -8676,7 +8831,8 @@
                 "parked_capital"
               ],
               "default": "all"
-            }
+            },
+            "example": "parked_capital"
           },
           {
             "name": "details",
@@ -8696,6 +8852,18 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Envelope"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "window_from": "2026-09-01",
+                      "window_to": "2026-11-01",
+                      "months_observed": 3
+                    }
+                  ],
+                  "meta": {
+                    "tier": "pro"
+                  }
                 }
               }
             }
@@ -9195,7 +9363,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -9224,7 +9393,8 @@
             "schema": {
               "type": "integer",
               "minimum": 0
-            }
+            },
+            "example": 2
           },
           {
             "name": "min_restatements",
@@ -9234,7 +9404,8 @@
             "schema": {
               "type": "integer",
               "minimum": 0
-            }
+            },
+            "example": 2
           },
           {
             "name": "min_rate_pct",
@@ -9279,6 +9450,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Envelope"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "window_from": "2026-10-29",
+                      "window_to": "2026-12-28",
+                      "documents": 48,
+                      "restatements": 40
+                    }
+                  ],
+                  "meta": {
+                    "tier": "pro"
+                  }
                 }
               }
             }
@@ -10055,7 +10239,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -10089,10 +10274,9 @@
                   "data": [
                     {
                       "line_no": 1,
-                      "input_name": "ITAU RF",
-                      "candidate_cnpj": "11858554000140",
-                      "candidate_name": "ITAÚ RF MIX CRED PRIV FIF DA CLASSE DE INVESTIMENTO EM COTAS RESP LIMITADA",
-                      "matched_name": "ITAÚ RF MIX CRED PRIV FIF DA CLASSE DE INVESTIMENTO EM COTAS RESP LIMITADA"
+                      "matched_period": "2026-08-01",
+                      "rank": 1,
+                      "ambiguous": false
                     }
                   ],
                   "meta": {
@@ -10208,7 +10392,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -10241,11 +10426,8 @@
                 "example": {
                   "data": [
                     {
-                      "cnpj": "33000167000101",
-                      "fund_name": null,
-                      "month": null,
-                      "nav": null,
-                      "adm_fee_flow": null
+                      "month": "2026-11-30",
+                      "fiscal_reset_suspect": false
                     }
                   ],
                   "meta": {
@@ -10320,7 +10502,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -10363,11 +10546,9 @@
                 "example": {
                   "data": [
                     {
-                      "cnpj": "33000167000101",
-                      "classe_anbima": null,
-                      "fundo_cotas": null,
-                      "tp_fundo_classe": null,
-                      "taxa_adm": null
+                      "fee_as_of": "2026-11-24",
+                      "comparison_as_of": "2026-12-28",
+                      "n_peers": 59
                     }
                   ],
                   "meta": {
@@ -10452,7 +10633,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -10496,11 +10678,9 @@
                 "example": {
                   "data": [
                     {
-                      "root_cnpj": "33000167000101",
+                      "period": "2026-08-01",
                       "depth": 0,
-                      "holder_cnpj": "33000167000101",
-                      "block": null,
-                      "asset_kind": "no_cda_filing"
+                      "is_cycle": false
                     }
                   ],
                   "meta": {
@@ -10585,7 +10765,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -10618,11 +10799,9 @@
                 "example": {
                   "data": [
                     {
-                      "cnpj": "33000167000101",
-                      "fund_name": null,
-                      "month": "2026-10-01",
-                      "class": null,
-                      "subclass": null
+                      "month": "2026-11-01",
+                      "class_as_of": "2026-11-24",
+                      "n_peers": 446
                     }
                   ],
                   "meta": {
@@ -10697,7 +10876,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -10731,10 +10911,8 @@
                   "data": [
                     {
                       "line_no": 1,
-                      "input_code": "CRA0260025T",
                       "code": "CRA0260025T",
-                      "match_kind": "securit_cetip",
-                      "instrument_type": "cra_mensal"
+                      "data_vencimento": "2031-04-16"
                     }
                   ],
                   "meta": {
@@ -10809,7 +10987,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -10843,10 +11022,7 @@
                   "data": [
                     {
                       "line_no": 1,
-                      "input_cnpj": "33000167000101",
-                      "cnpj": "33000167000101",
-                      "terms_dt_comptc": null,
-                      "qt_dia_conversao_cota": null
+                      "terms_dt_comptc": "2026-11-24"
                     }
                   ],
                   "meta": {
@@ -10921,7 +11097,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -10964,11 +11141,8 @@
                 "example": {
                   "data": [
                     {
-                      "classe_anbima": "Renda Fixa",
-                      "class_indices": null,
                       "n_etfs": 0,
-                      "ticker": null,
-                      "etf_cnpj": null
+                      "is_equivalent": false
                     }
                   ],
                   "meta": {
@@ -11043,7 +11217,8 @@
             "schema": {
               "type": "string",
               "format": "date"
-            }
+            },
+            "example": "2026-08-31"
           },
           {
             "name": "limit",
@@ -11053,7 +11228,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -11097,7 +11273,6 @@
                   "data": [
                     {
                       "line_no": 1,
-                      "input_ticker": "VALE18",
                       "ticker": "VALE18",
                       "month": "2025-08-01",
                       "n_fundos": 0

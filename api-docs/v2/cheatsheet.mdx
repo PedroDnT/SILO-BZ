@@ -51,7 +51,7 @@ Among the 14 resource routes, `portfolio` uses POST and its lists (`id`, `names`
 
 Every other parameter is hidden. It works, and `GET /v2/<resource>?help=all` lists it with its default. Examples: `prices` takes `fields` (`core` by default, `all` for every column), `statements` and `search` take `as_of`.
 
-[Additional session-only POSTs](/api-docs/v2/signed-reads) put all inputs in a JSON body. Only the paging cursor goes in the query string. These reads require a user token and a matching gateway deployment.
+[Additional session-only POSTs](/api-docs/v2/signed-reads) put all inputs in a JSON body. Only the paging cursor goes in the query string. Sign in to [run these seven reads on the dashboard](https://silo-wev.vercel.app/api-directory) or supply a user token over REST.
 
 ### MCP v2
 

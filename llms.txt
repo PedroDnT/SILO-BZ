@@ -16,7 +16,7 @@ The REST API and MCP v2 are live. Anonymous data calls need no key. To sign in, 
 - [v2 OpenAPI](https://octo-98895abd.mintlify.site/api-docs/v2/openapi.json): Machine-readable REST contract for the 14 resources.
 
 - [Standard operation schemas](https://octo-98895abd.mintlify.site/api-docs/v2/operations-openapi.json) for the named REST routes.
-- [Additional signed reads](https://octo-98895abd.mintlify.site/api-docs/v2/signed-reads.md) and [their schema](https://octo-98895abd.mintlify.site/api-docs/v2/signed-reads.openapi.json) require a matching release. Use a user token over REST only.
+- [Additional signed reads](https://octo-98895abd.mintlify.site/api-docs/v2/signed-reads.md) and [their schema](https://octo-98895abd.mintlify.site/api-docs/v2/signed-reads.openapi.json) cover seven fund and credit POSTs. Use a user token over REST or [sign in on the dashboard](https://silo-wev.vercel.app/api-directory).
 - [Agent onboarding](https://octo-98895abd.mintlify.site/api-docs/v2/agents.md): Give an agent the SILO skill and a reproducible research workflow.
 - [MCP connection guide](https://octo-98895abd.mintlify.site/api-docs/v2/mcp.md): Configure Streamable HTTP and make the first tool calls.
 

@@ -42,10 +42,16 @@ On the default host and custom gateways, all 89 data functions have at least one
 Named helpers and `rpc` translate supported inputs and collect pages. Provide
 explicit dates, a family for fund NAV and identifiers for panels. Unsupported
 inputs fail locally. Tier caps and partial answers raise `SiloTruncated`.
+
+For equity holdings, pass a start date and either the fund CNPJ or the
+ticker held. Fund-of-funds lookups and SQL limits have no exact translation.
+Use `income_statements` for income summaries or filter `financials` rows
+locally for a single statement. For filing events, `fund_restatements`
+accepts a dated window and the fund type `FIDC`, `FII` or `ETF`.
 A gateway refusal never retries through another transport.
 
 The v2 catalog exposes metric definitions and applicability. Check `meta.tier`
-on a data call. With the updated gateway, `silo.limits()["tiers"]` uses
+on a data call. `silo.limits()["tiers"]` uses
 `anonymous`, `signed_in` and `pro`. The current page ceiling appears in
 `limits.page.size` and `limits.rows_per_response.value`.
 
@@ -95,8 +101,8 @@ with SiloClient() as client:  # SILO_TOKEN comes from the environment
 ```
 
 The SDK reads `my_tier` from the gateway's catalog response metadata.
-The gateway handles `rate_hit` internally. Clients cannot call it directly. These seven signed operations add no anonymous or MCP
-tools and change no grants.
+The gateway handles `rate_hit` internally. The seven reads require a user
+session and have no MCP equivalent.
 
 ## Research conventions
 

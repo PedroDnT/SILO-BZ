@@ -4,10 +4,10 @@ Epic: #1052. Owner decisions on 2026-11-01 and 2026-11-03 (UTC-3). This is the
 spec the epic's children build against; it replaces the working drafts v0.1 and
 v0.2 of 2026-11-01.
 
-**Current release.** See the [v2 cutover checklist](../reference/V2_CUTOVER.md)
-for the current endpoint inventory, outstanding deployment checks and old MCP
-retirement. The design and rollout notes below record the original scope.
-The seven signed reads from #1535 include all five reads held back in section 8.
+**Current release.** The [migration guide and deployment record](../reference/V2_CUTOVER.md)
+covers catalog 103, 92 standard operations, seven user-only POSTs and 19 MCP tools.
+The seven signed reads include the five held back in section 8. Earlier design
+and rollout notes below describe their original scope.
 
 **Original implementation.** The skeleton includes the Edge Function
 `supabase/functions/silo-api/`, its resource registry, and the resources
@@ -27,11 +27,12 @@ playground from `api-docs/v2/openapi.json`, generated from the registry by
 `scripts/gen_openapi_v2.py`. `meta.data_version` (section 2) is not built yet;
 the researchers page says to read `landed_at` and `landed_git_sha` from
 `coverage` until it is.
-**Deployed preview since 2026-11-04.** The owner-approved rollout activated
+
+**First preview on 2026-11-04.** The owner-approved rollout activated
 `silo-api` and `silo-mcp-v2`; live catalog v82, all 14 resource help pages,
 search, prices, cursor paging and tier/error behavior were checked
 ([rollout evidence](https://github.com/PedroDnT/SILO-BZ/issues/1061#issuecomment-6641311719)).
-A merge deploys no Edge Function. The hosted removal is a separate step.
+A merge does not deploy Edge Functions.
 
 The native MCP v2 evaluator is built (#1076). Its 2026-11-06 live preflight
 passed all required research probes, but the paid attempt stopped on Q1 with
@@ -40,9 +41,9 @@ score exists. The ledger retains the US$1.56 whole-case reserve; cumulative
 accounted estimates/reserves are US$2.164687, not reconciled billing. With a
 cheaper model and an enforced 70,000-token input cap per request, a full
 12-case retry reserves US$17.55, within the US$20 cumulative cap
-(`research_examples/README.md`). Owner pro
-access also remains unverified because the configured database connection
-was refused. #1061 tracks these remaining rollout gates.
+(`research_examples/README.md`). The first trial could not check Pro access. For current
+results see the [release record](../reference/V2_CUTOVER.md) and the
+[December evaluation](../reference/research/agent-evaluation-v2-gpt-6.1-terra-results.md).
 
 ## Compatible operation routes (#1152)
 
@@ -50,7 +51,7 @@ Owner-approved follow-up: `/v2/{resource}/{operation}` selects the operation wit
 
 ## Why
 
-The public API has 85 paths (18 views, 67 functions), 245 function arguments
+At design time the public API had 85 paths (18 views, 67 functions), 245 function arguments
 with 81 different names (`p_cnpj`, `p_cnpjs`, `p_id`, `p_ids`, `p_ticker`,
 `p_code`, `p_codneg` all mean "the thing I want"), and views that expose up to
 37 columns as filters. Seven near-identical price views. Names that mislead:
@@ -329,10 +330,10 @@ No call above needs a parameter beyond `id` and `kind`.
 
 Paths: `GET /v2/` (the index), `GET /v2/<resource>`, `GET /v2/<resource>?help`
 (`?help=all` adds the hidden parameters), and `POST /v2/portfolio` with a
-JSON body of lists (#1058). The gateway calls PostgREST with the
-publishable key and schema `api`, exactly as `silo-mcp` does, and forwards a
-caller's `Authorization: Bearer` JWT so the signed-in tier applies. It never
-uses a secret key.
+JSON body of lists (#1058). Named operations use
+`/v2/<resource>/<operation>`. The [session-only POSTs](../../api-docs/v2/signed-reads.mdx)
+take a JSON body and a user session. PostgREST receives only the gateway
+credential and, for members, a verified user ID.
 
 ```json
 {
@@ -511,15 +512,12 @@ pins them:
 
 As built (#1059):
 
-- **The tier** (#1064, `tier.ts`). No `Authorization: Bearer` (or the
-  publishable key sent as one) is anonymous, with no call. Any other token
-  asks `api.my_tier()` (`39_api_tiers.sql`) with that token, and the answer is
-  cached per token for 60 s in the isolate's memory: `pro` for a user with a
-  row in the private `public.api_user_tier`, `signed_in` for any other user,
-  `anonymous` for a Supabase anonymous sign-in. PostgREST verifies the token
-  (an invalid one is `unauthorized`). The gateway does not decode the JWT.
-  Rows in `api_user_tier` are inserted by the owner by hand; no API writes
-  there.
+- **The tier** (`tier.ts`). Public reads need no token. The gateway checks
+  user sessions with Auth on each data request, including cache hits. It
+  caches `api.my_tier()` by verified user ID for up to 60 seconds. Guests
+  stay anonymous. Members are signed in or Pro according to `public.api_user_tier`.
+  An invalid session returns 401. Standard integration keys resolve to a
+  Pro identity. The seven session-only POSTs reject those keys.
 - **Requests per minute** (#1064). Every data request, after its parameters
   parse and before any data call, runs `api.rate_hit()`, which adds one hit to
   this minute's bucket in `public.api_rate_counter` and returns the count.
@@ -528,7 +526,7 @@ As built (#1059):
   request is counted too. Every 200 carries `RateLimit-Limit` and
   `RateLimit-Remaining`. The index and `?help` read no data and are not
   counted. A signed-in caller's bucket is `u:<user id>`, chosen by SQL from
-  `auth.uid()`. An anonymous-tier caller's bucket is `ip:<address>`, sent
+  `api.gateway_user_id()`. An anonymous-tier caller's bucket is `ip:<address>`, sent
   whenever the resolved tier is `anonymous`, so an anonymous sign-in's token
   carries it too (#1101; before, any Bearer sent none and got 503): the gateway
   trusts `cf-connecting-ip`, which Cloudflare overwrites in front of hosted
@@ -540,22 +538,12 @@ As built (#1059):
   timeout, a function not yet applied), the request is `unavailable` and no
   data is read. So the analytical apply must precede the next deploy of
   `silo-api`.
-- **Dedicated anonymous gateway access** (#1065). Apply the
-  `api_gateway` analytical grants, then provision a project-trusted signed
-  JWT with role `api_gateway` and an omitted user subject as the
-  `SILO_GATEWAY_JWT` Edge secret. With this setting, anonymous view, RPC,
-  rate-count and coverage calls use the dedicated role. Signed-in callers
-  continue to send their own JWT to PostgREST. A deployment without the
-  setting uses the existing public-key path. Check the anonymous, signed-in
-  and Pro tiers with the setting enabled before changing legacy grants.
-  Since #1065 the grant sync (`54_api_gateway_access.sql`) copies the direct
-  `authenticated` grants, and `anon` holds none: without the secret an
-  anonymous call reads nothing.
-- **Honest limit.** The limit protects the v2 surface only. A signed-in caller
-  can still call PostgREST directly with their own token and skip the gateway
-  and its limit. Anyone holding a signed-in token can also call `api.rate_hit`,
-  which charges only their own `u:` bucket. The limit stops ordinary overuse,
-  not an attacker.
+- **Gateway access** (#1065). All tiers require the server-side
+  `SILO_GATEWAY_JWT` with role `api_gateway` and no user subject.
+  Each analytical definition grants the exact permissions it needs.
+  File 54 reconciles those permissions and removes stale grants. Neither
+  `anon` nor `authenticated` can use schema `api`, including the tier and
+  rate functions. The local SQL reader has separate privileges.
 - **Rows per call.** When a walk reaches the cap, the response has no
   `next_page_url`, and `meta.tier_cap_reached` is `true` with
   `meta.tier_cap_message`, which says how to get a higher tier. Never a silent

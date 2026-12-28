@@ -44,8 +44,7 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
   `src/portfolio/`, `deploy/cloudflare/engine/` →
   `engine_image.yml` (build, smoke, no publish).
 - DB migrations run on schema apply. Analytics run daily or via
-  `analytics-only`. Use `deploy_mcp.yml` for v2 and `retire_v1.yml`
-  once after acceptance. `deploy_cloudflare.yml` runs a paid report.
+  `analytics-only`. Deploy both v2 bundles with `deploy_mcp.yml`. `deploy_cloudflare.yml` runs a paid report.
 - Dashboard publish via hook after scheduled weekday apply or
   `rebuild_dashboard=true`. No publish on merge (`vercel.json`).
 - Dispatch one writer at a time. `supabase-ingest` replaces pending runs.

@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/1052-v2-retirement-record | **Complete the v2 cutover (#1052).** Record the 99 REST checks, 19 MCP tools and verified removal of the old server and direct access. Refresh the dashboard guide, examples and Python mappings. Remove the one-time retirement workflow. |

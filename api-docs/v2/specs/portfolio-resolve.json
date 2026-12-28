@@ -52,7 +52,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -86,10 +87,9 @@
                   "data": [
                     {
                       "line_no": 1,
-                      "input_name": "ITAU RF",
-                      "candidate_cnpj": "11858554000140",
-                      "candidate_name": "ITAÚ RF MIX CRED PRIV FIF DA CLASSE DE INVESTIMENTO EM COTAS RESP LIMITADA",
-                      "matched_name": "ITAÚ RF MIX CRED PRIV FIF DA CLASSE DE INVESTIMENTO EM COTAS RESP LIMITADA"
+                      "matched_period": "2026-08-01",
+                      "rank": 1,
+                      "ambiguous": false
                     }
                   ],
                   "meta": {
