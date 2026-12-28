@@ -136,7 +136,7 @@ def test_maintenance_is_a_separate_serialized_workflow_without_model_or_database
     assert model[True]["schedule"] == [{"cron": "0 13 * * 3"}]
     assert "network_access = false" in str(model["jobs"]["model"])
     for step in model["jobs"]["model"]["steps"]:
-        if step.get("name") in ("Collect Builder patch", "Verify Builder offline suite"):
+        if step.get("name") == "Collect Builder patch":
             assert step["if"] == "needs.prepare.outputs.mode != 'respond'"
 
 def test_no_patch_waits_for_maintainer_evidence_and_ignores_forged_marker():
@@ -172,7 +172,7 @@ def test_scheduled_audit_only_emits_aggregate_counts(tmp_path, output, notice):
 
 
 @pytest.mark.parametrize("case,ok", [
-    ("from reader import value\ndef test_value(): assert value == 2", True),
+    ("import os\nfrom reader import value\ndef test_value(): assert 'PATCH_PATH' not in os.environ and value == 2", True),
     ("", False),
     ("# a test in name only", False),
     ("def test_always(): assert True", False),
@@ -181,9 +181,9 @@ def test_scheduled_audit_only_emits_aggregate_counts(tmp_path, output, notice):
     ("from reader import value\nif value == 1:\n def test_old(): assert False\n"
      "else:\n def test_unrelated(): assert True", False),
 ])
-def test_model_job_requires_the_same_failing_regression_to_pass(tmp_path, case, ok):
+def test_verification_requires_the_same_failing_regression_to_pass(tmp_path, case, ok):
     workflow = yaml.safe_load((ROOT / ".github/workflows/codex.yml").read_text())
-    model = workflow["jobs"]["model"]
+    model = workflow["jobs"]["verify"]
     step = next(s for s in model["steps"] if s.get("name") == "Verify the repair against its unmodified base")
     assert step["if"] == "needs.prepare.outputs.mode == 'repair'"
     assert "verify_repair.py" not in str(workflow["jobs"]["publish"])
@@ -228,7 +228,7 @@ def test_overlap_with_unmerged_new_paths_even_when_an_existing_reader_is_named(p
 
 @pytest.mark.parametrize("workflow,producer,consumer", [
     ("codex_review", "model", "publish"), ("codex", "prepare", "model"),
-    ("codex", "model", "publish"),
+    ("codex", "model", "publish"), ("codex", "model", "verify"),
 ])
 def test_retries_consume_only_the_exact_producer_artifact(workflow, producer, consumer):
     jobs = yaml.safe_load((ROOT / f".github/workflows/{workflow}.yml").read_text())["jobs"]
@@ -255,3 +255,21 @@ def test_review_checks_current_revision_before_commenting(tmp_path, head, ok):
     assert (result.returncode == 0) == (tmp_path / "sent").exists() == ok
     if ok:
         assert "Revision: reviewed" in (tmp_path / "comment.md").read_text()
+
+
+def test_untrusted_verification_cannot_replace_the_published_patch():
+    jobs = yaml.safe_load((ROOT / ".github/workflows/codex.yml").read_text())["jobs"]
+    verify, publish = jobs["verify"], jobs["publish"]
+    assert verify["permissions"] == {"contents": "read"}
+    assert verify["steps"][0]["with"]["persist-credentials"] is False
+    assert "GH_TOKEN" not in str(verify) and "upload-artifact@" not in str(verify)
+    assert "verify" in publish["needs"]
+    assert "needs.verify.result == 'success'" in publish["steps"][-1]["env"]["MODEL_RESULT"]
+    assert "needs.verify.result == 'success'" in publish["steps"][-2]["if"]
+    assert "pytest" not in str(publish)
+    steps = [s["run"] for s in verify["steps"] if "run" in s]
+    for script in steps:
+        subprocess.run(["bash", "-n"], input=script, check=True, text=True)
+    assert 'git apply --index "$patch"' in steps[-3]
+    assert "verify_repair.py" in steps[-2]
+    assert "pytest tests/" in steps[-1]
