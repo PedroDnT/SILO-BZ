@@ -20,7 +20,7 @@ Use an operation route for a specific query. Examples include `GET /macro/series
 
 In Python, use `silo.v2.get("macro/series", series="CDI")`, explicitly collect with `max_pages`, then call `to_pandas()` or `to_polars()`. Conversion refuses incomplete results by default and makes no network calls.
 
-For the [additional signed reads](https://octo-98895abd.mintlify.site/api-docs/v2/signed-reads.md), use REST POST with a user session on a matching gateway release. These reads have no MCP tools and reject integration keys. Preserve the JSON body when paging.
+For the [additional signed reads](https://octo-98895abd.mintlify.site/api-docs/v2/signed-reads.md), send a REST POST with a signed-in or Pro user session. These reads have no MCP tools and reject integration keys. Preserve the JSON body when paging.
 
 ## Special Situations
 

@@ -97,7 +97,7 @@ Where every doc lives: [docs/README.md](docs/README.md).
 
 Use REST or MCP v2 for all integrations. Pass user sessions to the gateway.
 Direct reads from schema `api` are disabled for client roles. See the
-[release checklist](docs/reference/V2_CUTOVER.md).
+[migration guide and release checks](docs/reference/V2_CUTOVER.md).
 
 ## Operating it
 

@@ -122,30 +122,29 @@ valores-mobiliários map, and that map covers only the companies that published 
 Nothing is name-matched — a guessed ticker↔CNPJ join is exactly what this API
 refuses to make.
 
-So a ticker can be real, traded, and still resolve to nothing. `ITUB4` does:
+A ticker row proves that the instrument exists. Search results can also
+include companies or other matching instruments. Inspect `id_type`, `cnpj`
+and `tickers` before choosing an issuer.
 
 <CodeGroup>
 
 ```bash curl
-curl -s "https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/search/any?q=ITUB4"
-# One row, and it is a ticker row: cnpj null, tickers null.
-# No cd_cvm row, so there is no company to read fundamentals for.
+curl -fsS "https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/search/any?q=ITUB4"
 ```
 
 ```python Python
-silo.lookup("ITUB4")       # ticker row only: cnpj None, tickers None
-silo.financials("ITUB4")   # [] — nothing resolved, not an error (needs a signed-in token)
+from silo_client import SiloClient
+
+with SiloClient() as silo:
+    for match in silo.lookup("ITUB4"):
+        print(match["id_type"], match.get("cnpj"), match.get("tickers"))
 ```
 
 </CodeGroup>
 
-The quote row exists, so the ticker is found; the company arm is empty, so
-`financials` resolves nothing and returns an empty array. An empty array here means
-"unresolvable", not "this company filed nothing".
-
-**Workaround:** resolve by company name or `cd_cvm` with `api.lookup`, then pass the
-id it returns. A company row carries `cnpj` and a `tickers` array; those ids read
-fundamentals reliably.
+If the company link is missing, [search by company name or CVM code](/api-docs/v2/operations/search/company).
+Verify the returned identifier before requesting statements. An empty
+result alone cannot tell you whether an issuer filed.
 
 ## A quarterly filing publishes every account twice
 

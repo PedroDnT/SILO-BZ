@@ -171,6 +171,8 @@ def test_smoke_redirect_stops_before_forwarding_authorization(monkeypatch):
         response.msg = "Found"
         return response
 
+    # Keep this offline test independent of the host proxy configuration.
+    monkeypatch.setattr(urllib.request, "getproxies", lambda: {})
     monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", redirect)
     status, *_ = smoke.call("https://gateway.invalid/route", "POST", {}, "private", 5, 0)
     assert status == 302 and seen == ["gateway.invalid"]

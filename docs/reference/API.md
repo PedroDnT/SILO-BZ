@@ -3,8 +3,8 @@
 For applications, start with [REST v2](../../api-docs/v2/quickstart.mdx),
 [session-only reads](../../api-docs/v2/signed-reads.mdx) or
 [MCP v2](../../api-docs/v2/mcp.mdx). Discover the public metric catalog with
-`GET /v2/coverage/catalog`. See the [release checklist](V2_CUTOVER.md) for
-remaining retirement work.
+`GET /v2/coverage/catalog`. See the [migration guide](V2_CUTOVER.md) for
+current URLs, client changes and verification results.
 
 This reference covers database functions and the local Flask adapter.
 `/rest/v1/rpc/` is the internal database transport. `/v1/` here belongs to
@@ -70,7 +70,7 @@ this repository. Ingest is GitHub Actions cron plus `python -m src.pipeline.run_
 ## Layers
 
 ```
-client  →  HTTP /v1/*   (serve/, bind 127.0.0.1 or a gateway)
+local client → HTTP /v1/* (serve/, bind 127.0.0.1)
               ↓  role silo_api: SELECT/EXECUTE on api.* only
          Postgres schema api     (views + functions)
               ↓  owner rights, not GRANT on landing tables
@@ -86,8 +86,8 @@ from this restricted role. Guests have no verified ID.
    Clients never query `b3_cotahist`.
 2. **HTTP is an adapter**, not a second database. Every handler is a single
    `SELECT` / `api.*()` call. No business logic that can invent a price.
-3. **Do not turn on PostgREST for schema `public`.** Schema `api` is the whole
-   client surface; landing tables are revoked from `anon` and `authenticated`, and
+3. **Do not turn on PostgREST for schema `public`.** The gateway reads schema
+   `api` only. Landing tables are revoked from `anon` and `authenticated`, and
    `health.yml` asserts it on every run.
 4. **Cache at the edge.** History whose `to` is in the past is immutable
    (`max-age=86400`). Latest quote is short (`max-age=300`). `serve/` also sends
@@ -214,7 +214,7 @@ CVM publishes no archive of those tabs), the FNET document register
 `fund_restatement_diff`, catalog v40), ANBIMA classes, inflation,
 company financials, company events, macro series and PTAX (catalog v38), and the
 B3 lending and investor-flow views — has no `/v1`
-twin and is reachable only over PostgREST. Read those on the published site.
+twin. Use the [v2 directory](../../api-docs/v2/endpoints.mdx) for those reads.
 
 ### The FNET document register
 
@@ -1318,7 +1318,7 @@ Expose schema `api` to the private PostgREST hop. Give the server-only
 file. File `54_api_gateway_access.sql` checks the restricted role and
 revokes client privileges on every rebuild. It restores gateway access only
 for current views and exact function signatures. After editing grants, run
-`python scripts/gen_gateway_grants.py`. Neither an application key
+`python scripts/gen_contracts.py --write --only gateway_grants`. Neither an application key
 nor a signed-in user token can call the internal operations below.
 
 ### 1. PostgREST caps every response at 1,000 rows (`db-max-rows`)
@@ -1493,19 +1493,18 @@ before it accepts the identity header. These are internal controls.
   ignored; an anonymous caller's is `p_bucket`, which must be `ip:<address>`
   (`22023` otherwise). Each call deletes at most 100 rows older than one hour.
 
-The limits (10, 30 and 300 requests a minute) live in the gateway's
-`config.ts`, not in SQL. Direct PostgREST calls do not pass through the gateway,
-so they are not counted (`docs/planning/API_V2.md`, section on tiers).
+The gateway sets the limits in `config.ts`. Anonymous, signed-in and Pro
+callers can make 10, 30 and 300 requests a minute respectively.
 
 ## Endpoint index
 
-Every route in the `postgrest` section of `api.catalog()` (`serve/catalog.py`),
-less `catalog` itself, which is `POST /rest/v1/rpc/catalog` and returns this map,
-and less the two gateway functions `my_tier` and `rate_hit`. These are database
-routes: direct access needs a signed-in token. `tests/test_api_md_index.py`
-fails while a route in that section is missing here, so a new endpoint ships
-with its line. The prose above covers a subset in depth; the catalog's own
-entry is the description of record.
+This index lists the private database routes from `api.catalog().postgrest`,
+including the gateway controls `my_tier` and `rate_hit`. The catalog itself
+uses `POST /rest/v1/rpc/catalog`. Client roles cannot call these routes.
+Use the [public gateway](../../api-docs/v2/endpoints.mdx) for data.
+
+`tests/test_api_md_index.py` checks this list against `serve/catalog.py`.
+The catalog describes each route.
 
 Functions (90), called with `POST`:
 

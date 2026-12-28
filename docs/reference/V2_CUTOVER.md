@@ -1,71 +1,70 @@
-# SILO v2 release and retirement checklist
+# Using and maintaining SILO v2
 
-[API epic #1052](https://github.com/PedroDnT/SILO-BZ/issues/1052) · [REST](../../api-docs/v2/endpoints.mdx) · [Signed reads](../../api-docs/v2/signed-reads.mdx) · [MCP](../../api-docs/v2/mcp.mdx) · [Dashboard](https://github.com/PedroDnT/silo-wev)
+[REST operations](../../api-docs/v2/endpoints.mdx) · [Signed reads](../../api-docs/v2/signed-reads.mdx) · [MCP](../../api-docs/v2/mcp.mdx) · [Dashboard](https://silo-wev.vercel.app/api-directory) · [Python](../../sdk/README.md)
 
-**28 December 2026, Brasília.** Catalog 103 is live after the
-[analytics run](https://github.com/PedroDnT/SILO-BZ/actions/runs/52368529410).
-The [deployment](https://github.com/PedroDnT/SILO-BZ/actions/runs/52377641823)
-published gateway 36 and MCP v2 revision 33. All seven POSTs returned data
-for signed-in and Pro users. Missing sessions and integration keys returned
-401. A 196-row request returned 100 then 96 rows for signed-in and a single
-page for Pro. Changing the cursor body or requesting 1,001 rows returned 400.
-[Gateway 37 and MCP v2 revision 34](https://github.com/PedroDnT/SILO-BZ/actions/runs/52381368233)
-verify sessions with Auth. PostgREST receives the gateway credential and
-a verified ID for users. Both signed tiers passed the seven reads again.
-Apply migration 118 only after this transition.
+## Change a client
 
-The anonymous smoke test passed all 92 standard cases. Sixty-nine returned
-HTTP 200, including three valid empty results. The 23 restricted operations
-returned the expected 403. Of 102 old tool names, 95 map to reads in standard
-v2 resources. The other seven require a user token over REST. These matches
-identify the underlying read. Verify inputs and results for each caller.
+| Interface | Production address |
+| --- | --- |
+| REST | `https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/` |
+| MCP · Streamable HTTP | `https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-mcp-v2` |
 
-## What changes for callers
+Keep the hosting prefix `/functions/v1/`. The REST router requires `/v2/`.
+Replace the URL in each existing MCP connection, including Claude, then
+reconnect and refresh the tool list. The retired server has no redirect.
 
-| Starting point | Move to | Verify |
-| --- | --- | --- |
-| Direct database discovery | `GET /v2/`, then `GET /v2/coverage/catalog` | Metric definitions survive. The tier limits match the gateway. |
-| Named database reads | 92 [operations](../../api-docs/v2/operations-openapi.json) across 14 resources | Compare row grain, dates, units, nulls, coverage and cursor behavior. Both named paths and resource-plus-kind requests use v2. |
-| Old MCP client | Streamable HTTP at `/functions/v1/silo-mcp-v2` | Initialize and list 14 resource tools, four shortcuts and one dossier. Map arguments before replaying a read. |
-| Additional fund and credit reads | Seven [session-only POSTs](../../api-docs/v2/signed-reads.mdx) | Require a user JWT. No integration key, MCP equivalent or single-call payment. |
-| Dashboard | `silo-wev` live views and `/api-directory` | Refresh the directory from the same commit. Keep report extraction dates separate from live coverage. |
+- **REST.** Start at `GET /v2/` and `GET /v2/coverage/catalog`. Choose a
+  [named operation](../../api-docs/v2/operations-openapi.json) or a resource
+  with `kind`. Verify identifiers, date ranges, units and coverage. Follow
+  `next_page_url` on the same origin and path. Check `meta.tier` and partial
+  results before combining pages.
+- **MCP.** Expect 14 resource tools, four shortcuts and a dossier. Of the
+  former 102 tool names, 95 have corresponding standard reads. Translate
+  their inputs and check defaults. The seven remaining reads use REST only.
+- **Fund and credit POSTs.** [Sign in](https://silo-wev.vercel.app/signin)
+  for the seven forms or send a signed-in or Pro user token. Repeat the
+  original JSON body with each cursor. Integration keys and single-call
+  payments cannot unlock these reads.
+- **Python.** Install `silo-client` 0.11.0 from the repository. Replace
+  `view` calls with `silo.v2.get` or `silo.v2.post` and remove `allow_legacy`.
+  Supply explicit dates to named time-series helpers.
 
-The hosting prefix `/functions/v1/` remains part of both v2 URLs.
-The local `serve/` adapter and the database catalog have a separate contract.
+## Production verification · 28 December 2026
 
-After final verification, delete the temporary users. Dispatch `retire_v1.yml`
-from main with `confirmed=true` to remove only the recorded old MCP and
-temporary setup deployments. Check the inventory and both MCP URLs.
+1. [Migration 118 and the analytical rebuild](https://github.com/PedroDnT/SILO-BZ/actions/runs/52390613416)
+   removed client access to schema `api`. Direct anonymous reads returned 401
+   and direct user reads returned 403. The gateway uses 16 registered
+   views and 91 database functions. The local `serve/` adapter has a separate database role.
+2. [Gateway 38 and MCP v2 revision 35](https://github.com/PedroDnT/SILO-BZ/actions/runs/52396088389)
+   served catalog 103. All 99 operations returned 200 for signed-in and Pro users in the full check.
+   Without a token, 69 standard reads returned 200, 23 required sign-in
+   (403) and seven required a session (401). The signed-in paging check
+   returned 100 then 96 rows in the same order as one Pro response.
+   An edited cursor body and a 1,001-row request returned 400.
+   Class return distribution and credit market history timed out intermittently
+   during concurrent warehouse checks. All seven POSTs passed on the repeat
+   run and in the deployed dashboard at mobile and desktop widths.
+3. [Retirement](https://github.com/PedroDnT/SILO-BZ/actions/runs/52397895591)
+   removed the old MCP and temporary setup functions after the two test
+   identities were deleted. Both retired URLs returned 404. MCP v2 listed
+   19 tools. All 19 returned results in the Pro check.
 
-## Release order
+## Check a future release
 
-1. **Check source together.** Run `python scripts/gen_contracts.py --check`,
-   the offline Python and gateway tests, and the web directory check in
-   [silo-wev](https://github.com/PedroDnT/silo-wev#api-directory-and-live-reads).
-   Keep the current deployment revisions and known-good client builds for rollback.
-2. **Owner releases v2.** Verify the analytical apply, catalog version and required
-   functions first. Confirm `SILO_GATEWAY_JWT` and `SILO_CURSOR_KEY` are configured
-   for both functions without logging their values. Dispatch `deploy_mcp.yml` with `target=v2` for both bundles.
-   The index check alone cannot validate reads or paging. Follow a live cursor.
-   Check both catalog URLs and `silo_coverage` for v2 paths, tier limits,
-   preserved metrics and an absence of legacy routing instructions.
-3. **Test each identity.** Run `python scripts/smoke_api_v2.py` without a token
-   and with a user token and `--expect-tier signed_in`, then `--expect-tier pro`
-   with a Pro account. Separately exercise all seven signed POSTs. Verify
-   rejection without a user session, identical bodies across pages, HTTP 409
-   on changed data and refusal of over-limit requests. Check the new dashboard
-   reads against the same release before announcing them.
-4. **Check consumers.** The diagnosis Worker renews its session from
-   `SILO_DIAGNOSIS_AUTH` in Worker secrets. Verify the deployed engine
-   revision. Exercise the Python client, credit demo and benchmark using v2.
-5. **Remove direct access.** Apply migration 118 and rebuild analytics.
-   Each SQL definition grants its gateway reads. File
-   [54](../../src/store/analytical/54_api_gateway_access.sql) revokes
-   client grants and reconciles gateway privileges on every rebuild.
-   Regenerate its list with `python scripts/gen_gateway_grants.py` after
-   changing grants. Test denials for both client roles
-   and check the two gateway tiers again before removing the old MCP.
-
-Stop the release on a failed check. Restore the last compatible gateway and
-client pair if necessary. Keep callers on v2 during recovery. Attach deployment
-revisions and probe outcomes to the rollout record before closing retirement.
+1. Run `python scripts/gen_contracts.py --check`, the Python and Deno tests
+   and the [dashboard sync check](https://github.com/PedroDnT/silo-wev#api-directory-and-live-reads).
+   Update the gateway grants with changes to the analytical definitions.
+   [File 54](../../src/store/analytical/54_api_gateway_access.sql) reconciles
+   exact grants and removes direct client privileges on every rebuild.
+   Refresh the list with `python scripts/gen_contracts.py --write --only gateway_grants`.
+2. Apply analytics first. Verify the catalog and permissions, then dispatch
+   `deploy_mcp.yml` with `target=v2`. Both bundles need the gateway credential
+   and cursor key. Auth verifies each user session. Keep secrets out of logs.
+3. Run `python scripts/smoke_api_v2.py --scope all` with no token. Repeat
+   with a user `SILO_TOKEN` and `--expect-tier signed_in`, then with a Pro
+   user and `--expect-tier pro`. Use `--scope session` for the seven POSTs
+   alone. Check MCP discovery, a live cursor, the dashboard and SDK.
+4. The diagnosis Worker renews its own session from `SILO_DIAGNOSIS_AUTH`
+   in Worker secrets. Check the engine revision and the authentication gate
+   without commissioning a report. If a release fails, restore a compatible
+   pair of v2 bundles and keep the client grants revoked.

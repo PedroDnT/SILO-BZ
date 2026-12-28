@@ -47,24 +47,23 @@ A call over a limit is refused or reports `meta.tier_cap_reached`; it is never c
 curl --request POST 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/portfolio/resolve?limit=1' \
   --header "Authorization: Bearer $SILO_TOKEN" \
   --header 'Content-Type: application/json' \
-  --data '{"names": ["ITAU RF"]}'
+  --data '{"cnpjs": ["00322699000106"], "names": [null]}'
 ```
 
 The same resource in its generic form: `POST /v2/portfolio?kind=resolve {"names": ["ITAU RF DI"]}`.
 
 ## Example response
 
-Successful response from a Pro request on 2026-11-13. This excerpt omits fields and pagination links.
+Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.
 
 ```json
 {
   "data": [
     {
       "line_no": 1,
-      "input_name": "ITAU RF",
-      "candidate_cnpj": "11858554000140",
-      "candidate_name": "ITAÚ RF MIX CRED PRIV FIF DA CLASSE DE INVESTIMENTO EM COTAS RESP LIMITADA",
-      "matched_name": "ITAÚ RF MIX CRED PRIV FIF DA CLASSE DE INVESTIMENTO EM COTAS RESP LIMITADA"
+      "matched_period": "2026-08-01",
+      "rank": 1,
+      "ambiguous": false
     }
   ],
   "meta": {

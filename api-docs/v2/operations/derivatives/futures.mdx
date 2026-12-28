@@ -21,25 +21,33 @@ Coverage varies by dataset and date. [Check current dataset coverage](/api-docs/
 
 import { OperationQuery } from "/snippets/operation-query.jsx";
 
-<OperationQuery operation={{"resource": "derivatives", "kind": "futures", "path": "/derivatives/futures", "method": "GET", "title": "Futures history", "group": "Options and futures", "description": "One DI1, DOL or WDO contract through time, oldest first.", "parameters": [{"name": "ticker", "target": "id", "description": "Trading symbol.", "schema": {"type": "string"}, "required": true, "advanced": false}, {"name": "from", "target": "from", "description": "Start date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "to", "target": "to", "description": "End date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}], "body": []}} />
+<OperationQuery operation={{"resource": "derivatives", "kind": "futures", "path": "/derivatives/futures", "method": "GET", "title": "Futures history", "group": "Options and futures", "description": "One DI1, DOL or WDO contract through time, oldest first.", "parameters": [{"name": "ticker", "target": "id", "description": "Trading symbol.", "schema": {"type": "string"}, "required": true, "advanced": false, "example": "DI1F27"}, {"name": "from", "target": "from", "description": "Start date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false, "example": "2026-11-01"}, {"name": "to", "target": "to", "description": "End date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false, "example": "2026-11-30"}, {"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": false, "example": 1}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}], "body": []}} />
 
 [Request and response schema](/api-docs/v2/specs/derivatives-futures.json)
 
 ## Example
 
 ```bash
-curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/derivatives/futures?ticker=PETR4&limit=1' \
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/derivatives/futures?ticker=DI1F27&from=2026-11-01&to=2026-11-30&limit=1' \
   --header "Authorization: Bearer $SILO_TOKEN"
 ```
 
 ## Example response
 
-Error response (HTTP 400) from a Pro request on 2026-11-13. This excerpt omits fields and pagination links.
+Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.
 
 ```json
 {
-  "error": {
-    "code": "over_limit"
+  "data": [
+    {
+      "trade_date": "2026-11-03",
+      "ticker": "DI1F27",
+      "contract_month": "2027-01-01",
+      "settlement_rate": 13.63
+    }
+  ],
+  "meta": {
+    "tier": "pro"
   }
 }
 ```

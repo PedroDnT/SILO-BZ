@@ -523,6 +523,31 @@ def test_versions_governance_bank_curves_and_inflation_on_canonical_gateway():
     ]
 
 
+def test_equity_holdings_preserve_the_fund_and_dates_without_a_legacy_transport():
+    c, sent = _recording_client()
+    window = {"start": "2026-09-01", "end": "2026-09-30"}
+    c.fund_holdings(cnpj="00322699000106", **window)
+    c.fund_holdings(ticker="PETR4", kind="equity", **window)
+    common = {"from": window["start"], "to": window["end"], "limit": "1000"}
+    for extra in ({"kind": "fund"}, {"limit": 2}):
+        with pytest.raises(SiloError, match="no exact v2"):
+            c.fund_holdings(cnpj="00322699000106", **window, **extra)
+    assert sent == [
+        (V2 + "/funds/holdings", {**common, "cnpj": "00322699000106"}, {}),
+        (V2 + "/funds/holdings", {**common, "holding": "PETR4"}, {}),
+    ]
+
+
+@pytest.mark.parametrize("family", ["FIDC", "FII", "ETF"])
+def test_restatements_keep_the_exact_fund_type_and_delivery_window(family):
+    c, sent = _recording_client()
+    c.fund_restatements("07727002000126", start="2026-01-01", end="2026-01-03", tipo_fundo=family)
+    assert sent == [(V2 + "/events/restatements", {
+        "from": "2026-01-01", "to": "2026-01-03", "cnpj": "07727002000126",
+        "family": family.lower(),
+    }, {})]
+
+
 def test_enum_adapters_never_substitute_a_different_filter():
     c, sent = _recording_client()
     start = "2025-01-01"
@@ -534,6 +559,9 @@ def test_enum_adapters_never_substitute_a_different_filter():
         lambda: c.income_statements("TEST3", doc_type="unknown", start=start),
         lambda: c.curve_history("PRE", 360),
         lambda: c.curve("unknown"),
+        lambda: c.fund_restatements(start=start, tipo_fundo="all"),
+        lambda: c.fund_restatements(start=start, tipo_fundo="FI"),
+        lambda: c.fund_restatements(tipo_fundo="ETF"),
     ):
         with pytest.raises(SiloError, match="no exact v2"):
             call()

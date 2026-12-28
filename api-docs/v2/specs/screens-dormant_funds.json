@@ -52,7 +52,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -81,7 +82,8 @@
             "schema": {
               "type": "number",
               "minimum": 0
-            }
+            },
+            "example": 1000000000
           },
           {
             "name": "dormancy",
@@ -96,7 +98,8 @@
                 "parked_capital"
               ],
               "default": "all"
-            }
+            },
+            "example": "parked_capital"
           },
           {
             "name": "details",
@@ -116,6 +119,18 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Envelope"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "window_from": "2026-09-01",
+                      "window_to": "2026-11-01",
+                      "months_observed": 3
+                    }
+                  ],
+                  "meta": {
+                    "tier": "pro"
+                  }
                 }
               }
             }

@@ -303,7 +303,10 @@ def _as_list(v: Listish) -> List[str]:
 
 
 class SiloClient:
-    """Thin client for the Silo read API.
+    """Read SILO API v2. Use explicit dates for time series.
+
+    The named methods support only inputs the gateway can preserve. See
+    `silo.v2.get` or `silo.v2.post` for the current operation parameters.
 
     Args:
         url:  Supabase project base (https://<ref>.supabase.co). Defaults to
@@ -652,7 +655,7 @@ class SiloClient:
                        end: Datish = None) -> List[Dict[str, Any]]:
         """A listed company's CVM VLMO form (2018 on), newest month first.
 
-            silo.insider_trades("PETR4", start="2026-01-01")
+            silo.insider_trades("PETR4", start="2026-09-01", end="2026-09-30")
 
         Positions and trades of its controllers, directors, board, fiscal
         council and related people, consolidated by group (`insider_group`),
@@ -667,7 +670,7 @@ class SiloClient:
                            start: Datish = None, end: Datish = None) -> List[Dict[str, Any]]:
         """One FRE governance section of a listed company (2010 on), newest first.
 
-            silo.company_governance("PETR4", section="board")
+            silo.company_governance("PETR4", section="board", start="2025-01-01", end="2025-12-31")
 
         `section` is shareholders, pay, related_party or board. One row shape
         for all four: a column the section does not file is None. Names as
@@ -1019,7 +1022,6 @@ class SiloClient:
         """Name search over the fund universe.
 
             silo.search_funds("itau")
-            silo.search_funds("itau", entity_type="fidc")   # one family
 
         `entity_type` (fi | fidc | fii | fip | fiagro) narrows to one family.
         api.search_funds has taken it as its second argument since the function
@@ -1043,24 +1045,15 @@ class SiloClient:
                       start: Datish = None, end: Datish = None,
                       kind: str = "equity",
                       limit: Optional[int] = None) -> List[Dict[str, Any]]:
-        """What a fund holds, or which funds hold a ticker.
+        """Listed equities held by a fund, or funds holding one ticker.
 
-        Exactly one of `cnpj` or `ticker`. This is the only edge in the
-        warehouse joining the fund universe to the quote tape: CDA block 4
-        publishes the B3 ticker a fund holds, block 2 the CNPJ of a held fund.
+        Supply exactly one of `cnpj` or `ticker` and an explicit `start`.
 
-            silo.fund_holdings(ticker="PETR4")          # who holds it
-            silo.fund_holdings(cnpj="05754060000113")   # what it holds
-            silo.fund_holdings(cnpj=..., kind="fund")   # held FUNDS, not shares
+            silo.fund_holdings(cnpj="00322699000106", start="2026-08-01", end="2026-08-31")
 
-        Rows are as filed — one per (application type, trading intent), never
-        summed across them.
-
-        More than 1000 rows raises `SiloOverCap` (22023) — never a silently
-        trimmed result (until catalog v41 this clamped at 500 / 5000 without
-        saying so). Narrow `start`/`end` (a `ticker` lookup spans many funds,
-        so it needs fewer months than one fund), or pass `limit` (1..1000) to
-        ask explicitly for the newest N rows.
+        V2 reads the default equity rows, one per application type and trading
+        intent. Narrow the dates for large results. The v2 operation has no
+        equivalent for `kind="fund"` or a caller-supplied SQL `limit`.
         """
         if (cnpj is None) == (ticker is None):
             raise ValueError(
@@ -1069,7 +1062,8 @@ class SiloClient:
             )
         return self.rpc(
             "fund_holdings", p_cnpj=cnpj, p_ticker=ticker, p_from=_iso(start),
-            p_to=_iso(end), p_kind=kind, p_limit=limit,
+            # The gateway uses the SQL equity default. Never drop another kind.
+            p_to=_iso(end), p_kind=None if kind == "equity" else kind, p_limit=limit,
         )
 
     def fund_debentures(self, cnpj: Optional[str] = None,
@@ -1083,10 +1077,7 @@ class SiloClient:
         and those columns have nowhere to go in the equity shape. Exactly one
         of `cnpj` or `issuer`:
 
-            silo.fund_debentures(cnpj="05754060000113")   # what it holds
-            silo.fund_debentures(issuer="PETR4")           # who holds Petrobras paper (FCA map)
-            silo.fund_debentures(issuer="33000167000101")  # same issuer by CNPJ
-            silo.fund_debentures(issuer="02998301000181")  # an UNLISTED issuer — CNPJ is the only way
+            silo.fund_debentures(cnpj="00322699000106", start="2026-08-01", end="2026-08-31")
 
         Rows are as filed and never summed. `issuer_tickers` is the issuer's
         active listed codes from CVM's published map, None when not listed.
@@ -1120,9 +1111,7 @@ class SiloClient:
         CPF/CNPJ and their share OF THAT BLOCK. Exactly one of `cnpj` or
         `cedente`:
 
-            silo.fidc_cedentes(cnpj="05754060000113")      # who this fund buys from
-            silo.fidc_cedentes(cedente="61064911000177")   # which funds buy from this CNPJ
-            silo.fidc_cedentes(cedente="PETR4")            # a listed originator, via the FCA map
+            silo.fidc_cedentes(cnpj="05754060000113", start="2026-09-01", end="2026-09-30")
 
         `share_pct` is a percent of the block, never of the fund. `cedente_id`
         was checksum-verified at ingest; `cedente_tickers` is its active listed
@@ -1187,8 +1176,7 @@ class SiloClient:
                       series: Optional[str] = None) -> List[Dict[str, Any]]:
         """One FIDC's tranches, month by month (informe tabs X_2/X_3/X_6 + X_4).
 
-            silo.fidc_tranches("05754060000113")
-            silo.fidc_tranches("05754060000113", series="Subclasse Senior 1")
+            silo.fidc_tranches("05754060000113", start="2026-09-01", end="2026-09-30")
 
         One row per (month, classe_serie): `quotas`, `quota_value`,
         `return_month`, and `performance_expected` vs `performance_realised`
@@ -1269,8 +1257,7 @@ class SiloClient:
                        tipo: Optional[str] = None) -> List[Dict[str, Any]]:
         """Every FNET document linked to one fund, newest delivery first.
 
-            silo.fund_documents("07727002000126")
-            silo.fund_documents("07727002000126", tipo="Informe Mensal Estruturado")
+            silo.fund_documents("07122725000100", start="2026-10-01", end="2026-10-31")
 
         One row per document (each version is its own `fnet_id`): categoria,
         tipo_documento, especie, reference, `delivered_at`, `versao`,
@@ -1279,7 +1266,7 @@ class SiloClient:
         `source_url`, FNET's download link. FNET rows carry no CNPJ: a document
         is this fund's because FNET returned it for that CNPJ in a fortnightly
         sweep, so the newest deliveries may not be listed yet. Window is the
-        delivery date, default the last 12 months. No cursor: narrow it.
+        delivery date. Give an explicit `start` and narrow the dates if needed.
         """
         return self.rpc(
             "fund_documents", p_cnpj=cnpj, p_from=_iso(start), p_to=_iso(end),
@@ -1291,8 +1278,8 @@ class SiloClient:
                           tipo_fundo: Optional[str] = None) -> List[Dict[str, Any]]:
         """Re-filed FNET documents (versao > 1), each paired with its predecessor.
 
-            silo.fund_restatements("07727002000126")          # one fund, all history
-            silo.fund_restatements(tipo_fundo="FIDC")         # last 30 days, FIDCs
+            silo.fund_restatements("07727002000126", start="2026-01-01")
+            silo.fund_restatements(start="2026-01-01", end="2026-01-03", tipo_fundo="FIDC")
 
         `previous_fnet_id` / `previous_delivered_at` / `lag_days` come from a
         STATED group key — (cnpj link, categoria, tipo_documento, especie,
@@ -1313,8 +1300,7 @@ class SiloClient:
                               fnet_id: Optional[int] = None) -> List[Dict[str, Any]]:
         """What a restatement changed: one row per field that differs.
 
-            silo.fund_restatement_diff(fnet_id=857292)           # one re-filed document
-            silo.fund_restatement_diff("07727002000126", start="2026-01-01")
+            silo.fund_restatement_diff("07727002000126", start="2026-01-01", end="2026-02-01")
 
         Needs `cnpj` or `fnet_id`. Rows exist only for pairs SILO diffed (the
         FIDC informe mensal, delivered from 2026 on), against the same
@@ -1342,8 +1328,7 @@ class SiloClient:
                             modalidade: Optional[str] = None) -> List[Dict[str, Any]]:
         """Funds with an unusual count AND rate of FNET re-filings (versao > 1).
 
-            silo.screen_restatements()                                  # 12 months, >= 3, >= 20%
-            silo.screen_restatements(modalidade="RC", min_restatements=1, min_rate_pct=0)
+            silo.screen_restatements(months=2, min_restatements=2)
 
         `restatements_re` (voluntary) and `restatements_rc` (required by CVM)
         split the count as FNET publishes modalidade. Fund identity is the
@@ -1362,7 +1347,7 @@ class SiloClient:
         """FIIs / FIDCs whose monthly informe reached FNET past the deadline
         Resolução CVM 175 states for it (15 days after month end).
 
-            silo.screen_late_filers(family="fidc")
+            silo.screen_late_filers(months=3, min_late=1)
 
         Every row carries `deadline_rule`, the article it was measured against
         (FIDC: Anexo II art. 27, III; FII: Anexo III art. 36, I). Months before
@@ -1381,7 +1366,7 @@ class SiloClient:
         """Funds the CVM registry lists as active with no periodic informe for
         N complete months (CVM's own tables, anchored on complete_through).
 
-            silo.screen_silent_filers(family="fidc")
+            silo.screen_silent_filers()
 
         `fnet_last_delivered_at` shows a fund still delivering to FNET. No
         cursor: pin family or narrow the month band.
@@ -1404,10 +1389,10 @@ class SiloClient:
         company through CVM's published FCA map, so the id you price with is
         the id you read fundamentals with:
 
-            silo.financials("PETR4")                      # every statement
-            silo.financials("PETR4", statement="DRE")     # income statement
-            silo.financials("PETR4", doc_type="dfp")      # annual filings only
-            silo.financials("PETR4", scope="ind")         # individual, not consolidated
+            silo.financials("PETR4", start="2023-12-01", end="2023-12-31", doc_type="dfp")
+
+        Supply `start` explicitly. For a single statement, filter `statement`
+        on the returned rows. The gateway rejects a `statement=` argument.
 
         One row per account line, exactly as filed. **Read `period_months`
         before comparing rows**: a quarterly filing publishes the same account
@@ -1425,7 +1410,7 @@ class SiloClient:
         `as_of` is on `company_financials`, `income_statements`,
         `balance_sheets` and `cash_flow_statements`.
 
-            silo.financials("PETR4", "DRE", as_of="2024-02-29")  # DFP 2023 not out yet
+            silo.income_statements("PETR4", start="2023-01-01", end="2024-06-30", as_of="2024-02-29")
 
         `setor` and `segmento` ride on every row because CVM's chart of
         accounts is **sector-specific**: `3.01` is `Receita de Venda de Bens
@@ -1450,7 +1435,7 @@ class SiloClient:
         net income, total assets, equity, net margin and ROE per
         (document, reference date, period span).
 
-            silo.company_financials("PETR4")
+            silo.company_financials("PETR4", start="2023-01-01", end="2023-12-31")
 
         `roe_pct` is the period's return on equity and is **not** annualised —
         a three-month row divides one quarter's profit by equity; `period_months`
@@ -1545,8 +1530,7 @@ class SiloClient:
                           as_of: Datish = None) -> List[Dict[str, Any]]:
         """The income statement as a period: one row each, with named fields.
 
-            silo.income_statements("PETR4")
-            silo.income_statements("PETR4", doc_type="dfp")   # annual only
+            silo.income_statements("PETR4", start="2023-01-01", end="2023-12-31")
 
         Use this rather than :meth:`financials` when you want "the last four
         income statements" instead of the individual filed lines.
@@ -1578,8 +1562,7 @@ class SiloClient:
                        as_of: Datish = None) -> List[Dict[str, Any]]:
         """The balance sheet as a period: one row each, with named fields.
 
-            silo.balance_sheets("PETR4")
-            silo.balance_sheets("ITUB4", doc_type="dfp")   # annual only
+            silo.balance_sheets("PETR4", start="2023-01-01", end="2023-12-31")
 
         Resolved from the as-filed label like :meth:`income_statements`:
         equity alone sits on `2.03`, `2.07` or `2.08` depending on the chart.
@@ -1602,7 +1585,7 @@ class SiloClient:
                              as_of: Datish = None) -> List[Dict[str, Any]]:
         """The cash flow statement as a period: section totals, one row each.
 
-            silo.cash_flow_statements("PETR4")
+            silo.cash_flow_statements("PETR4", start="2023-01-01", end="2023-12-31")
 
         Only the totals are fields — operating, investing, financing, the FX
         effect and the cash reconciliation — because those carry the same
@@ -1621,8 +1604,7 @@ class SiloClient:
                        category: Optional[str] = None) -> List[Dict[str, Any]]:
         """A listed company's IPE filings to CVM, newest delivery first (v38).
 
-            silo.company_events("PETR4")                             # last 12 months
-            silo.company_events("PETR4", category="Fato Relevante")
+            silo.company_events("PETR4", start="2026-09-01", end="2026-09-30", category="Fato Relevante")
 
         `id` resolves exactly as in `financials` (ticker via CVM's FCA map,
         CNPJ or CVM code — never a name). One row per protocol at its newest
@@ -1645,10 +1627,7 @@ class SiloClient:
                        end: Datish = None) -> List[Dict[str, Any]]:
         """ANBIMA Boletim de Fundos class series, as published.
 
-            silo.anbima_classes()                                  # every class, AUM/flows/returns/counts
-            silo.anbima_classes("Renda Fixa", metric="pl_brl_mm")  # one class, one metric
-            silo.anbima_classes("Ações", level="type")             # the ANBIMA types under a class
-            silo.anbima_classes(level="total")                     # the industry total
+            silo.anbima_classes(level="category", start="2026-10-01", end="2026-10-31")
 
         One row per (reference_date, category, type, level, metric); `unit`
         is brl_mm (R$ millions, as published), pct (percentage points) or
@@ -1670,10 +1649,7 @@ class SiloClient:
                   end: Datish = None) -> List[Dict[str, Any]]:
         """IPCA as BACEN publishes it, long: one row per (month, series).
 
-            silo.inflation()                          # every series, last 36 months
-            silo.inflation("IPCA", start="1980-01-01")   # the headline, whole history
-            silo.inflation(family="core")             # the five BCB cores
-            silo.inflation(family="group")            # IBGE's nine groups (variations)
+            silo.inflation("IPCA", start="2026-01-01", end="2026-09-30")
 
         `value` is the change in the month in percent as published (`unit`
         pct_month), except IPCA_12M — BACEN's own 12-month accumulation —
@@ -1694,9 +1670,7 @@ class SiloClient:
                         end: Datish = None) -> List[Dict[str, Any]]:
         """IBGE's IPCA item tree with weights and contributions (SIDRA).
 
-            silo.inflation_items()                    # the nine groups, last 36 months
-            silo.inflation_items(level=4, start="2026-08-01")   # every subitem, one month
-            silo.inflation_items(level=None, item="1101002")     # one subitem (Arroz)
+            silo.inflation_items(start="2026-08-01", end="2026-08-31")  # nine groups
 
         One row per (month, node): `weight` (% of the basket), `change_month`,
         `change_ytd`, `change_12m` as published, and `contribution` = weight
@@ -1716,9 +1690,8 @@ class SiloClient:
                      end: Datish = None) -> List[Dict[str, Any]]:
         """One non-inflation BACEN SGS series as published, oldest first.
 
-            silo.macro_series("CDI")                       # % per business day, last 12 months
-            silo.macro_series("SELIC_META", start="2020-01-01")
-            silo.macro_series("4380")                      # monthly GDP by SGS code
+            silo.macro_series("CDI", start="2026-09-01", end="2026-09-30")
+            silo.macro_series("4380", start="2026-01-01", end="2026-09-30")
 
         Read `unit` on every row: SELIC_META is % a.a. (published ahead to the
         next Copom date), SELIC_DIARIA / CDI % per business day, IGPM / INPC %
@@ -1727,8 +1700,8 @@ class SiloClient:
         millions, DBGG_PIB / DLSP_PIB / NFSP_PRIMARIO_12M / NFSP_NOMINAL_12M % of GDP
         (NFSP positive = deficit), ICBR / ICBR_AGRO / ICBR_METAL / ICBR_ENERGIA
         the IC-Br commodity index level as published (index_level, monthly). An IPCA code is refused (use `inflation`); an unknown series
-        is a `SiloError` (22023) listing what exists. Default window 12 months
-        (daily series) or 120 (monthly). No cursor: narrow the window.
+        is a `SiloError` (22023) listing what exists. Provide `start` and
+        split long requests by date.
         """
         return self.rpc(
             "macro_series", p_series=series, p_from=_iso(start), p_to=_iso(end),
@@ -1738,13 +1711,12 @@ class SiloClient:
              end: Datish = None) -> List[Dict[str, Any]]:
         """BACEN's PTAX buy / sell for one currency, oldest first.
 
-            silo.ptax("USD")
-            silo.ptax("JPY", start="2025-01-01")
+            silo.ptax("USD", start="2026-09-01", end="2026-09-30")
 
         BRL per ONE unit of the currency, as published — the Fechamento
         bulletin for a completed day. No mid or cross rate is computed; a
         holiday has no row. An unknown currency is a `SiloError` (22023)
-        listing the currencies held. Default window 12 months.
+        listing the currencies held. Provide `start` explicitly.
         """
         return self.rpc("ptax", p_currency=currency, p_from=_iso(start), p_to=_iso(end))
 
@@ -1804,8 +1776,7 @@ class SiloClient:
                         start: Datish = None, end: Datish = None) -> List[Dict[str, Any]]:
         """Tesouro Direto posted rates and prices per title, newest base date first.
 
-            silo.treasury_direct()                                # every title, newest date
-            silo.treasury_direct("Tesouro IPCA+", "2035-05-15", start="2026-01-01")
+            silo.treasury_direct("Tesouro IPCA+", "2035-05-15", start="2026-09-01", end="2026-09-30")
 
         Tesouro Nacional open data under ODbL 1.0: credit Tesouro Nacional when
         you reuse it. Rates are posted retail quotes in % a year, not trades;
@@ -1834,13 +1805,11 @@ class SiloClient:
                       end: Datish = None) -> List[Dict[str, Any]]:
         """One of B3's FIXED vertices of a curve through time, oldest first.
 
-            silo.curve_history("PRE", 360)
-            silo.curve_history("DOC", 720, start="2020-01-01")
+            silo.curve_history("PRE", 360, start="2026-09-01", end="2026-09-30")
 
         `tenor_days` is the vertex's nominal tenor (30, 90, 360, 720 …);
         any other tenor is a `SiloError` (22023) listing the fixed ones —
-        interpolate from `curve` in the notebook instead. Default window 12
-        months.
+        interpolate from `curve` in the notebook instead. Provide `start`.
         """
         return self.rpc(
             "curve_history", p_curve=curve, p_tenor_days=tenor_days, p_from=_iso(start),

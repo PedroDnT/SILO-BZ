@@ -29,10 +29,10 @@ DataFrame conversion refuses it unless you explicitly pass `allow_partial=True`.
 
 Conversion itself makes no requests. Identifiers stay strings, missing values stay null,
 and JSON decimals retain their precision. No values are filled or annualized.
-Inspect `result.meta` for units-related warnings and access limits; units returned in rows remain columns.
+Inspect `result.meta` for warnings and access limits. Units returned in rows remain columns.
 
 For [session-only reads](/api-docs/v2/signed-reads), set `SILO_TOKEN` to a user
-access token. Use the matching gateway release and put all inputs in the body.
+access token. Put all inputs in the JSON body and reuse it when paging.
 
 ```python
 with SiloClient() as silo:

@@ -33,8 +33,12 @@ All v2 data operations return an envelope with `data` and
   </Accordion>
   <Accordion title="Query limit, timeout or unavailable data">
     For `over_limit`, read `error.reason`: `row_cap` means narrow the date range
-    or filters, and `tier_cap` means narrow or sign in. Then read the hint. For HTTP 429, honor `Retry-After`. A timeout or unavailable response
-    provides no evidence about the requested financial result.
+    or filters, and `tier_cap` means narrow or sign in. For HTTP 429, honor
+    `Retry-After`. For HTTP 504, retry later or choose a shorter window.
+    The [restatement screen](/api-docs/v2/operations/screens/restatements)
+    can time out at its 12-month default. The example requests two months.
+    Changing the window changes the counts and rates. A timeout gives no
+    information about the financial result.
   </Accordion>
 </AccordionGroup>
 
