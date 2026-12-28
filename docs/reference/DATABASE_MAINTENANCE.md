@@ -670,6 +670,15 @@ and ingestion times. An undated observation cannot establish historical availabi
 
 ### Coverage gaps 2026-12-25
 
+**28 December 2026 · follow-up to priority 1.** [#1537](https://github.com/PedroDnT/SILO-BZ/issues/1537) tracks the
+[26 December counts and 27 December evidence review](DATA_INVENTORY.md#cnj-to-cnpj).
+The 4,280-case aggregate cannot reproduce the earlier cohort. Before drawing
+a sample, reconcile one authorized case and link snapshot. If the original
+cohort is unavailable, document a new one and recalculate inclusion weights.
+Require dated role evidence, historical establishment confirmation and two
+independent blinded reviews. Keep unresolved draws in the denominator.
+The table below retains the dated baseline.
+
 Use the [observed counts and dataset dates](DATA_INVENTORY.md#6-coverage-and-entity-links)
 in place of older figures for the same measure. Keep all other gaps open until
 their own evidence is available.
