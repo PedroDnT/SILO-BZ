@@ -18,7 +18,7 @@ def _ignored_prefixes() -> list[str]:
         line = raw.split("#", 1)[0].strip()
         if not line or line.startswith("!"):
             continue
-        prefixes.append(line.rstrip("/"))
+        prefixes.append(line.strip("/"))
     return prefixes
 
 
@@ -82,6 +82,28 @@ def test_every_group_has_pages_or_an_openapi_spec():
         if not g.get("pages") and not g.get("openapi")
     ]
     assert not empty, "docs.json groups with no pages and no openapi spec: " + ", ".join(empty)
+
+
+def test_signed_read_links_land_on_the_matching_operation():
+    """The API directory links to /signed-reads#<last path segment>."""
+    guide = ROOT / "api-docs/v2/signed-reads.mdx"
+    paths = json.loads(guide.with_suffix(".openapi.json").read_text())["paths"]
+    sections = guide.read_text().split("\n## ")[1:]
+    for path in paths:
+        slug = path.rsplit("/", 1)[1]
+        matches = [
+            section for section in sections
+            if section.splitlines()[0].lower().replace(" ", "-") == slug
+        ]
+        assert len(matches) == 1, f"Expected one section for #{slug}"
+        assert f"`{path}`" in matches[0], f"Wrong operation at #{slug}"
+
+
+def test_only_the_root_openapi_contract_is_ignored():
+    # An unanchored filename also hides api-docs/v2/openapi.json during the build.
+    rules = (ROOT / ".mintignore").read_text().splitlines()
+    assert "/openapi.json" in rules
+    assert "openapi.json" not in rules
 
 
 def test_openapi_specs_in_nav_are_real_readable_files():
