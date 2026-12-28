@@ -28,7 +28,7 @@ it read-only. Four infrastructures, four products.
 | `src/store/analytical` | Views, matviews and schema `api`. |
 | `src/portfolio` | Diagnosis via authenticated v2, reports and investigation. |
 | `deploy/cloudflare` | Worker (separate upload and saved-report tokens, rate limits), engine Container, private R2 traces. |
-| `sdk/` | `silo_client`, the typed Python caller of `api.*`. |
+| `sdk/` | Python v2 and opt-in direct reads. |
 | `.github/workflows` | Schedules, recovery and checks. |
 
 ## Boundaries that matter
@@ -58,7 +58,7 @@ it read-only. Four infrastructures, four products.
    pay for one call at pro limits (`x402.ts`).
 
 `webapp/` is not deployed. The v2 REST/MCP preview is live.
-Shared operation definitions drive routes, playgrounds and the Python v2 client.
+Signed POST reads use user grants. Public operations also drive MCP and docs.
 
 Deeper: [README](../../README.md), [API](../reference/API.md),
 [data modeling](../reference/DATA_MODELING.md).

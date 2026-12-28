@@ -47,7 +47,7 @@ CATALOG = {
 
 def make_client(handler):
     # The canonical project requires a user token for non-translatable calls.
-    return SiloClient(url=DEFAULT_URL, key="test-key", token="user-jwt",
+    return SiloClient(url=DEFAULT_URL, key="test-key", token="user-jwt", allow_legacy=True,
                       transport=httpx.MockTransport(legacy(handler)))
 
 

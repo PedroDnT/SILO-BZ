@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/v2-signed-reads | **Complete signed credit and fund reads (#1052).** Add seven named v2 operations with count checks and cursor consistency. Restore two diagnosis calculations. Make direct SDK compatibility opt-in on the canonical host. |
