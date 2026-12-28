@@ -182,6 +182,8 @@ def test_only_complete_jobs_with_the_expected_failed_step(monkeypatch):
 def test_workflow_only_uses_main_and_never_uses_upstream_artifacts():
     y = yaml.safe_load((ROOT / ".github/workflows/codex.yml").read_text())
     assert y[True]["workflow_run"]["branches"] == ["main"]
+    # Workflow-level serialization must not let a skipped event evict a manual request.
+    assert y["concurrency"] == {"group": "codex-issue-worker", "queue": "max", "cancel-in-progress": False}
     prepare = y["jobs"]["prepare"]
     assert "vars.CODEX_BUILDER_ENABLED" in prepare["if"]
     assert prepare["permissions"]["actions"] == "read"

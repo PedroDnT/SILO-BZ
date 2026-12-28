@@ -29,6 +29,7 @@ permissions:
 # Serialize Codex claims. Other agents still use the cooperative GitHub claim.
 concurrency:
   group: codex-issue-worker
+  queue: max  # Preserve pending manual claims across consecutive workflow completions.
   cancel-in-progress: false
 
 jobs:
