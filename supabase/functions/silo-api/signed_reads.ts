@@ -42,8 +42,39 @@ function accepts(type: string, value: unknown): boolean {
   return type === "text" && value.trim().length > 0 && value.length <= 256;
 }
 
+const MAX_BYTES = 64 * 1024;
+
+async function readBody(req: Request): Promise<string> {
+  const tooLarge = () => new ApiError(413, "bad_request", "Request exceeds 64 KiB.", "body");
+  if (Number(req.headers.get("content-length")) > MAX_BYTES) {
+    req.body?.cancel().catch(() => undefined);
+    throw tooLarge();
+  }
+  if (!req.body) throw new ApiError(400, "bad_request", "Missing request body.");
+  const reader = req.body.getReader();
+  const bytes = new Uint8Array(MAX_BYTES);
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value.byteLength > MAX_BYTES - size) {
+        reader.cancel().catch(() => undefined);
+        throw tooLarge();
+      }
+      bytes.set(value, size);
+      size += value.byteLength;
+    }
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size));
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError(400, "bad_request", "Cannot read a UTF-8 request body.");
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 function parse(spec: Spec, raw: string): Record<string, unknown> {
-  if (raw.length > 65536) throw new ApiError(400, "bad_request", "Reduce the request size.");
   let input: unknown;
   try { input = JSON.parse(raw); } catch { throw new ApiError(400, "bad_request", "Expected a JSON body."); }
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new ApiError(400, "bad_request", "Expected an object.");
@@ -81,7 +112,7 @@ export async function signedRead(
     throw new ApiError(400, "unknown_parameter", "Only a single cursor is accepted.");
   }
   const cursor = query.has("cursor") ? await openCursor(query.get("cursor")!, key, secret) : null;
-  const args = parse(spec, await req.text());
+  const args = parse(spec, await readBody(req));
   const digest = bodyDigest(JSON.stringify(Object.entries(args).sort(([a], [b]) => a.localeCompare(b))));
   if (cursor && (cursor.b !== digest || cursor.p.tier !== tier || cursor.m !== "single_page")) {
     throw new ApiError(400, "bad_request", "Repeat the original body and tier.");

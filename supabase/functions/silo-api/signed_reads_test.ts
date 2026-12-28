@@ -45,7 +45,7 @@ function setup() {
     path.startsWith("https:") ? path : root + path,
     { method: "POST", body: JSON.stringify(body), headers: token ? { Authorization: "Bearer " + token } : {} },
   ));
-  return { state, post };
+  return { state, post, handle };
 }
 
 Deno.test("every signed operation preserves actual RPC fields, cutoffs, nulls and order", async () => {
@@ -104,4 +104,31 @@ Deno.test("a signed walk rejects a changed body, tier, operation, data or missin
   equal((await post(next, body)).status, 409);
   state.count = false;
   equal((await post(path, body)).status, 503);
+});
+
+Deno.test("stream limit counts UTF-8 bytes and cancels on overflow even without a reliable length", async () => {
+  const { state, handle } = setup();
+  const url = root + "funds/class-statistics";
+  const headers = { Authorization: "Bearer test-user" };
+  const atLimit = "{}" + " ".repeat(65534);
+  equal((await handle(new Request(url, { method: "POST", headers, body: atLimit }))).status, 200);
+  for (const length of [null, "2", "65537"]) {
+    let cancelled = false;
+    let reads = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        reads++;
+        controller.enqueue(new TextEncoder().encode("é".repeat(16385)));
+        if (reads > 3) controller.close();
+      },
+      cancel() { cancelled = true; },
+    }, { highWaterMark: 0 });
+    const requestHeaders = new Headers(headers);
+    if (length !== null) requestHeaders.set("Content-Length", length);
+    const result = await handle(new Request(url, { method: "POST", body: stream, headers: requestHeaders }));
+    equal(result.status, 413);
+    equal(cancelled, true);
+    equal(reads, length === "65537" ? 0 : 2);
+  }
+  equal(state.calls.length, 1);
 });
