@@ -100,7 +100,7 @@ Store `SILO_DIAGNOSIS_AUTH` directly as a Worker secret. Its JSON fields are
 `apikey` (the project's publishable key). Use `npx wrangler secret put
 SILO_DIAGNOSIS_AUTH` in this directory, with the value on stdin. Keep it out
 of source, traces and build logs. To rotate, update the account password and
-replace this secret. Every upload gets a fresh session. Only the session
+replace this secret. Every upload gets a fresh session. The Worker rejects Auth redirects. Only the session
 token enters the report engine. Authentication failure returns 503 before
 the engine starts. Health and trace requests do not sign in.
 

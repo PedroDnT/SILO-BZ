@@ -126,7 +126,9 @@ async function diagnosisSession(value: string | undefined): Promise<string | nul
 			method: "POST",
 			headers: { apikey, "content-type": "application/json" },
 			body: JSON.stringify({ email, password }),
-			redirect: "error",
+			// workerd supports manual or follow. Reject all 3xx below without
+			// forwarding the sign-in body or project key to another URL.
+			redirect: "manual",
 			signal: AbortSignal.timeout(10000),
 		});
 		if (!response.ok) {
