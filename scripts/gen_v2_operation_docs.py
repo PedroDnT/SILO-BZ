@@ -153,11 +153,6 @@ def artifacts():
         name, kind = definition["resource"], definition["kind"]
         method, path = definition["method"].lower(), definition["path"]
         title, detail = definition["title"], definition["description"]
-        detail = {
-            "/coverage/freshness": "Find the latest available data date for each dataset.",
-            "/coverage/metrics": "Check which metrics each fund family reports.",
-            "/coverage/catalog": "Explore available datasets, metrics, constraints, and screens.",
-        }.get(path, detail)
         slug = f"api-docs/v2/operations/{name}/{kind}"
         spec_path = f"api-docs/v2/specs/{name}-{kind}.json"
         spec = copy.deepcopy(base)
@@ -273,9 +268,11 @@ keywords: ["endpoints", "API", "playground", "data"]
 icon: "compass"
 ---
 
-Browse {len(definitions)} operations across {len(registry["resources"])} REST resources. Each operation
+Browse {len(definitions)} standard operations across {len(registry["resources"])} REST resources. Each operation
 has a dedicated route with task-specific inputs.
 Each operation page describes its inputs and source coverage.
+For additional fund and credit queries, see [reads that require a user session](/api-docs/v2/signed-reads).
+These POST routes have their own schema and require a matching gateway deployment.
 
 <Columns cols={{2}}>
   <Card title="Historical prices" icon="chart-line" href="/api-docs/v2/operations/prices/history">Query a ticker and a date window.</Card>
@@ -288,7 +285,7 @@ Choose an operation, enter its main fields, and select **Get data**.
 Optional filters and credentials are under **Advanced options**.
 Read [authentication](/api-docs/v2/authentication) before adding a key.
 
-## All operations
+## Standard operations
 
 ''' + "\n".join(links) + "\n"
     start, end = "<!-- BEGIN V2 OPERATIONS -->", "<!-- END V2 OPERATIONS -->"

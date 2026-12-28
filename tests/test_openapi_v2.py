@@ -164,3 +164,32 @@ def test_operation_navigation_and_request_examples():
             assert "example" not in media
             assert len(media["schema"]["required"]) == 1
             assert "id" not in media["schema"]["properties"]
+
+
+def test_signed_read_guide_matches_the_separate_contract():
+    import re
+
+    signed = json.loads((SPEC.parent / "signed-reads.openapi.json").read_text())
+    assert signed["servers"][0]["url"] == json.loads(SPEC.read_text())["servers"][0]["url"]
+    assert signed["security"] == [{"user": []}]
+    guide = (SPEC.parent / "signed-reads.mdx").read_text()
+    actual = {}
+    for line in guide.splitlines():
+        if line.startswith("| `"):
+            name, required, optional = line.strip("|").split("|")
+            path = "/" + name.strip().strip("`")
+            assert path not in actual
+            actual[path] = [set(re.findall(r"`([a-z_]+)`", field)) for field in (required, optional)]
+    assert actual.keys() == signed["paths"].keys()
+    for path, entry in signed["paths"].items():
+        schema = entry["post"]["requestBody"]["content"]["application/json"]["schema"]
+        required = set(schema["required"])
+        if path == "/fidc/subordination":
+            assert schema["anyOf"] == [{"required": ["cnpjs"]}, {"required": ["date_from"]}]
+            required.update({"cnpjs", "date_from"})
+        assert actual[path] == [required, set(schema["properties"]) - required]
+    page = "api-docs/v2/signed-reads"
+    groups = json.loads((ROOT / "docs.json").read_text())["navigation"]["tabs"][0]["groups"]
+    assert any(page in group.get("pages", []) for group in groups)
+    assert page + ".md)" in (ROOT / "llms.txt").read_text()
+    assert page + ")" in (SPEC.parent / "endpoints.mdx").read_text()

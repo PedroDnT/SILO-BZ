@@ -23,7 +23,7 @@ the anonymous tier does not get them (config.ts). A 504 is tried once more,
 because a cold statement can pass the timeout on the second call; the line
 then says "passed on retry after 504".
 
-The token: sign in at https://silo-bz-deloslabs.vercel.app/signin.html and copy
+The token: sign in at https://silo-wev.vercel.app/signin and copy
 the access token (it expires after about 1 hour). The script sends only
 `Authorization: Bearer <token>`. It never prints the token.
 For live checks, `--expect-tier` requires `SILO_TOKEN` and `--only` must
@@ -61,7 +61,8 @@ FIDC = "05754060000113"  # a FIDC that files tranches, aging, cedentes and sacad
 FII = "07122725000100"  # a FII that files its properties and FNET documents
 PERFIL_FUND = "05943661000174"  # an FI fund that files its monthly investor profile (checked 2026-12-01)
 RJ_PROCESS = "00010288220268160159"  # retained notice published 2026-10-16
-FROM = "2026-09-01"  # inside the anonymous 3-month window for some months
+# Pin both ends. Open-ended probes grow beyond the anonymous three-month window.
+WINDOW = {"from": "2026-11-01", "to": "2026-11-30"}
 
 # config.ts: these resources answer 403 forbidden_for_tier to the anonymous tier.
 SIGNED_IN_ONLY = {"screens", "portfolio"}
@@ -80,11 +81,11 @@ CASES: dict[str, Case] = {
     "/search/company": Case({"q": "PETR4"}),
     "/search/fund": Case({"q": FUND}),
     "/search/universe": Case(),
-    "/prices/history": Case({"ticker": "PETR4", "from": FROM}),
+    "/prices/history": Case({"ticker": "PETR4", **WINDOW}),
     "/prices/latest": Case({"ticker": "PETR4"}),
     "/prices/session": Case({"ticker": "PETR4"}),
-    "/prices/index": Case({"index": "IBOV", "from": FROM}),
-    "/prices/forward": Case({"ticker": "IMAB11", "from": FROM}),  # FORWARD segment only
+    "/prices/index": Case({"index": "IBOV", **WINDOW}),
+    "/prices/forward": Case({"ticker": "IMAB11", **WINDOW}),  # FORWARD segment only
     "/prices/risk": Case({"ticker": "ITUB4"}),
     "/statements/all": Case({"identifier": "PETR4"}),
     "/statements/income": Case({"identifier": "PETR4"}),
@@ -98,15 +99,13 @@ CASES: dict[str, Case] = {
     "/statements/governance": Case({"identifier": "PETR4", "section": "board"}),
     "/statements/bank": Case({"identifier": "28195667", "report": "1"}),
     "/funds/profile": Case({"cnpj": FUND}),
-    "/funds/nav": Case({"cnpj": FUND, "from": FROM}),
+    "/funds/nav": Case({"cnpj": FUND, **WINDOW}),
     "/funds/holdings": Case({"cnpj": FUND}),
     "/funds/debentures": Case({"cnpj": FUND}),
     "/funds/properties": Case({"cnpj": FII}),
     "/funds/investors": Case({"cnpj": PERFIL_FUND}),
-    # Empty until the first complete fund performance run, and for a class
-    # outside the performance universe.
-    "/funds/performance": Case({"cnpj": FUND}, empty_ok=True),
-    "/funds/scorecard": Case({"category": "Ações"}, empty_ok=True),
+    "/funds/performance": Case({"cnpj": FUND}),
+    "/funds/scorecard": Case({"category": "Ações"}),
     "/fidc/portfolio": Case({"cnpj": FIDC}),
     "/fidc/tranches": Case({"cnpj": FIDC}),
     "/fidc/aging": Case({"cnpj": FIDC}),
@@ -114,26 +113,26 @@ CASES: dict[str, Case] = {
     "/fidc/sacados": Case({"cnpj": FIDC}),
     "/derivatives/chain": Case({"prefix": "PETRA"}),
     "/derivatives/history": Case({"ticker": "PETRA104"}),
-    "/derivatives/exercises": Case({"prefix": "PETR", "from": FROM}),
-    "/derivatives/termo": Case({"ticker": "PETR4", "from": FROM}, empty_ok=True),
-    "/derivatives/futures": Case({"ticker": "DI1F27", "from": FROM}),
-    "/derivatives/futures-nth": Case({"root": "DOL", "rank": 2, "from": FROM}),
+    "/derivatives/exercises": Case({"prefix": "PETR", **WINDOW}),
+    "/derivatives/termo": Case({"ticker": "PETR4", **WINDOW}, empty_ok=True),
+    "/derivatives/futures": Case({"ticker": "DI1F27", **WINDOW}),
+    "/derivatives/futures-nth": Case({"root": "DOL", "rank": 2, **WINDOW}),
     "/derivatives/futures-curve": Case({"root": "DI1"}),
-    "/derivatives/di-settlement": Case({"ticker": "DI1F27", "from": FROM}),
+    "/derivatives/di-settlement": Case({"ticker": "DI1F27", **WINDOW}),
     "/curves/snapshot": Case(),
-    "/curves/history": Case({"from": FROM}),
+    "/curves/history": Case(WINDOW),
     "/curves/vertices": Case(),
-    "/curves/treasury": Case({"title": "Tesouro IPCA+", "from": FROM}),
-    "/macro/series": Case({"series": "CDI", "from": FROM}),
+    "/curves/treasury": Case({"title": "Tesouro IPCA+", **WINDOW}),
+    "/macro/series": Case({"series": "CDI", **WINDOW}),
     "/macro/inflation": Case({"series": "IPCA", "from": "2026-01-01"}),
     "/macro/inflation-items": Case({"from": "2026-01-01"}),
-    "/macro/fx": Case({"from": FROM}),
-    "/macro/expectations": Case({"indicator": "IPCA", "from": FROM}),
-    "/positioning/short-interest": Case({"ticker": "PETR4", "from": FROM}),
-    "/positioning/short-by-sector": Case({"from": FROM}),
-    "/positioning/lending": Case({"ticker": "PETR4", "from": FROM}),
-    "/positioning/lending-brokers": Case({"ticker": "PETR4", "from": FROM}),
-    "/positioning/investor-flow": Case({"from": FROM}),
+    "/macro/fx": Case(WINDOW),
+    "/macro/expectations": Case({"indicator": "IPCA", **WINDOW}),
+    "/positioning/short-interest": Case({"ticker": "PETR4", **WINDOW}),
+    "/positioning/short-by-sector": Case(WINDOW),
+    "/positioning/lending": Case({"ticker": "PETR4", **WINDOW}),
+    "/positioning/lending-brokers": Case({"ticker": "PETR4", **WINDOW}),
+    "/positioning/investor-flow": Case(WINDOW),
     "/positioning/insiders": Case({"identifier": "PETR4"}),
     "/events/company": Case({"identifier": "PETR4"}),
     "/events/fund": Case({"cnpj": FII}),  # FNET documents: FIIs file them
@@ -157,7 +156,7 @@ CASES: dict[str, Case] = {
     "/screens/forced-sellers": Case({"asset_type": "debenture"}, empty_ok=True),
     "/screens/mark-dispersion": Case({"asset_type": "debenture"}),
     "/screens/carveout-radar": Case({"focus": "fnet"}),
-    "/panel/panel": Case({"identifiers": "PETR4", "from": FROM}),
+    "/panel/panel": Case({"identifiers": "PETR4", **WINDOW}),
     "/portfolio/resolve": Case(body={"cnpjs": [FUND], "names": [None]}),
     "/portfolio/fees": Case(body={"cnpjs": [FUND]}),
     "/portfolio/fee-peers": Case(body={"cnpjs": [FUND]}),

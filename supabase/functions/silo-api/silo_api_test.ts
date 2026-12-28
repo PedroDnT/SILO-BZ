@@ -306,10 +306,55 @@ Deno.test("coverage metrics and catalog call their endpoints; catalog is data[0]
 
   const catalog = await get("/v2/coverage?kind=catalog", 200, JSON.stringify({ version: 81, metrics: {} }));
   assertEquals(catalog.calls[0].url.endsWith("/rpc/catalog"), true);
-  assertEquals(catalog.json.data, [{ version: 81, metrics: {} }]);
+  assertEquals(catalog.json.data.length, 1);
+  assertEquals(catalog.json.data[0].version, 81);
+  assertEquals(catalog.json.data[0].metrics, {});
   const misplaced = await get("/v2/coverage?kind=catalog&dataset=quotes");
   assertEquals(misplaced.json.error.target, "dataset");
   assertEquals(misplaced.calls.length, 0);
+});
+
+Deno.test("both coverage routes publish the data dictionary with v2 routes and the caller's tier limits", async () => {
+  const dictionary = {
+    kind: "catalog", version: 81, metrics: { nav: { grain: "month" } },
+    applicability: { fund_nav: {} }, regime_breaks: [], research: { quotes: { start: null } },
+    screens: { dormant_funds: { meaning: "Check filing dates." } },
+  };
+  const body = JSON.stringify({
+    ...dictionary,
+    agent: "Legacy guidance", endpoints: { panel: "GET /v1/panel" }, postgrest: { panel: "POST /rest/v1/rpc/panel" },
+    defaults: { wide_endpoints: { to_narrow: "Legacy filters" } }, constraints: ["Legacy tier limits"],
+    examples: ["Legacy examples"], limits: { tiers: { anon: { panel_ids: 3 } } }, new_internal_field: "Legacy API",
+  });
+  for (const path of ["/v2/coverage?kind=catalog", "/v2/coverage/catalog"]) {
+    for (const tier of ["anonymous", "signed_in", "pro"] as const) {
+      const stub = stubFetch(200, body);
+      const gate = { ...OPEN, tier: () => Promise.resolve(tier) };
+      const handler = makeHandler({ freshness: FRESH, fetchImpl: stub.impl, env, gate });
+      const res = await handler(new Request(BASE + path));
+      assertEquals(res.status, 200);
+      const { data, meta } = await res.json();
+      assertEquals(data.length, 1);
+      const catalog = data[0];
+      for (const [key, value] of Object.entries(dictionary)) assertEquals(catalog[key], value, key);
+      assert(!/Legacy|\/v1|postgrest|examples|new_internal_field/i.test(JSON.stringify(catalog)));
+      assertEquals(catalog.endpoints.catalog, "GET /v2/coverage/catalog");
+      assertEquals(catalog.endpoints.portfolio, "POST /v2/portfolio");
+      assertEquals(catalog.limits.tiers, TIERS);
+      assertEquals(catalog.limits.rows_per_response.value, TIERS[tier].page_max);
+      assertEquals(catalog.limits.page.size, TIERS[tier].page_max);
+      assertEquals(meta.tier, tier);
+      assertEquals(stub.calls.length, 1);
+    }
+  }
+});
+
+Deno.test("an invalid upstream catalog cannot become a plausible empty dictionary", async () => {
+  for (const body of ["null", "{}", '{"version":81,"metrics":[]}']) {
+    const { res, json } = await get("/v2/coverage/catalog", 200, body);
+    assertEquals(res.status, 500);
+    assertEquals(json.error.code, "internal");
+  }
 });
 
 // ---------------------------------------------------------------- auth --
@@ -2055,6 +2100,20 @@ Deno.test("meta.id_known on an empty answer: one api.lookup call tells a held id
   // statements and events read the company row: by CVM code, CNPJ or one of its tickers.
   const byTicker = await getWithLookup(`/v2/events?id=petr4&to=2026-09-30`, [], { status: 200, body: JSON.stringify(company) });
   assertEquals(byTicker.json.meta.id_known, true);
+});
+
+Deno.test("bank statements never resolve an institution code against company ids on an empty window", async () => {
+  for (const path of ["/v2/statements?kind=bank&id=28195667", "/v2/statements/bank?identifier=C1234567&details=true"]) {
+    const query = path + "&from=2024-01-01&to=2024-03-31";
+    const empty = await get(query);
+    assertEquals(empty.res.status, 200);
+    assertEquals(empty.json.data, []);
+    assertEquals(empty.json.meta.id_known, null);
+    assertEquals(empty.calls.length, 1);
+    assert(empty.calls[0].url.endsWith("/rpc/bank_financials"));
+    const found = await get(query, 200, JSON.stringify([{ period: "2024-03-31", value: null }]));
+    assertEquals(found.json.meta.id_known, true);
+  }
 });
 
 Deno.test("meta.id_known stays null where lookup cannot answer, with no id, and when lookup fails (#1118)", async () => {

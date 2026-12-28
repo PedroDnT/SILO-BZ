@@ -1,8 +1,7 @@
-// silo-mcp-v2: the 14 v2 tools and the call into the silo-api gateway.
+// silo-mcp-v2: the resource tools and the call into the silo-api gateway.
 //
-// No npm imports here on purpose: this module is the whole behaviour of the
-// server and is tested offline with a stubbed fetch. server.ts only wires it
-// into the MCP SDK's streamable-HTTP handler.
+// No npm imports here on purpose. server.ts registers these tools and the
+// additional Special Situations tools with the MCP SDK's streamable-HTTP handler.
 //
 // Nothing about a resource is decided here. The tools, their parameters,
 // enums and defaults come from the silo-api registry (imported, never
@@ -13,11 +12,8 @@
 //     portfolio's JSON lists go in `body`;
 //   * the result is the gateway's envelope, as the gateway returned it;
 //   * an error is the gateway's error object, verbatim (isError);
-//   * the only key the gateway sends PostgREST is the public one. A caller's
-//     own `Authorization: Bearer <user JWT>` is passed to the gateway, which
-//     forwards it so the signed-in tier applies (silo-api/postgrest.ts). The
-//     client IP headers are copied too, so an anonymous caller is counted in
-//     its own rate bucket, not in one shared by every MCP caller (tier.ts).
+//   * the gateway receives the caller's authorization and client IP headers
+//     for tier and rate checks. It handles database credentials internally.
 //
 // Spec: docs/planning/API_V2.md (#1052, #1060).
 
@@ -186,7 +182,7 @@ export const TOOLS: V2Tool[] = REGISTRY.resources.map(buildTool);
 export const TOOLS_BY_NAME: Map<string, V2Tool> = new Map(TOOLS.map((t) => [t.name, t]));
 
 export const SERVER_INSTRUCTIONS =
-  `SILO v2 (preview) provides Brazilian public financial data through ${TOOLS.length} read-only tools. ` +
+  `SILO v2 provides Brazilian public financial data through ${TOOLS.length} read-only resource tools. ` +
   "Resolve an identifier with silo_search. Check freshness with silo_coverage (dataset is a list, e.g. [\"quotes\"]). " +
   "Choose the resource and kind for the question. Request bounded windows and only the fields you need. " +
   "Read the JSON in the first text block: data is a list, meta.request records applied parameters, and meta.tier " +

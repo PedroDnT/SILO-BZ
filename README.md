@@ -1,17 +1,21 @@
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/PedroDnT/SILO-BZ)
+# SILO · Brazilian public financial data
 
-# SILO: Brazilian public financial data, ingested daily and served to people and AI agents
+SILO collects daily filings and market observations for companies, funds and
+credit instruments. Use the [dashboard](https://silo-wev.vercel.app/) to
+explore the data or [browse the API](https://octo-98895abd.mintlify.site/api-docs/v2/endpoints)
+to build a query. The data supports research and verification. SILO gives no investment advice.
 
-SILO is a production system. A GitHub Actions cron pulls the day's filings from **CVM**, **BACEN**, **IBGE**, **ANBIMA** and **B3** (including Fundos.NET), plus court notices on judicial recoveries, validates them, upserts them into one Supabase Postgres warehouse, rebuilds the analytical layer and republishes the public dashboard. It keeps a verifiable record of **funds**, **listed companies** and **markets**, for researchers, AI agents and anyone checking a claim against what was actually filed.
+Get a closing price without a key.
 
-It is built for financial accountability, not for choosing investments: there is no advice, rating or recommendation anywhere in it. A failed fetch raises, a field the source did not publish stays blank, and an unknown identifier returns nothing rather than a plausible number.
+```sh
+curl -fsS 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/prices/latest?ticker=PETR4'
+```
 
-| Start here  | Link                                                                                                                                  |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Dashboard   | [silo-bz-deloslabs.vercel.app](https://silo-bz-deloslabs.vercel.app/) (rebuilt every Monday after the ingest; the page header says when) |
-| Read API    | `https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/` (the v2 gateway; anonymous calls need no key)                  |
-| Caller docs | [Mintlify](https://octo-98895abd.mintlify.site/) — REST/MCP guides and interactive operations, built from `docs.json` and `api-docs/` |
-| For agents  | [`skill.md`](skill.md), [`llms.txt`](llms.txt)                                                                                        |
+Check the trade date and [coverage](api-docs/v2/operations/coverage/freshness.mdx)
+before using a result. [Sign in](https://silo-wev.vercel.app/signin) for
+screens, portfolio queries and higher limits.
+
+[Quickstart](api-docs/v2/quickstart.mdx) · [Python](sdk/README.md) · [MCP v2](api-docs/v2/mcp.mdx) · [Agent skill](skill.md) · [Documentation index for agents](llms.txt)
 
 ## Find the right guide
 
@@ -34,6 +38,9 @@ Every change is held to these (`AGENTS.md`) by the offline test suite.
 
 ## What it covers
 
+<details>
+<summary>Datasets, fields and update schedules</summary>
+
 | Population                        | Source             | Data                                                                                                                           | Frequency                                                                     |
 | --------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
 | Funds: FI                         | CVM                | daily NAV and flows, holdings (equities by B3 ticker, fund quotas, debentures), investor profile, balance sheet                | daily / monthly                                                               |
@@ -53,6 +60,8 @@ Every change is held to these (`AGENTS.md`) by the offline test suite.
 | Class benchmarks and ETF snapshot | ANBIMA, Apify      | monthly class figures; scraped ETF NAV and price (gated on `APIFY_TOKEN`)                                                      | monthly / daily                                                               |
 
 Where each dataset lands, at what grain and what is ingested but not yet served: [api-docs/data-inventory.mdx](api-docs/data-inventory.mdx) and [docs/reference/DATA_INVENTORY.md](docs/reference/DATA_INVENTORY.md). The schema is `src/store/schema.sql` plus the append-only `src/store/migrations/`.
+
+</details>
 
 ## How it works
 
@@ -77,18 +86,22 @@ Where every doc lives: [docs/README.md](docs/README.md).
 
 ## How it is read
 
-| Surface    | What it is                                                                                                                                                                                          | Link                                                                                                                                  |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Read API   | The `silo-api` v2 gateway (14 resources) over schema `api`: resolve with `search`, check `coverage`, then read. A result over a limit is refused or marked partial, never silently truncated | [`api-docs/v2/`](api-docs/v2/quickstart.mdx) |
-| `serve/`   | Local read-only Flask adapter over schema `api`; not the public API                                                                                                                                 | [docs/reference/API.md](docs/reference/API.md)                                                                                        |
-| MCP server | MCP v2 (`silo-mcp-v2`, 14 tools `silo_<resource>`) at `https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-mcp-v2`. API v1 (anonymous PostgREST and the `silo-mcp` server) is retired (#1065) | [`api-docs/v2/mcp.mdx`](api-docs/v2/mcp.mdx), [docs/planning/API_V2.md](docs/planning/API_V2.md) |
-| Dashboard  | `dashboard/`, Evidence.dev static snapshot (22 pages, including `/dormant`, `/filings`, `/options` and `/recent`), rebuilt every Monday after the ingest by the deploy hook                                                                                  | [live site](https://silo-bz-deloslabs.vercel.app/), [page list](dashboard/pages/index.md), [dashboard/README.md](dashboard/README.md) |
-| Webapp     | `webapp/`, Evidence.dev site over the CIA Aberta tables (financials, Fato Relevante feed)                                                                                                           | [webapp/README.md](webapp/README.md)                                                                                                  |
-| Notebooks  | Runnable end-to-end examples                                                                                                                                                                        | [`notebooks/`](notebooks/)                                                                                                            |
+| Surface | What to use |
+| --- | --- |
+| [REST v2](api-docs/v2/endpoints.mdx) | 92 standard operations across 14 resources. Resolve a name with `search` and check `coverage`. A tier cap marks a partial result. |
+| [Signed reads](api-docs/v2/signed-reads.mdx) | Seven additional fund and credit POSTs require a user session and the matching gateway release. |
+| [MCP v2](api-docs/v2/mcp.mdx) | 14 resource tools, four Special Situations shortcuts and a dossier at `https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-mcp-v2`. |
+| [Web dashboard](https://github.com/PedroDnT/silo-wev) | Live v2 views, a searchable API directory and 22 dated reports. |
+| [Evidence snapshot](dashboard/README.md) | The separate weekly build includes `/dormant`, `/filings`, `/options` and `/recent`. The deploy hook runs after the Monday analytical refresh or an explicit rebuild. |
+| Local development | [SQL and Flask adapter](docs/reference/API.md) · [Company webapp](webapp/README.md) · [Notebooks](notebooks/) |
 
-Sign-in (GitHub OAuth, [`/signin.html`](https://silo-bz-deloslabs.vercel.app/signin.html)) raises the caps and the query budget for a token holder. A merge does not rebuild the dashboard: only the deploy hook does, so to publish sooner dispatch `daily_ingest` with `rebuild_dashboard=true`.
+Use v2 for new integrations. The [retirement checklist](docs/reference/V2_CUTOVER.md)
+tracks the remaining hosted MCP and direct database access checks.
 
 ## Operating it
+
+<details>
+<summary>Workflow schedules, dispatch modes and operator notes</summary>
 
 | Workflow           | When                                     | What                                                                                                                                                                                                                                                                                                                                             |
 | ------------------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -137,6 +150,8 @@ python scripts/verify_pipeline.py                      # quality gate against li
 ```
 
 Failed fetches raise and write `cvm_ingest_log`; they are not auto-retried. Re-run the same command.
+
+</details>
 
 ## Working on the code
 
@@ -188,5 +203,3 @@ pytest tests/ -v                   # all offline (DB and HTTP mocked)
 Open work, known defects and pending operator actions are in [docs/planning/OPEN_ITEMS.md](docs/planning/OPEN_ITEMS.md) (index: [docs/planning/README.md](docs/planning/README.md)).
 Build-out history is in [docs/planning/CHANGELOG.md](docs/planning/CHANGELOG.md).
 The serving roadmap is [docs/planning/SERVING.md](docs/planning/SERVING.md).
-
-The v2 operation reference provides explicit routes such as `/macro/series?series=CDI`. The Python SDK adds `silo.v2` results with local pandas/Polars conversion and explicit bounded pagination. The existing SDK methods keep their signatures; a function call goes through the v2 gateway, and its tier limits, whenever a v2 operation answers it unchanged, and the rest go to PostgREST and need a signed-in token (`sdk/README.md`, #1398, #1065).

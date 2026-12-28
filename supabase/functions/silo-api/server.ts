@@ -6,8 +6,8 @@
 //   GET /v2/<resource>           data, in the one envelope (envelope.ts)
 //   GET /v2/<resource>?help      kinds, main parameters, defaults, endpoints
 //   GET /v2/<resource>?help=all  the same, with the hidden parameters
-//   POST /v2/portfolio           the one POST (#1058): query parameters plus a
-//                                JSON body of lists; still read-only rpc calls
+//   POST /v2/portfolio           query parameters plus a JSON body of lists
+//   GET/POST /v2/<group>/<name> explicit operations and signed POST reads
 //
 // Public: verify_jwt = false (supabase/config.toml, or --no-verify-jwt on
 // deploy). Every PostgREST request carries the publishable key. Signed-in
@@ -43,6 +43,7 @@ import { applyProvenance, cachedCoverage, type Freshness } from "./provenance.ts
 import { integrationKey, integrationSession } from "./integration.ts";
 import { liftable, paymentRequired, type PaymentPayload, readPayment, settlePayment, verifyPayment, type X402Config, x402FromEnv } from "./x402.ts";
 import { runKind } from "./resources/run.ts";
+import { coverage } from "./resources/coverage.ts";
 import { prices } from "./resources/prices.ts";
 import { funds } from "./resources/funds.ts";
 import { panel } from "./resources/panel.ts"; // #1058
@@ -68,6 +69,7 @@ type Handler = (req: ParsedRequest, ctx: CallContext) => Promise<Envelope>;
 
 /** Resources with custom hooks beyond declarative registry + runKind dispatch. */
 const CUSTOM_HANDLERS: Record<string, Handler> = {
+  coverage,
   prices,
   funds,
   screens,
@@ -149,7 +151,7 @@ async function handle(
   x402: X402Config | null | { error: string } = null,
 ): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
-  if (req.method !== "GET" && req.method !== "POST") throw new ApiError(405, "bad_request", `${req.method} is not served; v2 is GET, and POST for portfolio.`);
+  if (req.method !== "GET" && req.method !== "POST") throw new ApiError(405, "bad_request", `Unsupported method ${req.method}. Use GET or POST as specified for the operation.`);
 
   const url = new URL(req.url);
   const signed = signedPath(url.pathname);

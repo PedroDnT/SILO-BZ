@@ -101,9 +101,19 @@
                   "$ref": "#/components/schemas/Envelope"
                 },
                 "example": {
-                  "data": [],
+                  "data": [
+                    {
+                      "category": "Ações",
+                      "run_end_month": "2026-10-01",
+                      "method_version": "1",
+                      "horizon_y": 1,
+                      "n_start": 955,
+                      "pct_underperform": 0.8366492146596859,
+                      "survivorship": 0.9109947643979057
+                    }
+                  ],
                   "meta": {
-                    "tier": "pro"
+                    "tier": "anonymous"
                   }
                 }
               }

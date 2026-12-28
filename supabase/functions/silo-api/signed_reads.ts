@@ -87,6 +87,9 @@ function parse(spec: Spec, raw: string): Record<string, unknown> {
     if (!accepts(spec.fields[key], value)) throw new ApiError(400, "bad_request", "Invalid input.", key);
     args["p_" + key] = value;
   }
+  if (spec.endpoint === "get_fidc_subordination_tracker" && !args.p_cnpjs && !args.p_date_from) {
+    throw new ApiError(400, "bad_request", "Supply cnpjs or date_from to bound the filing search.");
+  }
   for (const list of [args.p_series, args.p_classes]) {
     if (Array.isArray(list) && list.length !== (args.p_codes as string[]).length) {
       throw new ApiError(400, "bad_request", "Lists must align with codes.");

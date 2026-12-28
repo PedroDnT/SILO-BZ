@@ -26,6 +26,7 @@
             "group": "Integrations",
             "pages": [
               "api-docs/v2/mcp",
+              "api-docs/v2/signed-reads",
               "api-docs/v2/agents"
             ]
           },

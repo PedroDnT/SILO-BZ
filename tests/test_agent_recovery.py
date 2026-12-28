@@ -2,6 +2,7 @@
 
 from datetime import datetime
 import importlib.util
+from io import BytesIO
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -73,6 +74,8 @@ def test_only_owner_may_request_replay_of_a_discussed_report(incident):
     history[1].append(comment)
     issues[0]["comments"] = 1
     assert recovery.inspect(TARGET)[1] is None
+    assert recovery.inspect(("owner", 1))[1] is None  # A stale command cannot start a new cycle.
+    comment["created_at"] = comment["updated_at"] = issues[0]["updated_at"] = "2026-12-28T11:30:00Z"
     assert recovery.event_target("issue_comment", raw) == ("owner", 1)
     assert recovery.inspect(("owner", 1))[0] == "p1-reader"
     assert not recovery.inspect(("owner", 2))[1]
@@ -168,15 +171,72 @@ def test_only_complete_jobs_with_the_expected_failed_step(monkeypatch):
              "conclusion": "failure", "steps": [{"name": "Run daily update", "conclusion": "failure"}]}]}
     monkeypatch.setattr(recovery, "gh", lambda *args: data)
     calls = []
-    def read(args, **kwargs):
-        calls.append(args)
-        return SimpleNamespace(stdout=b"job evidence")
-    monkeypatch.setattr(recovery.subprocess, "run", read)
+    def read(job_id):
+        calls.append(job_id)
+        return "job evidence"
+    monkeypatch.setattr(recovery, "_job_log", read)
     assert recovery.logs_for("daily_ingest", {"id": 101}) == "job evidence"
     assert not recovery.logs_for("health", {"id": 101})
     data["total_count"] += 1
     assert not recovery.logs_for("daily_ingest", {"id": 101})
-    assert calls == [["gh", "api", f"repos/{REPO}/actions/jobs/201/logs"]]
+    assert calls == [201]
+
+
+@pytest.fixture
+def signed_log(monkeypatch):
+    calls = []
+    def open_url(request, timeout):
+        calls.append((request.full_url, request.get_header("Authorization")))
+        if len(calls) == 1:
+            raise recovery.HTTPError(request.full_url, 302, "Found", {"Location": client.url}, BytesIO())
+        assert len(calls) == 2
+        return client.response
+    client = SimpleNamespace()
+    client.open = open_url
+    client.url = "https://logs.blob.core.windows.net/job?signed"
+    client.response = BytesIO(b"0123456789abc")
+    client.response.status = 200
+    client.response.headers = {}
+    client.calls = calls
+    monkeypatch.setenv("GH_TOKEN", "sample")
+    monkeypatch.setattr(recovery, "build_opener", lambda handler: client)
+    return client
+
+
+@pytest.mark.parametrize("limit, expected", [(10, None), (13, "0123456789abc")])
+def test_log_uses_one_unprivileged_bounded_download(signed_log, monkeypatch, limit, expected):
+    monkeypatch.setattr(recovery, "MAX_LOG_BYTES", limit)
+    reads = []
+    read = signed_log.response.read
+    signed_log.response.read = lambda n: reads.append(n) or read(n)
+    assert recovery._job_log(201) == expected
+    assert signed_log.calls == [(f"https://api.github.com/repos/{REPO}/actions/jobs/201/logs", "Bearer sample"),
+                                (signed_log.url, None)]
+    assert reads == [limit + 1]
+    assert recovery._NoRedirect().redirect_request() is None
+
+
+@pytest.mark.parametrize("declared, accepted", [("13", True), ("14", False), ("12", False), ("?", False)])
+def test_reject_inconsistent_job_log_length(signed_log, declared, accepted):
+    signed_log.response.headers["Content-Length"] = declared
+    assert bool(recovery._job_log(201)) is accepted
+
+
+@pytest.mark.parametrize("url", ["http://logs.blob.core.windows.net/job", "https://unexpected.invalid/job",
+                                  "https://abc.blob.core.windows.net.invalid", "https://a@b.blob.core.windows.net",
+                                  "https://xyz.actions.githubusercontent.com:8443/job", ""])
+def test_untrusted_redirect_never_requested(signed_log, url):
+    signed_log.url = url
+    assert recovery._job_log(201) is None
+    assert len(signed_log.calls) == 1
+
+
+def test_failed_download_abstains_without_logging_signed_url(incident, monkeypatch, capsys):
+    def fail(*args):
+        raise recovery.HTTPError("signed_private_url", 403, "Forbidden", {}, BytesIO())
+    monkeypatch.setattr(recovery, "logs_for", fail)
+    assert recovery.inspect(TARGET) == ("job evidence unavailable", None)
+    assert "signed_private_url" not in str(capsys.readouterr())
 
 
 def test_workflow_only_uses_main_and_never_uses_upstream_artifacts():

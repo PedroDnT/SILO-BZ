@@ -101,9 +101,22 @@
                   "$ref": "#/components/schemas/Envelope"
                 },
                 "example": {
-                  "data": [],
+                  "data": [
+                    {
+                      "cnpj": "00322699000106",
+                      "run_end_month": "2026-10-01",
+                      "method_version": "1",
+                      "horizon_y": 1,
+                      "category": "Renda Fixa CDI",
+                      "ret_ann": 0.142949649933529,
+                      "bench_ann": 0.14243756509245253,
+                      "excess_ann": 0.0005120848410764545,
+                      "rank": 137,
+                      "n_ranked": 844
+                    }
+                  ],
                   "meta": {
-                    "tier": "pro"
+                    "tier": "anonymous"
                   }
                 }
               }

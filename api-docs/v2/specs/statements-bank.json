@@ -148,6 +148,20 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Envelope"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "cod_inst": "28195667",
+                      "period": "2026-09-30",
+                      "report": "1",
+                      "account": "140200",
+                      "value": 28639488060.88
+                    }
+                  ],
+                  "meta": {
+                    "tier": "anonymous"
+                  }
                 }
               }
             }

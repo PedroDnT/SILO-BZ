@@ -297,6 +297,8 @@ async function setIdKnown(resource: ResourceSpec, values: Values, total: number,
     meta.id_known = true;
     return;
   }
+  // An institution code is a different identifier from the company code api.lookup resolves.
+  if (resource.name === "statements" && meta.kind === "bank") return;
   const idType = ID_LOOKUP_TYPE[resource.name];
   if (!idType) return;
   try {
