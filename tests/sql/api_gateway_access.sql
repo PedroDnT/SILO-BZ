@@ -1,5 +1,25 @@
 -- Disposable Postgres test. CI creates the PostgREST authenticator before
 -- applying the analytical layer. The fixture and counter stay in this transaction.
+-- Simulate a leftover object, a removed overload of a live function and a
+-- missing live grant before the standalone reconciliation. Disposable DB only.
+CREATE VIEW api.retired_gateway_test AS SELECT 1 AS id;
+CREATE FUNCTION api.my_tier(integer) RETURNS int LANGUAGE sql AS 'SELECT $1';
+GRANT SELECT ON api.retired_gateway_test TO api_gateway;
+GRANT EXECUTE ON FUNCTION api.my_tier(integer) TO api_gateway;
+GRANT INSERT, SELECT ON api.quotes TO api_gateway WITH GRANT OPTION;
+REVOKE EXECUTE ON FUNCTION api.my_tier() FROM api_gateway;
+\ir ../../src/store/analytical/54_api_gateway_access.sql
+DO $$
+BEGIN
+    ASSERT NOT has_table_privilege('api_gateway', 'api.retired_gateway_test', 'SELECT');
+    ASSERT NOT has_function_privilege('api_gateway', 'api.my_tier(integer)', 'EXECUTE');
+    ASSERT has_function_privilege('api_gateway', 'api.my_tier()', 'EXECUTE');
+    ASSERT has_table_privilege('api_gateway', 'api.quotes', 'SELECT');
+    ASSERT NOT has_table_privilege('api_gateway', 'api.quotes', 'SELECT WITH GRANT OPTION');
+END $$;
+DROP VIEW api.retired_gateway_test;
+DROP FUNCTION api.my_tier(integer);
+
 BEGIN;
 
 INSERT INTO public.b3_cotahist (

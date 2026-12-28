@@ -1316,7 +1316,9 @@ gateway are on [Pagination and errors](https://octo-98895abd.mintlify.site/api-d
 Expose schema `api` to the private PostgREST hop. Give the server-only
 `api_gateway` role schema usage and explicit read grants in each analytical
 file. File `54_api_gateway_access.sql` checks the restricted role and
-revokes client privileges on every rebuild. Neither an application key
+revokes client privileges on every rebuild. It restores gateway access only
+for current views and exact function signatures. After editing grants, run
+`python scripts/gen_gateway_grants.py`. Neither an application key
 nor a signed-in user token can call the internal operations below.
 
 ### 1. PostgREST caps every response at 1,000 rows (`db-max-rows`)

@@ -3,6 +3,8 @@
 import re
 from pathlib import Path
 
+from scripts import gen_gateway_grants
+
 
 ANALYTICAL = Path(__file__).resolve().parents[1] / "src/store/analytical"
 BOOTSTRAP = ANALYTICAL / "00_api_gateway_role.sql"
@@ -13,6 +15,12 @@ GATEWAY_OBJECT = re.compile(
 )
 GRANT = re.compile(r"^grant\s+(.+?)\s+to\s+([\w,\s]+);", re.I | re.M | re.S)
 TRANSACTION = re.compile(r"^(begin|commit);\s*$", re.I | re.M)
+
+
+def test_gateway_reconciliation_tracks_exact_current_grants():
+    assert RECONCILIATION.read_text(encoding="utf-8") == gen_gateway_grants.updated_sql(), (
+        "Run python scripts/gen_gateway_grants.py to update the reconciliation list"
+    )
 
 
 def test_only_gateway_and_internal_readers_receive_api_grants():

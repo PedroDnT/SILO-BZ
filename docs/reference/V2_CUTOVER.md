@@ -61,7 +61,9 @@ temporary setup deployments. Check the inventory and both MCP URLs.
 5. **Remove direct access.** Apply migration 118 and rebuild analytics.
    Each SQL definition grants its gateway reads. File
    [54](../../src/store/analytical/54_api_gateway_access.sql) revokes
-   client grants on every rebuild. Test denials for both client roles
+   client grants and reconciles gateway privileges on every rebuild.
+   Regenerate its list with `python scripts/gen_gateway_grants.py` after
+   changing grants. Test denials for both client roles
    and check the two gateway tiers again before removing the old MCP.
 
 Stop the release on a failed check. Restore the last compatible gateway and
