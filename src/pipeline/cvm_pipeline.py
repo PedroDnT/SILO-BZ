@@ -36,6 +36,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 from src import cnpj as cnpj_text
 from src.fetchers import conditional
 from src.fetchers.cvm_fetcher import CVMFetcher
+from src.store.fi_diario import CompleteRevision, read_predecessor as daily_predecessor
 from src.store.pg_client import get_pg_client, upsert_rows
 from src.pipeline.ingest_log import (
     PartialIngestError,
@@ -48,7 +49,9 @@ from src.pipeline import daily_window
 
 # Per-entity ingest modules (parsing logic lives there)
 from src.pipeline.ingest_fi import (
+    check_hist_month,
     ingest_fi_diario,
+    ingest_fi_month,
     ingest_fi_cda,
     ingest_fi_cda_acoes,
     ingest_fi_cda_debentures,
@@ -909,6 +912,7 @@ class CVMIngestor:
             period_year=year,
             period_month=month,
             rows_deleted=deleted,
+            preserve_terminal=entity == "fi" and doc_type == "inf_diario" and month is not None,
             upsert=upsert_rows,
         )
 
@@ -921,6 +925,7 @@ class CVMIngestor:
         work: Callable[[], Awaitable[Union[int, Tuple[int, int]]]],
         *,
         stats: Optional[Dict[str, int]] = None,
+        atomic_run_id: Optional[str] = None,
     ) -> int:
         """Run one CVM slice under one cvm_ingest_log row. Returns its rows.
 
@@ -939,7 +944,10 @@ class CVMIngestor:
         ``stats`` is the CDA blocks' counter: its ``rows_deleted`` goes to the
         audit row, also when a later batch failed after earlier ones committed.
         """
-        run_id = str(uuid4())
+        # A monthly FI publisher validates the count and writes its successful
+        # terminal audit in the same transaction as the receipt. A failed
+        # publisher leaves the running audit for this handler to finish.
+        run_id = atomic_run_id or str(uuid4())
         self._log_start(run_id, entity, doc_type, year, month)
         name = f"{entity}/{doc_type}"
         if year:
@@ -948,6 +956,10 @@ class CVMIngestor:
         token = conditional.current.set(sources) if sources is not None else None
         try:
             result = await work()
+        except asyncio.CancelledError:
+            if atomic_run_id:
+                self._log_finish(run_id, 0, "cancelled before publication")
+            raise
         except conditional.SourceUnchanged as exc:
             # The file is the one this slice last loaded 'ok' (HTTP 304): not a
             # failure, and not a load either. One audit row, status 'skipped'.
@@ -967,6 +979,9 @@ class CVMIngestor:
             if token is not None:
                 conditional.current.reset(token)
         rows, fetched = result if isinstance(result, tuple) else (result, None)
+        if atomic_run_id:
+            logger.info("%s: %d rows", name, rows)
+            return rows
         extra = {} if stats is None else {"deleted": stats.get("rows_deleted", 0)}
         # These rehearsals reconcile the reviewed counts inside their transaction.
         # A reviewed revision may legitimately halve the rows.
@@ -1191,11 +1206,44 @@ class CVMIngestor:
     # FI — daily snapshot  (INF_DIARIO)
     # ------------------------------------------------------------------
 
-    async def ingest_fi_diario(self, year: int, month: int) -> int:
+    async def ingest_fi_diario(
+        self, year: int, month: int, *, review: Optional[CompleteRevision] = None,
+    ) -> int:
+        """A monthly FI edition is one transaction, never a series of independent upserts."""
+        run_id = str(uuid4())
+        cancelled = False
+
         async def work():
-            raw_rows = await self._fetch_all_pages("fi", "inf_diario", year, month)
-            return await self._store(ingest_fi_diario, self._supabase, raw_rows), len(raw_rows)
-        return await self._audited("fi", "inf_diario", year, month, work)
+            nonlocal cancelled
+            period = date(year, month, 1)
+            expected = await self._store(daily_predecessor, self._supabase, period)
+            archive, url, modified = await self._service.daily_archive(year, month)
+            previous = self._previous_ok_rows("fi", "inf_diario", year, month)
+
+            def check_count(fetched: int, rows: int) -> None:
+                # The shared shrink guard must fail *before* publication.
+                status, message = _classify_finish(None, fetched, rows, previous)
+                if status != "ok":
+                    raise ValueError(message)
+
+            writer = asyncio.create_task(self._store(
+                ingest_fi_month, self._supabase, period, archive, url, modified,
+                expected, review, check_count, run_id,
+            ))
+            # Cancelling a coroutine does not stop psycopg2 in its worker
+            # thread. Drain the writer and record its actual outcome first.
+            while not writer.done():
+                try:
+                    await asyncio.shield(writer)
+                except asyncio.CancelledError:
+                    cancelled = True
+            return writer.result()[0]
+
+        try:
+            return await self._audited("fi", "inf_diario", year, month, work, atomic_run_id=run_id)
+        finally:
+            if cancelled:
+                raise asyncio.CancelledError
 
     # ------------------------------------------------------------------
     # FI — historical daily snapshot (2000-2020) from HIST/ yearly ZIPs
@@ -1217,6 +1265,8 @@ class CVMIngestor:
         year of FI daily rows does not fit comfortably in memory at once).
         """
         async def work():
+            if year >= 2021:
+                raise ValueError("HIST daily cannot write monthly editions")
             rows_inserted = 0
             fetched = 0
             errors: List[str] = []
@@ -1228,6 +1278,7 @@ class CVMIngestor:
             for month in range(1, 13):
                 try:
                     raw_rows = await self._fetch_all_pages("fi", "hist_inf_diario", year, month)
+                    check_hist_month(raw_rows, date(year, month, 1))
                 except Exception as exc:
                     # Record it and keep going: the other months are still
                     # real data. Whether the gap is expected is decided below.

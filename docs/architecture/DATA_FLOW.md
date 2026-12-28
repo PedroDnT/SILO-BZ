@@ -1,12 +1,12 @@
 # Data flow
 
 ```
-Source → HTTP fetcher (retry, 404 unpublished)
+HTTP fetch (retry, 404 unpublished)
 → Header map and validation
-→ Slice audit start → upsert on natural key → audit finish
+→ Audit start → natural-key upsert → audit finish
 → Landing rows (legal_*, pgfn_*, cia_parecer, cvm_fre_*, credit_entity_graph)
-→ Views by filing version, market, instrument type and identity
-→ dim_ / fact_ matviews by entity and period, rebuilt on analytical apply
+→ Views by filing version, market, instrument and identity
+→ dim_ / fact_ matviews by entity and period on analytical apply
 → api (1,000-row cap, 22023, NULL preserved, labels, catalog / coverage)
 ```
 
@@ -25,10 +25,13 @@ Source → HTTP fetcher (retry, 404 unpublished)
   otherwise. Deep history: `backfill.yml`, `market_backfill.yml`,
   `daily_ingest` modes `b3-backfill`, `b3-trade-consolidated` (kept from
   2025-06-10), `b3-credit`, `b3-corporate-events-full`.
-- Bank registers (119) join once per code and quarter. ``source_variants``
+- Bank registers (119) join once per code and quarter. `source_variants`
   keeps repeats. Dual groups share only common fields.
-- Scheduled CDA replaces filed fund-months (`rows_deleted`), FRE (110-114)
-  valid documents. Keep absent rows. Verified XML sections land separately (121). BLC_5 versions whole months (116). A separate withdrawal (117) hides a release from its withdrawal time.
+- CDA replaces filed fund-months (`rows_deleted`), FRE (110-114) valid
+  documents. Absent rows stay. Verified XML sections land separately (121).
+  BLC_5 releases (116) stay visible until withdrawal (117).
+- [FI daily](../reference/research/fi-daily-revisions.md) saves changes, prior rows
+  and a receipt atomically (125).
 - B3 BDI (lending, flow): ratchet, no backfill ([SYSTEM](SYSTEM.md)).
 - OTC DEB (74, 102-3): raw, facts once by hash, knowledge time; gaps fail it.
 - ANBIMA debentures, CRI/CRA (80, 82): terms, agenda, 5-session rates; gap

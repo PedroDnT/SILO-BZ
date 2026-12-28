@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/1527-august-nav-revisions | **Preserve FI daily revisions and verify every August bank denominator (#1527).** Save prior observations atomically, require explicit review for retirements and compare every bank lot, holder and subclass against the pinned filings. Production remains on hold. |

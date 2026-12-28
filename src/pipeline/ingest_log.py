@@ -6,12 +6,14 @@ ANBIMA, BACEN) with four different contracts on what happens when the audit
 write itself fails, and drifting row shapes. This module is the single
 contract:
 
-* ``start`` and ``finish`` are **best-effort**: a failed audit write is
+* Ordinary ``start`` and ``finish`` are **best-effort**: a failed audit write is
   logged loudly and never fails the ingest. The audit table must not be able
   to stop ingesting (CVM's stance), and a landed source must never be
   reported as failed because the bookkeeping hiccupped. Because ``finish``
   is an upsert keyed on ``run_id``, a finish whose start never landed still
   inserts a row, so a transient blip at start does not lose the record.
+  Transactional publishers pass their own writer to ``finish`` so the
+  terminal success and the data commit together.
 * ``audited`` brackets one unit of work: ``running`` → ``ok`` | ``error``.
   The finish row is written from a ``finally``, so cancellation and job
   timeouts (``BaseException``) leave an ``error`` row, not a permanent
@@ -95,7 +97,8 @@ TABLE = "cvm_ingest_log"
 #: rows after it (#1510).
 #: "10" preserves repeated quarterly register entries on one key (#1565)
 #: and keeps verified native FRE sections distinct from CSV rows (#1533).
-PARSER_VERSION = "10"
+#: "11" validates and versions complete FI daily months with exact decimals.
+PARSER_VERSION = "11"
 
 # A git object name: SHA-1 (40 hex) or SHA-256 (64 hex). Abbreviated names
 # are accepted from 7 so a locally exported short sha is not thrown away.
@@ -249,6 +252,29 @@ def finish(
     (upsert or upsert_rows)(client, TABLE, [row], conflict_columns="run_id")
 
 
+def terminal_once(cur, table, rows, conflict_columns):
+    """Finish a transactional slice without replacing a committed outcome.
+
+    A lost COMMIT reply can send a successful publisher through its error
+    handler. ON CONFLICT waits for that decision and changes only a running
+    row. A missing start still self-heals on the same run_id.
+    """
+    row, = rows
+    columns = ", ".join(row)
+    placeholders = ", ".join(["%s"] * len(row))
+    assignments = ", ".join(f"{col}=EXCLUDED.{col}" for col in row if col != "run_id")
+    cur.execute(f"""
+        INSERT INTO public.{table} AS audit ({columns}) VALUES ({placeholders})
+        ON CONFLICT ({conflict_columns}) DO UPDATE SET {assignments}
+        WHERE audit.status = 'running'
+    """, tuple(row.values()))
+    if cur.rowcount != 1:
+        if row["status"] == "ok":
+            raise ValueError("missing transactional terminal audit")
+        logger.warning("Run %s already has a terminal audit. Check the committed result.", row["run_id"])
+    return cur.rowcount
+
+
 def update_finish(
     client: Any,
     run_id: str,
@@ -262,6 +288,7 @@ def update_finish(
     period_month: Optional[int] = None,
     rows_deleted: Optional[int] = None,
     upsert: Optional[Upsert] = None,
+    preserve_terminal: bool = False,
 ) -> None:
     """Update a ``running`` row in place, reconnecting once on error.
 
@@ -275,6 +302,10 @@ def update_finish(
     slice still leaves an audit row (integrity rule 3).
     """
     lin = lineage()
+    # Preserve the ordinary update path. A publisher can already have a
+    # committed success when its connection reports an error. Guard both
+    # this update and the missing-start fallback against replacing it.
+    guard = " AND status = 'running'" if preserve_terminal else ""
     for attempt in (1, 2):
         try:
             deleted_set = "" if rows_deleted is None else ", rows_deleted=%s"
@@ -284,7 +315,7 @@ def update_finish(
                     f"UPDATE {TABLE} SET rows_upserted=%s, status=%s,"
                     " error_msg=%s, finished_at=%s, git_sha=%s, parser_version=%s"
                     + deleted_set +
-                    " WHERE run_id=%s",
+                    " WHERE run_id=%s" + guard,
                     (
                         rows,
                         status,
@@ -300,6 +331,12 @@ def update_finish(
             if landed == 0:
                 if entity is None or doc_type is None:
                     logger.warning("ingest_log finish: no start row and no slice for run %s", run_id)
+                    return
+                if preserve_terminal:
+                    with client.cursor() as cur:
+                        finish(cur, run_id, entity, doc_type, status=status, rows=rows, error=error,
+                               period_year=period_year, period_month=period_month,
+                               rows_deleted=rows_deleted, upsert=terminal_once)
                     return
                 finish(
                     client, run_id, entity, doc_type,
