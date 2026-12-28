@@ -87,6 +87,16 @@ Deno.test("no anonymous, integration, guessed RPC, invalid list, missing cutoff 
   equal(state.calls, []);
 });
 
+Deno.test("subordination requires CNPJs or a start date before fetching filings", async () => {
+  const { state, post } = setup();
+  const path = "fidc/subordination";
+  equal((await post(path, {})).status, 400);
+  equal((await post(path, { date_to: "2026-04-30" })).status, 400);
+  equal(state.calls, []);
+  equal((await post(path, { date_from: "2026-04-01" })).status, 200);
+  equal((await post(path, { cnpjs: ["00000000000001"] })).status, 200);
+});
+
 Deno.test("a signed walk rejects a changed body, tier, operation, data or missing count", async () => {
   const { state, post } = setup();
   const path = "portfolio/credit-returns", body = fixtures[path];

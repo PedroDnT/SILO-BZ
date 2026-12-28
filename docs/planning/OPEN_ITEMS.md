@@ -15,7 +15,7 @@ that a failure or rollout gate is still current; verify their linked issues.
 
 ## API documentation discovery (#1150)
 
-The [reference comparison](API_DOCS_REFERENCE_MAP.md) distinguishes existing v2 operations from missing products. PR #1151 published all 74 operation pages. Follow-up #1152 adds compatible explicit routes, compact responses, a labelled series selector and Python DataFrames. Runtime rollout and publication verification are tracked in that issue.
+The [reference comparison](API_DOCS_REFERENCE_MAP.md) distinguishes existing v2 operations from missing products. PR #1151 published the first 74 operation pages. The [directory](../../api-docs/v2/endpoints.mdx) now covers 92 standard operations. The [signed supplement](../../api-docs/v2/signed-reads.mdx) covers seven additional user-only reads awaiting gateway rollout (§27).
 
 ## Known good as of 2026-10-06
 
@@ -951,11 +951,11 @@ Rollout and acceptance (Brasília):
   Wait for an eligible dataset/API issue, then review one bounded Builder trial
   before the owner enables the weekly schedule. Keep the legacy Builder paused.
 - **V1 retirement (#1065).** [#1499](https://github.com/PedroDnT/SILO-BZ/pull/1499)
-  merged on 25 December. The next daily schema application revokes direct
-  anonymous access. Keep [#1052](https://github.com/PedroDnT/SILO-BZ/issues/1052)
-  open until the owner verifies the revoke, the v2 gateway, remaining consumers
-  and retirement of the deployed legacy function. Portfolio diagnosis, some
-  SDK reads and two demo/evaluation scripts still need separate verification.
+  restricted anonymous database access. Diagnosis moved to authenticated v2
+  in #1530. SDK routing and seven user-only POSTs followed in #1529 and #1535.
+  The 28 December check still found the legacy MCP active and all seven paths
+  returning 404. Keep [#1052](https://github.com/PedroDnT/SILO-BZ/issues/1052)
+  open for the [deployment, consumer and retirement checks](../reference/V2_CUTOVER.md).
 - **Sentinel public mode.** [The v2 reader](https://github.com/PedroDnT/SILO-BZ/pull/1503)
   merged on 25 December. Before the revoke, the reader returned all 39 distinct
   freshness keys and matched them to the anonymous v2 catalog.

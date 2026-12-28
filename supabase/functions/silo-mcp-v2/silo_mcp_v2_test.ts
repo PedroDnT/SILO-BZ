@@ -2,7 +2,7 @@
 //
 //   deno test --allow-env supabase/functions/silo-mcp-v2/
 //
-// The first block exercises tools.ts directly (the 14 tools and the call into
+// The first block exercises tools.ts directly (the resource tools and the call into
 // the silo-api gateway); the second drives the real MCP SDK handler end to
 // end over streamable HTTP, as an MCP client would see it.
 // tests/test_mcp_v2.py checks the tool list against the registry offline.
@@ -68,7 +68,7 @@ const FRESH: Freshness = () => Promise.resolve(new Map([["quotes", "2026-10-30"]
 
 // ---------------------------------------------------------------- tools.ts --
 
-Deno.test("exactly 14 tools, one per registry resource, named silo_<resource>", () => {
+Deno.test("exactly 14 resource tools, one per registry resource, named silo_<resource>", () => {
   assertEquals(TOOLS.length, 14);
   assertEquals(TOOLS.map((t) => t.name), REGISTRY.resources.map((r) => `silo_${r.name}`));
   assertEquals(TOOLS_BY_NAME.size, 14, "no duplicate names");
@@ -157,6 +157,19 @@ Deno.test("a call runs the gateway: one PostgREST request, the envelope verbatim
   assertEquals(envelope.meta.resource, "search");
   assertEquals(envelope.meta.request.kind, "any", "the default is applied and echoed");
   assertStringIncludes(res.content[1].text, "GET /v2/search?q=petrobras");
+});
+
+Deno.test("silo_coverage publishes the same v2 catalog projection as REST", async () => {
+  const research = { quotes: { gotchas: [] } };
+  const stub = stubFetch(200, JSON.stringify({
+    version: 81, metrics: {}, research, postgrest: { panel: "/rest/v1/rpc/panel" }, agent: "Use /v1/panel",
+  }));
+  const result = await callTool("silo_coverage", { kind: "catalog" }, { env, freshness: FRESH, fetchImpl: stub.impl });
+  assert(!result.isError);
+  const [catalog] = JSON.parse(result.content[0].text).data;
+  assertEquals(catalog.research, research);
+  assertEquals(catalog.endpoints.catalog, "GET /v2/coverage/catalog");
+  assert(!/postgrest|\/v1/i.test(result.content[0].text));
 });
 
 Deno.test("a 429 is isError with reason null, and its Retry-After is on the provenance line", async () => {
@@ -315,6 +328,9 @@ Deno.test("MCP: initialize advertises tools and the v2 instructions", async () =
   const body = await rpc(handler, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } });
   assert(body.result?.capabilities?.tools, JSON.stringify(body));
   assertStringIncludes(body.result.instructions, "silo_search");
+  assertStringIncludes(body.result.instructions, `${TOOLS.length} read-only resource tools`);
+  assertStringIncludes(body.result.instructions, `${SPECIAL_SITUATIONS_TOOL_NAMES.length} additional Special Situations tools`);
+  assert(!/preview/i.test(body.result.serverInfo.title + body.result.instructions));
 });
 
 Deno.test("MCP: tools/list returns resource tools and Special Situations tools, with read-only annotations", async () => {

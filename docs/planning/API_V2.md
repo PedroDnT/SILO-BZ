@@ -4,7 +4,12 @@ Epic: #1052. Owner decisions on 2026-11-01 and 2026-11-03 (UTC-3). This is the
 spec the epic's children build against; it replaces the working drafts v0.1 and
 v0.2 of 2026-11-01.
 
-**Status.** The skeleton is built (#1053): the Edge Function
+**Current release.** See the [v2 cutover checklist](../reference/V2_CUTOVER.md)
+for the current endpoint inventory, outstanding deployment checks and old MCP
+retirement. The design and rollout notes below record the original scope.
+The seven signed reads from #1535 include all five reads held back in section 8.
+
+**Original implementation.** The skeleton includes the Edge Function
 `supabase/functions/silo-api/`, its resource registry, and the resources
 `search` and `coverage`. `funds`, `fidc` and `events` are built too (#1056),
 and so are `prices` and `statements` (#1055), `screens`, `panel` and
@@ -16,7 +21,7 @@ limit are built too, counted in Postgres (#1064, section 6); the limit covers
 the v2 paths only. MCP v2 is built too (#1060):
 `supabase/functions/silo-mcp-v2/`, 14 tools `silo_<resource>` whose schemas
 come from the registry and whose calls run the gateway in process; `silo-mcp`
-(v1) is retired (#1065). The v2 docs are the main docs: the quickstart,
+(v1) was removed from source in #1065. The v2 docs are the main docs: the quickstart,
 the cheatsheet and the researchers page under `api-docs/v2/`, and a "try it"
 playground from `api-docs/v2/openapi.json`, generated from the registry by
 `scripts/gen_openapi_v2.py`. `meta.data_version` (section 2) is not built yet;
@@ -26,8 +31,7 @@ the researchers page says to read `landed_at` and `landed_git_sha` from
 `silo-api` and `silo-mcp-v2`; live catalog v82, all 14 resource help pages,
 search, prices, cursor paging and tier/error behavior were checked
 ([rollout evidence](https://github.com/PedroDnT/SILO-BZ/issues/1061#issuecomment-6641311719)).
-A merge still deploys no Edge Function. #1065 retires v1:
-it revokes `anon` on schema `api` and deletes `silo-mcp`.
+A merge deploys no Edge Function. The hosted removal is a separate step.
 
 The native MCP v2 evaluator is built (#1076). Its 2026-11-06 live preflight
 passed all required research probes, but the paid attempt stopped on Q1 with
@@ -42,7 +46,7 @@ was refused. #1061 tracks these remaining rollout gates.
 
 ## Compatible operation routes (#1152)
 
-Owner-approved follow-up: `/v2/{resource}/{operation}` selects the operation without `kind`, using specific identifier names. `operations.json` defines these names for gateway, documentation and SDK. Legacy resource paths, parameter defaults, responses and 14 MCP names are preserved. Operation responses omit routing diagnostics unless `details=true`; units, provenance, warnings, tier caps and continuation links remain visible. The SDK collects pages only explicitly, and converts locally to pandas/Polars.
+Owner-approved follow-up: `/v2/{resource}/{operation}` selects the operation without `kind`, using specific identifier names. `operations.json` defines these names for gateway, documentation and SDK. The original v2 resource paths, parameter defaults, responses and 14 MCP names are preserved. Operation responses omit routing diagnostics unless `details=true`; units, provenance, warnings, tier caps and continuation links remain visible. The SDK collects pages only explicitly, and converts locally to pandas/Polars.
 
 ## Why
 

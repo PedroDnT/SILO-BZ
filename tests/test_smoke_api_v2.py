@@ -79,3 +79,14 @@ def test_list_can_show_a_signed_in_probe_without_a_token(monkeypatch, capsys):
     monkeypatch.delenv("SILO_TOKEN", raising=False)
     assert smoke.main(["--list", "--only", "/search/company", "--expect-tier", "pro"]) == 0
     assert "/search/company?" in capsys.readouterr().out
+
+
+def test_daily_probes_do_not_age_out_of_the_anonymous_window():
+    from datetime import date
+
+    for path, case in smoke.CASES.items():
+        if "from" not in case.params or path in ("/macro/inflation", "/macro/inflation-items"):
+            continue
+        start = date.fromisoformat(case.params["from"])
+        end = date.fromisoformat(case.params["to"])
+        assert 0 <= (end - start).days <= 89, path

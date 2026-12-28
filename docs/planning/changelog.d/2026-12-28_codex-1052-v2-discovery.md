@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/1052-v2-discovery | **Align discovery with v2 (#1052).** REST and MCP share a public catalog with gateway limits and clearer bank lookup results. The README, SDK and agent guides distinguish standard operations from session-only reads. The cutover checklist records remaining deployment and retirement checks. |

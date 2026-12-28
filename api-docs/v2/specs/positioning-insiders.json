@@ -120,6 +120,24 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Envelope"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "cd_cvm": "9512",
+                      "reference_date": "2026-11-01",
+                      "delivered_on": "2026-12-10",
+                      "insider_group": "Controlador ou Vinculado",
+                      "movement_type": "Saldo Inicial",
+                      "trade_date": null,
+                      "quantity": 3740470811,
+                      "unit_price": null,
+                      "volume": null
+                    }
+                  ],
+                  "meta": {
+                    "tier": "anonymous"
+                  }
                 }
               }
             }

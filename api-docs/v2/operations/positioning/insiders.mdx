@@ -28,64 +28,32 @@ import { OperationQuery } from "/snippets/operation-query.jsx";
 ## Example
 
 ```bash
-curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/positioning/insiders?identifier=PETR4&from=2026-11-01&to=2026-11-30&limit=15' \
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/positioning/insiders?identifier=PETR4&limit=1' \
   --header "Authorization: Bearer $SILO_TOKEN"
 ```
 
 ## Example response
 
-Read-only warehouse query on 2026-12-18 of the production VLMO rows of 2026-11 (current version), mapped as api.insider_trades maps them. The REST route is pending live rollout. This excerpt omits rows and pagination links.
+Anonymous REST response on 2026-12-28. This excerpt omits fields and pagination links.
 
 ```json
 {
   "data": [
     {
       "cd_cvm": "9512",
-      "cnpj": "33000167000101",
-      "company": "PETRÓLEO BRASILEIRO S.A. - PETROBRAS",
       "reference_date": "2026-11-01",
-      "version": 1,
       "delivered_on": "2026-12-10",
-      "presentation_type": "AP - Apresentação",
-      "ordinal": 1,
-      "group_type": "Companhia",
-      "group_company": "PETROLEO BRASILEIRO S.A. PETROBRAS",
       "insider_group": "Controlador ou Vinculado",
       "movement_type": "Saldo Inicial",
-      "operation": "Crédito",
-      "asset_type": "Ações",
-      "security_detail": "ON",
-      "intermediary": null,
       "trade_date": null,
-      "quantity": "3740470811",
+      "quantity": 3740470811,
       "unit_price": null,
-      "volume": null,
-      "source": "cvm_vlmo"
-    },
-    {
-      "cd_cvm": "9512",
-      "cnpj": "33000167000101",
-      "company": "PETRÓLEO BRASILEIRO S.A. - PETROBRAS",
-      "reference_date": "2026-11-01",
-      "version": 1,
-      "delivered_on": "2026-12-10",
-      "presentation_type": "AP - Apresentação",
-      "ordinal": 2,
-      "group_type": "Companhia",
-      "group_company": "PETROLEO BRASILEIRO S.A. PETROBRAS",
-      "insider_group": "Controlador ou Vinculado",
-      "movement_type": "Saldo Inicial",
-      "operation": "Crédito",
-      "asset_type": "Ações",
-      "security_detail": "PN",
-      "intermediary": null,
-      "trade_date": null,
-      "quantity": "828367003",
-      "unit_price": null,
-      "volume": null,
-      "source": "cvm_vlmo"
+      "volume": null
     }
-  ]
+  ],
+  "meta": {
+    "tier": "anonymous"
+  }
 }
 ```
 

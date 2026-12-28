@@ -1,8 +1,13 @@
-# Consumers (read-only, query Supabase directly)
+# Read-only consumers
 
-Both are **Evidence.dev** projects (Node-based: `npm install && npm run sources && npm run dev`
-→ localhost:3000; `npm run build` → `build/`). They connect to the same Supabase Postgres via
-`@evidence-dev/postgres` and only read — never write.
+The [web dashboard](https://github.com/PedroDnT/silo-wev) serves live v2
+views and 22 dated reports from its own exports. Its `/api-directory` uses
+the standard operation registry and the session-only POST supplement.
+Use [sign-in](https://silo-wev.vercel.app/signin) for user access.
+
+The two Evidence projects in this repository read Postgres directly.
+Use `npm install && npm run sources && npm run dev` for local development
+and `npm run build` for a static build.
 
 - **`dashboard/`** — fund **and market** analytics at
   [https://silo-bz-deloslabs.vercel.app/](https://silo-bz-deloslabs.vercel.app/), 22

@@ -6639,7 +6639,7 @@
     "method": "GET",
     "title": "Dataset freshness",
     "group": "Data coverage",
-    "description": "(); the source's as_of is returned as data_through (in v2, as_of means point in time).",
+    "description": "Find the latest available data date for each dataset.",
     "parameters": [
       {
         "name": "dataset",
@@ -6683,7 +6683,7 @@
     "method": "GET",
     "title": "Metric coverage",
     "group": "Data coverage",
-    "description": "(): a (family, metric) pair absent here is one the family never files, not late data.",
+    "description": "Check which metrics each fund family reports.",
     "parameters": [
       {
         "name": "dataset",
@@ -6727,7 +6727,7 @@
     "method": "GET",
     "title": "Data dictionary",
     "group": "Data coverage",
-    "description": "(): metrics, constraints, limits, applicability, regime breaks, screens.",
+    "description": "Explore available datasets, metrics, constraints, and screens.",
     "parameters": [
       {
         "name": "limit",
