@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/recovery-cycle | **Separate daily collection from analytics in incident triage.** Require proof that both collection steps were skipped and retain unclaimed owner requests through delayed checks of the same cycle. |

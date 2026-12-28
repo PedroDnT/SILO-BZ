@@ -74,6 +74,8 @@ def test_only_owner_may_request_replay_of_a_discussed_report(incident):
     history[1].append(comment)
     issues[0]["comments"] = 1
     assert recovery.inspect(TARGET)[1] is None
+    assert recovery.inspect(("owner", 1))[1] is None  # A stale command cannot start a new cycle.
+    comment["created_at"] = comment["updated_at"] = issues[0]["updated_at"] = "2026-12-28T11:30:00Z"
     assert recovery.event_target("issue_comment", raw) == ("owner", 1)
     assert recovery.inspect(("owner", 1))[0] == "p1-reader"
     assert not recovery.inspect(("owner", 2))[1]

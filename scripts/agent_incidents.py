@@ -24,11 +24,34 @@ TRACKERS = {
 MARK = "<!-- silo-incident:triage -->"
 
 
+def _non_ingest_dispatch(run):
+    """A dashboard refresh uses daily_ingest.yml but explicitly skips collection."""
+    if (run["event"] != "workflow_dispatch" or run["head_branch"] != "main"
+            or run["path"] != ".github/workflows/daily_ingest.yml" or run["run_attempt"] != 1
+            or (run.get("head_repository") or {}).get("full_name") != REPO
+            or (run["status"], run["conclusion"]) not in {("in_progress", None), ("completed", "success")}):
+        return False
+    data = gh(REPO, f"actions/runs/{run['id']}/jobs?per_page=100")
+    jobs = [j for j in data["jobs"] if j["name"] == "Ingest CVM data"]
+    if data["total_count"] != len(data["jobs"]) or len(jobs) != 1:
+        return False
+    job, = jobs
+    return (job["run_id"] == run["id"] and job["run_attempt"] == 1
+            and all([step["conclusion"] for step in job["steps"] if step["name"] == name] == ["skipped"]
+                    for name in ("Probe dados.cvm.gov.br", "Run daily update")))
+
+
 def cycle(now, *, followups=False):
     """Keep closure scheduled-only. For diagnosis also accept automatic post-ingest checks."""
     runs = {}
     for name in ("daily_ingest", "health", "watchdog"):
         recent = gh(REPO, f"actions/workflows/{name}.yml/runs?branch=main&per_page=20")["workflow_runs"]
+        if followups and name == "daily_ingest" and len(recent) > 1:
+            # Ignore only a proven non-collector for diagnosis. Never use this
+            # exception to close alerts or disregard a newer health/recovery run.
+            recent = sorted(recent, key=lambda r: (r["created_at"], r["id"]), reverse=True)
+            if _non_ingest_dispatch(recent[0]):
+                recent = recent[1:]
         if not recent or any(r["status"] != "completed" for r in recent):
             return {}
         run = max(recent, key=lambda r: (r["created_at"], r["id"]))
