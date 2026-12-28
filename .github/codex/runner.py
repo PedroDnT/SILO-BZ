@@ -293,13 +293,14 @@ def publish():
         reference = "Refs" if repair else "Closes"
         # Keep model-authored closing keywords, mentions and issue text out of the
         # repair PR. The test file and immutable run identify the exact evidence.
-        summary = message.read_text()[:50000]
-        title = f"Builder: {issue['title']}"
         if repair:
             title = f"Builder repair for issue #{number}"
             summary = ("Offline reproduction and repair proposed. The full offline suite passed. "
                        "Verify the regression and subsequent operational checks before closing.\n\n"
                        + "\n".join(f"- `{path}`" for path in actual))
+        else:
+            title = f"Builder: {issue['title']}"
+            summary = message.read_text()[:50000]
         if digest:
             summary = (f"Related health report #{issue['related']}. Persistent reader error. "
                        "Diagnosis only until the archived inputs and a later scheduled recovery agree. "

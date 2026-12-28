@@ -40,8 +40,14 @@ def cycle(now, *, followups=False):
         start, end = (datetime.fromisoformat(run[k]) for k in ("created_at", "updated_at"))
         if not (start <= end <= now and start.astimezone(BRT).date() == now.astimezone(BRT).date()):
             return {}
-        if runs and run["created_at"] <= runs["daily_ingest"]["updated_at"]:
-            return {}
+        if runs:
+            daily = runs["daily_ingest"]
+            # GitHub truncates timestamps to seconds. Only a later automatic
+            # child run may share the second in which its parent finished.
+            child = followups and run["event"] == "workflow_run" and run["id"] > daily["id"]
+            if run["created_at"] < daily["updated_at"] or (
+                    run["created_at"] == daily["updated_at"] and not child):
+                return {}
         runs[name] = run
     return runs
 

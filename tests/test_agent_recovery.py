@@ -188,3 +188,58 @@ def test_workflow_only_uses_main_and_never_uses_upstream_artifacts():
     assert prepare["steps"][0]["with"]["ref"] == "${{ github.event.repository.default_branch }}"
     assert "download-artifact" not in str(prepare)
     assert "INCIDENT" in y["jobs"]["publish"]["steps"][-1]["env"]
+
+
+def test_verified_aggregate_ticket_can_publish_one_guarded_draft(monkeypatch, incident, tmp_path):
+    """Exercise the actual publication path without inventing a user-authored title."""
+    ticket = recovery.inspect(TARGET)[1]
+    issue = ticket["issue"]
+    assert "title" not in issue
+    monkeypatch.chdir(tmp_path)
+    result = Path("result")
+    result.mkdir()
+    (result / "changes.patch").write_text("offline fixture")
+    (result / "response.md").write_text("untrusted model response")
+    for key, value in dict(GITHUB_REPOSITORY=REPO, GITHUB_REPOSITORY_OWNER=recovery.OWNER, ISSUE_NUMBER="1", MODE="repair", BRANCH="codex/test",
+                           MODEL_RESULT="success", BASE_SHA="base", DEFAULT_BRANCH="main",
+                           GITHUB_RUN_ID="41", INCIDENT=ticket["digest"]).items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(runner, "owns", lambda *args: True)
+    monkeypatch.setattr(runner, "recheck_incident", lambda *args: issue)
+    monkeypatch.setattr(runner, "pages", lambda *args: [])
+    calls = []
+    def github(repo, path, method="GET", data=None):
+        if method == "POST":
+            calls.append((path, data))
+        if path == "pulls":
+            return {"number": 77, "html_url": "https://example.org/pr"}
+        return incident[0][0]
+    monkeypatch.setattr(runner, "gh", github)
+    def git(*args):
+        if "--name-only" in args:
+            paths = ["tests/test_diagnostic.py", "docs/planning/changelog.d/entry.md"]
+            if "--diff-filter=A" not in args:
+                paths.append("src/pipeline/ingest_fre_governance.py")
+            return "\0".join(paths) + "\0"
+        if "show" in args:
+            return "def test_example(): assert outcome == 1"
+        return ""
+    monkeypatch.setattr(runner, "run", git)
+    runner.publish()
+    (pr,) = [data for path, data in calls if path == "pulls"]
+    assert pr["title"] == "Builder repair for issue #1"
+    assert pr["draft"] and "Refs #1" in pr["body"] and "#2" in pr["body"]
+    assert "Closes" not in pr["body"] and "untrusted" not in pr["body"]
+    assert ("issues/77/labels", {"labels": ["agent:builder", "bug", "P1-next"]}) in calls
+    assert ("actions/workflows/test.yml/dispatches", {"ref": "codex/test"}) in calls
+
+
+def test_immediate_followups_can_share_the_ingest_completion_second(incident):
+    runs = incident[2]
+    for key in ("watchdog", "health"):
+        runs[key][0]["created_at"] = runs["daily_ingest"][0]["updated_at"]
+    assert recovery.inspect(TARGET)[0] == "p1-reader"
+    runs["watchdog"][0]["created_at"] = "2026-12-28T05:59:59Z"
+    assert not recovery.inspect(TARGET)[1]
+    runs["watchdog"][0].update(created_at=runs["daily_ingest"][0]["updated_at"], event="schedule")
+    assert not recovery.inspect(TARGET)[1]
