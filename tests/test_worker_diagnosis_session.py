@@ -36,12 +36,13 @@ const ok = { expires_in: 3600, user: auth, access_token: "signed-session", refre
 let result = ok;
 globalThis.fetch = async (url, init) => {
   assert.equal(url, "https://zcjbtpxuhdekpwcxmepn.supabase.co/auth/v1/token?grant_type=password");
-  assert.equal(init.redirect, "error");
+  assert.equal(init.redirect, "manual");
   assert.equal(init.method, "POST");
   assert.equal(new Headers(init.headers).get("apikey"), account.apikey);
   assert.deepEqual(JSON.parse(init.body), { email: account.email, password: account.password });
   calls++;
   if (result === "error") throw new Error(account.password);
+  if (result === "redirect") return Response.redirect("https://untrusted.invalid/", 307);
   if (result === "denied") return new Response(account.password, { status: 401 });
   return Response.json(result);
 };
@@ -63,10 +64,12 @@ for (const token of ["signed-session", "new-session"]) {
   }
 }
 assert.equal(calls, 2);
-for (result of ["error", "denied", {}, {...ok, expires_in: 2}, {...ok, access_token: ""},
+for (result of ["error", "denied", "redirect", {}, {...ok, expires_in: 2}, {...ok, access_token: ""},
                 {...ok, user: {...auth, id: "other"}}, {...ok, user: {...auth, role: "admin"}},
                 {...ok, user: {...auth, is_anonymous: true}}]) {
+  const before = calls;
   const r = await start(secret).fetch(upload());
+  assert.equal(calls, before + 1);
   assert.equal(r.status, 503);
   const body = await r.text();
   assert(!body.includes(account.password) && !body.includes(ok.access_token));
