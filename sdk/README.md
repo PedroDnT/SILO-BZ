@@ -19,6 +19,10 @@ with SiloClient() as silo:
 Use `SILO_TOKEN` for a Bearer credential. [Sign in](https://silo-wev.vercel.app/signin)
 for a user access token. Keep it out of logs and notebooks.
 
+If your network requires `HTTPS_PROXY` and the default connection fails,
+try `SiloClient(retries=0)`. This lets the HTTP client use its environment
+proxy settings and disables connection retries.
+
 ## Routing and completeness
 
 Use `silo.v2.get` and `silo.v2.post` with paths relative to `/v2/`.

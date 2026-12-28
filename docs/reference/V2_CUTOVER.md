@@ -10,6 +10,12 @@ on unauthenticated POST requests. An updated handler rejects missing user
 credentials with HTTP 401. Removing a function from source does not remove
 its deployment.
 
+The anonymous smoke test passed all 92 standard cases. Sixty-nine returned
+HTTP 200, including three valid empty results. The 23 restricted operations
+returned the expected 403. Of 102 old tool names, 95 map to reads in standard
+v2 resources. The other seven require a user token over REST. These matches
+identify the underlying read. Verify inputs and results for each caller.
+
 ## What changes for callers
 
 | Starting point | Move to | Verify |

@@ -19,6 +19,10 @@ with SiloClient() as silo:  # reads SILO_TOKEN when set
     print(result.meta["tier"])
 ```
 
+If your network requires `HTTPS_PROXY` and the default connection fails,
+try `SiloClient(retries=0)`. This uses the HTTP client's environment proxy
+settings and disables connection retries.
+
 `collect` makes additional requests, up to the supplied page count including the first page.
 A failed page raises an error. A tier cap or remaining page makes the result incomplete:
 DataFrame conversion refuses it unless you explicitly pass `allow_partial=True`.
