@@ -37,9 +37,30 @@ _KEYS = {
 }
 
 
+def _check_timestamps(cur) -> None:
+    """Check presence and exact defaults. An absent default has no pg_attrdef row."""
+    cur.execute("""
+        SELECT c.relname, a.attname, a.attnotnull, pg_get_expr(d.adbin, d.adrelid)
+        FROM pg_class c
+        JOIN pg_attribute a ON a.attrelid = c.oid
+        LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY(%s)
+          AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''
+          AND a.atttypid = 'timestamptz'::regtype AND a.atttypmod = -1
+    """, (list(_KEYS),))
+    if set(cur.fetchall()) != {
+        (_RELEASE, "first_observed_at", True, None),
+        (_RELEASE, "ingested_at", True, "clock_timestamp()"),
+        (_RELEASE, "published_at", False, None),
+        (_WITHDRAWAL, "withdrawn_at", True, "clock_timestamp()"),
+    }:
+        raise ValueError("BLC_5 timestamp preflight failed (type, nullability or default)")
+
+
 def _check_storage(cur) -> None:
     """Run inside the writer transaction, before staging or inserting anything."""
     cur.execute("SET LOCAL search_path = pg_catalog, pg_temp")
+    _check_timestamps(cur)
     cur.execute("""
         SELECT c.relname, k.conname, pg_get_constraintdef(k.oid)
         FROM pg_class c

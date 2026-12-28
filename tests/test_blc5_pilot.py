@@ -122,6 +122,13 @@ def local_db():
 @pytest.mark.parametrize("ddl", [
     "ALTER TABLE public.cvm_fi_cda_bancos DISABLE ROW LEVEL SECURITY",
     "ALTER TABLE public.cvm_fi_cda_bancos_withdrawal FORCE ROW LEVEL SECURITY",
+    "ALTER TABLE public.cvm_fi_cda_bancos_withdrawal ALTER withdrawn_at DROP NOT NULL, ALTER withdrawn_at DROP DEFAULT",
+    "ALTER TABLE public.cvm_fi_cda_bancos_withdrawal ALTER withdrawn_at DROP NOT NULL",
+    "ALTER TABLE public.cvm_fi_cda_bancos_withdrawal ALTER withdrawn_at DROP DEFAULT",
+    "ALTER TABLE public.cvm_fi_cda_bancos_withdrawal ALTER withdrawn_at TYPE timestamptz(0)",
+    "ALTER TABLE public.cvm_fi_cda_bancos_release ALTER ingested_at DROP DEFAULT",
+    "ALTER TABLE public.cvm_fi_cda_bancos_release ALTER first_observed_at TYPE timestamp",
+    "ALTER TABLE public.cvm_fi_cda_bancos_release ALTER published_at SET DEFAULT clock_timestamp()",
     "GRANT SELECT (reason) ON public.cvm_fi_cda_bancos_withdrawal TO authenticated",
     "ALTER TABLE public.cvm_fi_cda_bancos DROP CONSTRAINT uq_bancos_occurrence",
     "DROP INDEX public.idx_bancos_holder",
@@ -200,6 +207,16 @@ def test_pilot_transaction_and_withdrawal(local_db, monkeypatch, tmp_path):
             run(plan("withdraw", release + 1))
         with pytest.raises(ValueError, match="already used"):
             run(plan("withdraw", release) | {"approval_id": approved["approval_id"]})
+        assert read() == [(Decimal("100.01"),)]
+        # Simulate a missed deployment defect to test the independent write postcondition.
+        with conn.cursor() as cur:
+            try:
+                cur.execute("""ALTER TABLE public.cvm_fi_cda_bancos_withdrawal
+                               ALTER withdrawn_at DROP NOT NULL, ALTER withdrawn_at DROP DEFAULT""")
+                with pytest.raises(ValueError, match="timestamp did not take effect"):
+                    pilot._withdraw(cur, plan("withdraw", release))
+            finally:
+                conn.rollback()
         assert read() == [(Decimal("100.01"),)]
         run(plan("withdraw", release))
         assert bank_release_health(db, PERIOD) == {"status": "withdrawn", "release_id": release}

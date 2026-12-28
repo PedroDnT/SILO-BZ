@@ -183,6 +183,15 @@ def _withdraw(cur, plan):
           RECEIPT.reported_brl, RECEIPT.source_url))
     if cur.fetchone() != (plan["release_id"],):
         raise ValueError("receipt mismatch or already withdrawn")
+    # Confirm the same visibility boundary the reader will use before logging success.
+    cur.execute("""
+        SELECT 1 FROM public.cvm_fi_cda_bancos_withdrawal w
+        JOIN public.cvm_fi_cda_bancos_release r ON r.id = w.release_id AND r.period = w.period
+        WHERE w.release_id = %s AND w.approval_id = %s::uuid AND w.period = %s
+          AND w.withdrawn_at > r.first_observed_at AND w.withdrawn_at <= statement_timestamp()
+    """, (plan["release_id"], plan["approval_id"], PERIOD))
+    if cur.fetchone() != (1,):
+        raise ValueError("withdrawal timestamp did not take effect")
     return plan["release_id"]
 
 
