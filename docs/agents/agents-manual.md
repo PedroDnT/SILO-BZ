@@ -48,7 +48,7 @@ flowchart TD
 | `/ship` | Type it when a branch is done, or say "ship it" | Tests, changelog fragment, push, ready PR, label, waits for the Codex review, fixes red CI (3 rounds), turns on auto-merge unless a gate file changed | Merge, deploy, write to the database |
 | Codex review | Starts by itself on a ready PR that touches a risky path. A new review: Actions, **Codex review**, Run workflow, `pr` | Posts one PR comment: `Verdict: OK` or `BLOCKING`, with `[P0]`..`[P2]` findings | Change code, push, label, merge |
 | `@codex` in an issue | Write `@codex` and a question in an issue or comment | Posts one read-only answer | Change anything |
-| Codex Builder | Wednesday 10:00 Brasília with `CODEX_BUILDER_ENABLED=true` or manual | Opens one draft for a [bounded repair](triage-labels.md#maintenance-and-expansion-1536). Manual expansion remains separate. | Merge or deploy |
+| Codex Builder | After corroborated recovery failure, Wednesday 10:00 Brasília for backlog, or manual | Opens one draft for a [bounded repair](triage-labels.md#maintenance-and-expansion-1536). Manual expansion remains separate. | Merge or deploy |
 | `@claude` in an issue | Write `@claude` in an issue or comment | Pushes a `claude/` branch and posts a link; you open the PR | Open the PR |
 | Sentinel | Daily 05:51 Brasília (08:51 UTC), last provider confirmation in #1079 | Checks source changes and coverage. At most one issue or new comment. | Write code or change schedules |
 | Health and recovery | After ingest plus fallbacks | Detects warehouse errors and retries flagged slices, including distribution notices | Change interpretation rules |

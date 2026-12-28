@@ -24,16 +24,17 @@ TRACKERS = {
 MARK = "<!-- silo-incident:triage -->"
 
 
-def cycle(now):
-    """Only the scheduled checks after today's ingest count. Never cherry-pick green runs."""
+def cycle(now, *, followups=False):
+    """Keep closure scheduled-only. For diagnosis also accept automatic post-ingest checks."""
     runs = {}
     for name in ("daily_ingest", "health", "watchdog"):
         recent = gh(REPO, f"actions/workflows/{name}.yml/runs?branch=main&per_page=20")["workflow_runs"]
         if not recent or any(r["status"] != "completed" for r in recent):
             return {}
         run = max(recent, key=lambda r: (r["created_at"], r["id"]))
+        allowed = {"schedule", "workflow_run"} if followups and runs else {"schedule"}
         if (run["path"] != f".github/workflows/{name}.yml" or run["head_branch"] != "main"
-                or run["event"] != "schedule" or run["conclusion"] not in ("success", "failure")
+                or run["event"] not in allowed or run["conclusion"] not in ("success", "failure")
                 or run["run_attempt"] != 1 or any(r["updated_at"] > run["updated_at"] for r in recent)):
             return {}
         start, end = (datetime.fromisoformat(run[k]) for k in ("created_at", "updated_at"))
@@ -45,16 +46,21 @@ def cycle(now):
     return runs
 
 
+def original_report(issue):
+    if (issue.get("pull_request") or issue["user"]["login"] != BOT or issue["state"] != "open"
+            or issue["locked"] or issue["milestone"] or issue["title"] not in TRACKERS):
+        return False
+    _, _, expected = TRACKERS[issue["title"]]
+    body = re.sub(re.escape(RUNS) + r"[1-9]\d*", "$RUN_URL", issue["body"] or "")
+    return "$RUN_URL" not in (issue["body"] or "") and hashlib.sha256(body.encode()).hexdigest() == expected
+
+
 def unattended(issue):
     """Accept only untouched reports and unedited bot follow-ups. A human touch stops us."""
-    if (issue.get("pull_request") or issue["user"]["login"] != BOT or issue["state"] != "open"
-            or issue["assignees"] or issue["locked"] or issue["milestone"]
+    if (not original_report(issue) or issue["assignees"]
             or any(label["name"] != "needs-triage" for label in issue["labels"])):
         return False
-    _, repeat, expected = TRACKERS[issue["title"]]
-    body = re.sub(re.escape(RUNS) + r"[1-9]\d*", "$RUN_URL", issue["body"] or "")
-    if "$RUN_URL" in (issue["body"] or "") or hashlib.sha256(body.encode()).hexdigest() != expected:
-        return False
+    _, repeat, _ = TRACKERS[issue["title"]]
     comments = 0
     last_update = issue["created_at"]
     for event in pages(REPO, f"issues/{issue['number']}/timeline"):

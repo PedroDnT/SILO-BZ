@@ -11,6 +11,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from scripts import agent_recovery as recovery
 from scripts.agent_queue import (WAIT_MARKER, body_blockers, gh, issue_paths, overlaps,
                                  pages, queue, repair_files, skip_reason)
 from scripts.check_secrets import contains_password, private_dotenv
@@ -51,16 +52,87 @@ def claim_text(branch):
 def owns(repo, number, branch):
     issue = gh(repo, f"issues/{number}")
     comments = pages(repo, f"issues/{number}/comments")
-    claims = [c["body"] for c in comments if "Claimed by:" in c["body"]]
+    claims = [c for c in comments if "Claimed by:" in c["body"]]
+    if not claims:
+        return False
+    last = claims[-1]
+    body = last["body"].strip()
+    if body.startswith(recovery.MARKER):
+        if last["user"]["login"] != recovery.BOT:
+            return False
+        body = body.splitlines()[-1]
     return (issue["state"] == "open" and len(issue["assignees"]) == 1
             and issue["assignees"][0]["login"] == os.environ["GITHUB_REPOSITORY_OWNER"]
-            and bool(claims) and claims[-1].strip() == claim_text(branch))
+            and body == claim_text(branch))
+
+
+def prepare_incident(repo, event_name, event):
+    """Bypass only the human-written issue format, never its publication safeguards."""
+    output(run="false", mode="repair")
+    target = recovery.event_target(event_name, event)
+    if not target or repo != recovery.REPO or os.environ.get("GITHUB_RUN_ATTEMPT") != "1":
+        return
+    if target[0] == "owner" and os.environ["GITHUB_ACTOR"] != recovery.OWNER:
+        return
+    reason, ticket = recovery.inspect(target)
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+        summary.write(f"### Watchdog triage\n{reason}\n")
+        if ticket:
+            summary.write(json.dumps(ticket["issue"], sort_keys=True) + "\n")
+    if not ticket:
+        return
+    issue = ticket["issue"]
+    number = issue["number"]
+    branch = f"codex/builder-{number}-{os.environ['GITHUB_RUN_ID']}"
+    base = run("git", "rev-parse", "HEAD").strip()
+    context = {"issue": issue, "mode": "repair", "branch": branch, "base": base}
+    Path("context.json").write_text(json.dumps(context))
+    template = Path(".github/codex/repair.md").read_text()
+    Path("prompt.md").write_text(template + "\n\nVerified Watchdog incident:\n" + json.dumps(context))
+    for label in ("agent:builder", "P1-next", "bug"):
+        gh(repo, f"labels/{label}")
+    if recovery.inspect(target)[1] != ticket:
+        return
+    gh(repo, f"issues/{number}/assignees", "POST", {"assignees": [recovery.OWNER]})
+    message = recovery.claim_message(ticket, branch)
+    try:
+        gh(repo, f"issues/{number}/comments", "POST", {"body": message})
+    except Exception:
+        # Never discard another actor's assignment after an ambiguous API error.
+        raise RuntimeError("Could not confirm the incident claim") from None
+    if not owns(repo, number, branch):
+        raise RuntimeError("Competing claim on the incident")
+    try:
+        gh(repo, f"issues/{number}/labels", "POST", {"labels": ["bug", "P1-next"]})
+    except Exception:
+        release(repo, number, branch, "classification could not be persisted", wait=True)
+        raise
+    output(run="true", mode="repair", incident=ticket["digest"], number=number, branch=branch, base=base)
+
+
+def recheck_incident(repo, number, branch, digest):
+    if repo != recovery.REPO or not digest:
+        return None
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    target = recovery.event_target(os.environ["GITHUB_EVENT_NAME"], event)
+    comments = pages(repo, f"issues/{number}/comments")
+    if not target or not comments:
+        return None
+    message = comments[-1]["body"]
+    _, ticket = recovery.inspect(target, claimed=message)
+    if (ticket and ticket["digest"] == digest and ticket["issue"]["number"] == number
+            and recovery.claim_message(ticket, branch) == message):
+        return ticket["issue"]
+    return None
 
 
 def prepare():
     repo = os.environ["GITHUB_REPOSITORY"]
     event_name = os.environ["GITHUB_EVENT_NAME"]
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    if event_name == "workflow_run" or (event_name == "issue_comment"
+            and event.get("comment", {}).get("body") == recovery.REPLAY):
+        return prepare_incident(repo, event_name, event)
     mode = "respond" if event_name in {"issues", "issue_comment"} else "builder"
     # A schedule can never invoke the expansion prompt, even with forged inputs.
     if event_name == "schedule" or (mode == "builder" and event.get("inputs", {}).get("scope") != "expansion"):
@@ -158,7 +230,22 @@ def publish():
     repair = mode == "repair"
     if mode not in ("repair", "builder"):
         raise RuntimeError("Unknown Builder mode")
-    reason = skip_reason({**issue, "assignees": []}, builder=not repair, repair=repair)
+    digest = os.environ.get("INCIDENT")
+    if digest:
+        if not repair or not success:
+            release(repo, number, branch, "incident work failed verification", wait=True)
+            return
+        try:
+            issue = recheck_incident(repo, number, branch, digest)
+        except Exception:
+            release(repo, number, branch, "could not recheck incident evidence", wait=True)
+            raise
+        if not issue:
+            release(repo, number, branch, "incident evidence or ownership changed", wait=True)
+            return
+        reason = None
+    else:
+        reason = skip_reason({**issue, "assignees": []}, builder=not repair, repair=repair)
     if reason or not success:
         release(repo, number, branch, reason or "model execution failed")
         return
@@ -213,6 +300,10 @@ def publish():
             summary = ("Offline reproduction and repair proposed. The full offline suite passed. "
                        "Verify the regression and subsequent operational checks before closing.\n\n"
                        + "\n".join(f"- `{path}`" for path in actual))
+        if digest:
+            summary = (f"Related health report #{issue['related']}. Persistent reader error. "
+                       "Diagnosis only until the archived inputs and a later scheduled recovery agree. "
+                       "No historical rewrite, rollout or automatic closure.\n\n" + summary)
         pr = gh(repo, "pulls", "POST", {"title": title,
             "head": branch, "base": os.environ["DEFAULT_BRANCH"], "draft": True,
             "body": f"{reference} #{number}\n\n" + summary
@@ -221,7 +312,7 @@ def publish():
                     + "\nPrompt commit: `" + run("git", "log", "-1", "--format=%H", "--",
                                                    prompt).strip() + "`."
                     + f"\nRun: https://github.com/{repo}/actions/runs/{os.environ['GITHUB_RUN_ID']}"})
-        gh(repo, f"issues/{pr['number']}/labels", "POST", {"labels": ["agent:builder"]})
+        gh(repo, f"issues/{pr['number']}/labels", "POST", {"labels": ["agent:builder", "bug", "P1-next"] if digest else ["agent:builder"]})
         # GITHUB_TOKEN-created PRs do not trigger pull_request workflows.
         gh(repo, "actions/workflows/test.yml/dispatches", "POST", {"ref": branch})
         gh(repo, f"issues/{number}/comments", "POST", {"body": f"Builder draft: {pr['html_url']}"})

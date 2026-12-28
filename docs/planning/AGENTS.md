@@ -123,7 +123,7 @@ Service notice analysis in `scripts/sentinel_sources.py` is an offline pilot (#1
 | Runner | Entry point | Schedule / trigger | Output | Kill switch |
 | --- | --- | --- | --- | --- |
 | Codex responder | `.github/codex/respond.md`, `codex.yml` | trusted human issue mention (#1079) | one read-only issue comment | disable `codex.yml` |
-| Codex Builder | `.github/codex/repair.md` or `.github/codex/builder.md`, `codex.yml` | Wednesday 10:00 Brasília (13:00 UTC) repairs only with `CODEX_BUILDER_ENABLED=true`. Manual expansion by explicit choice | one draft `agent:builder` PR | unset `CODEX_BUILDER_ENABLED` or disable workflow |
+| Codex Builder | `.github/codex/repair.md` or `.github/codex/builder.md`, `codex.yml` | After failed recovery, or Wednesday 10:00 Brasília (13:00 UTC) for backlog, repairs only with `CODEX_BUILDER_ENABLED=true`. Manual expansion by explicit choice | one draft `agent:builder` PR | unset `CODEX_BUILDER_ENABLED` or disable workflow |
 | Maintenance | `maintenance.yml`, deterministic | 10:15 and 17:15 Brasília (13:15 and 20:15 UTC). Manual preview | eligible and skipped issues, unattended incident reconciliation | disable workflow |
 | Codex review | `.github/codex/review.md`, `codex_review.yml` | a ready pull request that touches a risky path opens; dispatch with `pr` for a new review | one read-only PR comment with a verdict, read by the ship skill | disable `codex_review.yml` |
 

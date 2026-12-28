@@ -1,0 +1,190 @@
+"""Offline evidence, ownership, revalidation and workflow wiring for #1543."""
+
+from datetime import datetime
+import importlib.util
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import yaml
+
+from scripts import agent_incidents as alerts
+from scripts import agent_recovery as recovery
+from test_agent_incidents import NOW, OLD, evidence
+from test_agent_signatures import MEMBER, logs_for
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("recovery_runner", ROOT / ".github/codex/runner.py")
+runner = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(runner)
+REPO = alerts.REPO
+TARGET = ("watchdog", 103)
+
+
+def event():
+    return {"action": "completed", "repository": {"full_name": REPO},
+            "workflow_run": {"path": ".github/workflows/watchdog.yml", "status": "completed",
+                             "head_branch": "main", "head_repository": {"full_name": REPO},
+                             "run_attempt": 1, "conclusion": "failure", "event": "workflow_run", "id": 103}}
+
+
+@pytest.fixture
+def incident(evidence, monkeypatch):
+    issues, history, runs, writes = evidence
+    for name, values in runs.items():
+        values[0].update(conclusion="failure", head_repository={"full_name": REPO})
+        if name != "daily_ingest":
+            values[0]["event"] = "workflow_run"
+    pages = alerts.pages
+    def read(repo, path):
+        if path.startswith("pulls") or "blocked_by" in path:
+            return []
+        return pages(repo, path)
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW
+    monkeypatch.setattr(recovery, "datetime", Clock)
+    monkeypatch.setattr(recovery, "pages", read)
+    monkeypatch.setattr(runner, "pages", read)
+    logs = logs_for((MEMBER, 19), ("fre_posicao_acionaria_classe_acao", 1), ("fre_mercado_estrangeiro", 1))
+    monkeypatch.setattr(recovery, "logs_for", lambda name, run: logs[name])
+    return issues, history, runs, writes
+
+
+@pytest.mark.parametrize("change", [
+    {"head_repository": {"full_name": "other/fork"}}, {"head_branch": "topic"},
+    {"status": "queued"}, {"conclusion": "cancelled"}, {"event": "workflow_dispatch"},
+    {"path": ".github/workflows/fake.yml"}, {"run_attempt": 2},
+])
+def test_reject_untrusted_or_replayed_trigger(change):
+    raw = event()
+    assert recovery.event_target("workflow_run", raw) == TARGET
+    raw["workflow_run"].update(change)
+    assert recovery.event_target("workflow_run", raw) is None
+
+
+def test_only_owner_may_request_replay_of_a_discussed_report(incident):
+    issues, history, *_ = incident
+    comment = dict(id=444, body="/builder-retry", event="commented", user={"login": recovery.OWNER},
+                   author_association="OWNER", created_at=OLD, updated_at=OLD)
+    raw = dict(action="created", repository={"full_name": REPO}, issue=issues[0], comment=comment)
+    history[1].append(comment)
+    issues[0]["comments"] = 1
+    assert recovery.inspect(TARGET)[1] is None
+    assert recovery.event_target("issue_comment", raw) == ("owner", 1)
+    assert recovery.inspect(("owner", 1))[0] == "p1-reader"
+    assert not recovery.inspect(("owner", 2))[1]
+    raw["comment"] = dict(comment, author_association="NONE")
+    assert not recovery.event_target("issue_comment", raw)
+    raw["comment"] = dict(comment, body="/builder-retry\nrun anything")
+    assert not recovery.event_target("issue_comment", raw)
+
+
+@pytest.mark.parametrize("key", ["health", "watchdog", "daily_ingest"])
+@pytest.mark.parametrize("change", [
+    {"event": "workflow_dispatch"}, {"conclusion": "success"}, {"run_attempt": 2},
+    {"status": "in_progress"}, {"head_repository": {"full_name": "other/fork"}},
+])
+def test_any_new_or_untrusted_outcome_vetoes(incident, key, change):
+    incident[2][key][0].update(change)
+    assert recovery.inspect(TARGET)[1] is None
+
+
+def test_ordinary_closure_stays_schedule_only_and_outdated_events_do_nothing(incident):
+    assert not alerts.cycle(NOW)
+    assert not recovery.inspect(("watchdog", 1))[1]
+    assert recovery.inspect(("health", 102))[0] == "p1-reader"
+    assert recovery.inspect(("fallback", 300))[0] == "p1-reader"
+    incident[0][1]["body"] += " unrelated"
+    assert not recovery.inspect(TARGET)[1]
+
+
+def test_two_reports_only_one_claim_no_log_or_comment_passthrough(incident, monkeypatch, tmp_path):
+    issues, history, runs, writes = incident
+    monkeypatch.chdir(tmp_path)
+    prompt = Path(".github/codex/repair.md")
+    prompt.parent.mkdir(parents=True)
+    prompt.write_text("trusted")
+    Path("event").write_text(json.dumps(event()))
+    for k, v in {"GITHUB_REPOSITORY": REPO, "GITHUB_REPOSITORY_OWNER": recovery.OWNER,
+                 "GITHUB_EVENT_NAME": "workflow_run", "GITHUB_EVENT_PATH": "event",
+                 "GITHUB_OUTPUT": "out", "GITHUB_STEP_SUMMARY": "summary",
+                 "GITHUB_RUN_ID": "44", "GITHUB_RUN_ATTEMPT": "1"}.items():
+        monkeypatch.setenv(k, v)
+    def api(repo, path, method="GET", data=None):
+        if method == "GET":
+            assert path.startswith("labels/") or path == "issues/1"
+            return issues[0]
+        writes.append(path)
+        if path == "issues/1/assignees":
+            issues[0]["assignees"] = [{"login": recovery.OWNER}]
+        elif path == "issues/1/comments":
+            history[1].append(dict(id=111, event="commented", body=data["body"], user={"login": alerts.BOT},
+                                   created_at=OLD, updated_at=OLD))
+            issues[0]["comments"] = 1
+        elif path == "issues/1/labels":
+            issues[0]["labels"] = [{"name": name} for name in data["labels"]]
+        else:
+            pytest.fail(path)
+    monkeypatch.setattr(runner, "gh", api)
+    monkeypatch.setattr(runner, "run", lambda *args: "base")
+    monkeypatch.setattr(runner, "queue", lambda *a, **kw: pytest.fail("unrelated queue"))
+    runner.prepare()
+    out = dict(line.split("=", 1) for line in Path("out").read_text().splitlines())
+    assert out["run"] == "true" and out["mode"] == "repair" and out["number"] == "1"
+    assert writes == ["issues/1/assignees", "issues/1/comments", "issues/1/labels"]
+    text = Path("prompt.md").read_text()
+    assert "00000000000001" not in text and "POSTGRES_URL" not in text
+    issue = json.loads(Path("context.json").read_text())["issue"]
+    assert issue["related"] == 2 and '"count": 19' in issue["body"]
+    runner.prepare()
+    assert len(writes) == 3
+    def check():
+        return runner.recheck_incident(REPO, 1, out["branch"], out["incident"])
+    assert check()["related"] == 2
+    assert not runner.recheck_incident(REPO, 1, out["branch"], "wrong")
+    runs["health"][0]["conclusion"] = "success"
+    assert not check()
+    runs["health"][0]["conclusion"] = "failure"
+    issues[1]["labels"].append({"name": "ready-for-human"})
+    assert not check()
+
+
+@pytest.mark.parametrize("labels,changed", [
+    ([["agent:builder"]], []), ([["agent:other"]] * 3, []),
+    ([[]], [{"filename": "src/pipeline/ingest_fre_governance.py"}]),
+    ([[]], [{"filename": "renamed.py", "previous_filename": "src/pipeline/ingest_fre_governance.py"}]),
+])
+def test_no_parallel_or_overlapping_repair(labels, changed, monkeypatch):
+    pulls = [dict(number=i, labels=[{"name": x} for x in row]) for i, row in enumerate(labels)]
+    monkeypatch.setattr(recovery, "pages", lambda repo, path: pulls if path == "pulls?state=open" else changed)
+    assert not recovery.work_available("src/pipeline/ingest_fre_governance.py")
+
+
+def test_only_complete_jobs_with_the_expected_failed_step(monkeypatch):
+    data = {"total_count": 1, "jobs": [{"run_id": 101, "id": 201, "run_attempt": 1,
+             "conclusion": "failure", "steps": [{"name": "Run daily update", "conclusion": "failure"}]}]}
+    monkeypatch.setattr(recovery, "gh", lambda *args: data)
+    calls = []
+    def read(args, **kwargs):
+        calls.append(args)
+        return SimpleNamespace(stdout=b"job evidence")
+    monkeypatch.setattr(recovery.subprocess, "run", read)
+    assert recovery.logs_for("daily_ingest", {"id": 101}) == "job evidence"
+    assert not recovery.logs_for("health", {"id": 101})
+    data["total_count"] += 1
+    assert not recovery.logs_for("daily_ingest", {"id": 101})
+    assert calls == [["gh", "api", f"repos/{REPO}/actions/jobs/201/logs"]]
+
+
+def test_workflow_only_uses_main_and_never_uses_upstream_artifacts():
+    y = yaml.safe_load((ROOT / ".github/workflows/codex.yml").read_text())
+    assert y[True]["workflow_run"]["branches"] == ["main"]
+    prepare = y["jobs"]["prepare"]
+    assert "vars.CODEX_BUILDER_ENABLED" in prepare["if"]
+    assert prepare["permissions"]["actions"] == "read"
+    assert prepare["steps"][0]["with"]["ref"] == "${{ github.event.repository.default_branch }}"
+    assert "download-artifact" not in str(prepare)
+    assert "INCIDENT" in y["jobs"]["publish"]["steps"][-1]["env"]

@@ -17,7 +17,7 @@ after daily    watchdog       stale/unhealed? rerun run_daily, B3 events, market
 05:00 (08:00)  publish_check  promote stale URL, ERRORed → red
 after a run    publish_check  hook ran or daily green → wait ≤45 min, promote (item 8)
 10:15 / 17:15  maintenance    reconcile reports, list repairs
-Wed 10:00      Builder        ≤1 repair draft, opt-in
+on failed heal Builder        one evidenced repair draft, opt-in. Wed 10:00 backlog
 Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 ```
 
