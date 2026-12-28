@@ -50,6 +50,7 @@ from src.portfolio.common import (
     statement_source,
 )
 from src.portfolio.identify import LineId
+from src.portfolio.indexer import bank_indexer_bucket, load_rules
 
 LOOKTHROUGH_TIPOS = ("fundo", "FIDC", "FII", "ETF", "FIP")
 ECONOMIC_GROUP_NOTE = (
@@ -686,6 +687,7 @@ def bank_concentration(lines, exposures, look_lines):
     rows = [e for e in all_rows if e.block == "5" or (e.via == "direto" and e.line_no in direct)]
     missing = sum(r.get("asset_kind") == "bank_credit"
                   for ln in look_lines for r in ln.get("rows_without_weight", []))
+    rules = load_rules() if direct else {}
     by_id = defaultdict(list)
     for row in rows:
         by_id[row.issuer_cnpj].append(row)
@@ -696,7 +698,7 @@ def bank_concentration(lines, exposures, look_lines):
         maturity = {d: zero for d in (30, 90, 180)}
         no_date = zero
         for e in group:
-            by_index[e.indexer_code or "unknown"] += e.value_brl
+            by_index[bank_indexer_bucket(e, rules)] += e.value_brl
             by_type[e.tp_ativo or "unknown"] += e.value_brl
             due = as_date(e.maturity)
             if at is None or due is None:
