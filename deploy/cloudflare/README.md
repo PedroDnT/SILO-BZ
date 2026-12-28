@@ -95,6 +95,15 @@ to findings by id; they never copy portfolio data.
 
 ## Secrets and egress
 
+Store `SILO_DIAGNOSIS_AUTH` directly as a Worker secret. Its JSON fields are
+`email`, `password`, `id` (the dedicated signed-in Supabase user UUID) and
+`apikey` (the project's publishable key). Use `npx wrangler secret put
+SILO_DIAGNOSIS_AUTH` in this directory, with the value on stdin. Keep it out
+of source, traces and build logs. To rotate, update the account password and
+replace this secret. Every upload gets a fresh session. Only the session
+token enters the report engine. Authentication failure returns 503 before
+the engine starts. Health and trace requests do not sign in.
+
 Set the repository secret `DEMO_OWNER_TOKEN` before running the manual deploy.
 Use a value distinct from `DEMO_ACCESS_TOKEN` and keep it for the owner. The
 Worker uses it for saved-report reads only. If it is missing or matches the
