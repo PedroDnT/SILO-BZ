@@ -682,6 +682,35 @@ jobs:
           echo "- 🟢 public API answers anonymously; landing tables closed" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
           echo "PUBLIC API: PASS"
 
+      # Observe revision ambiguity separately from availability. The ordinary
+      # diagnostics glob also includes this query for an on-demand replay.
+      - name: Weekly revision audit
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          if [ "$(TZ=America/Sao_Paulo date +%u)" != 1 ]; then exit 0; fi
+          echo "### Revision chronology and identity" >> "$GITHUB_STEP_SUMMARY"
+          if ! result=$(PGCONNECT_TIMEOUT=10 psql "$POSTGRES_URL" -XqAt -F, -v ON_ERROR_STOP=1 \
+            -c "SET default_transaction_read_only = on" -c "SET statement_timeout = '20s'" \
+            -f scripts/health_diagnostics/20_revision_pair_audit.sql); then
+            echo "::warning::Revision audit unknown. Query unavailable or timed out."
+            echo "Unknown. No comparison result." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! [[ "$result" =~ ^[0-9]+(,[0-9]+){7}$ ]]; then
+            echo "::warning::Revision audit unknown. Unexpected aggregate."
+            echo "Unknown. Unexpected aggregate." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "Sampled, compared, missing, later, tied, wrong fund, multiple links, invalid group" >> "$GITHUB_STEP_SUMMARY"
+          echo "$result" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$result" =~ ^[0-9]+,0, ]]; then
+            echo "::warning::No compared pairs in this sample."
+          elif ! [[ "$result" =~ ^[0-9]+,[0-9]+(,0){6}$ ]]; then
+            echo "::warning::Review revision chronology and fund identity before using these pairs."
+          fi
+
       # ----------------------------------------------------------- diagnostics
       # Investigation queries. Never fails on data: it exists to SHOW numbers.
       # Everything is bounded (LIMIT / narrow windows) so it cannot hammer prod.

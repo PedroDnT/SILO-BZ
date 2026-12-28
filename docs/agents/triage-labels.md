@@ -48,9 +48,9 @@ No label starts work. A label only marks an issue. Work starts in these ways:
 
 1. The owner runs `/orchestrate` in a Claude Code session. It takes the open
    `ready-for-agent` issues and opens one PR per issue.
-2. Builder takes one eligible issue by priority, oldest within a priority. The
-   legacy Claude routine is paused. The Codex workflow supports manual dispatch;
-   its weekly schedule stays gated pending validation (#1079).
+2. Codex Builder takes at most one eligible maintenance issue on Wednesday at
+   10:00 Brasília (13:00 UTC) if `CODEX_BUILDER_ENABLED=true`. The legacy
+   scheduled Builder stays paused. Manual expansion is a separate choice.
 3. A user with write access writes `@claude` in an issue, a comment or a review.
    `conventions.yml` starts an agent that pushes a `claude/` branch and posts a link.
    The owner opens the PR. This route works on any issue, whatever its label.
@@ -62,13 +62,28 @@ No label starts work. A label only marks an issue. Work starts in these ways:
 Codex uses the existing `OPENAI_API_KEY` Actions secret and API billing. Model
 execution has read-only GitHub permissions and no GitHub write credentials; a
 separate publishing job posts responses or validates a Builder patch and opens
-one draft PR. Builder stays within the existing dataset/API-only scope.
+one draft PR.
 
-Actions → **Codex issue responder and Builder** → **Run workflow** defaults to
-`dry_run=true`: show eligibility without claiming or calling a model. A dispatch
-with `dry_run=false` claims one issue. The Wednesday 10:00 UTC-3 (13:00 UTC)
-schedule requires `CODEX_BUILDER_ENABLED=true`; leave it unset until #1079's
-manual trial succeeds. Keep the legacy Builder paused to avoid duplicate workers.
+### Maintenance and expansion (#1536)
+
+The daily maintenance report is deterministic. It does not start a model or
+promote a bot report into permission to change code. An operator can run
+`python -m scripts.agent_queue --repair --summary` from the repository to see
+issue numbers and reasons. Order is P0 then P1, oldest first.
+
+A repair needs `ready-for-agent`, `bug`, one P0 or P1 label and a trusted
+issue author. Name one to three existing Python files below `src/parsers/`,
+`src/fetchers/` or `src/pipeline/` and include a nonempty `## Done` or
+`## Acceptance criteria` section. Avoid listing unrelated paths. Keep broad
+changes to rules, contracts, schema, storage and credentials out of this queue.
+A repair must add a regression test and a changelog fragment. If a repair
+finds no confirmed fix, provide new evidence in a maintainer comment to retry.
+
+Actions → **Codex issue responder and Builder** → **Run workflow** previews
+repairs by default. Choose `scope=expansion` to preview the legacy dataset/API
+queue (`--builder`). Only an explicit `dry_run=false` claims work manually.
+The schedule cannot select expansion. Unset `CODEX_BUILDER_ENABLED` to
+pause the scheduled model. Disable the workflow to stop manual runs too.
 
 Builder and `/orchestrate` use `scripts/agent_queue.py`. GitHub claims remain
 cooperative across providers; Codex serializes its own workflow runs and rechecks
@@ -85,7 +100,7 @@ flowchart TD
     C -->|wontfix| F["Close"]
     C -->|ready-for-agent| G["Eligible only; nothing runs"]
     G --> S1["1. Owner runs /orchestrate"]
-    G --> S2["2. Builder manual dispatch; weekly gated"]
+    G --> S2["2. Weekly repairs, manual expansion"]
     A2["@claude in an issue or comment"] --> S3["3. conventions.yml agent job"]
     A3["Trusted human @codex issue mention"] --> S4["4. Read-only issue response"]
     S1 --> P1["One PR per issue"]

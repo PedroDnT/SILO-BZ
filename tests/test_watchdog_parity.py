@@ -332,7 +332,7 @@ def test_rj_recovery_job_twins_rj_collect_on_its_own_flag():
     assert "workflow_dispatch" in _on("rj_collect.yml")
     collect = _job("rj_collect.yml", "collect")
     job = _job("watchdog.yml", "rj")
-    # After fnet-diff: one writer at a time; the group does not order jobs of one run.
+    # After fnet-distribution: one writer at a time; the group does not order jobs of one run.
     assert job["needs"] == [WATCHDOG_JOB, "fnet-diff", "fnet-distribution"]
     cond = job["if"]
     assert "!cancelled()" in cond, "a red watchdog job must not hold it back"
@@ -387,7 +387,10 @@ def test_distribution_recovery_twins_daily_and_serializes_writers():
     daily = _job("daily_ingest.yml", "fnet-distribution")
     assert job["needs"] == [WATCHDOG_JOB, "fnet-diff"]
     assert job["if"] == "${{ !cancelled() && needs.watchdog.outputs.heal_fnet_distribution == 'true' }}"
-    for key in ("steps", "env", "runs-on", "timeout-minutes"):
+    # Only the watchdog excludes older link repairs, even if already stored.
+    last = daily["steps"][-1]
+    assert job["steps"] == [*daily["steps"][:-1], {**last, "run": last["run"] + " --recovery"}]
+    for key in ("env", "runs-on", "timeout-minutes"):
         assert job[key] == daily[key]
     parent = _job("watchdog.yml", WATCHDOG_JOB)
     steps = _steps(parent)

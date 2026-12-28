@@ -13,9 +13,11 @@ Times UTC-3; UTC in ( ).
                after ingest: B3 events · rates · ETF · FNET → diff → notices · private indicative prices
 after daily    health         read-only: errors, stuck, freshness, B3 sessions, disk, anon
 after daily    watchdog       stale/unhealed? rerun run_daily, B3 events, market, ETF;
-                              FNET, fnet-diff, RJ (own job) on own flags; fallback crons 07:30/07:40 (10:30/10:40)
+                              register, diffs, notices and RJ on separate flags; fallback crons 07:30/07:40 (10:30/10:40)
 05:00 (08:00)  publish_check  public URL stale? promote; ERRORed → red
 after a run    publish_check  green daily run, or red with hook done: wait ≤45 min, promote (no-op, item 8)
+10:15 / 17:15  maintenance    reconcile unattended bot reports and summarize repair eligibility (13:15 / 20:15)
+Wed 10:00      Builder        one eligible repair draft at most (13:00), weekly switch required
 Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 ```
 
@@ -31,8 +33,20 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
   matview-fed columns: `days_to_cover` joins `mv_b3_adtv_21`;
   `fund_type` in `api.fund_quotas` falls back to `mv_b3_isin_subtype`.
 - Red ingest or DB Health opens/updates its failure issue.
-- Watchdog heals data without apply or deploy. It and DB Health count errors
-  in `src/pipeline/daily_window.py` slices.
+- Watchdog can run schema bootstrap. It does not rebuild analytical views or deploy.
+  A flagged distribution retry runs after the document register and diff jobs, before RJ.
+  It uses the current seven delivery days, 300 documents and 20 minutes to take new work.
+  A failed schema or register refresh stops that retry. Older link repairs stay with
+  the regular loader. Any remaining work keeps the retry red.
+- At 10:15 and 17:15, `maintenance.yml` compares the most recent scheduled daily,
+  health and watchdog results. The second pass covers long recoveries. It may
+  comment once per failed recovery or close an unattended bot report from a prior
+  cycle after a later all-green cycle. Human work and uncertain evidence are left
+  alone. A manual run only previews actions. Disable this workflow to stop both passes.
+- On Mondays the scheduled DB Health fallback reports revision order and identity
+  as aggregate counts for the 25,000 highest stored pair IDs. Warnings are diagnostic.
+  Reproduce with `scripts/health_diagnostics/20_revision_pair_audit.sql` in a read-only
+  transaction. The sample does not establish historical link availability.
 - Routine restatement diffs [defer unavailable downloads](../planning/DOCUMENTS.md#44-audit).
 
 ## Changes

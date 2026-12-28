@@ -253,7 +253,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Land FNET distribution notices
-        run: python -m src.pipeline.fnet_distribution
+        run: python -m src.pipeline.fnet_distribution --recovery
 
   # RJ (#1397): the same job as rj_collect.yml's collect job, run here only when
   # the staleness check flags RJ (heal_rj; force does not run it). Inside this
