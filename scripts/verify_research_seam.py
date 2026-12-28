@@ -2,16 +2,16 @@
 
     python scripts/verify_research_seam.py        # exit 1 on any failure
 
-No database access: only the public REST API through the SDK (the public key
-is its default). Run it after the analytics apply, the corporate-event sweep
-and the index backfill have landed; scripts/check_live_contract.py covers the
+Use a Pro SILO_TOKEN for the multi-year windows. The public SDK follows REST
+v2 cursors. Run after the analytics apply, corporate-event sweep and index
+backfill have landed. The separate evaluation preflight covers
 MCP and the contract shape. Checks, from the #410 acceptance list:
 
   1. ETER3's raw series crosses boards 08 and 02 with no lost session;
   2. PETR4 + VALE3 through prices(): one row per ticker and session, sorted,
      every page from one data revision;
-  3. the page edge: 999 and 1000 rows serve whole, 1001 refuses, and the pages
-     of the 1001 window equal the rows of the two smaller ones;
+  3. 999, 1000 and 1001 sessions at the Pro boundary. A full page may
+     lead to an empty final page. The collected rows must match the tape.
   4. 100 research-universe tickers over six years (raw close): no duplicate,
      no loss against each ticker's own walk, and every absence inside a
      coverage explained as a no-trade session;
@@ -30,11 +30,11 @@ section isolated so one crash does not hide the others:
   9. total return (#418): PETR4's level below close_adj by the cash paid since,
      never above it, the ratio only rising to 1, equal on the latest session;
  10. the benchmark (#412, #415): IBOV from 1968 with exactly the eleven divisor
-     steps flagged, no ticker standing in for the index, a long window refused,
+     steps flagged, no ticker standing in for the index, a complete long window,
      IBOV11 never equal to the official close;
  11. fundamentals as known (#414): as of 2024-02-29 PETR's DFP 2023 is absent
      and no line comes from a filing received on or after the date;
- 12. macro: CDI from 2019 in three date-split calls, the whole window refused;
+ 12. macro: CDI from 2019 matches the same result split across date windows,
  13. coverage(): the index row names its depth, the quotes row the tape start;
  14. other classes: a fund quota, an index and a BDR have no close_adj (the default
      series refuses, naming the cause) and serve the raw close when it is selected.
@@ -55,7 +55,7 @@ from typing import Any, Dict, List, Optional, Tuple
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "sdk"))
 
-from silo_client import SiloClient, SiloError, SiloOverCap  # noqa: E402
+from silo_client import SiloClient, SiloError  # noqa: E402
 
 START6, END6 = "2020-01-02", "2025-12-30"
 TAPE_START = "2019-01-02"
@@ -84,11 +84,27 @@ def refused(fn, reason: str) -> bool:
 
 
 def main() -> int:
-    silo = SiloClient()
-    run_sections(silo)
-    run_extras(silo)
+    problems.clear()
+    with SiloClient(retries=0) as silo:
+        try:
+            tier = silo.rpc("my_tier")
+        except SiloError as exc:
+            print(f"Session check failed ({_failure(exc)})", file=sys.stderr)
+            return 2
+        if tier != "pro":
+            print("A Pro SILO_TOKEN is required for the long windows.", file=sys.stderr)
+            return 2
+        run_sections(silo)
+        run_extras(silo)
     print(f"\n{len(problems)} problem(s)")
     return 1 if problems else 0
+
+
+def _failure(exc: Exception) -> str:
+    # SDK exceptions can contain a private gateway cursor.
+    if isinstance(exc, SiloError):
+        return f"{type(exc).__name__}: HTTP {exc.status}"
+    return f"{type(exc).__name__}: {str(exc)[:300]}"
 
 
 def run_sections(silo: Any) -> None:
@@ -99,7 +115,7 @@ def run_sections(silo: Any) -> None:
         try:
             section(silo, ctx)
         except Exception as exc:  # noqa: BLE001 — a crash is a FAIL line, not a traceback
-            check(False, f"{section.__name__.lstrip('_')}: stopped by {type(exc).__name__}: {str(exc)[:300]}")
+            check(False, f"{section.__name__.lstrip('_')}: stopped by {_failure(exc)}")
 
 
 def _tape(silo: Any, ctx: Dict[str, Any]) -> List[str]:
@@ -131,20 +147,18 @@ def _prices_two(silo: Any, ctx: Dict[str, Any]) -> None:
 
 
 def _page_edge(silo: Any, ctx: Dict[str, Any]) -> None:
-    # 3. The page edge.
+    """Compare one page and two pages across the Pro page boundary."""
     tape = _tape(silo, ctx)
-    d999, d1001 = tape[0], tape[1000]
-    # Through the raw page call: the SDK's truncation guard cannot tell a
-    # 1000-row answer from a cut one unless the server sends a total.
-    def whole(to):
-        return silo._rpc("quote_history", {"p_ticker": "PETR4", "p_from": d999, "p_to": to,
-                                           "p_fields": ["close"]}, page=True)
-    n999, n1000 = len(whole(tape[998])), len(whole(tape[999]))
-    check(n999 == 999 and n1000 == 1000, f"999 and 1000 rows serve whole ({n999}, {n1000})")
-    check(refused(lambda: silo.quote_history("PETR4", d999, d1001, fields=["close"]), "more than 1000 rows"),
-          "1001 rows refuse in whole-result mode")
-    paged = silo.quote_history_all("PETR4", d999, d1001, fields=["close"])
-    check([r["trade_date"] for r in paged] == tape[:1001], "the 1001 window pages to exactly its sessions")
+    for size in (999, 1000, 1001):
+        first = silo.v2.get("prices/history", ticker="PETR4", adjust="none", fields="all", limit=1000,
+                            **{"from": tape[0], "to": tape[size - 1]})
+        # A full SQL page carries a cursor even when its successor is empty.
+        # The complete walk below proves the exact boundary, including 1,000.
+        check(len(first.data) == min(size, 1000) and bool(first.next_page_url) == (size >= 1000),
+              f"{size} sessions: first page and cursor agree")
+        result = first.collect(max_pages=2)
+        check(not result.incomplete and [r["trade_date"] for r in result.data] == tape[:size],
+              f"{size} sessions match the complete tape in order")
 
 
 def absences(names: List[str], big: Any, tape: List[str], walk_dates: Any) -> Tuple[List[str], List[str]]:
@@ -174,7 +188,7 @@ def absences(names: List[str], big: Any, tape: List[str], walk_dates: Any) -> Tu
 def _hundred_tickers(silo: Any, ctx: Dict[str, Any]) -> None:
     # 4. 100 tickers over six years.
     tape = _tape(silo, ctx)
-    universe = [u for u in silo._rpc("research_universe", {})
+    universe = [u for u in silo.research_universe()
                 if u["first_observed"] <= START6 and u["last_observed"] >= END6]
     names = sorted({u["ticker"] for u in universe})[:100]
     first_seen = {u["ticker"]: u["first_observed"] for u in universe}
@@ -214,16 +228,7 @@ def _refusals(silo: Any, ctx: Dict[str, Any]) -> None:
 def _ibov(silo: Any, ctx: Dict[str, Any]) -> None:
     # 7. IBOV.
     tape = _tape(silo, ctx)
-    # Paged with the server's cursor directly, so the check needs no SDK
-    # wrapper for index_history.
-    ibov, after = [], ""
-    while True:
-        page = silo._rpc("index_history", {"p_index": "IBOV", "p_from": "2020-01-02",
-                                           "p_to": tape[-1], "p_after": after}, page=True)
-        ibov.extend(page)
-        if len(page) < 1000:
-            break
-        after = str(page[-1]["trade_date"])
+    ibov = silo.index_history_all("IBOV", "2020-01-02", tape[-1])
     by_date = {r["trade_date"]: r["level"] for r in ibov}
     check(float(by_date.get("2025-12-30", 0)) == 161125.37, f"IBOV 2025-12-30 = {by_date.get('2025-12-30')}")
     tape20 = {d for d in tape if d >= "2020-01-02"}
@@ -268,7 +273,7 @@ def run_extras(silo: Any) -> None:
         try:
             section(silo)
         except Exception as exc:  # noqa: BLE001 — reported as a FAIL line, never swallowed
-            check(False, f"{section.__name__.lstrip('_')}: stopped by {type(exc).__name__}: {str(exc)[:300]}")
+            check(False, f"{section.__name__.lstrip('_')}: stopped by {_failure(exc)}")
 
 
 def _universe(silo: Any) -> None:
@@ -339,14 +344,10 @@ def _benchmark(silo: Any) -> None:
     flagged = [str(r["trade_date"]) for r in silo.index_history("IBOV", "1997-02-28", "1997-03-03") if r["divisor_step"]]
     check(flagged == ["1997-03-03"], f"benchmark: the 1997-03-03 step is flagged and the session before is not ({flagged})")
     for code in ("BOVA11", "IBOV11", "PETR4"):
-        check(refused(lambda c=code: silo.index_history(c), "22023"),
+        check(refused(lambda c=code: silo.index_history(c, "2025-12-01", "2025-12-10"), "index_history"),
               f"benchmark: index_history refuses {code}, a ticker never stands in for the index")
-    try:
-        silo.index_history("IBOV", "1968-01-02", today)
-        capped = False
-    except SiloOverCap:
-        capped = True
-    check(capped, "benchmark: a 14,000-row window refuses instead of trimming")
+    complete = silo.index_history("IBOV", "1968-01-02", today)
+    check(complete == ibov, "benchmark: complete index history agrees across named methods")
     # The test is the price, not how often it prints: IBOV11 was monthly through
     # 2024 and is on nearly every session since December 2025.
     start = max(TAPE_START, (_today() - dt.timedelta(days=400)).isoformat())
@@ -360,14 +361,20 @@ def _benchmark(silo: Any) -> None:
           f"{len(shared)} shared with the official close, {len(equal)} equal it: a settlement index, never the benchmark")
 
 
+def _income_lines(silo: Any, **query) -> list[dict]:
+    # The v2 all-lines operation has no statement filter. Restrict the
+    # complete result locally before testing disclosure dates.
+    return [r for r in silo.financials("PETR4", **query) if r["statement"] == "DRE"]
+
+
 def _as_of(silo: Any) -> None:
     window = dict(start="2023-01-01", end="2024-06-30")
     t = "2024-02-29"
-    rows = silo.financials("PETR4", "DRE", as_of=t, **window)
+    rows = _income_lines(silo, as_of=t, **window)
     refs = sorted({str(r["ref_date"]) for r in rows})
     check(bool(refs) and refs[-1] == "2023-09-30" and "2023-12-31" not in refs,
           f"as-of: as of {t} PETR's newest period is {refs[-1] if refs else None} and the DFP 2023 is absent")
-    latest = {str(r["ref_date"]) for r in silo.financials("PETR4", "DRE", **window)}
+    latest = {str(r["ref_date"]) for r in _income_lines(silo, **window)}
     check("2023-12-31" in latest, "as-of: without as_of the DFP 2023 is read at its latest version (not point-in-time)")
     for name, call in (("company_financials", silo.company_financials), ("income_statements", silo.income_statements)):
         got = {str(r["ref_date"]) for r in call("PETR4", as_of=t, **window)}
@@ -380,7 +387,7 @@ def _as_of_leak(silo: Any) -> None:
     and a failure to read it (a 504 on 2026-10-03) must not hide the other as-of lines."""
     window = dict(start="2023-01-01", end="2024-06-30")
     t = "2024-02-29"
-    rows = silo.financials("PETR4", "DRE", as_of=t, **window)
+    rows = _income_lines(silo, as_of=t, **window)
     received = {(str(h["ref_date"]), h["doc_type"], h["version"]): h.get("filing_received_date")
                 for h in silo.financial_statement_history("PETR4", "DRE", **window)}
     leaks = [k for k in ((str(r["ref_date"]), r["doc_type"], r["version"]) for r in rows)
@@ -397,12 +404,9 @@ def _macro(silo: Any) -> None:
         dates += [str(r["reference_date"]) for r in silo.macro_series("CDI", a, b)]
     check(len(dates) > 1500 and dates == sorted(set(dates)),
           f"macro: CDI from 2019 in {len(spans)} date-split calls, {len(dates):,} rows, unique and ordered")
-    try:
-        silo.macro_series("CDI", "2019-01-01", today)
-        capped = False
-    except SiloOverCap:
-        capped = True
-    check(capped, "macro: the whole seven-year window refuses, so the caller splits by date")
+    whole = silo.macro_series("CDI", "2019-01-01", today)
+    check([str(row["reference_date"]) for row in whole] == dates,
+          "macro: gateway pagination matches the date-split series")
 
 
 def _coverage(silo: Any) -> None:

@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/1052-v2-research-checks | **Verify research reads through v2 (#1052).** The verifier checks complete cursor walks against the tape. The retrieval benchmark ranks full sessions, counts actual requests and labels the older measurements as historical. Both require a Pro session for long windows. |
