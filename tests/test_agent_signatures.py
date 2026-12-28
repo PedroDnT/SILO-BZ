@@ -84,3 +84,14 @@ def test_missing_job_and_mixed_infrastructure_or_source_signals():
     assert classify(logs) == ("source-transient", {})
     logs["daily_ingest"] += "\nFATAL: authentication failed"
     assert classify(logs) == ("infrastructure", {})
+
+
+@pytest.mark.parametrize("colored,expected", [
+    ("\033[31mFATAL: authentication failed\033[0m", "infrastructure"),
+    ("\033[31mHTTP 503\033[0m", "source-transient"),
+    ("\033[36;1m# backfill that hit CVMHostUnreachable\033[0m", "p1-reader"),
+])
+def test_colored_failures_are_not_hidden_by_workflow_syntax(colored, expected):
+    logs = logs_for((MEMBER, 1))
+    logs["health"] += "\n" + colored
+    assert classify(logs)[0] == expected

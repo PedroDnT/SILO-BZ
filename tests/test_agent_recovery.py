@@ -245,3 +245,44 @@ def test_immediate_followups_can_share_the_ingest_completion_second(incident):
     assert not recovery.inspect(TARGET)[1]
     runs["watchdog"][0].update(created_at=runs["daily_ingest"][0]["updated_at"], event="schedule")
     assert not recovery.inspect(TARGET)[1]
+
+
+@pytest.mark.parametrize("who,posted,competing,cleanup", [
+    (alerts.BOT, False, False, True), ("human", False, False, False),
+    (alerts.BOT, True, False, False), (alerts.BOT, False, True, False),
+])
+def test_reconcile_ambiguous_claim_without_touching_another_user(monkeypatch, who, posted, competing, cleanup):
+    assignment = {"event": "assigned", "actor": {"login": who}, "assignee": {"login": recovery.OWNER}}
+    comments = []
+    if posted:
+        comments.append({"user": {"login": alerts.BOT}, "body": "our claim"})
+    if competing:
+        comments.append({"user": {"login": "other"}, "body": "Claimed by: another"})
+    actions = []
+    def api(repo, path, method="GET", data=None):
+        if path.endswith("/comments"):
+            raise RuntimeError("lost response")
+        if method == "DELETE":
+            actions.append("unassigned")
+        return {"assignees": [{"login": recovery.OWNER}], "comments": len(comments)}
+    monkeypatch.setattr(runner, "gh", api)
+    monkeypatch.setattr(runner, "pages", lambda repo, path:
+                        [assignment, *comments] if path.endswith("/timeline") else comments)
+    if posted:
+        runner.claim_incident(REPO, 1, "our claim")
+    else:
+        with pytest.raises(RuntimeError, match="confirm"):
+            runner.claim_incident(REPO, 1, "our claim")
+    assert bool(actions) == cleanup
+
+
+def test_only_a_complete_machine_assignment_rollback_allows_a_fresh_attempt(incident):
+    issue, history = incident[0][0], incident[1][1]
+    first = dict(event="assigned", actor={"login": alerts.BOT},
+                 assignee={"login": recovery.OWNER}, created_at=OLD)
+    history.append(first)
+    assert not alerts.unattended(issue)
+    history.append(dict(first, event="unassigned"))
+    assert alerts.unattended(issue)
+    history[-1]["actor"] = {"login": recovery.OWNER}
+    assert not alerts.unattended(issue)

@@ -66,6 +66,31 @@ def owns(repo, number, branch):
             and body == claim_text(branch))
 
 
+def claim_incident(repo, number, message):
+    """Recover an interrupted claim only if the last change was our own assignment."""
+    path = f"issues/{number}"
+    assignees = {"assignees": [recovery.OWNER]}
+    try:
+        gh(repo, path + "/assignees", "POST", assignees)
+        gh(repo, path + "/comments", "POST", {"body": message})
+    except Exception:
+        # A timeout can mean success. Never repost or unassign a concurrent operator.
+        issue = gh(repo, path)
+        comments = pages(repo, path + "/comments")
+        if (comments and comments[-1]["user"]["login"] == recovery.BOT
+                and comments[-1]["body"] == message):
+            return
+        history = pages(repo, path + "/timeline")
+        last = history[-1] if history else {}
+        if (last.get("event") == "assigned" and (last.get("actor") or {}).get("login") == recovery.BOT
+                and (last.get("assignee") or {}).get("login") == recovery.OWNER
+                and [a["login"] for a in issue["assignees"]] == assignees["assignees"]
+                and issue["comments"] == len(comments)
+                and not any("Claimed by:" in c["body"] for c in comments)):
+            gh(repo, path + "/assignees", "DELETE", assignees)
+        raise RuntimeError("Could not confirm the incident claim") from None
+
+
 def prepare_incident(repo, event_name, event):
     """Bypass only the human-written issue format, never its publication safeguards."""
     output(run="false", mode="repair")
@@ -93,13 +118,7 @@ def prepare_incident(repo, event_name, event):
         gh(repo, f"labels/{label}")
     if recovery.inspect(target)[1] != ticket:
         return
-    gh(repo, f"issues/{number}/assignees", "POST", {"assignees": [recovery.OWNER]})
-    message = recovery.claim_message(ticket, branch)
-    try:
-        gh(repo, f"issues/{number}/comments", "POST", {"body": message})
-    except Exception:
-        # Never discard another actor's assignment after an ambiguous API error.
-        raise RuntimeError("Could not confirm the incident claim") from None
+    claim_incident(repo, number, recovery.claim_message(ticket, branch))
     if not owns(repo, number, branch):
         raise RuntimeError("Competing claim on the incident")
     try:

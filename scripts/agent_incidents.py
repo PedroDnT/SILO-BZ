@@ -68,11 +68,21 @@ def unattended(issue):
         return False
     _, repeat, _ = TRACKERS[issue["title"]]
     comments = 0
+    pending_assignment = False
     last_update = issue["created_at"]
     for event in pages(REPO, f"issues/{issue['number']}/timeline"):
         if not event.get("created_at"):
             return False
         last_update = max(last_update, event["created_at"])
+        if (event["event"] in {"assigned", "unassigned"}
+                and (event.get("actor") or {}).get("login") == BOT
+                and (event.get("assignee") or {}).get("login") == REPO.split("/")[0]):
+            if pending_assignment == (event["event"] == "assigned"):
+                return False
+            pending_assignment = not pending_assignment
+            continue
+        if pending_assignment:
+            return False
         if (event["event"] == "labeled" and (event.get("actor") or {}).get("login") == BOT
                 and event["label"]["name"] == "needs-triage"):
             continue
@@ -83,7 +93,7 @@ def unattended(issue):
                 re.escape(f"{repeat}: {RUNS}") + r"[1-9]\d*", event["body"])):
             return False
         comments += 1
-    return comments == issue["comments"] and last_update == issue["updated_at"]
+    return not pending_assignment and comments == issue["comments"] and last_update == issue["updated_at"]
 
 
 # Step names can include matrix values. Emit only fixed captions and test names.

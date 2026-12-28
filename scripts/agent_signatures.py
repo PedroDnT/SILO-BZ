@@ -19,6 +19,7 @@ def _registered():
 
 
 MEMBERS = _registered()
+COLOR = re.compile(r"\x1b\[[0-9;]*m")
 STAMP = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ")
 ERROR = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} (\S+) ERROR (.*)$")
 SLICE = re.compile(
@@ -98,10 +99,13 @@ def classify(logs: dict[str, str]) -> tuple[str, dict]:
     if set(logs) != {"daily_ingest", "watchdog", "health"} or any(
             not isinstance(v, str) or not v or len(v) > 8_000_000 for v in logs.values()):
         return "unknown", {}
-    jobs = {key: [STAMP.sub("", line) for line in raw.splitlines() if "\x1b" not in line]
+    jobs = {key: [COLOR.sub("", STAMP.sub("", line)) for line in raw.splitlines()]
             for key, raw in logs.items()}
     for lines in jobs.values():
         for line in lines:
+            # The runner echoes inline shell comments that mention past incidents.
+            if line.lstrip().startswith("# "):
+                continue
             if re.search(r"(?i)authentication failed|permission denied|no space left|OperationalError|^FATAL:", line):
                 return "infrastructure", {}
             if re.search(r"(?i)CVMHostUnreachable|TimeoutError|HTTP (?:429|50[0234])\b", line):
