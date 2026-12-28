@@ -1,6 +1,4 @@
-"""SILO read client. Canonical reads use the v2 gateway. Only signed-in
-callers can use the compatibility path for unmapped functions and views.
-"""
+"""SILO read client. All network requests use the v2 gateway."""
 
 from __future__ import annotations
 
@@ -11,7 +9,7 @@ import warnings
 from datetime import date, datetime
 from decimal import Decimal
 from importlib import resources
-from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
 import httpx
 
@@ -26,10 +24,7 @@ from .fidc_subordination import (
 Datish = Union[str, date, None]
 
 
-#: PostgREST's `db-max-rows`. It is a SERVER-WIDE setting, identical for every
-#: caller and every tier — signing in raises ids, page sizes and the statement
-#: timeout, never this. A response of exactly this many rows is therefore
-#: indistinguishable from a truncated one unless the server tells us the total.
+#: Maximum number of records in one SQL page behind the gateway.
 SERVER_ROW_CAP = 1000
 
 #: The public SILO project and its publishable key. The key is public by design
@@ -69,21 +64,10 @@ class SiloError(RuntimeError):
 
 
 class SiloTruncated(SiloError):
-    """The server returned fewer rows than exist, and said so.
+    """The gateway marked an answer partial or stopped at the tier cap.
 
-    THIS IS THE DEFECT THE SDK EXISTS TO PREVENT. PostgREST caps every response
-    at `db-max-rows` (1000) and answers HTTP 200 with the first page, oldest
-    first. A caller asking for six years of daily quotes gets three and a half
-    years and no indication of it — the series just appears to end.
-
-    This is raised where the SDK cannot stitch the rest for you: a VIEW read
-    without an explicit `limit`/`offset`. Range paging genuinely does not work
-    on RPC, but that is not the same as RPC being unpageable — panel,
-    quote_history and fund_nav take the server's own `p_after` cursor, which
-    `iter_panel` / `iter_quote_history` / `iter_fund_nav` walk, and those
-    functions now REFUSE an over-page window (22023, `SiloOverCap`) instead of
-    truncating it. Use `view_all`/`iter_view` for views. Raising is the honest
-    answer only where no cursor exists.
+    Inspect `rows` for diagnostics. Narrow the window or identifiers before
+    using the result as a complete series.
     """
 
     def __init__(self, returned: int, total: Optional[int], url: str,
@@ -91,45 +75,25 @@ class SiloTruncated(SiloError):
                  why: Optional[str] = None):
         self.returned = returned
         self.total = total
-        #: The partial page the server did send. Inspectable — to see where the
-        #: cut fell, or which ids made it — and never to be treated as the
-        #: series: it is the oldest `returned` rows of `total`, nothing more.
+        # Preserve the incomplete rows for diagnostics.
         self.rows: List[Dict[str, Any]] = rows if rows is not None else []
         of = f"of {total:,}" if total is not None else "of an unknown total"
         super().__init__(
             206,
             f"the server returned {returned:,} rows {of} and "
             f"{why or f'stopped at its {SERVER_ROW_CAP}-row cap'}. Narrow the window (start/end), ask for "
-            f"fewer ids, or request one metric at a time. On a view, page it "
-            f"with view_all()/iter_view() instead (they need an `order`); "
-            f"panel, quote_history and fund_nav page with "
-            f"iter_panel()/iter_quote_history()/iter_fund_nav(). The partial "
-            f"rows are on .rows, for inspection, not for use.",
+            "fewer ids, or request one metric at a time. The partial rows "
+            "are available on .rows for inspection.",
             url,
         )
 
 
 class SiloOverCap(SiloError):
-    """The server REFUSED a function call whose result would exceed the
-    1000-row page (SQLSTATE 22023) rather than trim it. Not a bug: page it or
-    narrow the window, ids or metrics.
+    """The gateway refused an over-limit request.
 
-    Three functions page: panel (`iter_panel`/`panel_all`), quote_history
-    (`iter_quote_history`/`quote_history_all`) and fund_nav
-    (`iter_fund_nav`/`fund_nav_all`, which need an `entity_type`). The rest —
-    option_history, termo_history, financials, company_financials,
-    anbima_classes, inflation, inflation_items, fidc_cedentes, fidc_sacados,
-    fidc_portfolio, fidc_tranches, fidc_aging, fund_investors, fund_performance, fund_scorecard, fund_holdings,
-    fund_debentures, fund_documents, fund_restatements,
-    fund_restatement_diff, company_events, macro_series, ptax,
-    future_curve, future_series, curve, curve_history and the
-    screen_* functions — have no cursor: narrow the window instead (the fidc
-    concentration trio, fund_holdings and fund_debentures also take an
-    explicit `limit` for the newest N rows).
-
-    Since catalog v34 the server says WHY and HOW itself: its fix for the
-    function that refused is on `.server_hint` (PostgREST's `hint`), and
-    `.hint` leads with it."""
+    Check `server_hint` for the operation's guidance. When a v2 response
+    supplies a database hint, `hint` leads with it.
+    """
 
     def __init__(self, body: str, url: str) -> None:
         super().__init__(400, body, url)
@@ -144,9 +108,8 @@ class SiloOverCap(SiloError):
         if isinstance(parsed, dict) and isinstance(parsed.get("hint"), str):
             self.server_hint = parsed["hint"]
         sdk_hint = (
-            "the result is larger than one 1000-row page; page it with "
-            "p_after via iter_panel()/iter_quote_history()/iter_fund_nav(), "
-            "or narrow the request"
+            "narrow the request or use a supported v2 cursor through "
+            "iter_panel()/iter_quote_history()/iter_fund_nav()"
         )
         self.hint = f"{self.server_hint} ({sdk_hint})" if self.server_hint else sdk_hint
 
@@ -159,8 +122,8 @@ class SiloRevisionChanged(SiloError):
     move every earlier close_adj: combining the pages would splice two
     different adjustment bases into one series. prices() and
     quote_history_all() restart on it (REVISION_RETRIES times); this is raised
-    when the revisions still disagree, or from iter_quote_history, which has
-    already yielded rows and cannot restart.
+    when the revisions still disagree, or from iter_quote_history before it yields
+    any rows.
     """
 
     def __init__(self, revisions: Sequence[Any], url: str) -> None:
@@ -193,16 +156,14 @@ class SiloRefusals(SiloError):
 class SiloTimeout(SiloError):
     """SQLSTATE 57014 — the query ran out of the server's time budget.
 
-    The budget is per-role (3s anonymous, 8s signed in) and the caller cannot
-    raise it, so the message names what they CAN change.
+    Use a smaller request before retrying.
     """
 
     def __init__(self, body: str, url: str):
         super().__init__(
             504,
             "the query exceeded the server's time budget. Narrow the window, "
-            "ask for fewer ids, or request fewer metrics per call. Signing in "
-            f"raises the budget from 3s to 8s. Server said: {body[:200]}",
+            f"ask for fewer ids, or request fewer metrics per call. {body[:200]}",
             url,
         )
 
@@ -261,7 +222,7 @@ def _non_finite(v: Any) -> bool:
 def _v2_plan(fn: str, sent: Dict[str, Any],
              signed_in: bool = False) -> Optional[Tuple[str, str, Optional[Dict[str, Any]], bool]]:
     """(method, path with query, body, single) for a call v2 answers as the
-    function would; None when it must stay on /rest/v1.
+    function would. None requires an explicit adapter or a local refusal.
 
     A call moves only when every argument it sends has a v2 parameter, every
     argument the gateway would otherwise fill with its own default is sent,
@@ -278,7 +239,7 @@ def _v2_plan(fn: str, sent: Dict[str, Any],
     if any(k not in args for k in sent) or any(k not in sent for k in route["needs"]):
         return None
     if any(args[k].get("enum") for k in sent):
-        return None  # an enum argument: v2 reads the label its own way, so v1 answers it
+        return None  # enums require a lossless adapter
     empty = route.get("empty")
     blank = sent.get(empty["arg"]) if empty else None
     if isinstance(blank, str):
@@ -291,7 +252,7 @@ def _v2_plan(fn: str, sent: Dict[str, Any],
         spec = args[k]
         v = _v2_value(v)
         if _non_finite(v):
-            return None  # nan or inf has no v2 spelling; v1 answers it as it always did
+            return None  # non-finite values have no v2 spelling
         if "dropped" in spec and (v == spec["dropped"] or (isinstance(v, list) and spec["dropped"] in v)):
             return None  # the gateway drops this value, the function would get (or refuse) it
         if spec["in"] == "body":
@@ -311,14 +272,6 @@ def _origin(url: str) -> Tuple[str, str, int, str]:
     u = httpx.URL(url)
     port = u.port or (443 if u.scheme == "https" else 80)
     return u.scheme, u.host, port, u.path.rstrip("/")
-
-
-def _is_canonical(base: str) -> bool:
-    """True when `base` is DEFAULT_URL: same scheme, host and port, no path."""
-    try:
-        return _origin(base) == _origin(DEFAULT_URL)
-    except (httpx.InvalidURL, ValueError, TypeError):
-        return False
 
 
 def _iso(d: Datish) -> Optional[str]:
@@ -369,28 +322,12 @@ class SiloClient:
         timeout: float = 30.0,
         retries: int = 2,
         transport: Optional[httpx.BaseTransport] = None,
-        *, allow_legacy: bool = False,
     ) -> None:
         base = (url or os.environ.get("SILO_URL") or DEFAULT_URL).rstrip("/")
         self._key = key or os.environ.get("SILO_ANON_KEY") or DEFAULT_ANON_KEY
         self._token = (token or os.environ.get("SILO_TOKEN") or "").strip() or None
-        self._rest = f"{base}/rest/v1"
-
-        headers = {
-            "apikey": self._key,
-            "Accept": "application/json",
-            # Ask the server for the true row count so a capped response can be
-            # told apart from a complete one. Without it a 1000-row answer and a
-            # 1,000,000-row answer look identical.
-            "Prefer": "count=exact",
-        }
+        headers = {"apikey": self._key, "Accept": "application/json"}
         if self._token:
-            # The publishable key identifies the PROJECT; the bearer token
-            # identifies the CALLER. Sending it moves the request from the anon
-            # role to authenticated, which raises the panel id ceiling from 3 to
-            # 50, search_funds from 25 to 200, option_chain from 200 to 1000 and
-            # the statement timeout from 3s to 8s. It does NOT raise the
-            # server-wide 1000-row cap.
             headers["Authorization"] = f"Bearer {self._token}"
 
         if transport is None and retries:
@@ -405,117 +342,43 @@ class SiloClient:
         #: The API v2 gateway. rpc() and the named methods go through it for
         #: every call an operation answers unchanged (contract.json `v2`, #1398).
         self._v2_base = f"{base}/functions/v1/silo-api/v2"
-        #: rpc() routes to v2 only on the canonical project host (owner decision
-        #: 2026-12-11, #1398). Behind a custom host or reverse proxy the gateway's
-        #: next_page_url names its own backend host, which the origin check in
-        #: _rpc_v2 refuses, so every call there stays on /rest/v1.
-        self._v2_routing = _is_canonical(base)
-        self._allow_legacy = allow_legacy is True
         self.v2 = V2Client(self._http, self._v2_base)
 
     @property
     def tier(self) -> str:
         """'authenticated' when a caller token is set, else 'anon'.
 
-        Mirrors api.caller_tier() so client code can size its own requests
-        instead of discovering a ceiling by hitting it.
+        This describes the local credential only. For the effective gateway
+        tier read result.meta["tier"] or call rpc("my_tier").
         """
         return "authenticated" if self._token else "anon"
 
     # -- plumbing -----------------------------------------------------------
 
-    @staticmethod
-    def _total_from_content_range(value: Optional[str]) -> Optional[int]:
-        """Parse PostgREST's `Content-Range: 0-999/12345` -> 12345.
-
-        The total is `*` when the server was not asked to count, and the header
-        is absent entirely on some responses; both mean "unknown", not "none".
-        """
-        if not value or "/" not in value:
-            return None
-        total = value.rsplit("/", 1)[1].strip()
-        return int(total) if total.isdigit() else None
-
-    def _check(self, r: httpx.Response, url: str,
-               page: bool = False) -> Tuple[Any, Optional[int]]:
-        """Turn a response into (rows, total), or into the most useful exception.
-
-        Truncation is checked BEFORE the rows are handed back, because a
-        truncated series is not a smaller answer — it is a wrong one, and it
-        looks exactly like a company that stopped trading.
-
-        `page=True` is the one exception, and it is a narrow one: the caller
-        asked a VIEW for an explicit limit/offset, so a total larger than the
-        page is the paging contract working, not the cap firing. RPC calls
-        never pass it — Range paging does not work there, so on a function a
-        short answer is always a wrong one.
-        """
-        if r.status_code >= 400:
-            body = r.text
-            # PostgREST surfaces the SQLSTATE in the body; 57014 is the
-            # statement timeout and needs its own advice, not a generic 500.
-            if "57014" in body or "canceling statement due to statement timeout" in body:
-                raise SiloTimeout(body, url)
-            if "22023" in body and "more than 1000 rows" in body:
-                raise SiloOverCap(body, url)
-            raise SiloError(r.status_code, body, url)
-
-        payload = r.json()
-        total = None
-        if isinstance(payload, list):
-            total = self._total_from_content_range(r.headers.get("Content-Range"))
-            n = len(payload)
-            if not page:
-                if total is not None and total > n:
-                    raise SiloTruncated(n, total, url, rows=payload)
-                if total is None and n >= SERVER_ROW_CAP:
-                    # No count came back and we are sitting exactly on the cap.
-                    # Cannot prove completeness, so do not imply it.
-                    raise SiloTruncated(n, None, url, rows=payload)
-        return payload, total
-
-    def _compat_headers(self, name: str) -> Dict[str, str]:
-        if not self._v2_routing:
-            return {}
-        if not self._token or self._token.startswith(("silo_int_", "sb_")):
-            raise SiloError(401, f"{name}: no equivalent anonymous v2 request. "
-                            "Use an explicit v2 operation or sign in with SILO_TOKEN.", self._v2_base)
-        if not self._allow_legacy:
-            raise SiloError(400, f"{name}: no exact v2 operation for these arguments. "
-                            "Provide a bounded v2 request or explicitly enable allow_legacy.", self._v2_base)
-        return {"Accept-Profile": "api", "Content-Profile": "api"}
-
-    def _get(self, resource: str, params: Dict[str, Any],
-             page: bool = False) -> Tuple[List[Dict[str, Any]], Optional[int]]:
-        url = f"{self._rest}/{resource}"
-        r = self._http.get(url, headers=self._compat_headers(resource), params={k: v for k, v in params.items() if v is not None})
-        return self._check(r, url, page=page)
-
-    def _rpc(self, fn: str, body: Dict[str, Any], page: bool = False) -> Any:
+    def _rpc(self, fn: str, body: Dict[str, Any]) -> Any:
         sent = {k: v for k, v in body.items() if v is not None}
-        if self._v2_routing:
-            from .signed_reads import READS
-            if fn == "rate_hit":
-                raise SiloError(403, "Rate accounting is internal to the gateway.", self._v2_base)
-            if fn == "my_tier":
-                # Reuse the verified tier on a normal, rate-accounted call.
-                tier = self.v2.get("coverage/catalog").meta.get("tier")
-                if tier not in ("anonymous", "signed_in", "pro"):
-                    raise SiloError(502, "Missing gateway tier", self._v2_base)
-                return tier
-            if fn in READS:
-                if not self._token or self._token.startswith(("silo_int_", "sb_")):
-                    raise SiloError(401, f"{fn} requires a user SILO_TOKEN", self._v2_base)
-                route, fields = READS[fn]
-                payload = {k.removeprefix("p_"): _v2_value(v) for k, v in sent.items()}
-                if not payload.keys() <= fields.keys():
-                    raise ValueError(f"Unsupported field for {fn}")
-                return self._rpc_v2("POST", self._v2_base + "/" + route, payload, False, expected=fn)
-        plan = _v2_plan(fn, sent, signed_in=bool(self._token)) if self._v2_routing else None
+        from .signed_reads import READS
+        if fn == "rate_hit":
+            raise SiloError(403, "Rate accounting is internal to the gateway.", self._v2_base)
+        if fn == "my_tier":
+            # Reuse the verified tier on a normal, rate-accounted call.
+            tier = self.v2.get("coverage/catalog").meta.get("tier")
+            if tier not in ("anonymous", "signed_in", "pro"):
+                raise SiloError(502, "Missing gateway tier", self._v2_base)
+            return tier
+        if fn in READS:
+            if not self._token or self._token.startswith(("silo_int_", "sb_")):
+                raise SiloError(401, f"{fn} requires a user SILO_TOKEN", self._v2_base)
+            route, fields = READS[fn]
+            payload = {k.removeprefix("p_"): _v2_value(v) for k, v in sent.items()}
+            if not payload.keys() <= fields.keys():
+                raise ValueError(f"Unsupported field for {fn}")
+            return self._rpc_v2("POST", self._v2_base + "/" + route, payload, False, expected=fn)
+        plan = _v2_plan(fn, sent, signed_in=bool(self._token))
         if plan is not None:
             method, path, v2_body, single = plan
             return self._rpc_v2(method, self._v2_base + path, v2_body, single)
-        path = adapters.operation(fn, sent) if self._v2_routing else None
+        path = adapters.operation(fn, sent)
         if path:
             rows = self._rpc_v2("GET", self._v2_base + path, None, False)
             if fn == "quote_history":
@@ -525,10 +388,10 @@ class SiloClient:
                 if len(revisions) > 1:
                     raise SiloRevisionChanged(sorted(map(str, revisions)), self._v2_base + path)
             return adapters.restore(fn, sent, rows)
-        url = f"{self._rest}/rpc/{fn}"
-        r = self._http.post(url, json=sent, headers=self._compat_headers(fn))
-        rows, _ = self._check(r, url, page=page)
-        return rows
+        if not self._token and _v2_routes().get(fn, {}).get("signed_in"):
+            raise SiloError(401, f"{fn} requires sign-in with SILO_TOKEN.", self._v2_base)
+        raise SiloError(400, f"{fn} has no exact v2 operation for these inputs. "
+                        "Supply explicit dates and identifiers or use silo.v2.get / silo.v2.post.", self._v2_base)
 
     def _rpc_v2(self, method: str, url: str, body: Optional[Dict[str, Any]], single: bool,
                 *, expected: Optional[str] = None) -> Any:
@@ -615,15 +478,12 @@ class SiloClient:
             silo.rpc("termo_history", p_codneg="PETRT100", p_from="2026-01-02")
             silo.rpc("portfolio_fees", p_cnpjs=["05754060000113"])
 
-        Every endpoint is reachable this way, including the ones with no named
-        method; the named methods below are this call with friendlier
-        arguments. `name` and every parameter name are checked, before any
+        An exact v2 mapping is required. SQL-only filters and cursors fail
+        locally. `name` and every parameter name are checked, before any
         request is sent, against `contract.json`, which ships in this package
         and is generated from the repository's `openapi.json` (the SQL's own
         signatures): an unknown function, an unknown parameter or a required
         one left out raises ValueError naming what the function declares.
-        PostgREST resolves a call by argument NAMES, so the same typo sent to
-        the server would come back as a 404 against a function that exists.
 
         Parameters are the SQL names (`p_ticker`, `p_from`, ...). A `date`
         becomes its ISO string; a None is left out, so the server's default
@@ -636,8 +496,7 @@ class SiloClient:
         if spec is None:
             raise ValueError(
                 f"{name!r} is not a function this client's contract lists. The "
-                "server's are catalog()['postgrest']; one newer than this "
-                "silo-client needs an upgrade"
+                "installed SDK may need an upgrade"
             )
         unknown = sorted(set(params) - set(spec["params"]))
         if unknown:
@@ -687,17 +546,7 @@ class SiloClient:
         return sorted(self.catalog()["metrics"].keys())
 
     def limits(self) -> Dict[str, Any]:
-        """Every ceiling as numbers, from the catalog's `limits` block:
-        `rows_per_response` (the server-wide 1000 and how to detect it),
-        `page` (the page size, which functions page with `p_after` and which
-        only refuse, and what the 22023 means) and `tiers` (panel ids,
-        search_funds/option_chain/option_exercises rows, statement timeout).
-
-        There is no `sql_sentinel` block: the cap+1 sentinels were removed in
-        catalog v24/v26 because PostgREST cut every response at 1000 rows long
-        before either was reached, so nobody could ever observe one. Functions
-        raise 22023 instead. Empty on a server older than catalog v19, which
-        had the same numbers only as prose."""
+        """Gateway page sizes, tier budgets and query limits from the catalog."""
         return self.catalog().get("limits") or {}
 
     def coverage(self) -> List[Dict[str, Any]]:
@@ -740,7 +589,7 @@ class SiloClient:
         self, ticker: str, start: Datish = None, end: Datish = None,
         board: Optional[str] = None, fields: Listish = None,
     ) -> List[Dict[str, Any]]:
-        """One page of one ticker's daily series (refuses over 1000 rows).
+        """Daily quotes for one ticker from an explicit start date, across v2 pages.
 
         `fields=None` returns ticker, trade_date and close_adj (split-,
         grouping- and bonus-adjusted, shares and units only); name fields for
@@ -758,8 +607,7 @@ class SiloClient:
         self, cnpj: str, start: Datish = None, end: Datish = None,
         entity_type: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
-        """Monthly fundamentals. `end=None` = the honest window (only complete
-        periods); pass an explicit end to see partial months verbatim."""
+        """Monthly fundamentals for one `entity_type` from an explicit `start`."""
         return self.rpc(
             "fund_nav", p_cnpj=cnpj, p_from=_iso(start), p_to=_iso(end),
             p_entity_type=entity_type,
@@ -857,82 +705,29 @@ class SiloClient:
         """
         return self.rpc("fund_scorecard", p_category=category)
 
-    def _iter_after_pages(
-        self,
-        fn: str,
-        body: Dict[str, Any],
-        cursor: Union[str, Callable[[Dict[str, Any]], str]],
-    ) -> Iterator[List[Dict[str, Any]]]:
-        """Walk every page of a `p_after`-paginated RPC, yielding each raw page."""
-        sent = {k: v for k, v in body.items() if v is not None}
-        if self._v2_routing and (_v2_plan(fn, sent, bool(self._token)) or adapters.operation(fn, sent)):
-            # The gateway owns the opaque cursor. Do not mix it with SQL p_after.
-            yield self._rpc(fn, sent)
-            return
-        key_fn = cursor if callable(cursor) else (lambda row: str(row[cursor]))
-        after = ""
-        while True:
-            rows = self._rpc(fn, {**body, "p_after": after}, page=True)
-            yield rows
-            if len(rows) < SERVER_ROW_CAP:
-                return
-            after = key_fn(rows[-1])
-
-    def _iter_after(
-        self,
-        fn: str,
-        body: Dict[str, Any],
-        cursor: Union[str, Callable[[Dict[str, Any]], str]],
-    ) -> Iterator[Dict[str, Any]]:
-        """Walk every row of a `p_after`-paginated RPC."""
-        for rows in self._iter_after_pages(fn, body, cursor):
-            yield from rows
-
-    def _quote_pages(
+    def _quote_result(
         self, ticker: str, start: Datish, end: Datish, board: Optional[str],
         fields: List[str],
-    ) -> Iterator[Tuple[List[Dict[str, Any]], Any]]:
-        """Yield (rows, data_revision) per page, paged with `p_after`.
-
-        `data_revision` is always requested and stripped from the rows unless
-        the caller asked for it, so every page can be checked against the
-        first one.
-        """
+    ) -> Tuple[List[Dict[str, Any]], Any]:
+        """Keep the revision for cross-ticker checks even when it is not requested."""
         wanted = list(fields) or ["close_adj"]
         ask = wanted if "data_revision" in wanted else [*wanted, "data_revision"]
         body = {"p_ticker": ticker, "p_from": _iso(start), "p_to": _iso(end),
                 "p_board": board, "p_fields": ask}
         keep_rev = "data_revision" in wanted
-        for rows in self._iter_after_pages("quote_history", body, "trade_date"):
-            revs = {row.get("data_revision") for row in rows}
-            if len(revs) > 1:
-                raise SiloRevisionChanged(sorted(map(str, revs)), f"{self._rest}/rpc/quote_history")
-            rev = next(iter(revs)) if revs else None
-            if not keep_rev:
-                rows = [{k: v for k, v in row.items() if k != "data_revision"} for row in rows]
-            yield rows, rev
+        rows = self._rpc("quote_history", body)
+        # _rpc has already checked the revision across all pages.
+        rev = rows[0]["data_revision"] if rows else None
+        if not keep_rev:
+            rows = [{k: v for k, v in row.items() if k != "data_revision"} for row in rows]
+        return rows, rev
 
     def iter_quote_history(
         self, ticker: str, start: Datish = None, end: Datish = None,
         board: Optional[str] = None, fields: Listish = None,
     ) -> Iterator[Dict[str, Any]]:
-        """Every quote row, paged with the server's cursor (`p_after`).
-
-        Page 1 is `p_after=''`; each next page is the last row's `trade_date`.
-        A page shorter than the 1000-row cap is the last one — nothing is ever
-        cut. Rows arrive oldest first. Raises SiloRevisionChanged when a later
-        page carries a different data_revision than the first (the rows
-        already yielded were built on another adjustment base); use
-        quote_history_all() or prices(), which restart instead.
-        """
-        first = None
-        for rows, rev in self._quote_pages(ticker, start, end, board, _as_list(fields)):
-            if rows and first is None:
-                first = rev
-            elif rows and rev != first:
-                raise SiloRevisionChanged([first, rev], f"{self._rest}/rpc/quote_history")
-            for row in rows:
-                yield row
+        """Yield quotes oldest first once all pages agree on the revision."""
+        yield from self.quote_history(ticker, start, end, board, fields)
 
     def quote_history_all(
         self, ticker: str, start: Datish = None, end: Datish = None,
@@ -960,13 +755,13 @@ class SiloClient:
             try:
                 for t in tickers:
                     try:
-                        for page, rev in self._quote_pages(t, start, end, board, fields):
-                            if page:
-                                revs.add(rev)
-                            if len(revs) > 1:
-                                raise SiloRevisionChanged(sorted(map(str, revs)),
-                                                          f"{self._rest}/rpc/quote_history")
-                            rows.extend(page)
+                        quotes, revision = self._quote_result(t, start, end, board, fields)
+                        if quotes:
+                            revs.add(revision)
+                        if len(revs) > 1:
+                            raise SiloRevisionChanged(sorted(map(str, revs)),
+                                                      f"{self._v2_base}/prices/history")
+                        rows.extend(quotes)
                     except SiloRevisionChanged:
                         raise
                     except SiloError as exc:
@@ -979,7 +774,7 @@ class SiloClient:
             if refused:
                 if len(tickers) == 1:
                     raise next(iter(refused.values()))
-                raise SiloRefusals(refused, f"{self._rest}/rpc/quote_history")
+                raise SiloRefusals(refused, f"{self._v2_base}/prices/history")
             return rows
         assert last is not None
         raise last
@@ -990,7 +785,7 @@ class SiloClient:
     ) -> Any:
         """Daily prices for many tickers as one polars DataFrame.
 
-        One quote_history walk per ticker (paged with `p_after`), every page
+        One quote_history walk per ticker, every page
         from ONE data revision: if a load lands mid-retrieval the whole call
         restarts (REVISION_RETRIES times), because close_adj levels anchored
         before and after an update must never be combined.
@@ -1069,10 +864,8 @@ class SiloClient:
         level already includes dividends: compare it with `close_total_return`
         from `quote_history`, not `close_adj`. The series is not adjusted: B3
         re-scaled IBOV eleven times and `divisor_step` is True on the first
-        session after each, where a level ratio is not a return. One page of
-        at most 1000 rows; more raises `SiloOverCap`, so use
-        `index_history_all` for a long window. `start=None` is the last 365
-        days, not the whole history.
+        session after each, where a level ratio is not a return. Provide an
+        explicit `start` date. The SDK follows gateway cursors.
         """
         return self.rpc(
             "index_history", p_index=index, p_from=_iso(start), p_to=_iso(end),
@@ -1081,14 +874,9 @@ class SiloClient:
     def iter_index_history(
         self, index: str, start: Datish = None, end: Datish = None,
     ) -> Iterator[Dict[str, Any]]:
-        """Every index level, paged with the server's cursor (`p_after`).
-
-        Page 1 is `p_after=''`; each next page is the last row's `trade_date`.
-        A page shorter than the 1000-row cap is the last one. Rows arrive
-        oldest first; IBOV from 1968 is 15 pages.
-        """
+        """Yield all verified levels oldest first, starting at `start`."""
         body = {"p_index": index, "p_from": _iso(start), "p_to": _iso(end)}
-        yield from self._iter_after("index_history", body, "trade_date")
+        yield from self._rpc("index_history", body)
 
     def index_history_all(
         self, index: str, start: Datish = None, end: Datish = None,
@@ -1113,10 +901,7 @@ class SiloClient:
         adjusted for distributions, so a return from `last_price` is price-only
         and understates an ETF that pays coupons. History starts at the
         source's retention edge (2025-06-10). A ticker not held (a COTAHIST
-        ticker included) raises `SiloError` (22023). One page of at most 1000
-        rows; more raises `SiloOverCap`, so use
-        `trade_consolidated_history_all` for a long window. `start=None` is the
-        last 365 days.
+        ticker included) raises `SiloError`. Provide an explicit `start` date.
         """
         return self.rpc(
             "trade_consolidated_history", p_ticker=ticker, p_from=_iso(start),
@@ -1126,14 +911,9 @@ class SiloClient:
     def iter_trade_consolidated_history(
         self, ticker: str, start: Datish = None, end: Datish = None,
     ) -> Iterator[Dict[str, Any]]:
-        """Every FORWARD print, paged with the server's cursor (`p_after`).
-
-        Page 1 is `p_after=''`; each next page is the last row's `trade_date`.
-        A page shorter than the 1000-row cap is the last one. Rows arrive
-        oldest first.
-        """
+        """Yield all verified FORWARD prints oldest first."""
         body = {"p_ticker": ticker, "p_from": _iso(start), "p_to": _iso(end)}
-        yield from self._iter_after("trade_consolidated_history", body, "trade_date")
+        yield from self._rpc("trade_consolidated_history", body)
 
     def trade_consolidated_history_all(
         self, ticker: str, start: Datish = None, end: Datish = None,
@@ -1145,24 +925,12 @@ class SiloClient:
         self, cnpj: str, entity_type: str, start: Datish = None,
         end: Datish = None,
     ) -> Iterator[Dict[str, Any]]:
-        """Every nav row for ONE family, paged with the server's cursor.
-
-        `entity_type` is REQUIRED, and the server enforces it: the cursor is a
-        bare period, which is unique only within one family, and 385 CNPJs file
-        under two (fi + fidc) in the same month. Paging without it raises
-        22023 rather than skipping or repeating a row at a page edge. Use
-        `fund_nav()` (no cursor) to see every family at once.
-        """
+        """Yield NAV rows for one fund family from an explicit start date."""
         if not entity_type:
-            raise ValueError(
-                "iter_fund_nav needs an entity_type (fi, fidc, fii, fip or "
-                "fiagro): the cursor is a bare period and one CNPJ can file "
-                "under two families in the same month. Use fund_nav() for the "
-                "whole result across families."
-            )
+            raise ValueError("iter_fund_nav needs an entity_type (fi, fidc, fii, fip or fiagro)")
         body = {"p_cnpj": cnpj, "p_from": _iso(start), "p_to": _iso(end),
                 "p_entity_type": entity_type}
-        yield from self._iter_after("fund_nav", body, "period")
+        yield from self._rpc("fund_nav", body)
 
     def fund_nav_all(
         self, cnpj: str, entity_type: str, start: Datish = None,
@@ -2079,17 +1847,7 @@ class SiloClient:
             p_to=_iso(end),
         )
 
-    # -- typed views (GET resources, not functions) --------------------------
-
-    #: The thirteen published views. PostgREST serves these as filterable
-    #: resources, so they take horizontal filters (`cd_ativo=eq.PETR4`) and
-    #: `select`/`order`/`limit` rather than positional arguments.
-    #:
-    #: The last five are the B3 securities-lending and investor-flow group.
-    #: They were granted to anon/authenticated and answering on the publishable
-    #: key well before they were listed here, which meant `view()` refused them
-    #: as unknown and nothing in this client could reach them. Each has a named
-    #: wrapper below carrying the caveat that makes it readable.
+    # Retain known names only to explain the migration to existing callers.
     VIEWS = (
         "quotes", "equities", "bdrs", "units", "fund_quotas",
         "cash_securities", "auctions", "funds",
@@ -2099,54 +1857,43 @@ class SiloClient:
     )
 
     def view(self, name: str, **filters: Any) -> List[Dict[str, Any]]:
-        """Read one of the typed views — one page.
-
-            client.view("equities", cd_ativo="eq.PETR4", limit=10)
-            client.view("funds", entity_type="eq.fidc", order="cnpj.asc",
-                        limit=1000, offset=1000)          # page two
-
-        Filter syntax is PostgREST's own, passed through verbatim — the SDK
-        does not invent a query language over it.
-
-        Views are the one surface that pages, so the truncation rule bends
-        here and nowhere else: with an explicit `limit` or `offset` you asked
-        for a page and get that page, whatever the total. Without either, a
-        response that hits the server's 1000-row cap raises `SiloTruncated`
-        exactly as a function call would — the registry is large, and a
-        1000-row `funds` view with no `limit` is a silent cut, not a result.
-        Use :meth:`view_all` to walk every page.
-        """
+        """Direct view access ended with v1. Fail before sending anything."""
         if name not in self.VIEWS:
-            raise ValueError(f"unknown view {name!r}; served views are {list(self.VIEWS)}")
-        paged = "limit" in filters or "offset" in filters
-        rows, _ = self._get(name, filters, page=paged)
-        return rows
+            raise ValueError(f"unknown view {name!r}")
+        raise SiloError(410, f"Direct view {name!r} is retired. Use a v2 operation with "
+                        "explicit filters and a gateway cursor.", self._v2_base)
 
     def view_all(self, name: str, page_size: int = SERVER_ROW_CAP,
                  **filters: Any) -> List[Dict[str, Any]]:
-        """Every row of a view, paged with limit/offset until the server runs out.
+        return self.view(name, **filters)
 
-            fidcs = client.view_all("funds", entity_type="eq.fidc",
-                                    order="cnpj.asc",
-                                    select="cnpj,fund_name,first_period,last_period")
+    def iter_view(self, name: str, page_size: int = SERVER_ROW_CAP,
+                  **filters: Any) -> Iterator[Dict[str, Any]]:
+        return iter(self.view(name, **filters))
 
-        `order` is REQUIRED: offset paging without a total order is not
-        stable, and an unstable page boundary duplicates one row and drops
-        another with nothing to say so — which is fabrication by omission.
-        `page_size` is clamped to the server's 1000-row cap (a larger limit is
-        silently reduced server-side anyway). Stops when a page comes back
-        short, or when Content-Range says the total has been reached.
-        """
-        return list(self.iter_view(name, page_size=page_size, **filters))
+    def _positioning(self, operation: str, filters: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Use gateway names and explicit windows. Refuse SQL filter syntax."""
+        from .v2 import OPERATIONS
+        route = "positioning/" + operation
+        allowed = {p["name"] for p in OPERATIONS[route]["parameters"]} - {"cursor"}
+        params = filters.copy()
+        for key, target in (("start", "from"), ("end", "to")):
+            if key in params:
+                if target in params:
+                    raise ValueError(f"Choose {key} or {target}, not both.")
+                params[target] = params.pop(key)
+        if not params.get("from") or params.keys() - allowed:
+            raise ValueError(f"{route} needs start= and v2 filters from {sorted(allowed)}.")
+        query = {}
+        for name, value in params.items():
+            if value is None:
+                continue
+            if isinstance(value, str) and value.startswith(("eq.", "gt.", "gte.", "lt.", "lte.", "in.", "like.")):
+                raise ValueError("Use v2 parameter values without SQL filter operators.")
+            query[name] = _v2_value(value)
+        url = self._v2_base + "/" + route + "?" + str(httpx.QueryParams(query))
+        return self._rpc_v2("GET", url, None, False)
 
-    # -- B3 securities lending and investor flow -----------------------------
-    #
-    # Five named wrappers over `view`, so these endpoints are reachable by name
-    # and their traps arrive with them. Filters stay PostgREST's own syntax,
-    # passed through verbatim like every other view — the SDK does not invent a
-    # query language over them. Each returns ONE page; `view_all(name,
-    # order=...)` walks every page.
-    #
     # ALL FIVE ARE A RATCHET, and it is the only one in this warehouse. B3
     # keeps about 21 BUSINESS DAYS of the underlying tables and publishes no
     # archive, so the history begins at SILO's first capture and cannot be
@@ -2157,10 +1904,7 @@ class SiloClient:
     def short_interest(self, **filters: Any) -> List[Dict[str, Any]]:
         """Short interest per (ticker, trade_date) from B3's lending book.
 
-            silo.short_interest(ticker="eq.PETR4", order="trade_date.desc")
-            silo.short_interest(trade_date="eq.2026-09-16",
-                                float_basis="eq.index_free_float",
-                                order="pct_float.desc", limit=25)
+            silo.short_interest(ticker="PETR4", start="2026-09-10", end="2026-09-16")
 
         **`pct_float` is two different metrics and `float_basis` says which one
         you have.** `index_free_float` is B3's published free float and exists
@@ -2176,13 +1920,12 @@ class SiloClient:
         position in an untraded name is uncoverable, not instantly coverable.
         Rates are percentage points a.a. See the ratchet note above.
         """
-        return self.view("short_interest", **filters)
+        return self._positioning("short-interest", filters)
 
     def short_interest_by_sector(self, **filters: Any) -> List[Dict[str, Any]]:
         """The same short book aggregated by B3 top-level sector, per session.
 
-            silo.short_interest_by_sector(trade_date="eq.2026-09-16",
-                                          order="short_value.desc")
+            silo.short_interest_by_sector(start="2026-09-10", end="2026-09-16")
 
         Tickers B3 publishes no sector for — ETFs, BDRs, anything outside the
         index portfolios — are bucketed as ``Não classificado`` rather than
@@ -2192,12 +1935,12 @@ class SiloClient:
         you want if the unclassified bucket would otherwise dominate.
         See the ratchet note above.
         """
-        return self.view("short_interest_by_sector", **filters)
+        return self._positioning("short-by-sector", filters)
 
     def lending_trades(self, **filters: Any) -> List[Dict[str, Any]]:
         """Daily lending activity per ticker, computed from the trade tape.
 
-            silo.lending_trades(ticker="eq.PETR4", order="trade_date.desc")
+            silo.lending_trades(ticker="PETR4", start="2026-09-10", end="2026-09-16")
 
         `rate_pct` is QUANTITY-weighted. B3's own published average weights by
         the NUMBER OF TRADES, so the two diverge where one broker does many
@@ -2211,14 +1954,12 @@ class SiloClient:
         itself — about three quarters of the tape. See
         :meth:`lending_participants` and the ratchet note above.
         """
-        return self.view("lending_trades", **filters)
+        return self._positioning("lending", filters)
 
     def lending_participants(self, **filters: Any) -> List[Dict[str, Any]]:
         """Per (ticker, session, brokerage) lending flow: lent, borrowed, net.
 
-            silo.lending_participants(ticker="eq.PETR4",
-                                      trade_date="eq.2026-09-16",
-                                      order="quantity_borrowed.desc")
+            silo.lending_participants(ticker="PETR4", start="2026-09-10", end="2026-09-16")
 
         **`broker_code` / `broker_name` identify the B3 PARTICIPANT
         intermediating the trade, never the beneficial owner.** B3 names ~33
@@ -2236,14 +1977,12 @@ class SiloClient:
         keeping them silently makes churn look like demand. See the ratchet
         note above.
         """
-        return self.view("lending_participants", **filters)
+        return self._positioning("lending-brokers", filters)
 
     def investor_flow(self, **filters: Any) -> List[Dict[str, Any]]:
         """Daily buy/sell/net flow by investor type, in R$ THOUSANDS.
 
-            silo.investor_flow(investor_type="eq.Investidor Estrangeiro",
-                               reference_date="gte.2026-09-01",
-                               order="reference_date.asc")
+            silo.investor_flow(start="2026-09-10", end="2026-09-16")
 
         **These are a FIRST DIFFERENCE, not a published daily series.** B3
         publishes investor participation as a MONTH-TO-DATE CUMULATIVE snapshot
@@ -2261,37 +2000,7 @@ class SiloClient:
         `mtd_sell_value_thousands`, so the difference can be checked against
         the published snapshot rather than trusted. See the ratchet note above.
         """
-        return self.view("investor_flow", **filters)
-
-    def iter_view(self, name: str, page_size: int = SERVER_ROW_CAP,
-                  **filters: Any) -> Iterator[Dict[str, Any]]:
-        """:meth:`view_all` as a generator — same contract, row by row."""
-        if name not in self.VIEWS:
-            raise ValueError(f"unknown view {name!r}; served views are {list(self.VIEWS)}")
-        if "limit" in filters or "offset" in filters:
-            raise ValueError(
-                "view_all/iter_view page for you; pass page_size instead of "
-                "limit, and no offset. Use view() for one explicit page."
-            )
-        if not filters.get("order"):
-            raise ValueError(
-                "view_all/iter_view need an `order` (e.g. order='cnpj.asc'): "
-                "offset paging without a total order can duplicate or drop rows "
-                "at page boundaries without saying so"
-            )
-        size = max(1, min(int(page_size), SERVER_ROW_CAP))
-        offset = 0
-        while True:
-            rows, total = self._get(
-                name, {**filters, "limit": size, "offset": offset}, page=True,
-            )
-            for row in rows:
-                yield row
-            offset += len(rows)
-            if len(rows) < size:
-                return
-            if total is not None and offset >= total:
-                return
+        return self._positioning("investor-flow", filters)
 
     # -- the primitive ------------------------------------------------------
 
@@ -2377,18 +2086,10 @@ class SiloClient:
         `panel("PETR4", "close")` and `panel(["PETR4"], ["close"])` are the
         same call.
 
-        Whole-result mode: the server REFUSES (`SiloOverCap`) a window that
-        would exceed one 1000-row page rather than trim it. Use
-        `iter_panel` / `panel_all` to page, or narrow the request.
-
-        Metric names are validated against the live catalog so a typo fails
-        HERE, loudly, instead of returning an empty panel that looks like
-        missing data. `end=None` keeps the server's honest window for fund
-        metrics. `entity_type` keeps one fund family (a CNPJ can file under
-        two). `ids=None` with `entity_type` is universe mode: the family's
-        funds, optionally filtered by `min_nav` (latest NAV, BRL) and
-        `min_months` (non-null observations of the first metric); signed-in
-        callers only. wide=True pivots to a DataFrame with (date) index and
+        Supply explicit `ids` and `start`. The SDK collects gateway pages and
+        raises `SiloTruncated` on incomplete results. It checks metric names
+        against the catalog. `entity_type` selects one family when a fund
+        appears under two. `wide=True` pivots to a DataFrame with dates and
         (id, metric) columns; missing observations stay NaN — never filled —
         and a duplicate (id, date, metric) raises instead of being averaged.
         """
@@ -2410,20 +2111,10 @@ class SiloClient:
         min_nav: Optional[float] = None,
         min_months: Optional[int] = None,
     ) -> Iterator[Dict[str, Any]]:
-        """Every panel row, paged with the server's cursor (`p_after`).
-
-        Page 1 is `p_after=''`; each next page is the last row's
-        `date|id|metric|asset_class`. A page shorter than the 1000-row cap is
-        the last one — nothing is ever cut. Rows arrive ordered by
-        (date, id, metric, asset_class).
-        """
+        """Collect verified gateway pages, then yield panel rows in order."""
         body = self._panel_body(ids, metrics, start, end, freq, entity_type,
                                 min_nav, min_months)
-        yield from self._iter_after(
-            "panel",
-            body,
-            lambda last: f"{last['date']}|{last['id']}|{last['metric']}|{last.get('asset_class') or ''}",
-        )
+        yield from self._rpc("panel", body)
 
     def panel_all(
         self,

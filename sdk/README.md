@@ -23,6 +23,13 @@ If your network requires `HTTPS_PROXY` and the default connection fails,
 try `SiloClient(retries=0)`. This lets the HTTP client use its environment
 proxy settings and disables connection retries.
 
+## Migrating to 0.11.0
+
+Remove `allow_legacy` from the constructor. Replace `view`, `view_all` and
+`iter_view` with an operation from the [directory](https://silo-wev.vercel.app/api-directory).
+The retired methods raise `SiloError(410)` before sending a request.
+Use `result.collect(max_pages=...)` in place of offsets and SQL cursors.
+
 ## Routing and completeness
 
 Use `silo.v2.get` and `silo.v2.post` with paths relative to `/v2/`.
@@ -31,7 +38,7 @@ Inspect `data`, `meta` and `next_page_url`. To continue, use
 Local DataFrame conversion refuses an incomplete result unless you pass
 `allow_partial=True`. Missing fields stay missing.
 
-On the default host all 89 data functions have at least one v2 request shape.
+On the default host and custom gateways, all 89 data functions have at least one v2 request shape.
 Named helpers and `rpc` translate supported inputs and collect pages. Provide
 explicit dates, a family for fund NAV and identifiers for panels. Unsupported
 inputs fail locally. Tier caps and partial answers raise `SiloTruncated`.
@@ -49,13 +56,15 @@ on a data call. With the updated gateway, `silo.limits()["tiers"]` uses
 | Pro | 1,000 | Operation limits | Operation limits | 50 | 300 |
 
 Screens and portfolio require authentication. Only Pro can request a panel
-without identifiers. SQL views, SQL cursors and some parameter combinations
-still depend on opt-in compatibility or custom hosts. New integrations should
-use explicit v2 routes. See the [retirement checklist](../docs/reference/V2_CUTOVER.md).
+without identifiers. Direct SQL views and `p_after` cursors are retired.
+Replace view queries with explicit operations such as
+`silo.v2.get("positioning/short-interest", ticker="PETR4", **{"from": "2026-09-10"})`.
+Custom hosts must serve v2 at the same path and keep cursor URLs on that host.
+The SDK no longer accepts `allow_legacy`.
 
 ## Signed reads
 
-Deploy the matching gateway revision before upgrading clients. These reads
+These reads
 need a user JWT in `SILO_TOKEN`. No gateway secret or integration key is
 accepted. Each operation uses POST with a JSON object. The internal RPC
 argument names lose their leading `p_` on the wire. Use `{}` only where all inputs are optional. Subordination needs
@@ -86,8 +95,7 @@ with SiloClient() as client:  # SILO_TOKEN comes from the environment
 ```
 
 The SDK reads `my_tier` from the gateway's catalog response metadata.
-The gateway handles `rate_hit` internally. Clients cannot call it directly
-on the default host. These seven signed operations add no anonymous or MCP
+The gateway handles `rate_hit` internally. Clients cannot call it directly. These seven signed operations add no anonymous or MCP
 tools and change no grants.
 
 ## Research conventions

@@ -13,8 +13,8 @@ SILO stores Brazilian financial data in Postgres for read-only access.
       api      views + functions: the contract
            ┌──────────────┬───────────┴──────┬──────────────┬──────────────┐
            ▼              ▼                  ▼              ▼              ▼
-   SDK (see below)    silo-api/mcp-v2   dashboard/      research job   diagnosis
-   serve/ (local)     Edge Functions    Vercel build    read-only      Cloudflare
+   local reads        silo-api/mcp-v2   dashboard/      research job   diagnosis
+   serve/             SDK → REST v2     Vercel build    read-only      Cloudflare
    └──────── read api.* ───────┘        └── read public directly ──┘   Worker+Container
 ```
 
@@ -27,7 +27,7 @@ SILO stores Brazilian financial data in Postgres for read-only access.
 | `src/store/analytical` | Views, matviews and schema `api`. |
 | `src/portfolio` | Diagnosis via authenticated v2, reports and investigation. |
 | `deploy/cloudflare` | Worker (separate upload and saved-report tokens, rate limits), engine Container, private R2 traces. |
-| `sdk/` | Python v2 and opt-in direct reads. |
+| `sdk/` | Python v2 client. |
 | `.github/workflows` | Schedules, recovery and checks. |
 
 ## Boundaries that matter

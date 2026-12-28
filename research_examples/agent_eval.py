@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the 12 discovery-first SILO research questions with a bounded agent.
+"""Run the 12 discovery-first SILO research questions over MCP v2.
 
 Only each case's ``question`` reaches the model. Expected dispositions and
 review notes stay in the local evaluator. The evaluator uses read-only SILO
@@ -26,9 +26,8 @@ from typing import Any, Callable
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "sdk"))
 
-from agents import Agent, ModelSettings, RunConfig, RunHooks, Runner, function_tool, set_default_openai_client
+from agents import Agent, ModelSettings, RunConfig, RunHooks, Runner, function_tool
 from dotenv import dotenv_values
-from openai import AsyncOpenAI
 
 try:
     from silo_client import SiloClient, SiloError
@@ -599,23 +598,6 @@ def full_rubric_pass(item: dict[str, Any], manual: dict[str, Any]) -> bool:
             and not manual.get("hard_failures"))
 
 
-def _published_demo_access() -> tuple[str, str]:
-    text = (ROOT / "skill.md").read_text()
-    url = re.search(r"(https://\w+\.supabase\.co)/functions/", text)
-    key = re.search(r"apikey: (sb_publishable_\S+)", text)
-    if not url or not key:
-        raise RuntimeError("published demo Data API access is absent from skill.md")
-    return url.group(1), key.group(1)
-
-
-def safe_error_detail(exc: Exception) -> str:
-    detail = str(exc)
-    key = os.environ.get("OPENAI_API_KEY")
-    if key:
-        detail = detail.replace(key, "[redacted]")
-    return re.sub(r"sk-[A-Za-z0-9_-]+", "[redacted]", detail)[:500]
-
-
 def load_local_openai_key() -> bool:
     """Use the ignored file only when the inherited variable is unset/empty."""
     if os.environ.get("OPENAI_API_KEY"):
@@ -668,148 +650,28 @@ def write_results(record: dict[str, Any]) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run", action="store_true", help="Make paid OpenAI requests; default validates configuration only")
-    parser.add_argument("--public-demo", action="store_true", help="Use the documented v1 publishable testing access")
-    parser.add_argument("--case-id", action="append", help="Run only the specified case ID; may be repeated")
-    parser.add_argument("--preflight-report", type=Path, help="Fresh read-only live contract report required for paid v1 runs")
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--run", action="store_true", help="Make paid model requests after live MCP preflight")
+    mode.add_argument("--preflight", action="store_true", help="Read-only MCP checks without model requests")
+    parser.add_argument("--case-id", action="append", help="Select a case ID (repeatable)")
     parser.add_argument("--budget-usd", type=float, default=DEFAULT_BUDGET_USD)
-    parser.add_argument("--transport", choices=("v1", "mcp-v2"), help="MCP v2 by default; v1 flags select the legacy transport")
-    parser.add_argument("--preflight", action="store_true", help="Read-only live checks for MCP v2")
+    parser.add_argument("--transport", choices=("mcp-v2",), help="Required for paid runs")
     args = parser.parse_args()
+    if args.run and not args.transport:
+        parser.error("--run requires an explicit transport (--transport mcp-v2)")
 
-    transport = args.transport
-    if transport is None:
-        if args.public_demo or args.preflight_report is not None:
-            transport = "v1"
-        elif args.run:
-            parser.error("--run requires an explicit transport or a v1 preflight report")
-        else:
-            transport = "mcp-v2"
+    sys.path.insert(0, str(ROOT))
+    from research_examples.mcp_v2_eval import main as mcp_main
 
-    if transport == "mcp-v2":
-        if args.preflight_report is not None:
-            parser.error("MCP v2 performs its own live preflight; a v1 report cannot authorize it")
-        if args.public_demo:
-            parser.error("--public-demo applies only to v1; MCP v2 has its own anonymous access")
-        sys.path.insert(0, str(ROOT))
-        from research_examples.mcp_v2_eval import main as mcp_main
-
-        forwarded = ["--budget-usd", str(args.budget_usd)]
-        for case_id in args.case_id or []:
-            forwarded.extend(["--case-id", case_id])
-        if args.run:
-            forwarded.append("--run")
-        if args.preflight:
-            forwarded.append("--preflight")
-        return mcp_main(forwarded)
+    forwarded = ["--budget-usd", str(args.budget_usd)]
+    for case_id in args.case_id or []:
+        forwarded.extend(["--case-id", case_id])
+    if args.run:
+        forwarded.append("--run")
     if args.preflight:
-        parser.error("--preflight requires --transport mcp-v2")
-
-    all_cases = load_cases()
-    try:
-        ledger = load_spend_ledger()
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        parser.error(f"a valid cumulative spend ledger is required: {type(exc).__name__}")
-    selected = [case for case in all_cases if not args.case_id or case["id"] in args.case_id]
-    if not selected or not 0 < args.budget_usd <= DEFAULT_BUDGET_USD:
-        parser.error("select valid cases and a positive total budget no greater than US$20")
-    reserved = len(selected) * worst_case_cost_usd()
-    if ledger["estimated_usd"] + reserved > args.budget_usd:
-        parser.error(f"prior estimated spend ${ledger['estimated_usd']:.4f} plus reserve ${reserved:.2f} exceeds total budget ${args.budget_usd:.2f}")
-    if not args.run:
-        print(f"Validated {len(selected)} cases; prior estimate ${ledger['estimated_usd']:.4f} + "
-              f"conservative reserve ${reserved:.2f} < ${args.budget_usd:.2f} total cap. "
-              "Use --run only after live API preflight passes.")
-        return 0
-
-    silo_url, silo_key = _published_demo_access() if args.public_demo else (
-        os.environ.get("SILO_URL", ""), os.environ.get("SILO_ANON_KEY", "")
-    )
-    if not silo_url or not silo_key:
-        parser.error("set SILO_URL and SILO_ANON_KEY or pass --public-demo")
-    try:
-        if args.preflight_report is None:
-            raise ValueError("--preflight-report is required with --run")
-        validate_preflight_report(args.preflight_report, silo_url)
-    except ValueError as exc:
-        parser.error(str(exc))
-    if not load_local_openai_key():
-        parser.error("OPENAI_API_KEY is required in the environment or ignored .env")
-    # A failed request is never silently retried: retries could bill again
-    # without contributing usage to the local spend ledger.
-    set_default_openai_client(AsyncOpenAI(max_retries=0, timeout=60), use_for_tracing=False)
-
-    record: dict[str, Any] = {
-        "started_at": datetime.now(timezone.utc).isoformat(),
-        "model": MODEL, "budget_usd": args.budget_usd, "estimated_usd": 0.0,
-        "prior_estimated_usd": ledger["estimated_usd"],
-        "price_basis_usd_per_million": PRICE_BASIS,
-        # Resolved before any paid request, so a failed tokenizer load bills nothing.
-        "input_cap": {"tokens": MAX_CONTEXT_TOKENS, "estimator": token_estimator()},
-        "cases": [], "run_note": "",
-    }
-    openapi = json.loads((ROOT / "openapi.json").read_text())
-    try:
-        with SiloClient(url=silo_url, key=silo_key, timeout=8, retries=0) as client:
-            # A failed catalog is a hard preflight failure: no paid calls follow.
-            client.catalog()
-            for case in selected:
-                if ledger["estimated_usd"] + worst_case_cost_usd() > args.budget_usd:
-                    record["run_note"] = "Stopped before the next case to preserve the spend cap."
-                    break
-                tools = SiloTools(client, openapi)
-                hooks = UsageHooks()
-                agent = Agent(
-                    name="SILO research analyst", model=MODEL,
-                    instructions=INSTRUCTIONS, tools=tools.as_agent_tools(),
-                    model_settings=ModelSettings(max_tokens=MAX_OUTPUT_TOKENS, parallel_tool_calls=False, verbosity="low"),
-                )
-                started = time.monotonic()
-                item: dict[str, Any] = {"id": case["id"], "question": case["question"], "status": "error"}
-                cap = InputCapFilter()
-                try:
-                    result = Runner.run_sync(
-                        agent, runtime_question(case), max_turns=MAX_TURNS, hooks=hooks,
-                        run_config=RunConfig(tracing_disabled=True, call_model_input_filter=cap),
-                    )
-                    item["answer"] = str(result.final_output or "")
-                    item["status"] = "completed" if item["answer"] else "empty_answer"
-                except ContextCapExceeded as exc:
-                    record_cap_refusal(item, exc)
-                except Exception as exc:
-                    item["error_type"] = type(exc).__name__
-                    item["error_detail"] = safe_error_detail(exc)
-                item["duration_seconds"] = round(time.monotonic() - started, 3)
-                item["usage"] = {"requests": hooks.requests, "input_tokens": hooks.input_tokens,
-                                 "output_tokens": hooks.output_tokens}
-                item["input_cap"] = cap.summary()
-                item["estimated_usd"] = round(hooks.estimated_usd, 6)
-                # A cap refusal sent nothing, so every billed request was observed.
-                if item["status"] == "error" or (item["status"] != "context_cap_reached"
-                                                 and not (hooks.input_tokens or hooks.output_tokens)):
-                    item["observed_usage_estimate_usd"] = item["estimated_usd"]
-                    item["estimated_usd"] = max(item["estimated_usd"], worst_case_cost_usd())
-                    item["cost_basis"] = "worst_case_reserve_for_unobserved_cost"
-                    record["run_note"] = "Stopped after a model error or missing usage; the whole-case reserve is retained for unknown billed cost."
-                item["tool_events"] = tools.events
-                item["technical_classification"] = technical_classification(item)
-                item["checks"] = process_checks(tools.events, case["expected_disposition"])
-                record["cases"].append(item)
-                record["estimated_usd"] = round(sum(c["estimated_usd"] for c in record["cases"]), 6)
-                ledger["entries"].append({"run": record["started_at"], "model": MODEL, "case": case["id"],
-                                          "estimated_usd": item["estimated_usd"]})
-                ledger["estimated_usd"] = round(sum(entry["estimated_usd"] for entry in ledger["entries"]), 6)
-                SPEND_LEDGER.write_text(json.dumps(ledger, indent=2) + "\n")
-                record["cumulative_estimated_usd"] = ledger["estimated_usd"]
-                write_results(record)
-                print(f"{case['id']}: {item['status']}, discovery={item['checks']['discovery_before_data']}, cost=${item['estimated_usd']:.4f}")
-                if record["run_note"]:
-                    break
-    except Exception as exc:
-        record["run_note"] = f"Stopped before or during agent cases: {type(exc).__name__}."
-    write_results(record)
-    return 0 if len(record["cases"]) == len(selected) and all(c["status"] == "completed" for c in record["cases"]) else 1
+        forwarded.append("--preflight")
+    return mcp_main(forwarded)
 
 
 if __name__ == "__main__":
