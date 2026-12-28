@@ -19,3 +19,20 @@ docs/planning/changelog.d/. If tests fail, undo only your own edits. The trusted
 publisher rejects changes outside this scope. Return the evidence and known gaps
 without mentions or private values. A draft is a proposal. Leave the incident open
 until its operational checks confirm recovery.
+
+For a verified Watchdog incident, the context contains only the permitted reader,
+affected members, counts and run IDs. The evidence proves repetition, not cause.
+When the error is a stored-document discrepancy, first reproduce the diagnostic
+gap: the public message shows at most five keys. Implement a private, pure offline
+diagnostic in that reader enumerating ALL affected document identities and
+reference dates from supplied stored and parsed inputs. Keep the short public
+preview unchanged. Separate actually invalid rows, absence in this member,
+later versions seen in this member and index-only candidates. If an optional
+filing index is used, require a point-in-time bound, guard against future or
+ambiguous evidence and never use an index-only observation to remove a failure.
+No change to ingest semantics or writes. Cover a >5 sample, malformed/partial
+rows, duplicates, replay, supersession and timing. A regression asserting the
+new diagnostic behavior must FAIL as a test on the unpatched reader, not fail
+collection. Import the existing module, then access the new helper inside the
+test. Missing archive bytes prevent a causal repair but do not prevent fixing
+the reproducible diagnostic gap. Never claim that the incident has healed.

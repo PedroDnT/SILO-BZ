@@ -48,7 +48,7 @@ No label starts work. A label only marks an issue. Work starts in these ways:
 
 1. The owner runs `/orchestrate` in a Claude Code session. It takes the open
    `ready-for-agent` issues and opens one PR per issue.
-2. Codex Builder takes at most one eligible maintenance issue on Wednesday at
+2. Codex Builder handles verified incidents on failure and one backlog item on Wednesday at
    10:00 Brasília (13:00 UTC) if `CODEX_BUILDER_ENABLED=true`. The legacy
    scheduled Builder stays paused. Manual expansion is a separate choice.
 3. A user with write access writes `@claude` in an issue, a comment or a review.
@@ -66,8 +66,32 @@ one draft PR.
 
 ### Maintenance and expansion (#1536)
 
-The daily maintenance report is deterministic. It does not start a model or
-promote a bot report into permission to change code. An operator can run
+#### After an unsuccessful recovery (#1543)
+
+With `CODEX_BUILDER_ENABLED=true`, the last of the two failing post-ingest
+checks (Watchdog and DB Health) starts triage immediately. The scheduled
+maintenance runs provide another chance when logs were not ready. The weekly
+slot is for the ordinary backlog. An alert, a label or a comment alone cannot
+authorize code. The daily report owns the claim, the health report corroborates
+it. Both remain open. A new successful run or a competing claim stops publication.
+
+The first automatic route covers the registered FRE reader's repeated
+stored-document gaps. It requires matching failed steps, counts and diagnostic
+samples from the same daily cycle. An isolated model gets only the registered
+reader, member names, counts and run IDs. Infrastructure, transient source,
+mixed and unknown failures stay out of the model queue. Inspect the prepare
+summary for the reason. An inconclusive attempt does not repeat on the same
+alert. Public error summaries stay short. No deletion, index-based dismissal,
+production action or automatic merge follows from a classification.
+
+For an already discussed pair, only the repository owner can post exactly
+`/builder-retry` on the daily issue to request its first evidence-checked
+investigation. The command cannot override existing assignments, a prior claim,
+other active PRs, the global switch, stale evidence or the one-draft limit.
+
+#### Ordinary queue
+
+An operator can run
 `python -m scripts.agent_queue --repair --summary` from the repository to see
 issue numbers and reasons. Order is P0 then P1, oldest first.
 
