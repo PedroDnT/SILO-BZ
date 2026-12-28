@@ -135,6 +135,8 @@ def validate_repair(issue, actual):
     tests = {p for p in actual if re.fullmatch(r"tests/test_[A-Za-z0-9_]+\.py", p)}
     records = {p for p in actual if re.fullmatch(r"docs/planning/changelog\.d/[\w.-]+\.md", p)}
     added = set(run("git", "diff", "--cached", "--name-only", "--diff-filter=A", "-z").split("\0")) - {""}
+    if any(not run("git", "show", f":{path}").strip() for path in tests):
+        raise RuntimeError("Repair test files cannot be empty")
     if (not touched or not tests or len(records) != 1 or added != tests | records
             or set(actual) != touched | tests | records):
         raise RuntimeError("Repair must modify only named code and add regression tests and a new changelog row")

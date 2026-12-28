@@ -76,7 +76,10 @@ issue author. Name one to three existing Python files below `src/parsers/`,
 `src/fetchers/` or `src/pipeline/` and include a nonempty `## Done` or
 `## Acceptance criteria` section. Avoid listing unrelated paths. Keep broad
 changes to rules, contracts, schema, storage and credentials out of this queue.
-A repair must add a regression test and a changelog fragment. If a repair
+A repair must add a regression test and a changelog fragment. Before publishing,
+the unprivileged job tests the same cases on clean checkouts of the original
+and patched code. At least one must fail on the original and all must pass on
+the repair. Empty, skipped and uncollected regressions are insufficient. If a repair
 finds no confirmed fix, provide new evidence in a maintainer comment to retry.
 
 Actions → **Codex issue responder and Builder** → **Run workflow** previews

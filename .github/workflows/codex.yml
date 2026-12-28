@@ -115,6 +115,14 @@ jobs:
         run: |
           git add --intent-to-add -- .
           git diff --binary HEAD > "$PATCH_PATH"
+      - name: Verify the repair against its unmodified base
+        if: needs.prepare.outputs.mode == 'repair'
+        shell: bash
+        env:
+          BASE_SHA: ${{ needs.prepare.outputs.base }}
+          PATCH_PATH: ${{ runner.temp }}/codex-result/changes.patch
+        run: |
+          git show "$BASE_SHA:.github/codex/verify_repair.py" | python -I - "$BASE_SHA" "$PATCH_PATH"
       - name: Verify Builder offline suite
         if: needs.prepare.outputs.mode != 'respond'
         run: python -m pytest tests/ -q

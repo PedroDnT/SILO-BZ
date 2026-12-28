@@ -105,7 +105,10 @@ def test_publisher_enforces_real_git_diff_including_test_and_changelog(monkeypat
     stage(LOG)
     with pytest.raises(RuntimeError):
         runner.validate_repair(repair(), [CODE, LOG])
-    stage(TEST)
+    stage(TEST, "   ")
+    with pytest.raises(RuntimeError, match="empty"):
+        runner.validate_repair(repair(), [CODE, LOG, TEST])
+    stage(TEST, "def test_reader(): assert read() == 2")
     runner.validate_patch()
     runner.validate_repair(repair(), [CODE, LOG, TEST])
     for extra in ("src/parsers/other.py", "src/store/schema.sql", "scripts/deploy.py", ".github/x"):
@@ -166,3 +169,44 @@ def test_scheduled_audit_only_emits_aggregate_counts(tmp_path, output, notice):
                             env={"POSTGRES_URL": "fake", "GITHUB_STEP_SUMMARY": str(summary)}, text=True)
     assert notice in result.stdout and ("::warning::" in result.stdout) == bool(notice)
     assert "invalid-private-record" not in summary.read_text() + result.stdout
+
+
+@pytest.mark.parametrize("case,ok", [
+    ("from reader import value\ndef test_value(): assert value == 2", True),
+    ("", False),
+    ("# a test in name only", False),
+    ("def test_always(): assert True", False),
+    ("import pytest\ndef test_skip(): pytest.skip()", False),
+    ("from reader import value\ndef test_unfixed(): assert value == 3", False),
+    ("from reader import value\nif value == 1:\n def test_old(): assert False\n"
+     "else:\n def test_unrelated(): assert True", False),
+])
+def test_model_job_requires_the_same_failing_regression_to_pass(tmp_path, case, ok):
+    workflow = yaml.safe_load((ROOT / ".github/workflows/codex.yml").read_text())
+    model = workflow["jobs"]["model"]
+    step = next(s for s in model["steps"] if s.get("name") == "Verify the repair against its unmodified base")
+    assert step["if"] == "needs.prepare.outputs.mode == 'repair'"
+    assert "verify_repair.py" not in str(workflow["jobs"]["publish"])
+    repo = tmp_path / "fixture"
+    repo.mkdir()
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=repo)
+    git("init")
+    verifier = Path(".github/codex/verify_repair.py")
+    (repo / verifier).parent.mkdir(parents=True)
+    (repo / verifier).write_bytes((ROOT / verifier).read_bytes())
+    (repo / "reader.py").write_text("value = 1\n")
+    git("add", ".")
+    git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-m", "initial")
+    (repo / "reader.py").write_text("value = 2\n")
+    (repo / "tests").mkdir()
+    (repo / TEST).write_text(case)
+    git("add", "--intent-to-add", "--", ".")
+    patch = tmp_path / "out.patch"
+    patch.write_bytes(git("diff", "--binary", "HEAD"))
+    import os
+    result = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], cwd=repo,
+                            env={**os.environ, "BASE_SHA": git("rev-parse", "HEAD").decode().strip(),
+                                 "PATCH_PATH": str(patch)}, text=True, capture_output=True)
+    assert (result.returncode == 0) == ok, (result.stdout, result.stderr)
+    assert git("worktree", "list", "--porcelain").count(b"worktree ") == 1
