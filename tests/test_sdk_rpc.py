@@ -41,7 +41,7 @@ def _recording_client(rows=None, meta=None, token=None, url=DEFAULT_URL):
         if V2 in request.url.path:
             sent.append((request.url.path, dict(request.url.params), body))
             return httpx.Response(200, json={"data": data if isinstance(data, list) else [data],
-                                             "meta": {"tier": "anonymous", **(meta or {})}})
+                                             "meta": {"tier": "signed_in" if token else "anonymous", **(meta or {})}})
         sent.append((request.url.path, body))
         return httpx.Response(200, json=data)
 
@@ -110,7 +110,7 @@ def test_a_required_parameter_left_out_is_refused():
 
 def test_the_named_methods_send_what_they_sent_before():
     """The pass-through methods are rpc() underneath; the body is unchanged."""
-    silo, sent = _recording_client()
+    silo, sent = _recording_client(token="user-jwt")
     silo.termo_history("PETRT100", start=date(2026, 1, 2))
     silo.option_exercises(" petr ", end="2026-03-01", limit=10)
     silo.curve()
@@ -119,13 +119,12 @@ def test_the_named_methods_send_what_they_sent_before():
         # p_limit has no v2 parameter (v2's limit is the page size): stays on v1.
         ("/rest/v1/rpc/option_exercises",
          {"p_prefix": "PETR", "p_to": "2026-03-01", "p_limit": 10}),
-        # p_curve is an enum argument (and curve needs it): stays on v1.
-        ("/rest/v1/rpc/curve", {"p_curve": "PRE"}),
+        (f"{V2}/curves/snapshot", {"curve": "PRE"}, {}),
     ]
 
 
 def test_credit_rpc_preserves_explicit_capture_cutoff():
-    silo, sent = _recording_client([{"quantity": None}])
+    silo, sent = _recording_client([{"quantity": None}], token="user-jwt")
     assert silo.rpc("credit_market_history", p_code="TEST01",
                     p_from=date(2026, 10, 2), p_to=date(2026, 10, 8),
                     p_as_of="2026-10-09T05:00:00-03:00") == [{"quantity": None}]
@@ -143,24 +142,24 @@ def test_credit_rpc_preserves_explicit_capture_cutoff():
 def test_a_call_without_a_bound_the_gateway_would_fill_stays_on_v1():
     """v2 fills an omitted `from` with its own window; the SQL has another
     default. The answer would differ, so the call keeps the function's."""
-    silo, sent = _recording_client()
+    silo, sent = _recording_client(token="user-jwt")
     silo.rpc("termo_history", p_codneg="PETRT100")
     assert sent == [("/rest/v1/rpc/termo_history", {"p_codneg": "PETRT100"})]
 
 
 def test_a_function_v2_does_not_serve_stays_on_v1():
-    silo, sent = _recording_client()
+    silo, sent = _recording_client(token="user-jwt")
     silo.rpc("class_return_distribution", **{p: "x" for p in silo_contract("class_return_distribution")})
     assert sent[0][0] == "/rest/v1/rpc/class_return_distribution"
 
 
 def test_an_empty_id_that_v2_reads_as_a_listing_stays_on_v1():
-    silo, sent = _recording_client()
+    silo, sent = _recording_client(token="user-jwt")
     silo.rpc("ptax", p_currency="all", p_from="2026-01-02")
     assert sent == [("/rest/v1/rpc/ptax", {"p_currency": "all", "p_from": "2026-01-02"})]
 
 
-def test_a_call_that_sends_an_enum_argument_stays_on_v1():
+def test_only_exact_enum_translations_take_v2():
     """The gateway maps, aliases or drops enum labels (owner decision
     2026-12-11): `individual` is SQL's `ind`, `all` sends no argument. A call
     that sends one keeps the function's own reading of the value."""
@@ -169,8 +168,8 @@ def test_a_call_that_sends_an_enum_argument_stays_on_v1():
     silo.rpc("company_financials", p_id="PETR4", p_from="2024-01-01", p_scope="individual")
     silo.rpc("signal_forced_sellers", p_asset_type="cri")
     silo.rpc("fund_nav", p_cnpj="05754060000113", p_from="2026-01-02", p_entity_type="fidc")
-    assert [s[0] for s in sent] == ["/rest/v1/rpc/company_financials", "/rest/v1/rpc/company_financials",
-                                     "/rest/v1/rpc/signal_forced_sellers", "/rest/v1/rpc/fund_nav"]
+    assert [s[0] for s in sent] == [f"{V2}/statements/headline", "/rest/v1/rpc/company_financials",
+                                     "/rest/v1/rpc/signal_forced_sellers", f"{V2}/funds/nav"]
     # The same functions without the enum argument go through v2.
     sent.clear()
     silo.rpc("signal_forced_sellers")
@@ -238,13 +237,11 @@ def test_signal_forced_sellers_sends_a_small_float_as_a_decimal():
     assert plan is not None and "min_outflow_pct=0.0000001" in plan[1]
 
 
-def test_a_function_whose_v2_hook_changes_the_answer_stays_on_v1():
-    """prices.ts asks quote_history for every field and adds `adjusted`; the
-    function's own default is close_adj alone."""
-    silo, sent = _recording_client()
+def test_prices_project_the_default_and_blank_lookup_requires_compatibility():
+    silo, sent = _recording_client(token="user-jwt")
     silo.rpc("quote_history", p_ticker="PETR4", p_from="2026-01-02")
     silo.rpc("lookup", p_query="")
-    assert [s[0] for s in sent] == ["/rest/v1/rpc/quote_history", "/rest/v1/rpc/lookup"]
+    assert [s[0] for s in sent] == [f"{V2}/prices/history", "/rest/v1/rpc/lookup"]
 
 
 def test_a_single_object_function_is_unwrapped_from_the_envelope():
@@ -293,8 +290,8 @@ def test_a_v2_refusal_keeps_its_error_class_and_hint():
 
 
 def test_the_v2_routes_cover_every_function_but_the_named_ones():
-    """The functions no v2 operation answers unchanged. Each one here is a
-    v1 call that breaks when v1 is revoked (#1065); a new one must be named."""
+    """Functions without a generated direct mapping. Some have dedicated
+    adapters for bounded inputs, tested separately below."""
     contract = json.loads(gen_sdk_contract.OUT.read_text(encoding="utf-8"))
     assert sorted(set(contract["rpc"]) - set(contract["v2"])) == [
         "anbima_classes", "balance_sheets", "bank_financials", "cash_flow_statements", "class_return_distribution",
@@ -304,8 +301,7 @@ def test_the_v2_routes_cover_every_function_but_the_named_ones():
         "portfolio_credit_returns", "quote_history", "quote_latest", "rate_hit",
         "trade_consolidated_history",
     ]
-    # Those that need an enum argument (p_scope, p_curve, p_freq, and
-    # p_report / p_section since #1459) route nowhere.
+    # Dedicated translations do not alter the generated SQL signatures.
     assert (len(contract["rpc"]), len(contract["v2"])) == (91, 65)
 
 
@@ -313,15 +309,14 @@ def silo_contract(fn):
     return json.loads(gen_sdk_contract.OUT.read_text(encoding="utf-8"))["rpc"][fn]["required"]
 
 
-def test_portfolio_screen_and_signal_routes_stay_on_v1_for_an_anonymous_client():
-    """v2 refuses the anonymous tier on portfolio and screens (config.ts);
-    v1 still serves it, so an anonymous call keeps the v1 path."""
+def test_portfolio_screen_and_signal_routes_require_login():
+    from silo_client import SiloError
     silo, sent = _recording_client(token=None)
-    silo.rpc("portfolio_fees", p_cnpjs=["05754060000113"])
-    silo.rpc("screen_late_filers")
-    silo.rpc("signal_forced_sellers")
-    assert [s[0] for s in sent] == ["/rest/v1/rpc/portfolio_fees", "/rest/v1/rpc/screen_late_filers",
-                                     "/rest/v1/rpc/signal_forced_sellers"]
+    for fn, args in [("portfolio_fees", {"p_cnpjs": ["05754060000113"]}),
+                     ("screen_late_filers", {}), ("signal_forced_sellers", {})]:
+        with pytest.raises(SiloError, match="SILO_TOKEN"):
+            silo.rpc(fn, **args)
+    assert sent == []
     signed, sent = _recording_client(token="user-jwt")
     signed.rpc("screen_late_filers")
     signed.rpc("signal_forced_sellers")
@@ -371,7 +366,7 @@ def test_a_value_the_gateway_drops_stays_on_v1():
 
 
 def test_a_whitespace_only_id_is_empty_and_stays_on_v1():
-    silo, sent = _recording_client()
+    silo, sent = _recording_client(token="user-jwt")
     silo.rpc("lookup", p_query="   ")
     assert sent == [("/rest/v1/rpc/lookup", {"p_query": "   "})]
 
@@ -402,3 +397,181 @@ def test_the_canonical_host_routes_however_it_is_spelled():
     silo, sent = _recording_client(url=DEFAULT_URL + "/")
     silo.rpc("termo_history", p_codneg="PETRT100", p_from="2026-01-02")
     assert sent[0][0] == f"{V2}/derivatives/termo"
+
+
+def test_canonical_freshness_restores_as_of_and_preserves_unknowns():
+    c, sent = _recording_client([{"dataset": "x", "data_through": None, "complete_through": "2025-01-01"}])
+    assert c.coverage() == [{"dataset": "x", "as_of": None, "complete_through": "2025-01-01"}]
+    assert sent == [(V2 + "/coverage/freshness", {}, {})]
+    with pytest.raises(ValueError, match="columns"):
+        _recording_client([{"dataset": "x"}])[0].coverage()
+
+
+def test_canonical_anonymous_rpc_and_view_never_attempt_direct_access(monkeypatch):
+    from silo_client import SiloError
+    monkeypatch.delenv("SILO_TOKEN", raising=False)
+    c, sent = _recording_client()
+    for call in (lambda: c.view("funds"), lambda: c.quote_history("X"),
+                 lambda: c.rpc("quote_history", p_ticker="X", p_from="2025-01-01", p_after="cursor"),
+                 lambda: c.lookup(" "), lambda: c.fund_nav("123"),
+                 lambda: c.financials("X", "DRE", start="2025-01-01", as_of="2025-01-28")):
+        with pytest.raises(SiloError, match="SILO_TOKEN"):
+            call()
+    assert sent == []
+
+
+def test_signed_compatibility_sets_api_profile_and_keeps_cutoff():
+    def handler(req):
+        assert req.headers["Accept-Profile"] == req.headers["Content-Profile"] == "api"
+        assert req.headers["Authorization"] == "Bearer token"
+        assert json.loads(req.content)["p_as_of"] == "2025-01-28"
+        return httpx.Response(200, json=[])
+
+    c = SiloClient(token="token", transport=httpx.MockTransport(handler))
+    assert c.financials("X", "DRE", start="2025-01-01", as_of="2025-01-28") == []
+
+
+def test_bounded_adapters_use_published_parameters_and_preserve_pit():
+    from silo_client.v2 import OPERATIONS
+    c, sent = _recording_client()
+    c.financials("TEST3", start="2025-01-01", scope="ind", as_of="2025-01-28", doc_type="itr")
+    c.company_financials("TEST3", start="2025-01-01", as_of="2025-01-28")
+    c.fund_nav_all("00000000000001", "fi", start="2025-01-01")
+    c.index_history_all("IBOV", start="2025-01-01")
+    c.quote_latest("TEST3")
+    c.rpc("panel", p_ids=["TEST3"], p_metrics=["close"], p_freq="day", p_from="2025-01-01")
+    assert [s[0][len(V2):] for s in sent] == [
+        "/statements/all", "/statements/headline", "/funds/nav", "/prices/index",
+        "/prices/latest", "/panel/panel"]
+    for path, query, _ in sent:
+        assert query.keys() <= {p["name"] for p in OPERATIONS[path[len(V2)+1:]]["parameters"]}
+    assert sent[0][1] == {"identifier": "TEST3", "scope": "individual", "period": "quarterly",
+                          "as_of": "2025-01-28", "from": "2025-01-01"}
+    assert sent[1][1]["as_of"] == "2025-01-28"
+    assert sent[2][1]["family"] == "fi"
+    assert sent[-1][1]["identifiers"] == "TEST3"
+
+
+def test_prices_keep_only_requested_fields_and_refuse_mixed_revisions():
+    from silo_client import SiloRevisionChanged
+    row = {"ticker": "TEST3", "trade_date": "2025-01-02", "close": None,
+           "close_adj": 11, "adjusted": True, "data_revision": "a"}
+    c, sent = _recording_client([row])
+    assert c.quote_history_all("TEST3", "2025-01-01", fields=["close"]) == [
+        {"ticker": "TEST3", "trade_date": "2025-01-02", "close": None}]
+    assert sent[0][1]["adjust"] == "none"
+    assert c.quote_history("TEST3", "2025-01-01")[0]["close_adj"] == 11
+    assert sent[1][1]["adjust"] == "split"
+    c, _ = _recording_client([row, dict(row, data_revision="b")])
+    with pytest.raises(SiloRevisionChanged):
+        c.quote_history_all("TEST3", "2025-01-01")
+
+
+@pytest.mark.parametrize("meta", [{"tier": "other"}, {"tier": "anonymous", "partial": 0},
+                                  {"tier": "anonymous", "tier_cap_reached": True},
+                                  {"tier": "anonymous", "partial": True}, {"tier": "pro"}])
+def test_no_partial_or_tier_drift_on_later_page(meta):
+    from silo_client import SiloError
+    def handle(req):
+        if "cursor" in req.url.params:
+            return httpx.Response(200, json={"data": [], "meta": meta})
+        return httpx.Response(200, json={"data": [], "meta": {"tier": "anonymous"},
+                                        "next_page_url": str(req.url).split("?")[0] + "?cursor=A"})
+    c = SiloClient(transport=httpx.MockTransport(handle))
+    with pytest.raises(SiloError):
+        c.coverage()
+
+
+def test_canonical_prices_retry_entire_walk_on_revision_drift():
+    calls = []
+    def handle(req):
+        calls.append(req)
+        i = len(calls)
+        row = {"ticker": "X", "trade_date": f"2025-01-0{1 if i % 2 else 2}", "close": i,
+               "data_revision": "old" if i == 1 else "new"}
+        page = {"data": [row], "meta": {"tier": "anonymous"}}
+        if i % 2:
+            page["next_page_url"] = DEFAULT_URL + V2 + "/prices/history?cursor=second"
+        return httpx.Response(200, json=page)
+    c = SiloClient(transport=httpx.MockTransport(handle))
+    rows = c.quote_history_all("X", "2025-01-01", fields=["close"])
+    assert [r["close"] for r in rows] == [3, 4]
+    assert all("data_revision" not in r for r in rows)
+    assert len(calls) == 4 and all(r.url.path == V2 + "/prices/history" for r in calls)
+
+
+def test_integration_key_never_reaches_direct_compatibility():
+    from silo_client import SiloError
+    c, sent = _recording_client(token="silo_int_fixture")
+    with pytest.raises(SiloError, match="SILO_TOKEN"):
+        c.view("funds")
+    assert sent == []
+
+
+@pytest.mark.parametrize("name,kind", [
+    ("income_statements", "income"), ("balance_sheets", "balance"),
+    ("cash_flow_statements", "cashflow"),
+])
+def test_statement_shapes_retain_scope_period_and_cutoff(name, kind):
+    c, sent = _recording_client([{"value": None}])
+    assert getattr(c, name)("TEST3", start="2025-01-01", end="2025-03-31",
+                            scope="ind", doc_type="dfp", as_of="2025-05-01") == [{"value": None}]
+    assert sent == [(V2 + "/statements/" + kind, {
+        "identifier": "TEST3", "scope": "individual", "period": "annual",
+        "from": "2025-01-01", "to": "2025-03-31", "as_of": "2025-05-01"}, {})]
+
+
+def test_versions_governance_bank_curves_and_inflation_on_canonical_gateway():
+    c, sent = _recording_client()
+    start = "2025-01-01"
+    c.financial_statement_history("TEST3", "DFC_MD", start=start, doc_type="itr")
+    c.company_governance("TEST3", section="board", start=start)
+    c.bank_financials("12345678", report="16", start=start)
+    c.curve("DPL", trade_date=start)
+    c.curve_history("DOC", 180, start=start)
+    c.inflation_items(start=start)
+    assert sent == [
+        (V2 + "/statements/versions", {"identifier": "TEST3", "statement": "DFC_MD",
+         "from": start, "scope": "consolidated", "period": "quarterly"}, {}),
+        (V2 + "/statements/governance", {"identifier": "TEST3", "section": "board", "from": start}, {}),
+        (V2 + "/statements/bank", {"identifier": "12345678", "report": "16", "from": start}, {}),
+        (V2 + "/curves/snapshot", {"curve": "DPL", "date": start}, {}),
+        (V2 + "/curves/history", {"curve": "DOC", "tenor": "180", "from": start}, {}),
+        (V2 + "/macro/inflation-items", {"from": start}, {}),
+    ]
+
+
+def test_enum_adapters_never_substitute_a_different_filter():
+    from silo_client import SiloError
+    c, sent = _recording_client()
+    start = "2025-01-01"
+    for call in (
+        lambda: c.bank_financials("12345678", report=None, start=start),
+        lambda: c.inflation_items(item="7170", start=start),
+        lambda: c.inflation_items(level=2, start=start),
+        lambda: c.financial_statement_history("TEST3", "unknown", start=start),
+        lambda: c.income_statements("TEST3", doc_type="unknown", start=start),
+        lambda: c.curve_history("PRE", 360),
+        lambda: c.curve("unknown"),
+    ):
+        with pytest.raises(SiloError, match="SILO_TOKEN"):
+            call()
+    assert sent == []
+
+
+@pytest.mark.parametrize("endpoint,family,horizon", [
+    ("ExpectativasMercadoAnuais", "annual", "2027"),
+    ("ExpectativaMercadoMensais", "monthly", "01/2027"),
+    ("ExpectativasMercadoSelic", "selic", "R6/2028"),
+    ("ExpectativasMercadoInflacao12Meses", "inflation_12m", "12"),
+])
+def test_focus_preserves_survey_horizon_and_window(endpoint, family, horizon):
+    c, sent = _recording_client()
+    c.focus_expectations(endpoint, horizon, "IPCA", start="2025-01-01", end="2025-01-31")
+    assert sent == [(V2 + "/macro/expectations", {
+        "family": family, "horizon": horizon, "indicator": "IPCA",
+        "from": "2025-01-01", "to": "2025-01-31"}, {})]
+    from silo_client import SiloError
+    with pytest.raises(SiloError, match="SILO_TOKEN"):
+        c.rpc("focus_expectations", p_endpoint=endpoint, p_horizon=" ", p_from="2025-01-01")
+    assert len(sent) == 1

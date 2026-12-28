@@ -62,9 +62,14 @@ on:
           - cda_acoes
           - cda_cotas
           - cda_debentures
+          - cda_bancos
           - perfil_mensal
           - lamina
           - extrato
+      blc5_receipt:
+        description: "BLC_5 only. Reviewed audit JSON for one month. Disposable PostgreSQL only (#1527)."
+        type: string
+        default: ""
       fi_repair_gaps:
         description: "FI only: fetch ONLY the months missing from the fi_doc_type table (reads the table, not the audit log). Requires a specific fi_doc_type."
         type: boolean
@@ -114,10 +119,47 @@ permissions:
   contents: read
 
 jobs:
+  bank-rehearsal:
+    if: ${{ inputs.fi_doc_type == 'cda_bancos' || inputs.blc5_receipt != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:16
+        env:
+          POSTGRES_DB: silo_blc5_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["127.0.0.1:5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 12
+    env:
+      POSTGRES_URL: postgresql://postgres@127.0.0.1:5432/silo_blc5_test
+      RECEIPT: ${{ inputs.blc5_receipt }}
+      FIRST: ${{ inputs.start_year }}
+      LAST: ${{ inputs.end_year }}
+      MONTH: ${{ inputs.fi_months }}
+      ENTITY: ${{ inputs.entity }}
+      DOC: ${{ inputs.fi_doc_type }}
+    steps:
+      - name: Reject mixed scopes
+        if: ${{ inputs.fi_doc_type != 'cda_bancos' || inputs.entity != 'fi' || inputs.bacen_only || inputs.ibge || inputs.tesouro || inputs.cia_fre_only || inputs.fi_repair_gaps || inputs.fi_force || inputs.fnet_start != '' || inputs.fnet_end != '' || inputs.fnet_sweep || inputs.fnet_distribution || inputs.fnet_diff }}
+        run: exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Rehearse only the pinned member locally
+        run: |
+          psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE anon NOLOGIN" -c "CREATE ROLE authenticated NOLOGIN"
+          psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -q -f src/store/schema.sql
+          python -m src.pipeline.run_backfill --cvm-only --entity "$ENTITY" --doc-type "$DOC" \
+            --start-year "$FIRST" --end-year "$LAST" --months "$MONTH" --blc5-receipt "$RECEIPT"
+
   # Apply the (idempotent) schema + migrations before any ingest so a fresh DB
   # is bootstrapped. Every ingest job gates on this via `needs:` so the CREATE
   # statements run exactly once instead of racing across the parallel matrix.
   apply-schema:
+    if: ${{ inputs.fi_doc_type != 'cda_bancos' && inputs.blc5_receipt == '' }}
     name: "Apply schema"
     runs-on: ubuntu-latest
     # 25, not 15. The apply is one pass over schema.sql + 36 migrations with
@@ -154,7 +196,7 @@ jobs:
   # fetches. bacen_only runs skip this job — they never touch CVM.
   cvm-preflight:
     name: "Can this runner reach CVM?"
-    if: ${{ inputs.bacen_only != true && !(inputs.fnet_start != '' || inputs.fnet_sweep == true || inputs.fnet_distribution == true) }}
+    if: ${{ inputs.fi_doc_type != 'cda_bancos' && inputs.blc5_receipt == '' && inputs.bacen_only != true && !(inputs.fnet_start != '' || inputs.fnet_sweep == true || inputs.fnet_distribution == true) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -676,7 +718,7 @@ jobs:
     name: "Apply analytical layer"
     needs:
       [backfill-fi, backfill-other, backfill-etf, backfill-bacen, backfill-ibge]
-    if: ${{ always() && (inputs.bacen_only == true || inputs.entity == 'all' || inputs.ibge == true) && !(inputs.fnet_start != '' || inputs.fnet_sweep == true || inputs.fnet_distribution == true) }}
+    if: ${{ always() && inputs.fi_doc_type != 'cda_bancos' && inputs.blc5_receipt == '' && (inputs.bacen_only == true || inputs.entity == 'all' || inputs.ibge == true) && !(inputs.fnet_start != '' || inputs.fnet_sweep == true || inputs.fnet_distribution == true) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

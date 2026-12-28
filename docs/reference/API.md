@@ -839,12 +839,18 @@ one ANBIMA class as filed and `portfolio_equivalents` a set of them. None is a n
   of the 12 before it, the `/holdings` rule; 2026-05 on 2026-10-03), block 2
   followed recursively from each root (`WITH RECURSIVE ... CYCLE`, depth 1..6,
   default 4) to the assets of blocks 1 (government bonds; repo collateral apart
-  as `repo`), 4 (stocks, debentures with `issuer_code` = ISIN characters 3-6) and
+  as `repo`), 4 (stocks, debentures with `issuer_code` = ISIN characters 3-6),
+  5 (bank_credit, validated issuer establishment when available) and
   6 (private credit, `issuer_cnpj` only for a PJ, indexer as filed). Weights are
   value over the holder's `fact_fund_monthly` NAV of the same month, multiplied
   down the path; a fund reached by two paths appears once per path, sum
-  `weight_in_root` over every row but `fund_quota`. Blocks 3, 5, 7, 8 are not
-  ingested, so weights need not sum to 1. Measured on production 2026-10-03: XP
+  `weight_in_root` over every row but `fund_quota`. Blocks 3, 7, 8 are not
+  ingested, so weights need not sum to 1. Block 5 uses the latest accepted
+  disclosure for the specified month. Supply an explicit month to inspect
+  block 5 independently of the quota completeness rule. The public request
+  is latest-known. For internal SQL replay, set `silo.blc5_as_of` locally in
+  a transaction to a timestamp with offset. This restricts only bank rows.
+  Other blocks and NAV do not have that guarantee. Measured on production 2026-10-03: XP
   Bancos FIC 50088190000119 is 3 quota levels deep at 2026-05 (master
   35377390000106 R$1,832.6M, XP Cash S1 54891935000134, Santander Cash Black
   37525998000158), BB RF CP Automático FIC 42592315000115 is 1 level

@@ -104,9 +104,9 @@ TESOURO_TP_TITPUB = {
 _TESOURO_RE = re.compile(r"^(?P<title>.+?)\s+(?P<mat>\d{4}-\d{2}-\d{2}|\d{2}/\d{2}/\d{4}|\d{4})$")
 
 UNSUPPORTED_REASON = {
-    "CDB": "O SILO não tem fonte para CDB (bloco 5 da CDA e registros de emissão bancária não ingeridos).",
-    "LCI": "O SILO não tem fonte para LCI.",
-    "LCA": "O SILO não tem fonte para LCA.",
+    "CDB": "O bloco 5 da CDA descreve posições de fundos. O SILO não identifica a emissão de um CDB direto.",
+    "LCI": "O SILO não identifica a emissão de uma LCI direta.",
+    "LCA": "O SILO não identifica a emissão de uma LCA direta.",
     "debênture": "Debênture detida diretamente sem código de registro no extrato: o SILO identifica debêntures só pelo código.",
     "CRI": "CRI detido diretamente sem código de registro no extrato: o SILO identifica CRI só pelo código.",
     "CRA": "CRA detido diretamente sem código de registro no extrato: o SILO identifica CRA só pelo código.",
@@ -782,7 +782,12 @@ def _identify_ticker(li: LineId, code: str, client: SiloClient, sec: Section, po
         li.reason = (li.reason + " " if li.reason else "") + f"Ticker {code} confirmado por lookup."
 
     q = call_tool(client, "quote_latest", {"p_ticker": code}, sec.errors)
-    if q.ok and q.rows:
+    if q.ok and q.rows and client.kind == "v2" and not (
+            q.rows[0].get("trade_date") and str(q.rows[0]["trade_date"])[:10] <= pos_date.isoformat()):
+        # Latest is only a reference. Never label a later session as known at the statement date.
+        out["reference_quote"] = None
+        sec.degrade(f"Cotação de {code} fora da data de posição.", code="cotacao_fora_da_data")
+    elif q.ok and q.rows:
         qr = q.rows[0]
         out["reference_quote"] = {
             "close": ratio(dec(qr.get("close")), 6),
@@ -797,6 +802,8 @@ def _identify_ticker(li: LineId, code: str, client: SiloClient, sec: Section, po
 
     if li.position.tipo == "ação" or li.asset_class == "equity":
         args = {"p_id": code, "p_from": (pos_date - dt.timedelta(days=548)).isoformat(), "p_to": pos_date.isoformat()}
+        if client.kind == "v2":
+            args["p_as_of"] = pos_date.isoformat()
         cf = call_tool(client, "company_financials", args, sec.errors)
         if cf.ok and cf.rows:
             latest = max(cf.rows, key=lambda r: str(r.get("ref_date") or ""))

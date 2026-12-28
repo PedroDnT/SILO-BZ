@@ -354,7 +354,7 @@ def test_indexer_classification_rules(kw, expected):
 
 def test_indexer_rules_csv_has_no_duplicates_and_known_columns():
     rules = load_rules()
-    assert {k[0] for k in rules} == {"block1", "block4", "block6", "direct_tesouro", "direct", "statement_taxa"}
+    assert {k[0] for k in rules} == {"block1", "block4", "block5", "block6", "direct_tesouro", "direct", "statement_taxa"}
     first = (ROOT / "src/portfolio/rules/indexer_rules.csv").read_text(encoding="utf-8").splitlines()[0]
     assert first == "source,field,value,indexer_class,note"
 

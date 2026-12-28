@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/1537-cnj-cnpj-evidence | **Track debtor identity evidence (#1537).** Recorded the 26 December aggregate audit alongside the original baseline. The 500 selections were synthetic. The blind pilot remains blocked and no automatic attribution was enabled. |

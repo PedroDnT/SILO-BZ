@@ -32,8 +32,7 @@ a 5xx or a network error, still failing after the engine's one retry) is a
 retryable failure, not a data gap: ``/diagnose`` answers 503 with ``Retry-After``
 and ``X-Silo-Error: silo_unavailable`` and produces no PDF.
 
-Data: SILO is read through the public read-only ``silo-mcp`` (``SILO_ENGINE_CLIENT``
-``mcp``, the default, or ``postgrest``). There is deliberately no fake SILO
+Data: the engine uses the authenticated v2 gateway. There is no fake SILO
 client here: canned rows on a real statement would be fabricated numbers. The
 LLM provider is ``SILO_LLM_PROVIDER`` (``fake`` needs no key).
 """
@@ -181,11 +180,11 @@ def narrative_headers(narrative) -> dict[str, str]:
 
 
 def default_client() -> SiloClient:
-    kind = (os.environ.get(CLIENT_ENV) or "mcp").strip().lower()
+    kind = (os.environ.get(CLIENT_ENV) or "v2").strip().lower()
     try:
         return diagnosis.make_client(kind)
     except ValueError:
-        raise ValueError(f"{CLIENT_ENV} must be mcp or postgrest") from None
+        raise ValueError(f"{CLIENT_ENV} must be v2") from None
 
 
 def _sniff(data: bytes) -> str | None:
@@ -421,6 +420,8 @@ def create_app(client_factory: Callable[[], SiloClient] = default_client,
 
 
 def _configure_logging() -> None:
+    # Request URLs can contain identifiers and opaque pagination cursors.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
 

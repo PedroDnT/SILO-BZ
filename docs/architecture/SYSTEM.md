@@ -26,7 +26,7 @@ it read-only. Four infrastructures, four products.
 | `src/pipeline` | Slices, the `cvm_ingest_log` audit, the entrypoints. |
 | `src/store` | The one writer and pool factory (`pg_client`, also `serve/`'s pool and the scripts' connections), schema, migrations. |
 | `src/store/analytical` | Views, matviews and schema `api`. |
-| `src/portfolio` | The diagnosis: statement readers, engine, report, investigator. |
+| `src/portfolio` | Diagnosis via authenticated v2, reports and investigation. |
 | `deploy/cloudflare` | Worker (separate upload and saved-report tokens, rate limits), engine Container, private R2 traces. |
 | `sdk/` | `silo_client`, the typed Python caller of `api.*`. |
 | `.github/workflows` | Schedules, recovery and checks. |
@@ -44,9 +44,9 @@ it read-only. Four infrastructures, four products.
    data and publishes no archive. A missed session is lost.
 5. **Shared database.** Another application's tables (`messages`, `profiles`,
    `threads`) live in `public`. RLS protects them; this repo does not own them.
-6. **Upsert vs replace.** Writes upsert on the natural key and never delete,
-   except a re-read CDA month: each fund in the file replaces its rows for that
-   month in one transaction. A fund missing from the file keeps its rows.
+6. **Writes.** Upsert by natural key. Scheduled CDA atomically replaces each
+   filed fund-month, keeping absent funds. Block 5 appends whole monthly
+   versions and rejects missing holders.
 7. **Stateless diagnosis.** The engine keeps no user portfolio in Supabase;
    masked traces go to R2 only ([DECISIONS](DECISIONS.md)).
 8. **v2 tiers.** `silo-api` asks `api.my_tier()` for the caller's tier (pro
