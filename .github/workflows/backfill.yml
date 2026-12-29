@@ -86,6 +86,10 @@ on:
         description: "cia_aberta only: fill just the tables read from the yearly FRE ZIPs, without re-reading ITR/DFP, IPE, FCA and VLMO. Requires entity=cia_aberta."
         type: boolean
         default: false
+      cia_vlmo_only:
+        description: "cia_aberta only: fill just the two VLMO tables (insider positions and trades, 2018 on), without re-reading ITR/DFP, IPE, FCA and FRE. Requires entity=cia_aberta; not with cia_fre_only."
+        type: boolean
+        default: false
       fnet_start:
         description: "FNET document register: first delivery day (YYYY-MM-DD). Empty = no FNET. Setting it (or fnet_sweep) makes this an FNET-ONLY dispatch: every CVM/BACEN/IBGE job is skipped. Paced at 1 req/s, ~15-25 s a delivery day, so a year is 2-3 h against a 355-min cap: backfill ONE YEAR per dispatch, newest year first."
         type: string
@@ -141,7 +145,7 @@ jobs:
       DOC: ${{ inputs.fi_doc_type }}
     steps:
       - name: Reject mixed scopes
-        if: ${{ inputs.fi_doc_type != 'cda_bancos' || inputs.entity != 'fi' || inputs.bacen_only || inputs.ibge || inputs.tesouro || inputs.cia_fre_only || inputs.fi_repair_gaps || inputs.fi_force || inputs.fnet_start != '' || inputs.fnet_end != '' || inputs.fnet_sweep || inputs.fnet_distribution || inputs.fnet_diff }}
+        if: ${{ inputs.fi_doc_type != 'cda_bancos' || inputs.entity != 'fi' || inputs.bacen_only || inputs.ibge || inputs.tesouro || inputs.cia_fre_only || inputs.cia_vlmo_only || inputs.fi_repair_gaps || inputs.fi_force || inputs.fnet_start != '' || inputs.fnet_end != '' || inputs.fnet_sweep || inputs.fnet_distribution || inputs.fnet_diff }}
         run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -206,6 +210,11 @@ jobs:
         if: ${{ inputs.cia_fre_only == true && inputs.entity != 'cia_aberta' }}
         run: |
           echo "::error::cia_fre_only needs entity=cia_aberta"
+          exit 1
+      - name: Refuse cia_vlmo_only with another entity or with cia_fre_only
+        if: ${{ inputs.cia_vlmo_only == true && (inputs.entity != 'cia_aberta' || inputs.cia_fre_only == true) }}
+        run: |
+          echo "::error::cia_vlmo_only needs entity=cia_aberta and cia_fre_only=false"
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -413,10 +422,12 @@ jobs:
           START_YEAR: ${{ inputs.start_year }}
           END_YEAR: ${{ inputs.end_year }}
           CIA_FRE_ONLY: ${{ inputs.cia_fre_only }}
+          CIA_VLMO_ONLY: ${{ inputs.cia_vlmo_only }}
         run: |
           args=(--entity "$ENTITY" --start-year "$START_YEAR" --end-year "$END_YEAR" --cvm-only)
-          # cvm-preflight already refused the flag with any other entity.
+          # cvm-preflight already refused either flag with any other entity.
           [ "$CIA_FRE_ONLY" = "true" ] && args+=(--cia-fre-only)
+          [ "$CIA_VLMO_ONLY" = "true" ] && args+=(--cia-vlmo-only)
           python -m src.pipeline.run_backfill "${args[@]}"
 
   # ETF registry — distinct entity (curated ticker->CNPJ seed enriched from

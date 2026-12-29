@@ -61,7 +61,7 @@ from typing import List, Optional, Sequence, Tuple
 # Allow running as python -m src.pipeline.run_backfill from repo root
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from src.pipeline.cvm_pipeline import CVMIngestor, CVMRunFailed
+from src.pipeline.cvm_pipeline import CVMIngestor, CVMRunFailed, check_cia_vlmo_only
 from src.pipeline.gaps import missing_fi_months
 from src.pipeline.bacen_pipeline import BacenIngestor
 from src.pipeline.b3_pipeline import B3Ingestor
@@ -103,6 +103,18 @@ async def main(args: argparse.Namespace) -> None:
     cvm_skips: List[str] = []
     start_ts = time.monotonic()
     doc_type = getattr(args, "doc_type", None)
+    cia_vlmo_only = getattr(args, "cia_vlmo_only", False)
+    if cia_vlmo_only:
+        # First, so that no single-document branch below can drop the flag.
+        try:
+            check_cia_vlmo_only(
+                args.entity, args.start_year, args.end_year,
+                cia_fre_only=getattr(args, "cia_fre_only", False), doc_type=doc_type,
+                buyback_receipt=getattr(args, "buyback_receipt", None),
+                buyback_archive=getattr(args, "buyback_archive", None),
+            )
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
     if doc_type == "cda_bancos":
         from pathlib import Path
         from src.pipeline.bank_month import plan
@@ -264,6 +276,7 @@ async def main(args: argparse.Namespace) -> None:
                 doc_type_filter=doc_type,
                 months=months,
                 cia_fre_only=cia_fre_only,
+                cia_vlmo_only=cia_vlmo_only,
             )
         except CVMRunFailed as exc:
             cvm_totals = exc.totals
@@ -488,6 +501,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--cia-fre-only", action="store_true",
         help="Limit an --entity cia_aberta backfill to the FRE tables (no ITR/DFP, IPE, FCA, VLMO)",
+    )
+    parser.add_argument(
+        "--cia-vlmo-only", action="store_true",
+        help="Limit an --entity cia_aberta backfill to the two VLMO tables, 2018 on (no ITR/DFP, IPE, FCA, FRE)",
     )
     parser.add_argument(
         "--months", type=str, default=None,

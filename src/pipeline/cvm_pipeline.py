@@ -650,6 +650,27 @@ def _classify_finish(
     return "ok", None
 
 
+def check_cia_vlmo_only(
+    entity: Optional[str], start_year: int, end_year: Optional[int], **others: Any,
+) -> None:
+    """Refuse a VLMO-only backfill that also asks for something else (#1511).
+
+    Runs before any fetch. ``others`` are the filters it cannot be combined
+    with, by name. A year before the first VLMO archive has no slice, so it
+    would write no audit row: refused, not skipped in silence.
+    """
+    if entity != "cia_aberta":
+        raise ValueError("cia_vlmo_only requires entity cia_aberta")
+    mixed = [name for name, value in others.items() if value]
+    if mixed:
+        raise ValueError(f"cia_vlmo_only cannot be combined with {', '.join(mixed)}")
+    if start_year < _CIA_VLMO_FIRST_YEAR or (end_year is not None and end_year < start_year):
+        raise ValueError(
+            f"cia_vlmo_only needs a year range from {_CIA_VLMO_FIRST_YEAR} on, "
+            f"got {start_year}..{end_year or 'today'}"
+        )
+
+
 class CVMIngestor:
     """Downloads CVM data via CVMFetcher and persists to Supabase Postgres."""
 
@@ -2407,6 +2428,7 @@ class CVMIngestor:
         doc_type_filter: Optional[str] = None,
         months: Optional[List[Tuple[int, int]]] = None,
         cia_fre_only: bool = False,
+        cia_vlmo_only: bool = False,
         bank_receipt: Optional[dict] = None,
         bank_archive: Optional[bytes] = None,
         fii_receipt: Optional[dict] = None,
@@ -2430,8 +2452,15 @@ class CVMIngestor:
 
         cia_fre_only limits entity_filter='cia_aberta' to the slices read from
         the yearly FRE ZIPs, so an FRE history load does not re-read the ITR/DFP
-        statements (#1486).
+        statements (#1486). cia_vlmo_only does the same for the two VLMO members
+        (#1511), and check_cia_vlmo_only refuses it with any other filter.
         """
+        if cia_vlmo_only:
+            check_cia_vlmo_only(
+                entity_filter, start_year, end_year,
+                cia_fre_only=cia_fre_only, doc_type=doc_type_filter,
+                buyback_receipt=buyback_receipt, buyback_archive=buyback_archive,
+            )
         # Every doc type the year loop below can schedule. Kept in step with
         # backfill.yml's dropdown, run_backfill's argparse choices and
         # gaps.FI_MONTHLY_TABLES by a parity test — a value in one list and not
@@ -2830,7 +2859,7 @@ class CVMIngestor:
         # CAD: single static file — run once.
         # IPE: one yearly ZIP per year.
         if _want("cia_aberta"):
-            if not cia_fre_only:
+            if not (cia_fre_only or cia_vlmo_only):
                 n_cad = await self._isolated(self.ingest_cia_cad())
                 totals["cia_company"] += n_cad
 
@@ -2874,10 +2903,11 @@ class CVMIngestor:
             cia_tasks += self._cia_fre_governance_tasks(years)
             # FRE workforce and management diversity (#1512), 2023 on.
             cia_tasks += self._cia_fre_workforce_tasks(years)
-            if cia_fre_only:
+            if cia_fre_only or cia_vlmo_only:
                 # By name, so an FRE member added above is in without a second list.
-                dropped = [t for t in cia_tasks if not t.description.startswith("cia_aberta/fre_")]
-                cia_tasks = [t for t in cia_tasks if t.description.startswith("cia_aberta/fre_")]
+                only = "cia_aberta/fre_" if cia_fre_only else "cia_aberta/vlmo"
+                dropped = [t for t in cia_tasks if not t.description.startswith(only)]
+                cia_tasks = [t for t in cia_tasks if t.description.startswith(only)]
                 for task in dropped:
                     task.operation.close()  # never awaited
             await self._run_task_batches(
@@ -2899,7 +2929,8 @@ class CVMIngestor:
             # concurrency 2). They are therefore loaded STRICTLY SERIALLY — do
             # not raise this above 1.
             itr_dfp_years = [
-                y for y in years if y >= _CIA_ITR_DFP_FIRST_YEAR and not cia_fre_only
+                y for y in years
+                if y >= _CIA_ITR_DFP_FIRST_YEAR and not (cia_fre_only or cia_vlmo_only)
             ]
             fin_tasks: List[IngestTask] = []
             for year in itr_dfp_years:
