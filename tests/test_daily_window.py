@@ -145,3 +145,54 @@ def test_the_diagnostics_see_the_same_window(name):
     assert f"<= {daily_window.FII_PREVIOUS_YEAR_THROUGH_MONTH}" in sql
     assert set(re.findall(r"'(cda\w*)'", sql)) == set(daily_window.CDA_DOC_TYPES)
     assert "e.entity = 'fii' AND e.period_month IS NULL" in sql
+
+
+def test_bank_window_follows_the_ingestors_two_closed_quarters():
+    """Include the older quarter even in December, without widening monthly sources."""
+    from src.fetchers.bcb_ifdata_fetcher import recent_quarters
+
+    duckdb = pytest.importorskip("duckdb")
+    window = daily_window.daily_window_sql("e") % daily_window.daily_window_params()
+    with duckdb.connect() as db:
+        for today in [date(2026, m, 1) for m in range(1, 13)] + [date(2027, 1, 1)]:
+            rows = db.execute(f"""
+                SELECT entity, doc_type, period_year * 100 + period_month AS period
+                FROM (
+                    SELECT year(d) AS period_year, month(d) AS period_month, entity, doc_type
+                    FROM generate_series(DATE '{today}' - INTERVAL '1 year',
+                                         DATE '{today}', INTERVAL '1 month') AS t(d)
+                    CROSS JOIN (VALUES ('bcb_ifdata', 'ifdata'), ('fi', 'ifdata'),
+                                       ('bcb_ifdata', 'other')) AS s(entity, doc_type)
+                ) e
+                WHERE {window.replace("CURRENT_DATE", f"DATE '{today}'")}
+                ORDER BY period
+            """).fetchall()
+            quarters = recent_quarters(today)
+            offsets = reversed(range(daily_window.DAILY_LOOKBACK_MONTHS))
+            monthly = [y * 100 + m for y, m in (_months_back(today, n) for n in offsets)]
+            assert [str(p) for e, d, p in rows if (e, d) == ("bcb_ifdata", "ifdata")] == quarters
+            assert [p for e, d, p in rows if e == "fi"] == monthly
+            assert [p for e, d, p in rows if d == "other"] == monthly
+
+
+def test_diagnostics_distinguish_the_older_closed_quarter_from_backfill():
+    duckdb = pytest.importorskip("duckdb")
+    with duckdb.connect() as db:
+        db.execute("""
+            CREATE TABLE cvm_ingest_log AS
+            SELECT 'bcb_ifdata' AS entity, 'ifdata' AS doc_type, 2026 AS period_year,
+                   m AS period_month, now()::timestamp - interval '7 hours' AS started_at,
+                   status, '' AS error_msg
+            FROM (VALUES (3), (6), (9)) AS t(m)
+            CROSS JOIN (VALUES ('error'), ('running')) AS s(status)
+        """)
+        backlog = (DIAG / "15_unhealed_ingest_errors.sql").read_text(encoding="utf-8")
+        rollup, detail, counts = db.extract_statements(
+            backlog.replace("CURRENT_DATE", "DATE '2026-12-29'")
+        )
+        assert db.execute(rollup).fetchone()[2:5] == (3, 2, 1)
+        assert [r[4] for r in db.execute(detail).fetchall()] == [3]
+        assert db.execute(counts).fetchone() == (3, 3, 1)  # total, unhealed, historical
+        stuck = (DIAG / "18_stuck_running_rows.sql").read_text(encoding="utf-8")
+        rows = db.execute(stuck.replace("CURRENT_DATE", "DATE '2026-12-29'")).fetchall()
+        assert {r[5] for r in rows if r[-1] != "historical"} == {6, 9}
