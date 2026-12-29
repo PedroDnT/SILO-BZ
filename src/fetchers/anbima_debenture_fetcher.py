@@ -25,10 +25,15 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
 
+import httpx
+
+from src.fetchers.http import Retry, linear, retry_async
+
 logger = logging.getLogger(__name__)
 
 BASE_URL = "https://data.anbima.com.br/debentures"
 CRI_CRA_BASE_URL = "https://data.anbima.com.br/certificado-de-recebiveis"
+CRI_CRA_RATES_URL = "https://www.anbima.com.br/pt_br/informar/precos-e-indices/precos/taxas-de-cri-e-cra/"
 PAGES = ("caracteristicas", "agenda", "precos")
 AGENDA_PAGE_SIZE = 100
 LIST_PAGE_SIZE = 100
@@ -119,9 +124,11 @@ class AnbimaDebentureFetcher:
         self.executable_path = executable_path or os.getenv("ANBIMA_CHROMIUM_PATH") or None
         self._sem = asyncio.Semaphore(concurrency)
         self._pw = self._browser = None
+        self._rates_task: Optional[asyncio.Task] = None
 
     async def __aenter__(self):
         from playwright.async_api import async_playwright  # optional dependency
+        self._rates_task = None
         self._pw = await async_playwright().start()
         self._browser = await self._pw.chromium.launch(
             headless=True, executable_path=self.executable_path)
@@ -132,6 +139,32 @@ class AnbimaDebentureFetcher:
             await self._browser.close()
         if self._pw is not None:
             await self._pw.stop()
+
+    async def fetch_cri_cra_rates(self, codigo: str) -> PageCapture:
+        """Share one dated publication across all conflicting cards in this scan."""
+        if self._rates_task is None:
+            self._rates_task = asyncio.create_task(self._download_rates())
+        text, observed = await self._rates_task
+        return PageCapture(codigo, "precos", CRI_CRA_RATES_URL, observed, text)
+
+    async def _download_rates(self) -> tuple[str, datetime]:
+        async with httpx.AsyncClient(timeout=self.timeout_ms / 1000) as client:
+            async def attempt(_):
+                try:
+                    response = await client.get(CRI_CRA_RATES_URL)
+                    response.raise_for_status()
+                except httpx.HTTPStatusError as exc:
+                    if exc.response.status_code == 429 or exc.response.status_code >= 500:
+                        raise Retry(exc) from exc
+                    raise AnbimaPageError(str(exc)) from exc
+                except httpx.RequestError as exc:
+                    raise Retry(exc) from exc
+                return response.text, datetime.now(timezone.utc)
+
+            return await retry_async(
+                attempt, attempts=self.max_retries + 1, backoff=linear(2),
+                exhausted=lambda last, n: AnbimaPageError(f"CRI/CRA rates failed after {n} attempts: {last}"),
+            )
 
     async def fetch(self, codigo: str, page: str) -> PageCapture:
         if page not in PAGES:

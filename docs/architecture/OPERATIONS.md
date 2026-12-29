@@ -35,6 +35,12 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 - If only bank imports fail or stall, the watchdog retries both closed quarters.
   It reruns each flagged asset’s daily price scan. No deploy.
   [Limits, report cleanup and Monday audit](../agents/agents-manual.md#recovery-and-verification).
+- If a CRI/CRA detail page explicitly denies a listed price, the scan checks
+  [ANBIMA’s dated rates](https://www.anbima.com.br/pt_br/informar/precos-e-indices/precos/taxas-de-cri-e-cra/).
+  Require one price for the exact code in each of the five sessions and an exact
+  match to the card’s latest price. The latest session must be within seven days,
+  all five within 15. The capture records the publication URL and hash. An
+  unresolved conflict keeps the detail evidence and fails the run.
 - Routine restatement diffs [defer unavailable downloads](../planning/DOCUMENTS.md#44-audit).
 
 ## Changes

@@ -22,7 +22,9 @@ a failure.
 
 ``--all-priced`` reads ANBIMA's search list first and captures every code
 that shows an indicative PU that day. The list must hold exactly the total
-that ANBIMA states, or the run fails before any page is read.
+that ANBIMA states, or the run fails before any page is read. When a CRI/CRA
+detail explicitly denies a listed price, the dated ANBIMA rates table can
+supply the observations if the latest published PU matches the card exactly.
 
     python -m src.pipeline.anbima_debenture_pipeline --codes CGOSA2,AESLA8
     python -m src.pipeline.anbima_debenture_pipeline --all-priced --pages precos
@@ -44,7 +46,7 @@ from functools import partial
 from typing import Callable, Iterable, Optional
 
 from src.fetchers.anbima_debenture_fetcher import (
-    BASE_URL, CRI_CRA_BASE_URL, PAGES, AnbimaDebentureFetcher,
+    BASE_URL, CRI_CRA_BASE_URL, PAGES, AnbimaDebentureFetcher, AnbimaPageError,
 )
 from src.parsers import anbima_cri_cra as C
 from src.parsers import anbima_debenture as P
@@ -115,12 +117,13 @@ class AnbimaDebentureIngestor:
             status: Counter = Counter()
             landed = 0
             async with self.fetcher_factory() as fetcher:
-                todo = codes if codes is not None else await self._priced(fetcher)
+                listed = await self._priced(fetcher) if codes is None else {}
+                todo = codes if codes is not None else listed
 
                 async def one(code: str, page: str) -> None:
                     nonlocal landed
                     s, n = await self._page(
-                        fetcher, capture_id, code, page, expect_prices=codes is None
+                        fetcher, capture_id, code, page, expect_prices=codes is None, listed_pu=listed.get(code)
                     )
                     status[s] += 1
                     landed += n
@@ -161,16 +164,17 @@ class AnbimaDebentureIngestor:
             self.conn, "anbima", doc_type, work, upsert=upsert_rows, run_id=capture_id,
         )
 
-    async def _priced(self, fetcher) -> list[str]:
+    async def _priced(self, fetcher) -> dict[str, str | None]:
         listed = await fetcher.list_codes()
-        priced = [x.codigo for x in listed if x.priced]
+        priced = {x.codigo: x.pu_text for x in listed if x.priced}
         logger.info("ANBIMA %s list: %d listed, %d priced", self.asset.doc_type, len(listed), len(priced))
         if not priced:
             raise P.AnbimaParseError(f"ANBIMA {self.asset.doc_type} list: no code shows an indicative PU")
         return priced
 
     async def _page(
-        self, fetcher, capture_id: str, code: str, page: str, *, expect_prices: bool
+        self, fetcher, capture_id: str, code: str, page: str, *, expect_prices: bool,
+        listed_pu: str | None = None,
     ) -> tuple[str, int]:
         table, key, parse = self.asset.targets[page]
         row = {"capture_id": capture_id, "codigo": code, "page": page, "rows_parsed": 0,
@@ -194,8 +198,21 @@ class AnbimaDebentureIngestor:
             return row["status"], 0
         try:
             if expect_prices and page == "precos" and cap.explicitly_unpriced:
-                raise P.AnbimaParseError("listing showed an indicative PU but detail explicitly says unpriced")
-            records = parse(cap)
+                conflict = "listing showed an indicative PU but detail explicitly says unpriced"
+                if self.asset.doc_type != "cri_cra" or not listed_pu:
+                    raise P.AnbimaParseError(conflict)
+                try:
+                    published = await fetcher.fetch_cri_cra_rates(code)
+                    records = C.parse_published_rates(published, listed_pu)
+                except (AnbimaPageError, P.AnbimaParseError) as exc:
+                    # Retain the original detail and error when the publication cannot resolve it.
+                    raise P.AnbimaParseError(f"{conflict}. CRI/CRA rates: {exc}") from exc
+                logger.warning("ANBIMA %s: %s (detail sha256=%s). Verified %d dated prices at %s",
+                               code, conflict, cap.sha256, len(records), published.url)
+                cap = published
+                row.update(observed_at=cap.observed_at, source_url=cap.url, payload_sha256=cap.sha256)
+            else:
+                records = parse(cap)
             if expect_prices and page == "precos" and not any(
                     r.get("pu_indicativo_brl") is not None for r in records):
                 raise P.AnbimaParseError("listing showed an indicative PU but price page returned no published PU")
