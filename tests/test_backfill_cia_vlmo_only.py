@@ -1,7 +1,9 @@
 """`cia_vlmo_only`: a VLMO history load that reads no other company file (#1511)."""
 
 import argparse
+import json
 import os
+import re
 import subprocess
 import warnings
 from contextlib import nullcontext
@@ -104,7 +106,52 @@ async def test_a_mixed_scope_is_refused_before_any_fetch(ingestor, monkeypatch, 
 
     monkeypatch.setattr(run_backfill, "CVMIngestor", refuse)
     with pytest.raises(SystemExit, match=message):
-        await run_backfill.main(argparse.Namespace(**asked))
+        await run_backfill.main(argparse.Namespace(cvm_only=True, **asked))
+
+
+# Not a source: the scope itself, or a start date that only its own source reads.
+NOT_A_CONFLICT = {"start_year", "end_year", "entity", "cvm_only", "cia_vlmo_only",
+                  "bacen_start", "ibge_start", "b3_start_year", "ifdata_start"}
+
+
+def _parser(monkeypatch):
+    seen = []
+    monkeypatch.setattr(argparse.ArgumentParser, "parse_args", lambda self, *a: seen.append(self))
+    run_backfill.parse_args()
+    monkeypatch.undo()
+    return seen[0]
+
+
+def test_every_option_is_a_conflict_or_a_known_exception(monkeypatch):
+    """A new source option must be put in CIA_VLMO_CONFLICTS (or named above)."""
+    options = {a.dest: a.default for a in _parser(monkeypatch)._actions if a.dest != "help"}
+    conflicts = set(run_backfill.CIA_VLMO_CONFLICTS)
+    assert not conflicts & NOT_A_CONFLICT
+    assert conflicts | NOT_A_CONFLICT == options.keys()
+    # The check reads "set" as neither None nor False, so no conflict may have another default.
+    assert {options[key] for key in conflicts} <= {None, False}
+
+
+async def test_every_other_source_option_is_refused_before_any_run(monkeypatch):
+    parser = _parser(monkeypatch)
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("a source started")
+
+    for name in ("CVMIngestor", "BacenIngestor", "B3Ingestor", "IbgeIngestor", "FnetIngestor"):
+        monkeypatch.setattr(run_backfill, name, refuse)
+    monkeypatch.delenv("POSTGRES_URL", raising=False)
+    base = ["--entity", "cia_aberta", "--cia-vlmo-only"]
+    actions = {a.dest: a for a in parser._actions}
+    for key in run_backfill.CIA_VLMO_CONFLICTS:
+        action = actions[key]
+        # An empty text is what a blank dispatch field sends: it is set, not absent.
+        value = [] if action.nargs == 0 else [action.choices[0] if action.choices else ""]
+        args = parser.parse_args([*base, "--cvm-only", action.option_strings[0], *value])
+        with pytest.raises(SystemExit, match=f"combined with {key}$"):
+            await run_backfill.main(args)
+    with pytest.raises(SystemExit, match="requires --cvm-only"):
+        await run_backfill.main(parser.parse_args(base))
 
 
 async def test_the_command_line_passes_the_flag(monkeypatch):
@@ -154,14 +201,74 @@ def test_the_workflow_step_passes_only_the_flag_that_is_on(tmp_path, fre, vlmo, 
     assert [a for a in done.stdout.split() if a.startswith("--cia-")] == flags
 
 
-def test_the_workflow_refuses_a_mixed_scope_before_any_cvm_job():
-    jobs = _workflow()["jobs"]
-    steps = jobs["cvm-preflight"]["steps"]
-    step = next(s for s in steps if "cia_vlmo_only" in s.get("if", ""))
-    assert step["if"] == (
-        "${{ inputs.cia_vlmo_only == true && (inputs.entity != 'cia_aberta' || inputs.cia_fre_only == true) }}")
-    assert "exit 1" in step["run"]
-    assert steps.index(step) < next(i for i, s in enumerate(steps) if "uses" in s)
-    for name in ("backfill-fi", "backfill-other", "backfill-etf"):
-        assert "cvm-preflight" in jobs[name]["needs"]
-    assert "inputs.cia_vlmo_only" in jobs["bank-rehearsal"]["steps"][0]["if"]
+def _python(expression):
+    """A backfill.yml `if:` as Python. Unknown syntax fails in eval, not in silence."""
+    text = expression.removeprefix("${{").removesuffix("}}").strip()
+    text = re.sub(r"needs\.([\w-]+)\.result", r"results['\1']", text)
+    text = re.sub(r"inputs\.(\w+)", r"inputs['\1']", text)
+    text = re.sub(r"!(?!=)", " not ", text).replace("&&", " and ").replace("||", " or ")
+    return re.sub(r"\btrue\b", "True", text)
+
+
+def _dispatch(**changes):
+    """The result of each job for this dispatch, when every job that starts and refuses nothing succeeds."""
+    wf = _workflow()
+    given = {k: v.get("default") for k, v in wf.get("on", wf.get(True))["workflow_dispatch"]["inputs"].items()}
+    assert changes.keys() <= given.keys()
+    results = {}
+    scope = {"inputs": given | changes, "results": results, "always": lambda: True, "cancelled": lambda: False,
+             "contains": lambda items, item: item in items, "fromJSON": json.loads}
+
+    def true(expression):
+        return bool(eval(_python(expression), {"__builtins__": {}}, scope))
+
+    jobs = dict(wf["jobs"])
+    while jobs:
+        for name, job in list(jobs.items()):
+            needs = job.get("needs") or []
+            needs = [needs] if isinstance(needs, str) else needs
+            if not set(needs) <= results.keys():
+                continue
+            condition = job.get("if", "${{ True }}")
+            started = ("always()" in condition or all(results[n] == "success" for n in needs)) and true(condition)
+            refused = started and any(
+                true(s["if"]) for s in job["steps"]
+                if s.get("run", "").strip().endswith("exit 1") and "inputs." in s.get("if", ""))
+            results[name] = "failure" if refused else "success" if started else "skipped"
+            del jobs[name]
+    return results
+
+
+def _succeeded(**changes):
+    return {name for name, result in _dispatch(**changes).items() if result == "success"}
+
+
+def test_a_vlmo_dispatch_runs_only_the_company_job():
+    assert _succeeded(entity="cia_aberta", cia_vlmo_only=True, start_year="2019", end_year="2024") == {
+        "apply-schema", "inspect-coverage", "cvm-preflight", "backfill-other"}
+
+
+OTHER_SCOPES = {
+    "entity": "all", "cia_fre_only": True, "bacen_only": True, "bacen_start": "1980-01-01", "bacen_sources": "sgs",
+    "ibge": True, "tesouro": True, "fi_doc_type": "cda", "blc5_receipt": "{}", "fi_repair_gaps": True,
+    "fi_force": True, "fi_months": "2019-04", "fnet_start": "2026-01-01", "fnet_end": "2026-01-02",
+    "fnet_sweep": True, "fnet_diff": True, "fnet_distribution": True,
+}
+
+
+def test_every_workflow_input_is_a_scope_or_the_years():
+    wf = _workflow()
+    inputs = wf.get("on", wf.get(True))["workflow_dispatch"]["inputs"]
+    assert OTHER_SCOPES.keys() | {"start_year", "end_year", "cia_vlmo_only"} == inputs.keys()
+
+
+@pytest.mark.parametrize("change", [
+    *({k: v} for k, v in OTHER_SCOPES.items()), {"entity": "fi"}, {"fi_doc_type": "cda_bancos"},
+    {"entity": "fi", "fi_doc_type": "cda_bancos"}, {"bacen_only": True, "ibge": True},
+    {"entity": "all", "ibge": True, "tesouro": True},
+])
+def test_no_job_that_loads_starts_after_a_mixed_dispatch(change):
+    results = _dispatch(**{"entity": "cia_aberta", "cia_vlmo_only": True} | change)
+    assert "failure" in results.values(), "the dispatch must end red"
+    # cvm-preflight only asks the source whether it answers.
+    assert {name for name, r in results.items() if r == "success"} <= {"cvm-preflight"}

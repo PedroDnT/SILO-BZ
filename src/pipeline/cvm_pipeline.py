@@ -661,7 +661,7 @@ def check_cia_vlmo_only(
     """
     if entity != "cia_aberta":
         raise ValueError("cia_vlmo_only requires entity cia_aberta")
-    mixed = [name for name, value in others.items() if value]
+    mixed = [name for name, value in others.items() if value not in (None, False)]
     if mixed:
         raise ValueError(f"cia_vlmo_only cannot be combined with {', '.join(mixed)}")
     if start_year < _CIA_VLMO_FIRST_YEAR or (end_year is not None and end_year < start_year):
