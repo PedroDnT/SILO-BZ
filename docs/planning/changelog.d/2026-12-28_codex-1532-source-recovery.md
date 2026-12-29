@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/1532-source-recovery | **Keep repeated bank register entries without multiplying balances (#1532, #1533).** Preserve all copies on one code per quarter. Financial and prudential names sharing both group codes retain their separate evidence and expose common fields. Unexpected conflicts still stop the slice. |

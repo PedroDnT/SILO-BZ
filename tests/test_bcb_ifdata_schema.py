@@ -45,6 +45,13 @@ def test_indexes_rls_and_revokes_match(table):
     assert in_migration and in_migration <= in_schema
 
 
+def test_register_variants_are_additive_on_existing_and_fresh_databases():
+    migration = ROOT / "src/store/migrations/119_ifdata_register_variants.sql"
+    statement = "ALTER TABLE public.bcb_ifdata_institution ADD COLUMN IF NOT EXISTS source_variants JSONB"
+    assert _statements_about(migration.read_text(), TABLES[0]) == {statement}
+    assert statement in _statements_about(SCHEMA.read_text(), TABLES[0])
+
+
 def test_each_table_has_its_named_unique_constraint_and_rls():
     sql = MIGRATION.read_text()
     assert "CONSTRAINT uq_bcb_ifdata_institution UNIQUE (cod_inst, ano_mes)" in sql
