@@ -334,6 +334,8 @@ def counts(db):
                              (SELECT count(*) FROM cvm_fii_inquilino_setor), (SELECT count(*) FROM cvm_fii_contrato_locacao)""")
 
 
+LINKS = ("tenant_rows_unique", "tenant_rows_ambiguous", "tenant_rows_unmatched", "tenant_share_unique",
+         "contract_rows_unique", "contract_rows_ambiguous", "contract_rows_unmatched")
 MALL_Q2 = "00.332.266/0001-31;2025-06-30"
 
 
@@ -504,9 +506,31 @@ def test_same_name_units_stay_ambiguous_and_keep_their_reason(db):
     assert sum(link[1:3] == ("unmatched", "name_not_in_register") for link in links) == 2
     # The register has no observation history, so a cutoff links nothing.
     cutoff = one(db, "SELECT clock_timestamp()")[0]
-    assert summary(db, OFFICE, cutoff)[Q1]["tenant_rows_unmatched"] == 17
+    assert {row[name] for name in LINKS} == {0, 1, 2, 16, Decimal("0")}
+    assert {summary(db, OFFICE, cutoff)[Q1][name] for name in LINKS} == {None}
     assert {r[0] for r in execute(db, "SELECT link_reason FROM fii_rental_properties(%s, NULL, NULL, %s)",
                                   (OFFICE, cutoff))} == {"register_has_no_observation_history"}
+
+
+def test_without_a_register_for_the_version_the_links_are_unknown(db):
+    """No register to compare with is not a measured zero."""
+    load(db, published())
+    register(db)
+    known = summary(db)[Q1]
+    assert (known["tenant_rows_unique"], known["tenant_share_unique"]) == (2, Decimal("0.979772"))
+    execute(db, "DELETE FROM cvm_fii_imovel WHERE cnpj = %s AND data_referencia = %s", (MALL, Q1))
+    rows = summary(db)
+    assert {rows[Q1][name] for name in LINKS} == {None} and rows[Q2]["tenant_rows_unique"] == 2
+    # The filing's own measures do not depend on the register.
+    assert {k: v for k, v in rows[Q1].items() if k not in LINKS} == {k: v for k, v in known.items() if k not in LINKS}
+    assert set(execute(db, "SELECT link_status, link_reason FROM fii_rental_properties(%s, %s, %s)", (MALL, Q1, Q1))) == {
+        ("unresolved", "register_version_absent")}
+
+
+def test_a_property_with_a_missing_share_has_no_partial_total(db):
+    load(db, swap(published(), "inquilino", ";0.199506", ";"))
+    assert execute(db, """SELECT filed_rows::int, reported_fund_revenue_share FROM fii_rental_properties(%s, %s, %s)
+                          WHERE member = 'tenants'""", (MALL, Q1, Q1)) == [(2, None)]
 
 
 def test_content_hash_is_not_a_property_identity(db):

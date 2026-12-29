@@ -104,24 +104,26 @@ Nothing is rescaled to 100%. Sector labels stay as filed.
 | Unique | 29,892 | 5,191 |
 | Ambiguous, the name repeats | 1,423 | 167 |
 | Unmatched, no such name | 0 | 1,205 |
-| Unmatched, no usable name | 20 | 985 |
-| Unmatched, no register for that version | 0 | 51 |
+| Unmatched, no usable name | 20 | 913 |
+| Unresolved, no register for that version (109 filings) | 0 | 123 |
 
 Vacancy and delinquency appear only on a unique link. The register keeps no
-observation history, so a reader with a cutoff links no property.
+observation history, so a reader with a cutoff links no property. With a cutoff,
+or with no register for that version, the summary returns NULL link counts and a
+NULL linked share. A zero always means that the comparison found nothing.
 
 ## Cost of one year
 
 | Step | Seconds | WAL bytes | Relations with indexes |
 | --- | ---: | ---: | ---: |
-| First load | 2.75 | 14,080,960 | 9,134,080 |
-| Identical replay | 1.22 | 2,632 | unchanged |
-| Correction of 1 filing (synthetic) | 1.28 | 47,064 | unchanged |
+| First load | 4.06 | 14,026,984 | 9,134,080 |
+| Identical replay | 1.56 | 1,720 | unchanged |
+| Correction of 1 filing (synthetic) | 2.62 | 46,152 | unchanged |
 
 Tenant rows use 5,300,224 bytes and 999,424 of indexes. Contract rows use
 1,499,136 and 253,952. No temporary file was written. Local bytes and local
 disk: the download and a remote database are not in these times. Each run
-reads the whole ZIP. The largest fund summary took 32 ms.
+reads the whole ZIP. The largest fund summary took 36 ms.
 
 ## Why this is not in schema `api`
 
