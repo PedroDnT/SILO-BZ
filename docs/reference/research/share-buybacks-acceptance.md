@@ -61,6 +61,9 @@ with its full set of lines, the rejects and the absences.
   same members adds one observation and no programme row.
 - Each release keeps its receipt. When the server answers "unchanged" there are no
   bytes to recompute, so the given receipt must equal the stored one in full.
+- An "unchanged" answer counts only for its own request and for the file of the
+  current release. New bytes drop the stored tag before they are stored. A local
+  file is not a check of the source, so `last_checked_at` ignores it.
 - Counts and authorised totals are compared for each programme version, so
   differences cannot cancel out between programmes.
 - A line that has no single true programme stops the load. The last accepted

@@ -55,19 +55,23 @@ def snapshot_due(last_checked: datetime | None, now: datetime) -> bool:
 
 
 def release_health(client) -> dict:
-    """Reconcile the latest accepted state with its receipts, and say when it was last checked."""
+    """Reconcile the latest accepted state with its receipts, and say when the source was last asked."""
     with client.cursor() as cur:
         cur.execute("""
             SELECT r.id, r.first_observed_at, r.source_url,
                    (SELECT count(DISTINCT j.id_programa) FROM public.cvm_cia_recompra_reject j
                     WHERE j.release_id = r.id),
                    (SELECT count(*) FROM public.cvm_cia_recompra_absence a WHERE a.release_id = r.id),
-                   (SELECT max(l.finished_at) FROM public.cvm_ingest_log l
-                    WHERE l.entity = 'cia_aberta' AND l.doc_type = %s
-                      AND (l.status = 'ok' OR (l.status = 'skipped' AND l.error_msg LIKE %s))),
+                   -- Only an answer of the server is a check: 304, or a tracked download.
+                   -- The audit row of a load does not say if it read a local file.
+                   greatest((SELECT max(l.finished_at) FROM public.cvm_ingest_log l
+                             WHERE l.entity = 'cia_aberta' AND l.doc_type = %s
+                               AND l.status = 'skipped' AND l.error_msg LIKE %s),
+                            (SELECT max(v.verified_at) FROM public.cvm_source_validator v
+                             WHERE v.entity = 'cia_aberta' AND v.doc_type = %s)),
                    r.receipt
             FROM public.cvm_cia_recompra_release r ORDER BY r.first_observed_at DESC LIMIT 1
-        """, (DOC_TYPE, UNCHANGED_PREFIX + "%"))
+        """, (DOC_TYPE, UNCHANGED_PREFIX + "%", DOC_TYPE))
         release = cur.fetchone()
         if not release:
             return {"status": "unloaded"}
@@ -79,18 +83,19 @@ def release_health(client) -> dict:
             "receipt": release[6], "rows": rows}
 
 
-def forget_validator(client, local_file: bool) -> None:
-    """A 304 answers for the file the server last sent and the parser that read it.
+def forget_validator(client, new_bytes: bool) -> None:
+    """A 304 answers for the file its validator names and the parser that read it.
 
-    A local file, or another parser version, makes that answer worthless. Drop the
-    validator, so the next network run downloads in full.
+    New bytes, from a file or from the server, or another parser version, make the
+    stored validator worthless. Drop it before the new bytes are stored. Only the
+    load that just finished may record one, so a 304 means the current release. One rehearsal runs at a time.
     """
     with client.cursor() as cur, cur.connection:
         cur.execute("""
             DELETE FROM public.cvm_source_validator WHERE entity = 'cia_aberta' AND doc_type = %s
               AND (%s OR %s IS DISTINCT FROM (SELECT parser_version FROM public.cvm_cia_recompra_release
                                               ORDER BY first_observed_at DESC LIMIT 1))
-        """, (DOC_TYPE, local_file, PARSER_VERSION))
+        """, (DOC_TYPE, new_bytes, PARSER_VERSION))
 
 
 def confirm(client, receipt: dict, accepted_rows: int, skips) -> None:

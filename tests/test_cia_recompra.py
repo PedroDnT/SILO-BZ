@@ -680,7 +680,8 @@ def test_isolated_cli_writes_one_audit_row_and_reads_no_other_dataset(db, audit_
     path.write_bytes(pack(published()))
     asyncio.run(run_backfill.main(args(buyback_receipt=json.dumps(audit(path)), buyback_archive=str(path))))
     assert audit_log() == [("cia_aberta", DOC_TYPE, None, "ok", 53)] and counts(db) == (1, 9, 13, 31)
-    assert release_health(db)["last_checked_at"] is not None
+    # The source was not asked, so a local file is no check of its freshness.
+    assert release_health(db)["last_checked_at"] is None
 
 
 class _Response:
@@ -697,22 +698,67 @@ class _Response:
         return False
 
 
-def test_unchanged_run_is_one_header_request_and_writes_no_source_row(db, audit_log, tmp_path, monkeypatch):
+@pytest.fixture
+def server(monkeypatch):
+    """The header of each request, and the answers still to give."""
     from src.fetchers.cvm_fetcher import CVMFetcher
-    from src.pipeline.cvm_pipeline import CVMIngestor
 
-    a, b = published(), resized(published(), 12000000)
     requests, answers = [], []
 
     def get(url, headers=None):
         requests.append(headers)
-        return answers.pop(0)
+        answer = answers.pop(0)
+        return answer(headers) if callable(answer) else answer
 
     monkeypatch.setattr(CVMFetcher, "_build_session", AsyncMock(return_value=SimpleNamespace(get=get, close=AsyncMock())))
     # A cached copy is no check of the source.
     monkeypatch.setattr(CVMFetcher, "_load_cache", AsyncMock(side_effect=AssertionError("cache")))
     monkeypatch.setattr(CVMFetcher, "_save_cache", AsyncMock())
     CVMFetcher.reset_circuit()
+    return requests, answers
+
+
+@pytest.mark.parametrize("untracked", ["switched-off", "no-etag"])
+def test_304_for_an_older_file_never_confirms_a_newer_release(db, audit_log, server, monkeypatch, untracked):
+    from src.pipeline.cvm_pipeline import CVMIngestor, CVMSliceError
+
+    a, b = published(), resized(published(), 12000000)
+    requests, answers = server
+
+    def run(receipt):
+        return asyncio.run(CVMIngestor(client=db).backfill(
+            entity_filter="cia_aberta", doc_type_filter=DOC_TYPE, buyback_receipt=receipt))
+
+    answers.append(_Response(200, pack(a)))
+    run(receipt_for(a))
+    # B loads, and nothing records which file the server sent.
+    newer = _Response(200, pack(b), etag='"v2"' if untracked == "switched-off" else "")
+    with monkeypatch.context() as m:
+        if untracked == "switched-off":
+            m.setenv("CVM_CONDITIONAL_DOWNLOAD", "0")
+        answers.append(newer)
+        run(receipt_for(b, previous_id=release_health(db)["release_id"]))
+    # The server goes back to A. Its 304 to the tag of A must not confirm B.
+    answers.append(lambda headers: _Response(304) if headers else _Response(200, pack(a)))
+    with pytest.raises(CVMSliceError, match="reviewed receipt"):
+        run(receipt_for(b))
+    assert requests[-1] is None and programmes(db)[1956]["authorised_common"] == 12000000
+
+
+def test_conditional_mode_does_not_leak_to_the_next_dataset(db, audit_log, server):
+    from src.pipeline.cvm_pipeline import CVMIngestor
+
+    ingestor = CVMIngestor(client=db)
+    server[1].append(_Response(200, pack(published())))
+    asyncio.run(ingestor.ingest_cia_recompra(receipt_for(published())))
+    assert ingestor._open_sources("cia_aberta", "fre_empregado_pcd", 2026, None) is None
+
+
+def test_unchanged_run_is_one_header_request_and_writes_no_source_row(db, audit_log, server):
+    from src.pipeline.cvm_pipeline import CVMIngestor
+
+    a, b = published(), resized(published(), 12000000)
+    requests, answers = server
 
     def run(receipt, answer=None, archive=None):
         if answer:

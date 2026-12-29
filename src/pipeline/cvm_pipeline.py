@@ -1747,15 +1747,21 @@ class CVMIngestor:
         check_target(self._supabase)
         url, _ = self._service._build_url("cia_aberta", "recompra_programa", None, None)
         source = url if archive is None else "local file"
-        self._conditional_fetch = archive is None
-        forget_validator(self._supabase, local_file=archive is not None)
+        forget_validator(self._supabase, new_bytes=False)
 
         async def work():
             data = archive if archive is not None else await self._service.buyback_archive()
+            forget_validator(self._supabase, new_bytes=True)
             rows = await self._store(ingest_cia_recompra, self._supabase, data, receipt, source)
             return rows, sum(m["source_rows"] for m in receipt["members"].values())
 
-        return await self._audited("cia_aberta", DOC_TYPE, None, None, work)
+        # For this request only. A later dataset on the same ingestor must not inherit it.
+        before = getattr(self, "_conditional_fetch", False)
+        self._conditional_fetch = archive is None
+        try:
+            return await self._audited("cia_aberta", DOC_TYPE, None, None, work)
+        finally:
+            self._conditional_fetch = before
 
     # ------------------------------------------------------------------
     # Fund registry — DENOM_SOCIAL + status from CVM cadastral files
