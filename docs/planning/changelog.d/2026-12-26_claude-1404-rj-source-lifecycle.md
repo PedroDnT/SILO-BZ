@@ -1,0 +1,1 @@
+| 2026-12-26 | claude/1404-rj-source-lifecycle | **RJ source decisions and recovery (#1404, #1505, #1508).** Keep six no-request exclusions. Apply start and end dates in Brasília in the collector and resolver. Reconstruct prior states from finished receipts and check held links before accepting recovery. |

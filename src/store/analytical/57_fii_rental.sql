@@ -14,6 +14,9 @@
 --     else keeps a reason. A content hash is never used as an identity.
 --   * p_as_of selects the last filing state observed by that time. The register
 --     keeps no observation history, so with a cutoff no property is linked.
+--   * A link is unresolved when there is no register to compare with: a cutoff,
+--     or no register rows for that version. The summary then returns NULL link
+--     counts and share. Zero always means that the comparison found nothing.
 -- =============================================================================
 
 BEGIN;
@@ -59,7 +62,9 @@ LANGUAGE sql STABLE SET search_path = '' AS $fn$
         SELECT * FROM public.fii_rental_filings(p_cnpj, p_from, p_to, p_as_of)
     ), named AS (
         SELECT f.filing_id, f.reference_date, f.version, 'tenants'::text AS member, t.nome_imovel AS name,
-               count(*) AS n, sum(t.pr_receitas_fii) AS share
+               count(*) AS n,
+               -- A partial total would count a missing share as zero.
+               CASE WHEN count(*) = count(t.pr_receitas_fii) THEN sum(t.pr_receitas_fii) END AS share
         FROM filings f JOIN public.cvm_fii_inquilino_setor t ON t.filing_id = f.filing_id
         GROUP BY 1, 2, 3, 5
         UNION ALL
@@ -83,7 +88,7 @@ LANGUAGE sql STABLE SET search_path = '' AS $fn$
                             AND r.name = n.name
     ), linked AS (
         SELECT p.*,
-               CASE WHEN p_as_of IS NOT NULL THEN 'unresolved'
+               CASE WHEN p_as_of IS NOT NULL OR NOT p.registered THEN 'unresolved'
                     WHEN public.fii_rental_is_blank(p.name) THEN 'unmatched'
                     WHEN p.candidates = 1 THEN 'unique'
                     WHEN p.candidates > 1 THEN 'ambiguous'
@@ -92,10 +97,10 @@ LANGUAGE sql STABLE SET search_path = '' AS $fn$
     )
     SELECT l.reference_date, l.version, l.member, l.name, l.n, l.share, l.status,
            CASE WHEN l.status = 'unique' THEN NULL
-                WHEN l.status = 'unresolved' THEN 'register_has_no_observation_history'
+                WHEN p_as_of IS NOT NULL THEN 'register_has_no_observation_history'
+                WHEN l.status = 'unresolved' THEN 'register_version_absent'
                 WHEN l.status = 'ambiguous' THEN 'name_repeats_in_register'
                 WHEN public.fii_rental_is_blank(l.name) THEN 'no_property_name'
-                WHEN NOT l.registered THEN 'register_version_absent'
                 ELSE 'name_not_in_register' END,
            CASE WHEN l.status = 'unique' THEN l.vacancy END,
            CASE WHEN l.status = 'unique' THEN l.delinquency END
@@ -166,14 +171,14 @@ LANGUAGE sql STABLE SET search_path = '' AS $fn$
         SELECT p.*, p.member = 'tenants' AS tenant
         FROM public.fii_rental_property_links(p_cnpj, p_from, p_to, p_as_of) p
     ), links AS (
-        SELECT p.reference_date,
+        SELECT p.reference_date, bool_and(p.link_status <> 'unresolved') AS resolved,
                sum(p.filed_rows) FILTER (WHERE tenant AND link_status = 'unique') AS tu,
                sum(p.filed_rows) FILTER (WHERE tenant AND link_status = 'ambiguous') AS ta,
-               sum(p.filed_rows) FILTER (WHERE tenant AND link_status IN ('unmatched', 'unresolved')) AS tn,
+               sum(p.filed_rows) FILTER (WHERE tenant AND link_status = 'unmatched') AS tn,
                sum(p.reported_fund_revenue_share) FILTER (WHERE tenant AND link_status = 'unique') AS ts,
                sum(p.filed_rows) FILTER (WHERE NOT tenant AND link_status = 'unique') AS cu,
                sum(p.filed_rows) FILTER (WHERE NOT tenant AND link_status = 'ambiguous') AS ca,
-               sum(p.filed_rows) FILTER (WHERE NOT tenant AND link_status IN ('unmatched', 'unresolved')) AS cn
+               sum(p.filed_rows) FILTER (WHERE NOT tenant AND link_status = 'unmatched') AS cn
         FROM properties p GROUP BY 1
     ), weights AS (
         SELECT f.filing_id, sum(t.pr_receitas_fii) AS total,
@@ -211,9 +216,13 @@ LANGUAGE sql STABLE SET search_path = '' AS $fn$
            CASE WHEN w.status = 'reported' THEN t.sector END,
            CASE WHEN w.status = 'reported' THEN t.share END,
            f.contract_rows, coalesce(c.with_text, 0),
-           coalesce(l.tu, 0)::bigint, coalesce(l.ta, 0)::bigint, coalesce(l.tn, 0)::bigint,
-           CASE WHEN w.status = 'reported' THEN coalesce(l.ts, 0) END,
-           coalesce(l.cu, 0)::bigint, coalesce(l.ca, 0)::bigint, coalesce(l.cn, 0)::bigint
+           CASE WHEN l.resolved THEN coalesce(l.tu, 0)::bigint END,
+           CASE WHEN l.resolved THEN coalesce(l.ta, 0)::bigint END,
+           CASE WHEN l.resolved THEN coalesce(l.tn, 0)::bigint END,
+           CASE WHEN w.status = 'reported' AND l.resolved THEN coalesce(l.ts, 0) END,
+           CASE WHEN l.resolved THEN coalesce(l.cu, 0)::bigint END,
+           CASE WHEN l.resolved THEN coalesce(l.ca, 0)::bigint END,
+           CASE WHEN l.resolved THEN coalesce(l.cn, 0)::bigint END
     FROM filings f
     JOIN weights w ON w.filing_id = f.filing_id
     LEFT JOIN sector_totals s ON s.reference_date = f.reference_date
@@ -225,7 +234,7 @@ LANGUAGE sql STABLE SET search_path = '' AS $fn$
 $fn$;
 
 COMMENT ON FUNCTION public.fii_rental_summary(TEXT, DATE, DATE, TIMESTAMPTZ) IS
-    'Internal (#1525). One row per FII quarterly filing: tenant-sector concentration and contract counts, each reduced to the filing before they meet. Shares are fractions of fund revenue as filed. weight_status says when they cannot be read as weights: no_rows, all_zero, missing, inconsistent (negative, or above 1 beyond rounding); concentration is then NULL. contract_rows are filed descriptions, not leases: the source publishes no term, area or amount. p_as_of reads the state first observed by that time and links no property.';
+    'Internal (#1525). One row per FII quarterly filing: tenant-sector concentration and contract counts, each reduced to the filing before they meet. Shares are fractions of fund revenue as filed. weight_status says when they cannot be read as weights: no_rows, all_zero, missing, inconsistent (negative, or above 1 beyond rounding); concentration is then NULL. contract_rows are filed descriptions, not leases: the source publishes no term, area or amount. p_as_of reads the state first observed by that time and links no property. The link counts and tenant_share_unique are NULL, not zero, with p_as_of or when the register has no rows for that filing version.';
 
 DO $grants$
 DECLARE

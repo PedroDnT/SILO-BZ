@@ -21,7 +21,7 @@ from src.fetchers.rj.client import FetchError, PoliteClient, RobotsDisallowed, S
 from src.fetchers.rj.parse import case_blocks, case_links, classify_tipo, cnj_numbers, parse_case_page
 from src.fetchers.rj.sites import ADAPTERS, KNOWN_DEAD, SITES
 from src.pipeline import ingest_log, ingest_rj
-from src.pipeline.ingest_rj import EmptySiteError, RJIngestor, SiteDownTooLongError, harvest_site
+from src.pipeline.ingest_rj import EmptySiteError, RJIngestor, harvest_site
 
 ROOT = Path(__file__).resolve().parents[1]
 FIX = ROOT / "tests" / "fixtures" / "rj"
@@ -482,7 +482,7 @@ class _Ingestor(RJIngestor):
     def _stored_cases(self, source):
         return self._stored
 
-    def _last_ok(self, source):
+    def _last_ok(self, source, as_of):
         return self._last_ok_at
 
     def _unchecked_documents(self, source, limit):
@@ -857,7 +857,7 @@ def test_main_logs_a_known_dead_site_named_with_site_instead_of_rejecting_it(dom
     seen = {}
 
     class Fake:
-        async def collect(self, sites, dead):
+        async def collect(self, sites, dead, *, seen_at):
             seen["sites"], seen["dead"] = list(sites), dict(dead)
             return {}
 
@@ -1002,7 +1002,8 @@ def test_last_ok_reads_the_newest_ok_row_of_the_site():
             return Cur()
 
     ing = RJIngestor(pg=Pg())
-    assert ing._last_ok("aj_site:aj.example") == SEEN
+    assert ing._last_ok("aj_site:aj.example", SEEN) == SEEN
     sql, params = calls[0]
     assert "cvm_ingest_log" in sql and "status = 'ok'" in sql and "max(finished_at)" in sql
-    assert params == ("rj", "aj_site:aj.example")
+    assert "finished_at <= %s" in sql
+    assert params == ("rj", "aj_site:aj.example", SEEN)
