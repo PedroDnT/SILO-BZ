@@ -795,6 +795,29 @@ class DatasetConfig:
             "csv_name_pattern": "vlmo_cia_aberta_con_{year}.csv",
             "description": "VLMO consolidated movements — insider positions and trades by group, per filing (2018 on)",
         },
+        # Share buybacks (#1526): one file with every programme since 1997, rewritten
+        # each night. No year in the URL. Explicit rehearsal only, on no schedule.
+        "recompra_programa": {
+            "url_pattern": "{base_url}/CIA_ABERTA/EVENTOS/RECOMPRA_ACOES/DADOS/cia_aberta_recompra_acoes.zip",
+            "is_zip": True,
+            "multi_csv": False,
+            "csv_name_pattern": "cia_aberta_recompra_acoes.csv",
+            "description": "Buyback programmes: decision date, deadline, status and purpose, one row per programme",
+        },
+        "recompra_quantidade": {
+            "url_pattern": "{base_url}/CIA_ABERTA/EVENTOS/RECOMPRA_ACOES/DADOS/cia_aberta_recompra_acoes.zip",
+            "is_zip": True,
+            "multi_csv": False,
+            "csv_name_pattern": "cia_aberta_recompra_acoes_quantidades.csv",
+            "description": "Buyback programmes: authorised quantity per share type and class",
+        },
+        "recompra_intermediario": {
+            "url_pattern": "{base_url}/CIA_ABERTA/EVENTOS/RECOMPRA_ACOES/DADOS/cia_aberta_recompra_acoes.zip",
+            "is_zip": True,
+            "multi_csv": False,
+            "csv_name_pattern": "cia_aberta_recompra_acoes_intermediarios.csv",
+            "description": "Buyback programmes: brokers named by each programme",
+        },
         "itr": {
             "url_pattern": "{base_url}/CIA_ABERTA/DOC/ITR/DADOS/itr_cia_aberta_{year}.zip",
             "is_zip": True,

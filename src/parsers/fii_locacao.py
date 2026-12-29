@@ -84,16 +84,15 @@ def member_name(kind: str, year: int) -> str:
     return DatasetConfig.FII_DATASETS[MEMBERS[kind][0]]["csv_name_pattern"].format(year=year)
 
 
-def _rows(payload: bytes, kind: str):
-    label = f"fii/{MEMBERS[kind][0]}"
+def member_rows(payload: bytes, label: str, field_map: dict):
+    """The records of one unquoted member. Any structural fault raises."""
     text = strict_decode(payload, FetcherConfig.ENCODING)
     if not text.endswith("\n"):
         raise ValueError(f"{label}: truncated member, the last record has no line end")
-    # The source never quotes. A quotation mark is part of a property name.
+    # The source never quotes. A quotation mark is part of the text.
     reader = csv.reader(io.StringIO(text, newline=""), delimiter=FetcherConfig.CSV_SEPARATOR,
                         quoting=csv.QUOTE_NONE)
     header = next(reader, [])
-    field_map = MEMBERS[kind][1]
     if len(set(header)) != len(header) or len(header) != len(field_map):
         raise ValueError(f"{label}: unexpected or duplicate column in the header")
     assert_map_matches([dict.fromkeys(header)], field_map, dataset=label,
@@ -142,10 +141,11 @@ def read(archive, year: int) -> Archive:
     result = Archive(year)
     accepted: dict[tuple, dict[str, list[dict]]] = defaultdict(lambda: {k: [] for k in MEMBERS})
     faults: dict[tuple, str] = {}
-    for kind, (_, field_map) in MEMBERS.items():
+    for kind, (doc_type, field_map) in MEMBERS.items():
         name, payload = unique_member(archive, member_name(kind, year))
+        records = member_rows(payload, f"fii/{doc_type}", field_map)
         number = 0
-        for number, (_, filed, _) in enumerate(map_rows(_rows(payload, kind), field_map), 1):
+        for number, (_, filed, _) in enumerate(map_rows(records, field_map), 1):
             row, reason = _typed(filed, year)
             # Hash the filed cells by column, so a renamed identifier header
             # (CNPJ_Fundo, CNPJ_Fundo_Classe) is not read as a revision.

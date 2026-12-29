@@ -124,6 +124,12 @@ remains unknown. Approval for any pilot stays in #1527.
 rows reconcile and none is rejected. Expected filings and historical publication are
 unknown. Not applied, loaded, served or scheduled in production. Approval stays in #1527.
 
+**Share buybacks, one daily snapshot** · [Slice receipt and checks](docs/reference/research/share-buybacks-acceptance.md)
+(#1526, part of #1513). Local reader, migration 124 and internal SQL readers. 8,747
+rows reconcile and none is rejected. Executions, publication times and the number of
+programmes expected are unknown. Not applied, loaded, served or scheduled in
+production. Approval stays in #1527.
+
 ## Sentinel coverage dependencies
 
 On 25 December the owner [approved step 1 only](https://github.com/PedroDnT/SILO-BZ/issues/1489#issuecomment-8076194937).
