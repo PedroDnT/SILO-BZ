@@ -4,6 +4,8 @@ import os
 from enum import Enum
 from typing import Dict, List
 
+from src.parsers.field_maps.cia_fre_historical import MEMBERS as FRE_HISTORICAL_MEMBERS
+
 
 class FetcherConfig:
     CVM_BASE_URL = os.getenv("CVM_BASE_URL", "https://dados.cvm.gov.br/dados")
@@ -619,9 +621,9 @@ class DatasetConfig:
             "csv_name_pattern": "fre_cia_aberta_distribuicao_capital_{year}.csv",
             "description": "FRE distribuição do capital — shares in circulation (free float), ON / PN / total and percent (2010 on)",
         },
-        # FRE (Formulário de Referência) yearly ZIP holds 61 member CSVs; several
-        # are ingested (the entries around this one). This is the "outros
-        # valores mobiliários" member: the debt issues
+        # The FRE yearly ZIPs held 61 different member CSVs between 2010 and 2026
+        # (36 to 56 per year), and each of them has an entry here. This is the
+        # "outros valores mobiliários" member: the debt issues
         # (debentures, commercial notes, CRI) of listed companies with issue
         # date, maturity, quantity, value and outstanding balance (#1164).
         # Header identical in the 2010, 2016, 2025 and 2026 archives.
@@ -776,6 +778,24 @@ class DatasetConfig:
                 ("empregado_posicao_local", "employees by region and leadership"),
                 ("empregado_PCD", "employees with disabilities"),
             )
+        },
+        # FRE historical members (#1512, group A): 25 members that the source
+        # stopped publishing in 2016, 2022 or 2023, so backfill only. Headers and
+        # keys: cia_fre_historical. quote_none: under default quoting
+        # ativo_intangivel, politica_negociacao_cargo and plano_recompra lose 507
+        # rows (2010 to 2022). With it, every line of every archive is one row
+        # with the header's field count (checked 2026-12-29).
+        **{
+            doc_type: {
+                "url_pattern": "{base_url}/CIA_ABERTA/DOC/FRE/DADOS/fre_cia_aberta_{year}.zip",
+                "is_zip": True,
+                "multi_csv": False,
+                "csv_name_pattern": f"fre_cia_aberta_{fm.name}_{{year}}.csv",
+                "quote_none": True,
+                "flag_ragged": True,
+                "description": f"FRE {fm.label} (2010 to {fm.LAST_YEAR})",
+            }
+            for doc_type, fm in FRE_HISTORICAL_MEMBERS.items()
         },
         # VLMO (#1457): monthly insider positions and trades, yearly ZIP since
         # 2018 with two members, the filing index and the consolidated
