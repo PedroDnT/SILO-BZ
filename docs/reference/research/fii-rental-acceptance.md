@@ -73,8 +73,9 @@ the rejects. An advisory lock orders the writers of one year.
   release as `previous_id`.
 - A new version can withdraw lines or a whole member. The same version cannot:
   fewer lines stop the load. So does a filing that disappears from the archive.
-- One bad version, date or percentage holds back that filing in both members. The
-  previous accepted version stays current. A row with no usable fund stops the load.
+- One bad version or percentage holds back that filing in both members. The
+  previous accepted version stays current. A row with no usable fund or date, or
+  with a date outside the archive year, stops the load.
 - A reject keeps a reason and a hash, never the filed text.
 - `first_observed_at` is the database clock. `published_at` stays NULL.
 

@@ -147,7 +147,9 @@ def test_members_that_disagree_on_the_version_are_held():
 
 def test_reference_year_comes_from_the_row_not_from_the_file_name():
     parsed = parse(swap(published(), "contrato", "00.332.266/0001-31;2025-03-31", "00.332.266/0001-31;2024-12-31"))
-    assert "reference_outside_archive_year" in {r.reason for r in parsed.rejects}
+    # The filing that lost this row is unknown, so the row belongs to none.
+    assert [(r.reason, r.data_referencia) for r in parsed.rejects] == [("reference_outside_archive_year", None)]
+    assert parsed.unattributed == 1
 
 
 def test_fund_to_class_header_change_is_not_a_revision():
@@ -370,6 +372,9 @@ def test_incomplete_release_never_displaces_the_accepted_version(db):
         ("lost rows", without(v1, "contrato", MALL_Q2)),
         ("lost rows", without(v1, "inquilino", f"{MALL_Q2};1;Via Parque Shopping;Serv")),
         ("misses 1 previously", without(without(v1, "contrato", MALL_Q2), "inquilino", MALL_Q2)),
+        # A revision with one misdated row is not a complete revision.
+        ("without a usable fund", swap(version(v1, MALL_Q2, 2), "inquilino", f"{MALL_Q2};2;Via Parque Shopping;Serv",
+                                       "00.332.266/0001-31;2024-06-30;2;Via Parque Shopping;Serv")),
         ("without a usable fund", swap(v1, "contrato", "00.332.266/0001-31;2025-03-31", "123;2025-03-31")),
     ]
     for message, members in refused:

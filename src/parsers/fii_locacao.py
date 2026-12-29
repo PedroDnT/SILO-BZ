@@ -119,7 +119,9 @@ def _typed(filed: dict, year: int) -> tuple[dict, str | None]:
     elif row["data_referencia"] is None:
         reason = "invalid_reference_date"
     elif row["data_referencia"].year != year:
+        # The true filing is unknown and now incomplete. Attribute the row to none.
         reason = "reference_outside_archive_year"
+        row["data_referencia"] = None
     ok, row["versao"] = parse_versao(filed["versao"])
     if reason is None and (not ok or row["versao"] is None):
         reason = "missing_or_malformed_version"
