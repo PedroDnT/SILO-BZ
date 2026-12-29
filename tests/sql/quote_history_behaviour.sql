@@ -6,6 +6,9 @@
 --
 --   psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/quote_history_behaviour.sql
 
+-- Independent issuer corroboration, partial history and exact-once reinvestment.
+\ir issuer_cash_behaviour.sql
+
 BEGIN;
 
 -- The market calendar: REFR3 prints every weekday of 2024-08 except the
