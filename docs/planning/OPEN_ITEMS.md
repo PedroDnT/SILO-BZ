@@ -1033,3 +1033,31 @@ research model first.
 * Smallest test: run it on reports from other trustees and compare with an answer key. The 6 in the current test set are too few for a decision.
 * Reject if: fewer than 95% of its facts are right, or it finds no more than our readers.
 * Cost: paid model calls. Above US$ 5 needs the owner's approval.
+
+## 31. Environment-dependent pytest skips (#1547)
+
+Run on 2026-12-29 at 00:26 UTC-3 (03:26 UTC) at revision
+`c1be4e56`. No production connection and no private input.
+
+Environment: Ubuntu container, Python 3.12.3, Bash and GNU date 9.4, PostgreSQL 16
+on loopback (throwaway databases `silo_credit_test`, `silo_sgs_test`,
+`silo_blc5_test`, `silo_debenture_test`), `requirements-dev.txt`,
+`requirements-report.txt` and `requirements-extract.txt`, pango, Poppler,
+Tesseract 5.3.4 with `por`, `SILO_REQUIRE_OCR=1`.
+
+`python -m pytest tests/ -q -rs --tb=short`: **8,319 passed, 36 skipped, 0
+failed**. The 36 skips are the two blocked groups below.
+
+| Check of the 79 | Count | Result here | CI on the same or a recent revision |
+| --- | ---: | --- | --- |
+| Database integration | 16 | 16 passed | 8 run in CI: 5 credit and 1 SGS ([SQL compile](https://github.com/PedroDnT/SILO-BZ/actions/runs/52426241866/job/162174364102)), 2 BLC_5 ([BLC_5 regression](https://github.com/PedroDnT/SILO-BZ/actions/runs/52420560615/job/162155148860), revision `ae49693d`). 7 VLMO concurrency and 1 debenture upsert run in no CI job |
+| Shell (4 document-diff, 9 build-gate) | 13 | 13 passed | Run in [pytest (offline)](https://github.com/PedroDnT/SILO-BZ/actions/runs/52426241866/job/162174363872) |
+| Model reader | 4 | 4 passed | Skipped in CI (no `langextract`) |
+| Report rendering | 4 | 4 passed | Run in pytest (offline) |
+| OCR | 6 | 6 passed | Skipped in CI (no Tesseract) |
+| Reconciliation | 30 | **blocked** | Needs `SILO_RECON_SNAPSHOT` (an authorized snapshot) or `SILO_RECON_DATABASE_URL` (a permitted read-only connection) |
+| PDF | 6 | **blocked** | Needs `SILO_EVAL_PDF_FIXTURES`, a local directory with the authorized original PDFs (also PyMuPDF, and Tesseract for the scanned one) |
+
+The same CI offline job reports 8,268 passed, 87 skipped. `tests/test_blc5_pilot.py`
+has 25 database checks outside the 79 (added with #1542 on 2026-12-28): they also
+passed here, and run in the BLC_5 regression.
