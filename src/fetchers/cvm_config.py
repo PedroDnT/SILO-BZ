@@ -734,6 +734,36 @@ class DatasetConfig:
                 ("responsavel", "_responsavel", "responsáveis: who signed the form"),
             )
         },
+        # FRE workforce and management diversity members (#1512, group B):
+        # counts by gender, race, age band, region and disability. Headers
+        # identical in every archive 2023 to 2026, no quote character in any
+        # of them, and every line has the header's field count (checked
+        # 2026-12-29). quote_none as for the other unquoted FRE members. The
+        # two PCD files spell it in capitals.
+        **{
+            f"fre_{member.lower()}": {
+                "url_pattern": "{base_url}/CIA_ABERTA/DOC/FRE/DADOS/fre_cia_aberta_{year}.zip",
+                "is_zip": True,
+                "multi_csv": False,
+                "csv_name_pattern": f"fre_cia_aberta_{member}_{{year}}.csv",
+                "quote_none": True,
+                "flag_ragged": True,
+                "description": f"FRE {label} (2023 on)",
+            }
+            for member, label in (
+                ("administrador_declaracao_genero", "management bodies by self-declared gender"),
+                ("administrador_declaracao_raca", "management bodies by self-declared race"),
+                ("administrador_PCD", "management members with disabilities"),
+                ("empregado_local_declaracao_genero", "employees by gender and region"),
+                ("empregado_local_declaracao_raca", "employees by race and region"),
+                ("empregado_local_faixa_etaria", "employees by age band and region"),
+                ("empregado_posicao_declaracao_genero", "employees by gender and leadership"),
+                ("empregado_posicao_declaracao_raca", "employees by race and leadership"),
+                ("empregado_posicao_faixa_etaria", "employees by age band and leadership"),
+                ("empregado_posicao_local", "employees by region and leadership"),
+                ("empregado_PCD", "employees with disabilities"),
+            )
+        },
         # VLMO (#1457): monthly insider positions and trades, yearly ZIP since
         # 2018 with two members, the filing index and the consolidated
         # movements. Headers verified live 2026-12-17 against

@@ -106,6 +106,10 @@ from src.pipeline.ingest_parecer import (
     FIRST_YEAR as _CIA_PARECER_FIRST_YEAR,
     ingest_cia_parecer,
 )
+from src.pipeline.ingest_fre_workforce import (
+    MEMBERS as _FRE_WORKFORCE_MEMBERS,
+    ingest_fre_workforce_member,
+)
 from src.pipeline.ingest_fre_governance import (
     MEMBERS as _FRE_GOVERNANCE_MEMBERS,
     MissingFreDocuments,
@@ -231,6 +235,17 @@ _ALL_TABLES: List[str] = [
     "cvm_fre_distribuicao_capital_classe_acao", "cvm_fre_titulo_exterior",
     "cvm_fre_mercado_estrangeiro", "cvm_fre_titular_valor_mobiliario",
     "cvm_fre_documento", "cvm_fre_auditor", "cvm_fre_responsavel",
+    "cvm_fre_administrador_declaracao_genero",
+    "cvm_fre_administrador_declaracao_raca",
+    "cvm_fre_administrador_pcd",
+    "cvm_fre_empregado_local_declaracao_genero",
+    "cvm_fre_empregado_local_declaracao_raca",
+    "cvm_fre_empregado_local_faixa_etaria",
+    "cvm_fre_empregado_posicao_declaracao_genero",
+    "cvm_fre_empregado_posicao_declaracao_raca",
+    "cvm_fre_empregado_posicao_faixa_etaria",
+    "cvm_fre_empregado_posicao_local",
+    "cvm_fre_empregado_pcd",
 ]
 # The daily scope. oferta (#1005) is backfill-only until the owner approves it
 # for the daily run, so it is not here.
@@ -2056,6 +2071,37 @@ class CVMIngestor:
                 ))
         return tasks
 
+    # ------------------------------------------------------------------
+    # CIA_ABERTA — FRE workforce and management diversity (#1512, group B)
+    # ------------------------------------------------------------------
+
+    async def ingest_cia_fre_workforce(self, doc_type: str, year: int) -> int:
+        """Ingest one year of an FRE workforce member (see ``MEMBERS``). Fully
+        valid documents replace their stored rows: the rows that removed go in
+        rows_deleted."""
+        if doc_type not in _FRE_WORKFORCE_MEMBERS:
+            raise ValueError(f"unsupported FRE workforce doc_type: {doc_type!r}")
+        stats: Dict[str, int] = {"rows_deleted": 0}
+
+        async def work():
+            raw_rows = await self._fetch_all_pages("cia_aberta", doc_type, year, None)
+            n = await self._store(
+                ingest_fre_workforce_member, self._supabase, doc_type, raw_rows, year, stats)
+            return n, len(raw_rows)
+        return await self._audited("cia_aberta", doc_type, year, None, work, stats=stats)
+
+    def _cia_fre_workforce_tasks(self, years: List[int]) -> List[IngestTask]:
+        """The FRE workforce slices for these years (2023 on)."""
+        return [
+            IngestTask(
+                fm.TABLE, f"cia_aberta/{doc_type} {y}",
+                self.ingest_cia_fre_workforce(doc_type, y),
+            )
+            for y in years
+            for doc_type, fm in _FRE_WORKFORCE_MEMBERS.items()
+            if y >= fm.FIRST_YEAR
+        ]
+
     def _cia_share_count_tasks(self, years: List[int]) -> List[IngestTask]:
         """The share-count and free-float slices for these years (#1161)."""
         tasks: List[IngestTask] = []
@@ -2751,6 +2797,8 @@ class CVMIngestor:
             cia_tasks += self._cia_parecer_tasks(years)
             # FRE governance members (#1458, #1471-#1473), 2010 on (six start later).
             cia_tasks += self._cia_fre_governance_tasks(years)
+            # FRE workforce and management diversity (#1512), 2023 on.
+            cia_tasks += self._cia_fre_workforce_tasks(years)
             if cia_fre_only:
                 # By name, so an FRE member added above is in without a second list.
                 dropped = [t for t in cia_tasks if not t.description.startswith("cia_aberta/fre_")]
@@ -2954,6 +3002,8 @@ class CVMIngestor:
             # FRE governance members (#1458, #1471-#1473): the same years as the
             # FRE share counts, the current one plus the previous in Q1.
             tasks += self._cia_fre_governance_tasks(yearly_years)
+            # FRE workforce and management diversity (#1512): the same years.
+            tasks += self._cia_fre_workforce_tasks(yearly_years)
             # The current year: a full read on the weekly full-read day (the
             # first run after CVM regenerates the ZIPs), otherwise only the
             # documents SILO does not hold (#961). No `today` keeps the full read.

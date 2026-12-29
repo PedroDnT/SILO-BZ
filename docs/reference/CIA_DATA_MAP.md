@@ -44,6 +44,7 @@ this pipeline reads (`src/fetchers/cvm_config.py:293-367`).
 | `cad`                  | static CSV              | `cia_company`                                             | every daily run                        |
 | `ipe`                  | yearly ZIP, 1 CSV       | `cia_event`                                               | current year daily; 2010+ backfill     |
 | `fca_valor_mobiliario` | 1 member of the FCA ZIP | `cia_ticker`                                              | current year daily; backfill           |
+| `fre_administrador_*` / `fre_empregado_*` (11 slices) | 1 member of the FRE ZIP each | `cvm_fre_<member>` (counts by gender, race, age band, region and disability; internal) | current year daily (and previous in Q1); 2023+ backfill |
 | `fre_outro_valor_mobiliario` | 1 member of the FRE ZIP | `cvm_fre_outro_valor_mobiliario` (debt issues; rate only as free text) | current year daily; 2010+ backfill |
 | (derived) FRE debt terms | `caracteristicas_divida`, read by a model | `cvm_fre_debt_terms_extracted` + `cvm_fre_debt_terms_run` (rate and indexer spans, gated, internal; #1212) | manual `fre_debt_terms.yml` |
 | (derived) escritura debt terms | `cia_event` escrituras (`link_download` PDF text layer, no OCR), read by a model | `cia_escritura_debt_terms_extracted` + `cia_escritura_debt_terms_run` (same gates, keyed on the IPE protocol, internal; #1228) | manual `fre_debt_terms.yml`, `source=escritura` |
