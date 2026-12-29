@@ -574,3 +574,57 @@ def test_migration_72_and_schema_declare_the_upsert_key():
     # before schema.sql's index statement names it.
     alter = schema.index("ALTER TABLE b3_corporate_event ADD COLUMN IF NOT EXISTS asset_issued TEXT;")
     assert alter < schema.index("CREATE UNIQUE INDEX IF NOT EXISTS uq_b3_corporate_event")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("recovers", [True, False])
+async def test_isolated_timeout_retries_once_and_proves_only_successful_issuers(audit_log, recovers):
+    from src.fetchers.b3_corporate_events_fetcher import B3CorporateTransportError
+
+    with patch("src.pipeline.b3_pipeline.get_pg_client", return_value=MagicMock()), \
+         patch("src.pipeline.ingest_b3_events.ingest_b3_corporate_events", side_effect=lambda conn, rows: len(rows)), \
+         patch("src.pipeline.ingest_b3_events.record_sweep_proofs") as proofs, \
+         patch("src.fetchers.b3_corporate_events_fetcher.B3CorporateEventsFetcher") as factory:
+        error = B3CorporateTransportError("read timed out")
+        fetch = factory.return_value.fetch_events
+        fetch.side_effect = [error, [_event_row("VALE")], [_event_row("PETR")] if recovers else error]
+        n = await B3Ingestor(fetcher=MagicMock()).ingest_corporate_events(issuers=["PETR", "VALE"])
+    assert [c.args[0] for c in fetch.call_args_list] == ["PETR", "VALE", "PETR"]
+    assert factory.call_args.kwargs["max_retries"] == 1
+    assert n == (2 if recovers else 1)
+    assert proofs.call_args.args[1] == ({"VALE": 1, "PETR": 1} if recovers else {"VALE": 1})
+    assert audit_log.finished[-1]["status"] == ("ok" if recovers else "error")
+
+
+def test_only_transport_errors_are_eligible_for_another_issuer_pass():
+    import requests
+    from src.fetchers.b3_corporate_events_fetcher import B3CorporateTransportError
+
+    fetcher = B3CorporateEventsFetcher(max_retries=1)
+    broken = MagicMock(text="invalid JSON")
+    with patch.object(fetcher.session, "get", side_effect=[requests.ReadTimeout(), requests.ConnectionError(), broken]):
+        for reason in ("ReadTimeout", "ConnectionError"):
+            with pytest.raises(B3CorporateTransportError, match=reason):
+                fetcher.fetch_company_events("PETR")
+        with pytest.raises(RuntimeError, match="JSONDecodeError") as exc:
+            fetcher.fetch_company_events("PETR")
+        assert not isinstance(exc.value, B3CorporateTransportError)
+
+
+@pytest.mark.asyncio
+async def test_outage_has_no_second_issuer_pass_or_false_proofs(audit_log):
+    from src.fetchers.b3_corporate_events_fetcher import B3CorporateTransportError
+
+    with patch("src.pipeline.b3_pipeline.get_pg_client", return_value=MagicMock()), \
+         patch("src.pipeline.ingest_b3_events.record_sweep_proofs") as proofs, \
+         patch("src.fetchers.b3_corporate_events_fetcher.B3CorporateEventsFetcher") as factory:
+        error = B3CorporateTransportError("read timed out")
+        fetch = factory.return_value.fetch_events
+        fetch.side_effect = [error] * 4 + [[_event_row("VALE")]]
+        with patch("src.pipeline.ingest_b3_events.ingest_b3_corporate_events", return_value=1):
+            result = await B3Ingestor(fetcher=MagicMock()).ingest_corporate_events(
+                issuers=["AAAA", "BBBB", "CCCC", "DDDD", "VALE"],
+            )
+    assert result == 1 and fetch.call_count == 5 and factory.call_count == 1
+    assert proofs.call_args.args[1] == {"VALE": 1}
+    assert audit_log.finished[-1]["status"] == "error"
