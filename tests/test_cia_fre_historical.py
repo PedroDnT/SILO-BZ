@@ -23,6 +23,7 @@ from src.fetchers.cvm_config import dataset_config
 from src.fetchers.cvm_fetcher import CVMFetcher
 from src.parsers.field_maps.cia_fre_historical import DOC_KEY, MEMBERS, ORDINAL
 from src.parsers.mapping import FieldMapMismatch
+from src.parsers.streaming import RAGGED_ROW
 from src.pipeline import ingest_fre_governance as gov
 from src.pipeline import ingest_fre_historical as hist
 from src.pipeline import ingest_fre_workforce as wf
@@ -138,6 +139,17 @@ def test_a_repeated_row_key_refuses_all_its_rows_and_fails_the_slice(store, doc_
     stored = store.tables[MEMBERS[doc_type].TABLE].values()
     assert exc.value.rows == len(stored) == 2
     assert not {"OUTRA"} & {r["nome_companhia"] for r in stored}
+
+
+@pytest.mark.parametrize("twin", [{"Data_Aprovacao": "x"}, {RAGGED_ROW: True}])
+@pytest.mark.parametrize("twin_first", [True, False])
+def test_a_twin_dropped_by_another_check_still_breaks_the_key(store, twin, twin_first):
+    rows = _rows(POLICY)
+    pair = [dict(rows[0], **twin), rows[0]]
+    with pytest.raises(PartialIngestError, match="'repeated_row_key': 2"):
+        _ingest(POLICY, (pair if twin_first else pair[::-1]) + rows[1:])
+    stored = {r["id_politica"] for r in store.tables[MEMBERS[POLICY].TABLE].values()}
+    assert stored == {int(r["ID_Politica"]) for r in rows[1:]}
 
 
 @pytest.mark.parametrize("doc_type", [d for d in NATURAL if MEMBERS[d].ROW_KEY])

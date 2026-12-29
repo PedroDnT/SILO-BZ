@@ -14,8 +14,8 @@ stored one. A file with a row whose document key does not parse is refused whole
 
 One rule is added. A natural row key that is empty, or that two or more rows of
 one document share, breaks the key: all of those rows are refused and counted,
-never merged. The other documents are written, and the slice ends in an error
-with the count.
+never merged. The keys are counted on the source rows, before any other check.
+The other rows are written, and the slice ends in an error with the count.
 """
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.parsers.field_maps.cia_fre_historical import DOC_KEY, MEMBERS, ORDINAL, Member
+from src.parsers.streaming import RAGGED_ROW
 from src.pipeline import ingest_fre_governance as gov
 from src.pipeline.ingest_fre_workforce import load_parsed_member
 from src.pipeline.ingest_log import PartialIngestError
@@ -59,20 +60,43 @@ def parse_historical_member(fm: Member, raw_rows: List[Dict[str, Any]], dataset:
     if fm.ROW_KEY == ORDINAL:
         return parsed
 
-    keys = [tuple(record[c] for c in fm.CONFLICT) for record in parsed.records]
+    keys = _source_keys(fm, raw_rows, dataset)
     seen = Counter(keys)
+    empty = {key for key in seen if None in key}
+    repeated = {key for key, n in seen.items() if n > 1 and key not in empty}
+    for reason, broken in zip(_KEY_DROPS, (empty, repeated)):
+        if broken:
+            parsed.drops[reason] = sum(seen[key] for key in broken)
+            parsed.partial_docs |= {key[:len(DOC_KEY)] for key in broken}
+
     kept = []
-    for record, key in zip(parsed.records, keys):
-        reason = "empty_row_key" if None in key else "repeated_row_key" if seen[key] > 1 else None
-        if reason:
-            parsed.drops[reason] += 1
-            parsed.partial_docs.add(key[:len(DOC_KEY)])
+    for record in parsed.records:
+        if tuple(record[c] for c in fm.CONFLICT) in empty | repeated:
             continue
         del record["ordinal"]
         kept.append(record)
     parsed.records = kept
     parsed.kept_docs = {tuple(r[c] for c in DOC_KEY) for r in kept}
     return parsed
+
+
+def _source_keys(fm: Member, raw_rows: List[Dict[str, Any]], dataset: str) -> List[tuple]:
+    """The natural key of every source row whose key cells parse.
+
+    Only the key columns are read, and the ragged-line mark is ignored, so a row
+    that another check drops still counts: it can never leave its twin looking
+    unique. Such a row is in ``drops`` under both reasons.
+    """
+    columns = set(fm.CONFLICT) | {"data_referencia"}
+    key_view = SimpleNamespace(
+        FIELD_MAP={c: spec for c, spec in fm.FIELD_MAP.items() if c in columns},
+        INTEGERS=tuple(c for c in fm.INTEGERS if c in columns),
+        NUMBERS=(), DATES=tuple(c for c in fm.DATES if c in columns), DOCUMENTS=(),
+        ROW_KEY="ordinal", CONFLICT=DOC_KEY + ORDINAL,
+    )
+    rows = [{h: v for h, v in row.items() if h != RAGGED_ROW} for row in raw_rows]
+    return [tuple(r[c] for c in fm.CONFLICT)
+            for r in gov.parse_fre_member(key_view, rows, dataset).records]
 
 
 # Within the documents passed (each fully valid in this read), delete the
