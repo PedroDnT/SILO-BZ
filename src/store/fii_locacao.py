@@ -138,8 +138,11 @@ def count_rows(cur, stored: dict) -> dict[str, int]:
     ids = [row[0] for row in stored.values()]
     counts = {}
     for column, (kind, (table, _, _)) in zip((4, 5), _CHILDREN.items(), strict=True):
-        cur.execute(f"SELECT count(*) FROM public.{table} WHERE filing_id = ANY(%s)", (ids,))
-        counts[kind], = cur.fetchone()
-        if counts[kind] != sum(row[column] for row in stored.values()):
+        cur.execute(f"SELECT filing_id, count(*) FROM public.{table}"
+                    " WHERE filing_id = ANY(%s) GROUP BY filing_id", (ids,))
+        found = dict(cur.fetchall())
+        counts[kind] = sum(found.values())
+        # Per filing. A missing row and an extra row elsewhere must not cancel out.
+        if any(found.get(row[0], 0) != row[column] for row in stored.values()):
             raise ValueError(f"FII rental reconciliation failed: {table}")
     return counts

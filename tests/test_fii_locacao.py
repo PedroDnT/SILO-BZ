@@ -390,6 +390,22 @@ def test_incomplete_release_never_displaces_the_accepted_version(db):
     assert summary(db)[Q2]["version"] == 2
 
 
+def test_differences_that_cancel_out_between_filings_are_found(db):
+    v1 = published()
+    load(db, v1)
+    # One filing loses a tenant line and another gains one. The member total is the same.
+    execute(db, """DELETE FROM cvm_fii_inquilino_setor WHERE cnpj = %s AND data_referencia = %s
+                   AND setor_atuacao = 'Serviço'""", (MALL, Q1))
+    execute(db, """INSERT INTO cvm_fii_inquilino_setor (filing_id, cnpj, data_referencia, versao, source_record, row_hash)
+                   SELECT id, cnpj, data_referencia, versao, 9999, repeat('0', 64) FROM cvm_fii_locacao_filing
+                   WHERE cnpj = %s""", (OFFICE,))
+    assert counts(db) == (1, 5, 33, 12)
+    with pytest.raises(ValueError, match="cvm_fii_inquilino_setor"):
+        release_health(db, 2025)
+    with pytest.raises(ValueError, match="cvm_fii_inquilino_setor"):
+        load(db, v1)
+
+
 def test_stale_predecessor_and_failure_before_commit_roll_back(db, monkeypatch):
     import src.store.fii_locacao as store
 
