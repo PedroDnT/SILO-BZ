@@ -208,6 +208,15 @@ openapi: "{spec_path} {method.upper()} {path}"
 '''
         page = files[f"{slug}.mdx"]
         page += '\n## Overview\n\n' + detail + '\n\n'
+        if path == "/prices/history":
+            page += (
+                "For total return, set `adjust=split` and `fields=all`. For `PETR4`, compare the "
+                "raw close (`close`), the split-adjusted close (`close_adj`) and the level with "
+                "cash distributions reinvested (`close_total_return`) on the same date.\n\n"
+                "If the level is null, check `close_total_return_null_reason` and leave the gap. "
+                "If `data_revision` changes between pages, restart the series. "
+                "See [how the levels are calculated](/api-docs/guides/research).\n"
+            )
         page += '\n## Coverage\n\nCoverage varies by dataset and date. [Check current dataset coverage](/api-docs/v2/operations/coverage/freshness) before drawing conclusions from missing data.\n'
         page += '\n## Try the API\n\n'
         page += '\nimport { OperationQuery } from "/snippets/operation-query.jsx";\n\n'
