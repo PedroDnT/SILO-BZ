@@ -162,7 +162,7 @@ BEGIN
         -- The link row IS the fund (one per (fnet_id, 'cnpjFundo', cnpj) by
         -- uq_fnet_document_filter), so this cannot fan out.
         SELECT l.filter_value AS cnpj, d.fnet_id, d.versao, d.modalidade,
-               d.delivered_at, d.fund_name
+               d.delivered_at
         FROM public.fnet_document_filter l
         JOIN public.fnet_document d ON d.fnet_id = l.fnet_id
         WHERE l.filter_name = 'cnpjFundo'
@@ -178,8 +178,9 @@ BEGIN
                count(*) FILTER (WHERE dc.versao > 1 AND dc.modalidade = 'RC') AS n_rc,
                max(dc.delivered_at) FILTER (WHERE dc.versao > 1
                                   AND (p_modalidade IS NULL OR dc.modalidade = p_modalidade)) AS last_at,
-               -- FNET's label on the fund's newest document: for reading only.
-               (array_agg(dc.fund_name ORDER BY dc.delivered_at DESC, dc.fnet_id DESC))[1] AS label
+               -- Keep the window narrow. Fetch the label by this unique id
+               -- only for funds that pass both thresholds.
+               (array_agg(dc.fnet_id ORDER BY dc.delivered_at DESC, dc.fnet_id DESC))[1] AS latest_id
         FROM docs dc
         GROUP BY dc.cnpj
     ),
@@ -209,11 +210,12 @@ BEGIN
     ),
     -- One page + one, then assert_row_cap REFUSES (22023). No cursor.
     page AS (
-        SELECT fl.cnpj, tf.tipo_fundo, fl.label, fl.n_docs, fl.n_restated,
+        SELECT fl.cnpj, tf.tipo_fundo, newest.fund_name AS label, fl.n_docs, fl.n_restated,
                fl.n_re, fl.n_rc,
                round(100.0 * fl.n_restated / fl.n_docs, 1) AS pct,
                fl.last_at
         FROM flagged fl
+        JOIN public.fnet_document newest ON newest.fnet_id = fl.latest_id
         LEFT JOIN tipo tf ON tf.cnpj = fl.cnpj
         ORDER BY fl.n_restated DESC, fl.cnpj
         LIMIT 1001

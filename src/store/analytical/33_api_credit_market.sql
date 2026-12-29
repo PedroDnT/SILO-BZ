@@ -126,6 +126,9 @@ BEGIN
         FROM api.credit_market_captures(p_from, p_to, p_as_of) c
         JOIN public.fact_credit_market_full f USING (capture_id, trade_date)
         WHERE f.instrument_code = v_code
+          -- The capture function chooses the vintage. This equivalent bound
+          -- lets the fact index skip the instrument's other trading days.
+          AND f.trade_date BETWEEN p_from AND p_to
         GROUP BY f.instrument_code, f.trade_date, f.settlement_date, f.trade_classification,
                  c.capture_id, c.payload_sha256, c.observed_at, c.available_at, c.source
         ORDER BY f.trade_date, f.settlement_date, f.trade_classification
