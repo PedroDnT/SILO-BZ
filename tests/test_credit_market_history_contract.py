@@ -16,6 +16,13 @@ def test_credit_is_capped_without_a_date_cursor():
     assert payload["postgrest"]["credit_market_history"] == "POST /rest/v1/rpc/credit_market_history"
 
 
+def test_trade_dates_limit_fact_reads_without_hiding_an_observed_code():
+    sql = (Path(__file__).parents[1] / "src/store/analytical/33_api_credit_market.sql").read_text()
+    known, page = sql.split("CREATE OR REPLACE FUNCTION api.credit_market_history(")[1].split("RETURN QUERY", 1)
+    assert "f.trade_date BETWEEN p_from AND p_to" not in known
+    assert "f.trade_date BETWEEN p_from AND p_to" in page.split("GROUP BY", 1)[0]
+
+
 def test_credit_session_status_has_a_bounded_public_contract():
     endpoint = manifest()["credit_market_session_status"]
     assert endpoint.granted and endpoint.raise_only
