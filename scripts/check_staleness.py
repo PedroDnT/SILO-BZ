@@ -29,13 +29,16 @@ source whose flag is ``true``. RJ (``rj_collect.yml``, daily at 08:07 UTC-3,
 ``heal_rj``, and it stays out of the exit code, since run_daily never writes
 it. FNET distribution notices (#1445) are judged the same way and written as
 ``heal_fnet_distribution``, with their own bounded recovery job (#1536). Before #870 an FNET error re-ran run_daily,
-which never touches FNET, so it could never heal.
+which never touches FNET, so it could never heal. The indicative price
+scans also run outside run_daily. Each has its own flag and only flagged
+assets enter the `indicative_assets` recovery matrix.
 
 Run standalone:
     POSTGRES_URL=... python scripts/check_staleness.py
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
 from datetime import datetime, timezone
@@ -101,6 +104,7 @@ EXIT_MONTHLY_STALE = 11
 # (entity, doc_types whose errors/stuck rows count (None = every doc_type),
 # doc_type whose latest ok/skipped row is the freshness signal (None = any)).
 # FNET, fnet-diff and fnet-distribution run in every scheduled daily run, so none is weekday-gated. A run that wants no work still writes ok.
+INDICATIVE_ASSETS = ("debentures", "cri_cra")
 SIDE_SOURCES = {
     "fnet": ("fnet", ("register", "fund_link"), "register"),
     "fnet_diff": ("fnet", ("diff",), "diff"),
@@ -112,6 +116,10 @@ SIDE_SOURCES = {
     # per DJEN tribunal and for the resolver, so every doc_type counts and the
     # freshness signal is the latest ok or skipped row of any of them (#1382).
     "rj": ("rj", None, None),
+    # Only the complete daily price scan uses the bare asset key. The weekly
+    # capture, explicit subsets and one-off chart backfill have their own keys.
+    # DB Health still reports those failures. run_daily cannot repair them.
+    **{f"indicative_{asset}": ("anbima", (asset,), asset) for asset in INDICATIVE_ASSETS},
 }
 SIDE_ENTITIES = tuple(sorted({entity for entity, _, _ in SIDE_SOURCES.values()}))
 SIDE_THRESHOLD_HOURS = 26           # one daily period + slack, like the FI slice
@@ -317,13 +325,15 @@ def side_source_verdicts(conn: Any) -> dict[str, str]:
 
 
 def write_github_output(flags: dict[str, bool]) -> None:
-    """Append ``heal_<name>=true|false`` to $GITHUB_OUTPUT when it is set."""
+    """Write per-source flags and the allowlisted daily price matrix to $GITHUB_OUTPUT."""
     path = os.environ.get("GITHUB_OUTPUT")
     if not path:
         return
     with open(path, "a", encoding="utf-8") as fh:
         for name, heal in flags.items():
             fh.write(f"heal_{name}={'true' if heal else 'false'}\n")
+        assets = [asset for asset in INDICATIVE_ASSETS if flags.get(f"indicative_{asset}")]
+        fh.write(f"indicative_assets={json.dumps(assets)}\n")
 
 
 def main() -> int:
@@ -390,7 +400,10 @@ def main() -> int:
     if monthly_stale:
         print("[staleness] -> monthly ANBIMA/ETF slice is stale; recovery required")
         return EXIT_MONTHLY_STALE
-    print("[staleness] -> all slices fresh; no action")
+    if any(side.values()):
+        print("[staleness] -> main slices fresh; recover flagged sources only")
+    else:
+        print("[staleness] -> all slices fresh; no action")
     return EXIT_FRESH
 
 

@@ -37,6 +37,7 @@ _SHOWN = re.compile(r"Exibindo\s+(\d+)\s*-\s*(\d+)\s+de\s+(\d+)\s+resultados")
 # says the source publishes no agenda page for that code (#1411), which is not
 # the same statement as "Nenhum" (no scheduled event).
 NOT_FOUND = "Página não encontrada"
+_UNPRICED = "Este ativo não é precificado pela ANBIMA"
 
 # Every table on the page as {"headers": [...], "rows": [[...], ...]}.
 _TABLES_JS = """() => [...document.querySelectorAll('table')].map(t => ({
@@ -79,6 +80,12 @@ class PageCapture:
     tables: list = field(default_factory=list)
     total_rows: Optional[int] = None  # agenda: ANBIMA's own "de N resultados"
     not_published: bool = False  # agenda only: the asset renders, its agenda page does not exist
+
+    @property
+    def explicitly_unpriced(self) -> bool:
+        """A denial beneath this code's header, distinct from a blank or loading tab."""
+        header, marker, _ = self.text.partition(_UNPRICED)
+        return self.page == "precos" and bool(marker) and self.codigo in header.splitlines()
 
     @property
     def sha256(self) -> str:
@@ -130,11 +137,18 @@ class AnbimaDebentureFetcher:
         if page not in PAGES:
             raise ValueError(f"unknown ANBIMA debenture page {page!r}")
         last: Exception | None = None
+        unpriced = None
         for attempt in range(self.max_retries + 1):
             try:
                 async with self._sem:
                     capture = await self._fetch_once(codigo, page)
-                if page != "precos" or _has_rendered_price_rows(capture):
+                if page != "precos":
+                    return capture
+                if capture.explicitly_unpriced:
+                    # A historical VNA can render before the indicative price.
+                    # Keep the source statement if later attempts time out.
+                    unpriced = capture
+                elif _has_rendered_price_rows(capture):
                     return capture
                 # Keep the final receipt (including raw skeleton) so the parser
                 # records a parse_error, rather than silently returning no_data.
@@ -146,7 +160,10 @@ class AnbimaDebentureFetcher:
             except AnbimaPageError as exc:
                 last = exc
                 logger.warning("ANBIMA %s/%s attempt %d failed: %s", codigo, page, attempt + 1, exc)
-                await asyncio.sleep(2 * (attempt + 1))
+                if attempt < self.max_retries:
+                    await asyncio.sleep(2 * (attempt + 1))
+        if unpriced is not None:
+            return unpriced
         raise AnbimaPageError(f"{codigo}/{page}: {last}") from last
 
     async def _fetch_once(self, codigo: str, page: str) -> PageCapture:
@@ -165,9 +182,9 @@ class AnbimaDebentureFetcher:
                 except Exception as exc:  # noqa: BLE001 — re-raised as a page failure
                     raise AnbimaPageError(f"{url}: values still loading ('--')") from exc
             else:
-                # PU Histórico always renders; the rate table only for bonds that
-                # have an indicative price. Its absence is recorded, not guessed.
-                await self._wait(tab, "table tbody tr td", url)
+                # The detail page may explicitly deny a price without showing
+                # any historical table. Still wait for a late indicative table.
+                await self._wait(tab, f'table tbody tr td:visible, :text("{_UNPRICED}"):visible', url)
                 try:
                     await tab.wait_for_function(_RATE_TABLE_JS, timeout=self.rate_wait_ms)
                 except Exception:  # noqa: BLE001 — absence is the observed state

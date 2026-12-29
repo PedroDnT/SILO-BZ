@@ -3,8 +3,9 @@ name: ANBIMA Capture
 # A capture of ANBIMA's public debenture or CRI/CRA pages for a list of codes,
 # or for every code ANBIMA prices that day (#1006, #1014): characteristics, event agenda and the 5-session
 # indicative rates, into the private anbima_debenture* or anbima_cri_cra*
-# tables. One cvm_ingest_log row (anbima/<asset>); any failed page turns the
-# run red with the rows that did land. The rows are never served.
+# tables. The weekly run logs full_<asset>, narrower captures subset_<asset>.
+# Only the complete prices-only scan uses the daily asset key. Failed pages
+# leave a red run with the rows that landed. The rows are never served.
 # Weekly by owner decision (2026-10-23): every priced code, all pages, both
 # assets. The 5 sessions on each price page cover the week.
 on:

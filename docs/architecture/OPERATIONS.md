@@ -13,7 +13,7 @@ Times UTC-3; UTC in ( ).
                after ingest: B3 events · rates · ETF · FNET → diff → notices · private indicative prices
 after daily    health         read-only: errors, stuck, freshness, B3 sessions, disk, anon
 after daily    watchdog       stale/unhealed? rerun run_daily, B3 events, market, ETF;
-                              FNET, diff, notices and RJ by flag. Fallbacks 07:30/07:40
+                              FNET, diff, notices, RJ and indicative prices by flag. Fallbacks 07:30/07:40
 05:00 (08:00)  publish_check  promote stale URL, ERRORed → red
 after a run    publish_check  hook ran or daily green → wait ≤45 min, promote (item 8)
 10:15 / 17:15  maintenance    reconcile reports, list repairs
@@ -21,7 +21,7 @@ on failed heal Builder        one evidenced repair draft, opt-in. Wed 10:00 back
 Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 ```
 
-`rj_collect` runs at 08:07 (11:07). `anbima_capture` is disabled. `fre_debt_terms`, `credit_legacy_convert`, `indicative_gap` (one-off): dispatch only.
+`rj_collect` 08:07 (11:07). `anbima_capture` Sat 09:00 (12:00). `fre_debt_terms`, `credit_legacy_convert`, `indicative_gap` (one-off): dispatch only.
 
 ## A red day
 
@@ -32,7 +32,7 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 - Quotes and short interest update at once except matview columns. `days_to_cover` joins `mv_b3_adtv_21`;
   `fund_type` in `api.fund_quotas` falls back to `mv_b3_isin_subtype`.
 - Red ingest or DB Health opens/updates its failure issue.
-- Watchdog retries flagged slices, including notices. No deploy.
+- Watchdog retries each flagged asset's full price scan. No deploy.
   [Limits, report cleanup and Monday audit](../agents/agents-manual.md#recovery-and-verification).
 - Routine restatement diffs [defer unavailable downloads](../planning/DOCUMENTS.md#44-audit).
 
