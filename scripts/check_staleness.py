@@ -28,8 +28,7 @@ source whose flag is ``true``. RJ (``rj_collect.yml``, daily at 08:07 UTC-3,
 11:07 UTC) is a side source too (#1382): its verdict is printed and written as
 ``heal_rj``, and it stays out of the exit code, since run_daily never writes
 it. FNET distribution notices (#1445) are judged the same way and written as
-``heal_fnet_distribution``, but the watchdog has no step that re-runs them
-(``NO_RECOVERY_STEP``): the flag only reports. Before #870 an FNET error re-ran run_daily,
+``heal_fnet_distribution``, with their own bounded recovery job (#1536). Before #870 an FNET error re-ran run_daily,
 which never touches FNET, so it could never heal.
 
 Run standalone:
@@ -98,8 +97,7 @@ EXIT_DAILY_STALE = 10
 EXIT_MONTHLY_STALE = 11
 
 # Sources run_daily does not write, so they never count toward the exit code
-# above; each has its own recovery step in watchdog.yml (#870), except those in
-# NO_RECOVERY_STEP, which are only reported. name ->
+# above; each has its own recovery step in watchdog.yml. name ->
 # (entity, doc_types whose errors/stuck rows count (None = every doc_type),
 # doc_type whose latest ok/skipped row is the freshness signal (None = any)).
 # FNET, fnet-diff and fnet-distribution run in every scheduled daily run, so none is weekday-gated. A run that wants no work still writes ok.
@@ -107,8 +105,7 @@ SIDE_SOURCES = {
     "fnet": ("fnet", ("register", "fund_link"), "register"),
     "fnet_diff": ("fnet", ("diff",), "diff"),
     # daily_ingest.yml's fnet-distribution job (#1433). Judged and written as
-    # heal_fnet_distribution (#1445), but watchdog.yml has no recovery step for
-    # it yet: NO_RECOVERY_STEP below. Before #1445 no side source covered
+    # heal_fnet_distribution (#1445, #1536). Before #1445 no side source covered
     # fnet / distribution, and MAIN_SCOPE leaves entity fnet out.
     "fnet_distribution": ("fnet", ("distribution",), "distribution"),
     # rj_collect.yml, daily at 08:07 UTC-3 (11:07 UTC). It logs one row per site,
@@ -117,9 +114,6 @@ SIDE_SOURCES = {
     "rj": ("rj", None, None),
 }
 SIDE_ENTITIES = tuple(sorted({entity for entity, _, _ in SIDE_SOURCES.values()}))
-# Side sources the watchdog reports but cannot re-run: whether it should is an
-# open choice (#1445). Every other heal flag gates a recovery job in watchdog.yml.
-NO_RECOVERY_STEP = frozenset({"fnet_distribution"})
 SIDE_THRESHOLD_HOURS = 26           # one daily period + slack, like the FI slice
 
 

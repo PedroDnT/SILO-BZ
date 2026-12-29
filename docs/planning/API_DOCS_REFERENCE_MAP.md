@@ -13,7 +13,7 @@ No authenticated Financial Datasets request was executed.
 
 | Reference capability | SILO equivalent | Decision |
 | --- | --- | --- |
-| Task-specific endpoint pages | 74 kinds within 14 v2 resources | Provide explicit operation routes, task-specific inputs and 74 named pages |
+| Task-specific endpoint pages | 92 operations across 14 v2 resources | [Operation pages](../../api-docs/v2/endpoints.mdx) plus [seven session-only reads](../../api-docs/v2/signed-reads.mdx) |
 | Historical prices and snapshot | prices history/latest/session/index/forward | Separate navigation; latest is a closing price, not realtime |
 | Income, balance, cash flow, as-reported | statements income/balance/cashflow/all/versions/headline | Separate pages; preserve accounting and filing semantics |
 | Tickers and company lookup | search any/company/universe | Expose discovery before data reads |
@@ -29,7 +29,7 @@ No authenticated Financial Datasets request was executed.
 | News and market-news feeds | No corresponding v2 resource | Product/data gap; requires a separate source and delivery contract |
 | Webhooks and event subscriptions | No corresponding v2 resource | Requires delivery infrastructure, retry and signature contracts |
 | Realtime prices | Closing prices and observed market history | Requires a realtime feed; page layout cannot provide this |
-| Self-service agent billing and x402 | Issued keys and user sessions | No payment/onboarding equivalent implemented |
+| Self-service agent billing and x402 | Issued keys, user sessions and the [x402 test network](../../api-docs/v2/payments.mdx) | Session-only POSTs require a user token |
 | US-specific insider, congressional and institutional filings | No equivalent v2 resource | Different coverage domain; no invented Brazilian substitute |
 | Earnings guidance, company KPIs, normalized metrics and segments | Not equivalent to current statements API | Requires field coverage and accounting contracts before implementation |
 
@@ -45,21 +45,20 @@ The operation specs and SDK contract derive from `supabase/functions/silo-api/op
 Offline checks reject drift and navigation omissions. Browser checks must verify
 named inputs, actual responses, series labels and mobile layout before release.
 
-## Verification
+## Original November checks
 
 - 74 offline registry/OpenAPI tests pass, including drift, preserved routes/security and kind-specific examples.
 - Mintlify full build validation passes. An isolated copy containing only published docs has no broken links.
 - Desktop and 390px mobile: the latest-price playground selects `latest`; editing id changes the generated cURL; Send returns HTTP 200, one PETR4 row, `meta.kind: latest` and `meta.tier: anonymous`.
 - Direct browser CORS preflight accepts GET and Authorization. No credential was entered in the browser.
-- Public production publication and all-operation live execution remain unverified. No paid evaluation was run.
 - The native response schema still has generic row types for many resources. Dataset-specific response contracts remain a documented gap; generated placeholders are not observed data.
 
-## Existing v1 functions without a v2 registry mapping
+## Fund and credit migration
 
-Static comparison against the committed v1 OpenAPI also found five data functions
-not named in the v2 registry: `anbima_classes`, `class_return_distribution`,
-`credit_market_history`, `credit_implied_rate`, and `portfolio_credit_returns`.
-This establishes a contract migration gap, not current production availability.
-`my_tier` and `rate_hit` are internal authentication/rate-limit helpers, not missing
-user data operations. The five functions need bounded request/pagination adapters
-and live coverage checks before being advertised as v2 operations.
+The five missing database reads from November now have bounded v2 POSTs.
+They cover class statistics, class return distribution, credit market history,
+implied rates and portfolio credit returns. Credit market sessions and FIDC
+subordination complete the [seven reads](../../api-docs/v2/signed-reads.mdx).
+Use a user session in REST or the [dashboard](https://silo-wev.vercel.app/api-directory).
+The [release record](../reference/V2_CUTOVER.md) covers deployed versions and
+access checks. `my_tier` and `rate_hit` remain internal gateway controls.

@@ -51,43 +51,17 @@ Credential access to the model remains unverified.
 
 ### Historical SDK evaluation (v1)
 
-Select `--transport v1` to reproduce the SDK evaluation.
-`--public-demo` uses the published read-only v1 demo access. Existing commands
-with `--public-demo` or `--preflight-report <path>` also select v1 when
-`--transport` is omitted.
+Use [the archived grading](../docs/reference/research/agent-evaluation-grade.md)
+and [saved responses](baseline-results.json) for the original 2/12 baseline.
+Keep these inputs unchanged. All new evaluations run through MCP v2.
+The CLI rejects `--public-demo`, `--preflight-report` and `--transport v1`.
+The cumulative ledger in `eval-spend.json` applies across runs.
 
-For a paid v1 run, use `--run --preflight-report <path>` after the live read-only
-contract check passes. The report must be a JSON object with a UTC
-`checked_at` (within six hours), the exact `base_url`, `read_only: true`,
-`status: "passed"`, and `endpoints` mapping each of
-`financial_statement_history`, `fii_property_history`, and
-`focus_expectations` to `{"status":"passed"}`. `--case-id L1` selects one case
-for a smoke run. The model sees
-only each case's professional question; expected dispositions and review
-notes remain in `research_examples/eval_cases.json`.
+### MCP v2
 
-Each new live case updates `docs/reference/research/agent-evaluation-gpt-6.1-terra-results.md` and
-`research_examples/eval-gpt-6.1-terra-results.json`. The Markdown file is the readable
-results summary. The JSON file preserves tool order, usage, errors, and
-answers for review. New runs also preserve bounded public response rows for
-independent numeric review. `research_examples/eval-spend.json` tracks the
-cumulative model-cost estimate across runs, and
-`docs/reference/research/agent-evaluation-grade.md` records the independent baseline
-grading. Discovery checks are automatic; substantive accuracy still requires
-comparison with source rows and private references. Run paid cases only after
-the separate live API preflight passes for the required research RPCs.
-`research_examples/baseline-results.json` preserves the graded baseline;
-future latest-result updates do not change that evidence. The spend ledger
-must exist, reconcile with its entries, and stay within the US$20 total cap.
-The runner records the model and price basis; it sums costs per request so the
-272,000-token long-context threshold is not applied to aggregate usage across
-turns. All input is conservatively charged at the default 30-minute cache-write
-rate; no cache-read discount is assumed. A model error or missing usage stops
-the run and retains the full-case reserve until billing is reconciled.
-
-### MCP v2 (default)
-
-The benchmark uses a fixed set of 14 native tool schemas.
+The benchmark uses the 14 resource tools from [MCP v2](../api-docs/v2/mcp.mdx).
+The four Special Situations shortcuts, dossier and session-only REST operations
+are outside the benchmark. Use saved artifacts for the original v1 baseline.
 
 ```bash
 python research_examples/agent_eval.py --case-id L1

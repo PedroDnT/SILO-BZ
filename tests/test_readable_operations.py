@@ -15,6 +15,14 @@ def test_registry_and_operation_inventory_match():
         assert len({p['name'] for p in op['parameters']})==len(op['parameters'])
         assert len(op['description'])<600
 
+def test_public_paging_directions_only_use_the_v2_cursor():
+    for op in OPS:
+        assert "p_after" not in op["description"]
+    for name in ("prices", "panel"):
+        page = (ROOT / f"api-docs/v2/resources/{name}.mdx").read_text()
+        assert "p_after" not in page and "next_page_url" in page
+
+
 def test_macro_options_match_source_registry_units():
     sql=(ROOT/'src/store/analytical/26_api_events_macro.sql').read_text()
     block=sql[sql.index("('SELIC_META',"):sql.index(') AS r(series, sgs_code, unit, frequency)')]

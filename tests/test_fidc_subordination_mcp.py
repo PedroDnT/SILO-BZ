@@ -72,11 +72,15 @@ def _mock_client(
         sent.append((request.url.path, json.loads(request.content or b"{}")))
         if raw_body is not None:
             return httpx.Response(status_code, text=raw_body, headers={"content-type": "application/json"})
-        return httpx.Response(status_code, json=rows if rows is not None else [])
+        return httpx.Response(status_code, json={
+            "data": rows if rows is not None else [],
+            "meta": {"tier": "signed_in", "endpoint": "api.get_fidc_subordination_tracker"},
+        })
 
     client = SiloClient(
         url="https://example.supabase.co",
         key="test-key",
+        token="synthetic-user",
         transport=httpx.MockTransport(handler),
     )
     return client, sent
@@ -154,13 +158,13 @@ def test_python_client_normalizes_formatted_cnpjs():
     assert resp.meta.row_cap == ROW_CAP
     assert sent == [
         (
-            "/rest/v1/rpc/get_fidc_subordination_tracker",
+            "/functions/v1/silo-api/v2/fidc/subordination",
             {
-                "p_cnpjs": ["05754060000113"],
-                "p_date_from": "2026-01-01",
-                "p_as_of_date": "2026-02-10T12:00:00+00:00",
-                "p_include_restatement_meta": True,
-                "p_limit": 50,
+                "cnpjs": ["05754060000113"],
+                "date_from": "2026-01-01",
+                "as_of_date": "2026-02-10T12:00:00+00:00",
+                "include_restatement_meta": True,
+                "limit": 50,
             },
         )
     ]
@@ -190,14 +194,11 @@ def test_request_model_accepts_boundary_limits():
 
 
 def test_python_client_propagates_server_row_cap_exceeded():
-    err_body = json.dumps(
-        {
-            "code": "22023",
-            "message": "SILO_ROW_CAP_EXCEEDED: query matched more than 1000 rows; narrow p_cnpjs or date range",
-            "details": None,
-            "hint": None,
-        }
-    )
+    err_body = json.dumps({"error": {
+        "code": "over_limit",
+        "message": "SILO_ROW_CAP_EXCEEDED: query matched more than 1000 rows",
+        "innererror": {"code": "22023", "hint": "Narrow the range."},
+    }})
     client, _ = _mock_client(status_code=400, raw_body=err_body)
     with pytest.raises(SiloOverCap) as exc_info:
         client.get_fidc_subordination_tracker(p_cnpjs=["05754060000113"], p_limit=1000)
@@ -293,7 +294,7 @@ def test_python_safe_tool_error_redacts_postgres_jwt_bearer_apikey_and_supabase(
     fake_pg = "postgres://" + "admin:superSecret123" + "@db.internal.host:5432/prod?sslmode=require"
     raw = (
         f"DB error at {fake_pg} "
-        f"calling https://zcjbtpxuhdekpwcxmepn.supabase.co/rest/v1/rpc/get_fidc_subordination_tracker "
+        f"calling https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/fidc/subordination "
         f"with Authorization: Bearer {fake_jwt} and apikey=sb_secret_abcDEF123456 "
         f"and raw token {fake_jwt}"
     )

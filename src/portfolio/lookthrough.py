@@ -15,7 +15,7 @@ assumption). Exposure in R$ = position value x ``weight_in_root``.
   say) so two lines that hold the same fund can be seen.
 * Cycle rows (``is_cycle``) are not followed and not counted.
 * The part of the root's value that no ingested CDA block explains is shown
-  as ``unexplained_weight`` (blocks 3, 5, 7 and 8 are not ingested; cash and
+  as ``unexplained_weight`` (blocks 3, 7 and 8 are not ingested; cash and
   liabilities live there). Nothing fills it.
 
 Shared exposure, across all lines (direct positions included): the same asset
@@ -45,10 +45,12 @@ from src.portfolio.common import (
     cnpj_root,
     dec,
     ratio,
+    pct,
     source,
     statement_source,
 )
 from src.portfolio.identify import LineId
+from src.portfolio.indexer import bank_indexer_bucket, load_rules
 
 LOOKTHROUGH_TIPOS = ("fundo", "FIDC", "FII", "ETF", "FIP")
 ECONOMIC_GROUP_NOTE = (
@@ -191,6 +193,9 @@ def compute_lookthrough(
             exposures[li.line_no] = []
             continue
         exp, nodes, weight_sum, no_weight = _expand(li, rows, res)
+        opaque = any(e.opaque_fund for e in exp)
+        incomplete = bool(no_weight or cycles or opaque or depth_used < max_depth
+                          or abs(1 - weight_sum) > Decimal("0.0000001"))
         exposures[li.line_no] = exp
         fund_nodes[li.line_no] = nodes
         out_lines.append(
@@ -198,6 +203,9 @@ def compute_lookthrough(
                 "line_no": li.line_no,
                 "cnpj": li.cnpj,
                 "status": "partial" if no_weight else "complete",
+                # Row weights can be known even when NAV is only partly explained.
+                "coverage": "partial" if incomplete else "reconciled",
+                "bank_rows": sum(block_number(r.get("block")) == "5" for r in rows),
                 "reason": (
                     f"{len(no_weight)} linha(s) sem peso (patrimônio de um fundo no caminho desconhecido): "
                     "fora das exposições e da soma, valores em rows_without_weight."
@@ -213,7 +221,7 @@ def compute_lookthrough(
                 "unexplained_weight": ratio(Decimal(1) - weight_sum),
                 "unexplained_note": (
                     "Parte do valor do fundo que nenhum bloco da CDA ingerido explica (caixa, derivativos, "
-                    "blocos 3, 5, 7 e 8 não ingeridos; negativo = passivos e derivativos somados). Não preenchida."
+                    "blocos 3, 7 e 8 não ingeridos; negativo = passivos e derivativos somados). Não preenchida."
                 ),
                 "exposures": [e.as_dict() for e in exp],
                 "fund_nodes": nodes,
@@ -241,13 +249,19 @@ def compute_lookthrough(
     if partial_lines:
         sec.degrade(f"{len(partial_lines)} fundo(s) com linhas sem peso.", code="linhas_sem_peso")
 
+    if any(ln.get("bank_rows") and ln["coverage"] == "partial" for ln in out_lines):
+        sec.degrade("Há posições bancárias em fundos com cobertura parcial da carteira.",
+                    code="cobertura_bancaria_parcial")
     shared = shared_exposure(lines, exposures, fund_nodes)
+    bank = bank_concentration(lines, exposures, out_lines)
+
     section = {
         **sec.head(),
         "cda_month": cda_month.isoformat(),
         "max_depth": max_depth,
         "lines": out_lines,
         "shared_exposure": shared,
+        "bank_credit": bank,
     }
     return section, exposures
 
@@ -381,18 +395,20 @@ def _direct_exposures(li: LineId) -> list[Exposure]:
             )
         ]
     credit_tipo = p.tipo in ("CRI", "CRA", "CDB", "LCI", "LCA", "debênture", "outro")
-    if credit_tipo and (li.kind == "credito" or (li.kind is None and p.taxa_texto)):
+    bank = p.tipo in ("CDB", "LCI", "LCA", "LF", "RDB", "DPGE")
+    if bank or (credit_tipo and (li.kind == "credito" or (li.kind is None and p.taxa_texto))):
         # a direct credit line: identified by its registry code (engine 1.9) or not, the statement prints its rate and
         # maturity. An identified debênture carries its ISIN and B3 issuer code, so the issuer-code overlap check finds
         # the same issuer held inside the funds; a CRA or CRI keeps none (its ISIN code is the securitizadora's).
         deb = li.kind == "credito" and p.tipo == "debênture"
+        issuer = _direct_bank_issuer(li) if bank else None
         return [
             Exposure(
                 line_no=li.line_no, via="direto", depth=0, block=None, asset_kind="credito_direto", asset_key=p.codigo,
-                asset_name=p.linha_extrato, isin=li.isin if deb else None, issuer_cnpj=None,
-                issuer_code=(li.issuer_code or b3_issuer_code(li.isin)) if deb else None, tp_aplic=None, tp_ativo=None,
+                asset_name=p.linha_extrato, isin=li.isin if deb else None, issuer_cnpj=issuer,
+                issuer_code=(li.issuer_code or b3_issuer_code(li.isin)) if deb else None, tp_aplic=None, tp_ativo=p.tipo if bank else None,
                 tp_titpub=None, indexer_code=None, maturity=p.vencimento.isoformat() if p.vencimento else None,
-                weight=Decimal(1), value_brl=p.valor, period=p.data_posicao.isoformat(), sources=src, taxa_texto=p.taxa_texto,
+                weight=Decimal(1), value_brl=p.valor, period=p.data_posicao.isoformat(), sources=src + ([li.issuer_source] if issuer and li.issuer_source else []), taxa_texto=p.taxa_texto,
             )
         ]
     return []
@@ -451,7 +467,7 @@ def _expand(li: LineId, rows: list[dict], res) -> tuple[list[Exposure], list[dic
                 asset_key=str(key) if key is not None else None,
                 asset_name=r.get("asset_name"),
                 isin=r.get("isin"),
-                issuer_cnpj=r.get("issuer_cnpj"),
+                issuer_cnpj=(_establishment(r.get("issuer_cnpj")) if block == "5" else r.get("issuer_cnpj")),
                 issuer_code=r.get("issuer_code") or b3_issuer_code(r.get("isin")),
                 tp_aplic=r.get("tp_aplic"),
                 tp_ativo=r.get("tp_ativo"),
@@ -628,4 +644,103 @@ def _group(kind: str, members: list[Exposure], names: dict[int, str], label: str
         ],
         "total_exposure_brl": brl(sum(per_line.values(), Decimal("0"))),
         "sources": [s for e in members for s in e.sources][:6],
+    }
+
+
+def _establishment(raw: str | None) -> str | None:
+    """Only an exact, checksum-valid establishment. Never recover a CPF or root."""
+    from src.cnpj import exact
+    from src.portfolio.statement_ocr import cnpj_valid
+
+    if not raw or not re.fullmatch(r"[0-9]{14}|[0-9]{2}\.[0-9]{3}\.[0-9]{3}/[0-9]{4}-[0-9]{2}", raw):
+        return None
+    number = exact(raw)
+    return number if number and cnpj_valid(number) else None
+
+
+def _direct_bank_issuer(li: LineId) -> str | None:
+    """A name, an instrument code and an undated match are not issuer evidence."""
+    p = li.position
+    printed = _establishment(p.emissor)
+    evidence = li.issuer_source or {}
+    day = as_date(evidence.get("data_date"))
+    matched = (_establishment(li.issuer_cnpj)
+               if li.status != "ambiguous" and day and day <= p.data_posicao else None)
+    if printed and matched and printed != matched:
+        return None
+    return printed or matched
+
+
+def bank_concentration(lines, exposures, look_lines):
+    """Amount-weighted issuer coverage of valued positions, separate from NAV coverage.
+
+    The public portfolio call reads latest-known data. Its reporting month is
+    not a publication date. An exact disclosed CNPJ identifies an establishment
+    only. No IFData, ownership or deposit insurance inference.
+    """
+    zero = Decimal(0)
+    denominator = sum((li.position.valor for li in lines), zero)
+    at = max((li.position.data_posicao for li in lines), default=None)
+    all_rows = [e for group in exposures.values() for e in group]
+    direct = {li.line_no for li in lines if li.position.tipo in ("CDB", "LCI", "LCA", "LF", "RDB", "DPGE")}
+    before = sum((e.value_brl for e in all_rows if e.block != "5" and not e.opaque_fund), zero)
+    rows = [e for e in all_rows if e.block == "5" or (e.via == "direto" and e.line_no in direct)]
+    missing = sum(r.get("asset_kind") == "bank_credit"
+                  for ln in look_lines for r in ln.get("rows_without_weight", []))
+    rules = load_rules() if direct else {}
+    by_id = defaultdict(list)
+    for row in rows:
+        by_id[row.issuer_cnpj].append(row)
+
+    def breakdown(group):
+        by_index = defaultdict(Decimal)
+        by_type = defaultdict(Decimal)
+        maturity = {d: zero for d in (30, 90, 180)}
+        no_date = zero
+        for e in group:
+            by_index[bank_indexer_bucket(e, rules)] += e.value_brl
+            by_type[e.tp_ativo or "unknown"] += e.value_brl
+            due = as_date(e.maturity)
+            if at is None or due is None:
+                no_date += e.value_brl
+            else:
+                for d in maturity:
+                    if 0 <= (due - at).days <= d:
+                        maturity[d] += e.value_brl
+        direct_brl = sum((e.value_brl for e in group if e.via == "direto"), zero)
+        via_funds = sum((e.value_brl for e in group if e.block == "5"), zero)
+        return {
+            "direct_brl": brl(direct_brl), "via_funds_brl": brl(via_funds),
+            "portfolio_pct": pct(direct_brl + via_funds, denominator),
+            "indexer_brl": {k: brl(v) for k, v in sorted(by_index.items())},
+            "instrument_brl": {k: brl(v) for k, v in sorted(by_type.items())},
+            "cumulative_maturing_brl": {str(k): brl(v) for k, v in maturity.items()},
+            "unknown_maturity_brl": brl(no_date),
+        }
+
+    amount = sum((e.value_brl for e in rows), zero)
+    gross = sum((abs(e.value_brl) for e in rows), zero)
+    matched = sum((abs(e.value_brl) for e in rows if e.issuer_cnpj), zero)
+    after = before + sum((e.value_brl for e in rows if e.block == "5"), zero)
+    return {
+        "basis": "latest_known", "maturity_reference": at.isoformat() if at else None,
+        "portfolio_brl": brl(denominator),
+        "explained_before_brl": brl(before), "explained_after_brl": brl(after),
+        "explained_before_pct": pct(before, denominator), "explained_after_pct": pct(after, denominator),
+        "residual_brl": brl(denominator - after),
+        "funds_with_bank_rows": sum(bool(ln.get("bank_rows")) for ln in look_lines),
+        "incomplete_lines": [ln["line_no"] for ln in look_lines if ln.get("coverage") != "reconciled"],
+        "bank_rows_without_weight": missing,
+        "valued_bank_brl": brl(amount) if rows else None,
+        "eligible_gross_brl": brl(gross) if rows else None,
+        "matched_gross_brl": brl(matched) if rows else None,
+        "issuer_match_pct": pct(matched, gross),
+        "unidentified_gross_brl": brl(gross - matched) if rows else None,
+        "breakdown": breakdown(rows) if rows else None,
+        "establishments": [
+            {"cnpj": number, "root": number[:8], **breakdown(group),
+             "line_nos": sorted({e.line_no for e in group}),
+             "sources": [e.sources for e in group]}
+            for number, group in sorted(by_id.items(), key=lambda pair: pair[0] or "") if number
+        ],
     }

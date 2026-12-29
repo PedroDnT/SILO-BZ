@@ -4,6 +4,13 @@ Measured findings, source audits and reproducible demonstrations for the
 research vertical. It does not imply that every source is served or that any
 finding is investment advice.
 
+## Fund research
+
+The [FIDC data guide](FIDC_RESEARCH.md) traces the aging balances, tranche values
+and dated filings needed for a monthly review. It explains how to match an
+observed capital structure to the fund's contractual minimum and when to leave
+that margin unknown. It also includes a read-only check for document coverage.
+
 ## COTAHIST storage and serving
 
 [`cotahist-storage-serving-map.md`](cotahist-storage-serving-map.md) maps every

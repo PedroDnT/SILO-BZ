@@ -95,12 +95,12 @@
                   "data": [
                     {
                       "kind": "catalog",
-                      "version": 83,
+                      "version": 102,
                       "primitive": "panel"
                     }
                   ],
                   "meta": {
-                    "tier": "pro"
+                    "tier": "anonymous"
                   }
                 }
               }

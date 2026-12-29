@@ -52,7 +52,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -95,11 +96,8 @@
                 "example": {
                   "data": [
                     {
-                      "classe_anbima": "Renda Fixa",
-                      "class_indices": null,
                       "n_etfs": 0,
-                      "ticker": null,
-                      "etf_cnpj": null
+                      "is_equivalent": false
                     }
                   ],
                   "meta": {

@@ -1,4 +1,4 @@
-"""CLI: ``python -m src.portfolio.diagnose <statement.xlsx|csv> [--client mcp|postgrest|fake] [--out report.json]``.
+"""CLI: ``python -m src.portfolio.diagnose <statement.xlsx|csv> [--client v2|fake] [--out report.json]``.
 
 Reads and masks the statement, runs the engine, writes one JSON document. The
 statement file is read once and never copied; the holder's name, CPF and
@@ -31,7 +31,7 @@ def _month(s: str) -> dt.date:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("statement", help="spreadsheet template (.xlsx or .csv)")
-    ap.add_argument("--client", choices=("mcp", "postgrest", "fake"), default="mcp")
+    ap.add_argument("--client", choices=("v2", "fake"), default="v2")
     ap.add_argument("--out", help="write the JSON here (default: stdout)")
     ap.add_argument("--fake-rows", default=str(DEFAULT_FAKE_ROWS), help="canned rows for --client fake")
     ap.add_argument("--cda-month", type=_month, help="CDA month (default: position month - 4)")
@@ -53,8 +53,12 @@ def main(argv: list[str] | None = None) -> int:
         "max_depth": args.max_depth,
     }
     params = default_params(stmt.position_date, **overrides)
-    if args.client in ("mcp", "postgrest"):
-        client = make_client(args.client)
+    if args.client == "v2":
+        try:
+            client = make_client(args.client)
+        except SiloUnavailable:
+            print("erro: configure SILO_USER_JWT para o diagnóstico v2.", file=sys.stderr)
+            return 3
         clock = None
     else:
         client = FakeClient(load_fake_rows(args.fake_rows), clock=lambda: FAKE_CLOCK)
@@ -63,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         doc = run_engine(stmt, client, params, **({"clock": clock} if clock else {}))
     except SiloUnavailable:
-        print("erro: o SILO não respondeu (tempo esgotado, 5xx ou rede) mesmo depois de uma nova tentativa; "
+        print("erro: o SILO não forneceu uma resposta completa e autorizada; "
               "nenhum documento foi gerado. Tente de novo em alguns minutos.", file=sys.stderr)
         return 3
     text = dumps(doc)

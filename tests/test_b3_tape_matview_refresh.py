@@ -100,10 +100,11 @@ def test_refresh_never_blocks_readers_and_still_fills_an_empty_matview():
     forms = _refreshes(REFRESH_FILE)
     # mv_b3_cash_event (migration 56, #418) is owned by a migration, not
     # schema.sql, and follows the same two-form refresh.
-    for mv in ("mv_b3_isin_subtype", "mv_b3_monthly_activity", "mv_b3_cash_event"):
+    for mv in ("mv_b3_isin_subtype", "mv_b3_monthly_activity", "mv_b3_cash_event", "mv_b3_cash_review"):
         assert (mv, True) in forms, f"{mv} must be refreshed CONCURRENTLY"
         assert (mv, False) in forms, f"{mv} needs the plain REFRESH for the empty case"
-    assert body.count("relispopulated") == 3
+    assert body.count("relispopulated") == 4
+    assert forms.index(("mv_b3_cash_event", False)) < forms.index(("mv_b3_cash_review", True))
 
 
 def test_a_failed_refresh_cannot_be_downgraded_to_a_warning():

@@ -20,6 +20,8 @@ Use an operation route for a specific query. Examples include `GET /macro/series
 
 In Python, use `silo.v2.get("macro/series", series="CDI")`, explicitly collect with `max_pages`, then call `to_pandas()` or `to_polars()`. Conversion refuses incomplete results by default and makes no network calls.
 
+For the [additional signed reads](https://octo-98895abd.mintlify.site/api-docs/v2/signed-reads.md), send a REST POST with a signed-in or Pro user session. These reads have no MCP tools and reject integration keys. Preserve the JSON body when paging.
+
 ## Special Situations
 
 Use `get_forced_sellers`, `get_mark_dispersion` and `get_carveout_and_assembly_radar` with signed-in access. The rows cite dated filings. Forced-seller share refers to identifiable fund-held units. Mark dispersion reports the range relative to the filed peer median. The par trigger is explicitly unavailable.
@@ -32,7 +34,7 @@ Call `get_group_fiscal_legal_pulse` with an exact corporate CNPJ, CNPJ root or C
 
 If the owner provides a 60-day SILO integration key through a secret store, configure it as a Bearer credential on the same REST or data MCP URL. Verify `meta.tier: pro` on a data call when Pro is required. On `unauthorized`, check expiry or ask the issuer to rotate it.
 
-Anonymous access works without a key and has lower ceilings. For authenticated access, ask the user to sign in at [SILO sign-in](https://silo-bz-deloslabs.vercel.app/signin.html) and configure their Supabase Auth user access token as `Authorization: Bearer <access token>` in the REST or MCP client. Send it only to the SILO function URLs above. Keep it out of prompts, logs, URLs and committed configuration. An expired or invalid bearer is rejected on data calls. Ask for a fresh token if authentication fails, and check `meta.tier` to confirm the access level when a call succeeds. Pro access is granted separately.
+Anonymous access works without a key and has lower ceilings. For authenticated access, ask the user to sign in at [SILO sign-in](https://silo-wev.vercel.app/signin) and configure their Supabase Auth user access token as `Authorization: Bearer <access token>` in the REST or MCP client. Send it only to the SILO function URLs above. Keep it out of prompts, logs, URLs and committed configuration. An expired or invalid bearer is rejected on data calls. Ask for a fresh token if authentication fails, and check `meta.tier` to confirm the access level when a call succeeds. Pro access is granted separately.
 
 The following **public publishable key** identifies the project. Health checks and sign-in use it. It gives no data access by itself, and the v2 gateway does not need it.
 

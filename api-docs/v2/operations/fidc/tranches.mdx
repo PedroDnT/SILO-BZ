@@ -21,24 +21,30 @@ Coverage varies by dataset and date. [Check current dataset coverage](/api-docs/
 
 import { OperationQuery } from "/snippets/operation-query.jsx";
 
-<OperationQuery operation={{"resource": "fidc", "kind": "tranches", "path": "/fidc/tranches", "method": "GET", "title": "Tranche performance", "group": "Receivables funds", "description": "Per series, quota value, quotaholders and returns.", "parameters": [{"name": "cnpj", "target": "id", "description": "Fund CNPJ (14 digits).", "schema": {"type": "string"}, "required": true, "advanced": false}, {"name": "from", "target": "from", "description": "Start date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "to", "target": "to", "description": "End date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}, {"name": "series", "target": "series", "description": "Filed tranche series label.", "schema": {"type": "string", "default": "all"}, "required": false, "advanced": true}], "body": []}} />
+<OperationQuery operation={{"resource": "fidc", "kind": "tranches", "path": "/fidc/tranches", "method": "GET", "title": "Tranche performance", "group": "Receivables funds", "description": "Per series, quota value, quotaholders and returns.", "parameters": [{"name": "cnpj", "target": "id", "description": "Fund CNPJ (14 digits).", "schema": {"type": "string"}, "required": true, "advanced": false, "example": "05754060000113"}, {"name": "from", "target": "from", "description": "Start date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "to", "target": "to", "description": "End date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": false, "example": 1}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}, {"name": "series", "target": "series", "description": "Filed tranche series label.", "schema": {"type": "string", "default": "all"}, "required": false, "advanced": true}], "body": []}} />
 
 [Request and response schema](/api-docs/v2/specs/fidc-tranches.json)
 
 ## Example
 
 ```bash
-curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/fidc/tranches?cnpj=05285819000166&limit=1' \
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/fidc/tranches?cnpj=05754060000113&limit=1' \
   --header "Authorization: Bearer $SILO_TOKEN"
 ```
 
 ## Example response
 
-Successful response from a Pro request on 2026-11-13. This excerpt omits fields and pagination links.
+Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.
 
 ```json
 {
-  "data": [],
+  "data": [
+    {
+      "period": "2024-12-31",
+      "quotas": 32876638.226875,
+      "quota_value": 46.433519
+    }
+  ],
   "meta": {
     "tier": "pro"
   }

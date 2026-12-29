@@ -10,10 +10,10 @@ Two kinds of failure, treated differently:
 * A row that fails validation (no institution code, no ``Conta``, a ``Saldo``
   that is not a number) is dropped and counted; the caller logs the count.
 * A page that lacks a published field, contradicts the request (a row for
-  another quarter, type or report), gives one account two labels or repeats a
-  natural key raises ``IfDataContractError``: that is a
-  change on the source's side, and ``upsert_rows`` would otherwise keep one of
-  the duplicates silently.
+  another quarter, type or report), gives one account two labels, repeats a
+  value key or has an unknown register conflict raises ``IfDataContractError``.
+  Exact register repeats and documented dual conglomerate entries are kept
+  together on a single join key. See ``_register_entry``.
 
 The value grain was measured on the live service on 2026-12-17 (UTC-3), every
 type and report of 2024Q2 plus types 1-2 of 2014Q1: ``(CodInst, Conta)`` is
@@ -26,6 +26,7 @@ part of the natural key (NULLS NOT DISTINCT in the constraint).
 from __future__ import annotations
 
 import math
+from collections import defaultdict
 import re
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -218,6 +219,46 @@ def parse_valores(
     return rows, list(accounts.values()), dropped
 
 
+def _register_entry(
+    code: str, source: List[Dict[str, Any]], rows: List[Dict[str, Any]], where: str,
+) -> Dict[str, Any]:
+    """Keep one join target per code and quarter, including every repeated source row.
+
+    The same code can explicitly identify *both* conglomerates. Only the
+    financial/prudential pair with the same base name and otherwise identical
+    identity fields can disagree on the three descriptive fields. Never infer
+    a report's group by choosing the first register entry.
+    """
+    row = dict(rows[0])
+    if len(source) == 1:
+        return dict(row, source_variants=None)
+    error = IfDataContractError(f"{where}: conflicting register entries for {code}")
+    if len(rows) != len(source):
+        raise error
+    if any(item != source[0] for item in source[1:]):
+        if not (re.fullmatch(r"C[0-9]{7}", code)
+                and code == row["cod_conglomerado_financeiro"] == row["cod_conglomerado_prudencial"]):
+            raise error
+        variants = {}
+        for item in source:
+            name = _text(item["NomeInstituicao"]) or ""
+            if variants.setdefault(name, item) != item:
+                raise error
+        base = next(iter(variants)).rpartition(" - ")[0]
+        if not base or set(variants) != {base + " - FINANCEIRO", base + " - PRUDENCIAL"}:
+            raise error
+        left, right = variants.values()
+        differing = {key for key in set(left) | set(right)
+                     if key not in left or key not in right or left[key] != right[key]}
+        if differing - {"NomeInstituicao", "DataInicioAtividade", "Atividade"}:
+            raise error
+        for field in ("nome_instituicao", "data_inicio_atividade", "atividade"):
+            if any(other[field] != row[field] for other in rows):
+                row[field] = None
+    row["source_variants"] = sorted(source, key=lambda r: r["NomeInstituicao"] or "")
+    return row
+
+
 def parse_cadastro(
     records: List[Dict[str, Any]],
     *,
@@ -225,13 +266,16 @@ def parse_cadastro(
 ) -> Tuple[List[Dict[str, Any]], int]:
     """Map one ``IfDataCadastro`` page to institution rows. Returns ``(rows, dropped)``."""
     where = f"IF.data cadastro {ano_mes}"
-    rows: List[Dict[str, Any]] = []
+    sources: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    accepted: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
     dropped = 0
     for rec in records:
         _check_fields(rec, _CADASTRO_FIELDS, where)
         if _text(rec.get("Data")) != ano_mes:
             raise IfDataContractError(f"{where}: row for Data={rec.get('Data')!r}")
         cod_inst = _text(rec.get("CodInst"))
+        if cod_inst is not None:
+            sources[cod_inst].append(rec)
         cnpj_lider = _text(rec.get("CnpjInstituicaoLider"))
         ok_inicio, inicio = _int_or_none(rec.get("DataInicioAtividade"))
         ok_tc, tc = _int_or_none(rec.get("Tc"))
@@ -254,7 +298,7 @@ def parse_cadastro(
         ):
             dropped += 1
             continue
-        rows.append({
+        accepted[cod_inst].append({
             "cod_inst": cod_inst,
             "ano_mes": ano_mes,
             "nome_instituicao": _text(rec.get("NomeInstituicao")),
@@ -272,5 +316,6 @@ def parse_cadastro(
             "cnpj_instituicao_lider": cnpj_lider,
             "situacao": _text(rec.get("Situacao")),
         })
+    rows = [_register_entry(code, sources[code], group, where) for code, group in accepted.items()]
     _check_unique(rows, INSTITUTION_KEY, where)
     return rows, dropped

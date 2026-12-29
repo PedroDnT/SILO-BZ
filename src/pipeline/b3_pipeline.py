@@ -301,6 +301,7 @@ class B3Ingestor:
         """
         from src.fetchers.b3_corporate_events_fetcher import (
             B3CorporateEventsFetcher,
+            B3CorporateTransportError,
             B3SupplementEmpty,
         )
         from src.pipeline.ingest_b3_events import (
@@ -326,9 +327,13 @@ class B3Ingestor:
             failures: List[str] = []
             missing: List[str] = []
             n_events: Dict[str, int] = {}
+            deferred: Dict[str, str] = {}
             for code in codes:
                 try:
                     code_rows = fetcher.fetch_events(code)
+                except B3CorporateTransportError as exc:
+                    deferred[code] = str(exc)
+                    continue
                 except B3SupplementEmpty:
                     missing.append(code)
                     continue
@@ -337,6 +342,24 @@ class B3Ingestor:
                     continue
                 rows.extend(code_rows)
                 n_events[code] = len(code_rows)
+            # After other issuers have had their turn, allow one fresh
+            # connection per isolated timeout. No extra pass in an outage.
+            if deferred and n_events and len(deferred) <= 3:
+                retry = B3CorporateEventsFetcher(timeout=45, max_retries=1)
+                for code in list(deferred):
+                    logger.warning("Retrying %s after the sweep: %s", code, deferred[code])
+                    try:
+                        code_rows = retry.fetch_events(code)
+                    except B3SupplementEmpty:
+                        missing.append(code)
+                        del deferred[code]
+                    except Exception as exc:
+                        deferred[code] = str(exc)
+                    else:
+                        rows.extend(code_rows)
+                        n_events[code] = len(code_rows)
+                        del deferred[code]
+            failures.extend(f"{code}: {error}" for code, error in deferred.items())
             fetched = len(n_events)
 
             total = ingest_b3_corporate_events(self._supabase, rows) if rows else 0

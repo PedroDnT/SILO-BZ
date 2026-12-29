@@ -124,6 +124,27 @@ async def test_backfill_twice_changes_no_row_count():
     assert all(r["period_year"] == 2024 and r["period_month"] == 6 for r in log)
 
 
+async def test_shared_codes_keep_the_same_fact_grain_and_clear_resolved_variants():
+    store = FakeStore()
+    current = CADASTRO + [dict(CADASTRO[0])]
+
+    async def cadastro(ano_mes):
+        return list(current)
+
+    runner = _ingestor(store, fetch_cadastro=cadastro)
+    for _ in range(2):
+        await runner.backfill(start=AM, end=AM)
+        assert len(store.tables[ing.INSTITUTION_TABLE]) == len(CADASTRO)
+        assert len(store.tables[ing.VALUE_TABLE]) == 78
+        variants = [row["source_variants"] for row in store.tables[ing.INSTITUTION_TABLE]
+                    if row["source_variants"]]
+        assert variants == [[CADASTRO[0], CADASTRO[0]]]
+    current.pop()
+    await runner.backfill(start=AM, end=AM)
+    assert all(row["source_variants"] is None for row in store.tables[ing.INSTITUTION_TABLE])
+    assert len(store.tables[ing.VALUE_TABLE]) == 78
+
+
 async def test_daily_second_run_fetches_nothing_and_writes_nothing():
     from datetime import date
 

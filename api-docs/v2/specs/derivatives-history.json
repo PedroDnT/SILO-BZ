@@ -51,7 +51,8 @@
             "description": "Trading symbol.",
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "PETRA104"
           },
           {
             "name": "from",
@@ -81,7 +82,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -121,7 +123,14 @@
                   "$ref": "#/components/schemas/Envelope"
                 },
                 "example": {
-                  "data": [],
+                  "data": [
+                    {
+                      "codneg": "PETRA104",
+                      "trade_date": "2026-11-05",
+                      "strike": 10.44,
+                      "expiry": "2027-01-15"
+                    }
+                  ],
                   "meta": {
                     "tier": "pro"
                   }

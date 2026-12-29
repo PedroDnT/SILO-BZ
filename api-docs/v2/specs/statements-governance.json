@@ -136,6 +136,21 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Envelope"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "cd_cvm": "9512",
+                      "cnpj": "33000167000101",
+                      "section": "board",
+                      "reference_date": "2026-12-31",
+                      "version": 15,
+                      "person_type": null
+                    }
+                  ],
+                  "meta": {
+                    "tier": "anonymous"
+                  }
                 }
               }
             }

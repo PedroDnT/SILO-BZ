@@ -2,7 +2,7 @@
 
 Written 2026-09-18, closing the session that shipped catalog v28 and v29.
 See [§29](#29-coverage-and-data-integrity) for current coverage work and incident
-links. Older “Known good” checks describe their original dates.
+links. Historical entries keep their original dates.
 
 This is the **single** register of open work. Items 7–11 were merged the same day
 as a second list, in `README.md` of this directory, written by another session
@@ -15,17 +15,16 @@ that a failure or rollout gate is still current; verify their linked issues.
 
 ## API documentation discovery (#1150)
 
-The [reference comparison](API_DOCS_REFERENCE_MAP.md) distinguishes existing v2 operations from missing products. PR #1151 published all 74 operation pages. Follow-up #1152 adds compatible explicit routes, compact responses, a labelled series selector and Python DataFrames. Runtime rollout and publication verification are tracked in that issue.
+The [reference comparison](API_DOCS_REFERENCE_MAP.md) distinguishes existing v2 operations from missing products. PR #1151 published the first 74 operation pages. The [directory](../../api-docs/v2/endpoints.mdx) now covers 92 standard operations. The [signed supplement](../../api-docs/v2/signed-reads.mdx) covers seven additional reads for signed-in and Pro users (§27).
 
-## Known good as of 2026-10-06
+## Current public interfaces
 
-| Surface              | State                                                                                                                                           |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Data API (PostgREST) | catalog **v75** live (`api.catalog()` read 2026-10-13)                                                                                          |
-| Docs site            | Mintlify, from `docs.json` and `api-docs/`, at `octo-98895abd.mintlify.site` (checked 2026-11-30; Scalar retired, item 7)                     |
-| Dashboard            | `silo-bz-deloslabs.vercel.app` and `silo-bz.vercel.app`, both 200 on 2026-10-06                                                                 |
-| MCP                  | `silo-mcp` Edge Function answers at its public URL (405 to a bare GET, as a POST-only endpoint should)                                          |
-| Test suite           | 3850 passed, 20 skipped on `main` with `requirements-dev.txt` installed (the suite needs it; `requirements.txt` alone collects 23 errors, #680) |
+| Surface | Where to start |
+| --- | --- |
+| REST | [92 standard operations](../../api-docs/v2/endpoints.mdx) and [seven signed reads](../../api-docs/v2/signed-reads.mdx) in catalog 103 |
+| MCP | [MCP v2](../../api-docs/v2/mcp.mdx) exposes 14 resource tools, four shortcuts and one dossier |
+| Dashboard | [Browse the directory](https://silo-wev.vercel.app/api-directory) and sign in for the seven forms |
+| Operations | [Release checks and migration](../reference/V2_CUTOVER.md) |
 
 The done items (1, 2, 4, 5, 6, 7, 8, 9, 12, 16) are in
 [`docs/archive/OPEN_ITEMS_DONE.md`](../archive/OPEN_ITEMS_DONE.md); each keeps a
@@ -140,7 +139,7 @@ Assessment 2026-10-13 (item 24): the Receita Federal CNPJ register, a federal ca
 **Blocked 2026-09-25:** needs a PyPI account/project name and a token secret;
 no repo change unblocks it.
 
-`pip install silo-client` does not resolve; callers vendor the directory. See
+Install 0.11.0 from the [repository](../../sdk/README.md). See
 [SDK.md](SDK.md) for what else the client is missing (PyPI, wheel CI, async).
 
 ## 12. ~~The inflation history is two one-off loads that have not run~~ (done)
@@ -222,7 +221,7 @@ Nothing in wave 2 that depends on these starts until each has an answer.
    **Answered 2026-09-26: yes.** Wave 2d is unblocked.
 3. Where to host the read-only MCP (B2)? A new runtime; a Vercel function is
    the obvious candidate. **Answered:** a Supabase Edge Function, deployed
-   2026-09-25 as `silo-mcp` (retired by #1065; MCP v2 `silo-mcp-v2` replaces it).
+   2026-09-25 as `silo-mcp`. [MCP v2](../../api-docs/v2/mcp.mdx) replaces it. The old server was removed on 28 December.
 4. A read-only database role for the Sentinel agent ([AGENTS.md](AGENTS.md),
    item 13)?
    **Answered 2026-09-26: yes.** `docs/reference/security/sentinel_readonly_role.sql` plus
@@ -239,7 +238,7 @@ Nothing in wave 2 that depends on these starts until each has an answer.
 | 2d  | FII keys carry `versao`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | gate 1, yes to (2) |
 | 2e  | ~~`fidc_*` caps raise instead of trimming~~ (dropped: gate 1 answered no)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | gate 1, yes to (1) |
 | 2f  | B4 backfill of 2025 and earlier: restatement diffs for older years, newest-first, one year per dispatch; depth and runner-time budget set from the 2026 run's runtime and FNET latency (DOCUMENTS.md §11, decision 6). **2026 evidence (2026-10-05):** 16 `fnet`/`diff` runs, all ok, 6.8 min on average and 27.5 at most, 333,988 diff rows; of 20,056 `fnet_document_pair` rows 1,986 are `compared`, 17,976 `unpairable_no_link` (no `cnpjFundo` link yet; decision 4 has them wait for the sweep, now 1/150 of the FII/FIDC registry a night), 88 `unsupported_root`, 6 `declared_mismatch`. Depth is Pedro's call | 2c's 2026 run      |
-| 2g  | Distribution notices (#1433, design #1420): `fnet_distribution` and its raw bodies are built (migration 107, `src/pipeline/fnet_distribution.py`, daily over the last 7 delivery days). **Owner step:** after the merge, dispatch `backfill.yml` with `fnet_distribution` and `fnet_start` / `fnet_end`, one year per dispatch, newest first (about 5,000 notices, 1.5 h a year at 1 req/s), re-dispatching a year until the log says nothing is left. Not yet served: no view or `api.*` function. `scripts/check_staleness.py` reports the job as `heal_fnet_distribution` (#1445); **open choice:** whether the watchdog gets a recovery step for it (today it has none) | 1a |
+| 2g  | Distribution notices (#1433, design #1420): `fnet_distribution` and its raw bodies are built (migration 107, `src/pipeline/fnet_distribution.py`, daily over the last 7 delivery days). **Owner step:** after the merge, dispatch `backfill.yml` with `fnet_distribution` and `fnet_start` / `fnet_end`, one year per dispatch, newest first (about 5,000 notices, 1.5 h a year at 1 req/s), re-dispatching a year until the log says nothing is left. Not yet served: no view or `api.*` function. `scripts/check_staleness.py` flags `heal_fnet_distribution` (#1445). The watchdog retries the bounded daily queue on this flag only (#1536). Historical loads stay separate. | 1a |
 
 ### Wave 3
 
@@ -262,8 +261,7 @@ Nothing in wave 2 that depends on these starts until each has an answer.
   `PR210104`'s newest version is malformed, and on 2018-05-10 and 2025-09-11
   its Price Report omits open interest for contracts that held positions
   (research doc §10, missing sessions). **Served since catalog v42** (`27_api_rates.sql`):
-  `future_curve`, `future_series`, `curve`, `curve_history`, live after the
-  next analytics apply and a `deploy_mcp.yml` run. **Shown on the dashboard's
+  `future_curve`, `future_series`, `curve`, `curve_history`. See the [v2 directory](../../api-docs/v2/endpoints.mdx). **Shown on the dashboard's
   `/rates` page since 2026-09-30** (curves, breakevens, DI1 open interest). **Dollar futures (DOL, WDO)
   2026-10-21 (owner priority; #999 ingest, #1000 serving, catalog v76):** merged, **analytics applied and MCP
   deployed 2026-10-21** (runs 39612323250 and 39616858547); the daily run loads them and the history from 2018 is a
@@ -285,16 +283,17 @@ Assessment 2026-10-13 (item 24): proposes dashboard pages and federal sources th
 
 Fee comparison slice (#614 / #609): implemented as `api.portfolio_fee_peers` and
 `fees.comparison`; see [method and rollout](../reference/portfolio/fee-peer-comparison.md).
-Analytical SQL, MCP and engine deployment plus live coverage/cold performance
-validation remain. #609 was resolved by the owner on 2026-10-05; its data side
+The signed v2 fee comparison returned data on 28 December. Broad coverage
+and cold performance still need separate validation. #609 was resolved by the owner on 2026-10-05; its data side
 (branch `demo/equivalents-etf-peers`, catalog v66) adds ETF fee peers through the
 class → index YAML (`src/portfolio/rules/equivalents/class_index.yaml`, every pair
 `proposta` until the owner approves it) and `api.class_return_distribution`. The
 engine copies the fund/ETF peer split and the report prints it (`demo/report-returns-tax`).
 The owner approved the YAML's 11 pairs. The equivalente de mercado is wired in the engine (schema 1.13,
 `equivalents`, `src/portfolio/market_equivalent.py`) and the report (branch `demo/equivalente-pct-cdi`), through
-the new `api.portfolio_equivalents` (catalog v68). Open: the analytics-only apply and `deploy_mcp.yml` for
-catalog v66 and v68, then live coverage. This does not complete #607 (brief).
+`api.portfolio_equivalents` (catalog v68). Both distribution and equivalent
+reads returned data in the [v2 checks](../reference/V2_CUTOVER.md). The
+brief in #607 is separate.
 
 Return block (#610, owner's resolution of 2026-10-05): implemented in the engine
 only, schema 1.10 `returns` (`src/portfolio/returns.py`; keys in
@@ -302,8 +301,9 @@ only, schema 1.10 `returns` (`src/portfolio/returns.py`; keys in
 and the tax block (#613, engine 1.11), since `demo/report-returns-tax`. "% do CDI" (engine 1.13, #606
 addendum Q36) is computed only for a fund whose own filed benchmark (Extrato `PARAM_TAXA_PERFM` or lâmina
 `INDICE_REFER`, served by `portfolio_fees` since catalog v68) is CDI or DI by the spelling list
-`src/portfolio/rules/benchmark_cdi.yaml`. Remaining: fixed-income ETFs stay "não avaliado" until
-`api.trade_consolidated_history` (catalog v65, #632) is deployed to the live MCP.
+`src/portfolio/rules/benchmark_cdi.yaml`. For fixed-income ETFs the engine reads
+`last_price` through `/v2/prices/forward` (#632). An unavailable series
+leaves the position "não avaliado".
 The per-asset performance attribution (owner, 2026-10-06) is the retroactive contribution of engine 1.15,
 `returns.contribution`: back-cast from today's values, labelled, with the evaluated part's coverage and no portfolio
 total.
@@ -313,27 +313,13 @@ planned on 2026-09-30. The demo is now map #510 (its tickets say `Part of #510`;
 built on the Phase 0 note `docs/reference/research/portfolio-diagnosis-phase0.md`.
 The owner's decisions of 2026-10-02 (UTC-3), recorded on #510:
 
-- Hosting on Cloudflare: revised on #519 to one Worker (static assets) plus a
-  Container for the Python engine, no Pages. The first safe deploy, a
-  health-only Worker and Container (`deploy/cloudflare/`,
-  `deploy_cloudflare.yml`), went green on 2026-10-03. The engine image
-  (`deploy/cloudflare/engine/`, built and smoked by `engine_image.yml`) is
-  step 1 of slice E; step 2 (#572) runs it as the Worker's Container behind
-  `POST /diagnose` and an upload page, deployed on 2026-10-04, with silo-mcp and
-  api.openai.com reached through the egress allow-list. **The report is blocked:**
-  OpenAI answers 403 `model_not_found` for `gpt-6-luna` with the key in
-  `OPENAI_API_KEY` (every gpt-6 model, per `probe_openai_models.yml`). Owner's
-  choice of 2026-10-04: `gpt-5.1` at medium reasoning (`demo/llm-gpt-5-1`).
-  Deploy run 37226627623 then produced a complete report (US$0.31, 218 s), but
-  the marked one came back with narrative `unknown` and the privacy probe did
-  not run; `fix/narrative-reason-header` names the cause in a header and runs
-  the probe before failing. Run 37230811125 showed the Redator cut at 16,000
-  output tokens (11,091 reasoning), so the OpenAI limit is 32,000
-  (`fix/llm-max-tokens-32k`). Next: redeploy. OpenAI marks
-  gpt-5.1 deprecated (shutdown 2027-04-01, replacement gpt-6-sol), so the model
-  has to move again before then.
+- Hosting (#519, #572). One Worker serves the upload page and sends
+  `POST /diagnose` to the Python container. The 28 December check verified
+  the authentication gate and a synthetic invalid upload, with no paid report.
+  See [deployment history](../../deploy/cloudflare/README.md) for the October
+  report trials and [release checks](../reference/V2_CUTOVER.md) for v2.
 - Engine in Python `src/portfolio/`, set-based `api` functions in
-  `31_api_portfolio.sql`, Supabase reached through the read-only `silo-mcp`.
+  `31_api_portfolio.sql` and signed REST v2. The Worker renews a dedicated user session per upload.
 - Sunday scope: spreadsheet input, blocks 1, 3, 10, 11, 14 (screens), 4, 2, PDF.
 - The disclosed fund fee must be correct, not only the balancete estimate:
   slice A adds the `cad_fi` fee columns (migration 64) and the CVM lâmina.
@@ -357,36 +343,31 @@ The owner's decisions of 2026-10-02 (UTC-3), recorded on #510:
   (schema 1.3), branch `demo/movement`: atenção beyond 2 class standard
   deviations (table only), forte beyond 3 (text, Investigator trigger), class =
   the ANBIMA class as filed in the Extrato, winsorized at the 1st and 99th
-  percentile, at least 30 peers. Live after an analytical apply and a
-  `deploy_mcp.yml` dispatch. Measured flag rates are 5.2% to 5.7% (beyond 2) and
+  percentile, at least 30 peers. Measured flag rates are 5.2% to 5.7% (beyond 2) and
   2.4% to 2.9% (beyond 3), below the owner's 10% and 6%; see the CHANGELOG row.
 - **Served since catalog v51** (`31_api_portfolio.sql`): `api.portfolio_resolve`,
   `api.portfolio_fees`, `api.portfolio_lookthrough` (blocks 1, 3, 2, 10 of the
-  engine). Live after the next analytical apply and a `deploy_mcp.yml` dispatch.
+  engine).
 - **Catalog v52** (branch `demo/extrato`): the disclosed fee is read from the CVM
   Extrato first (`cvm_fi_extrato`, migration 66), then the lâmina, then cad_fi,
-  with `filed_zero` and `implausible_filed`. Live after the schema apply, an
-  analytical apply and a `deploy_mcp.yml` dispatch; the table is empty until a
-  `daily_ingest` run (current file) or a `backfill.yml` `fi_doc_type=extrato`
-  dispatch (yearly files, 2021 onward) loads it.
+  with `filed_zero` and `implausible_filed`. The current file loads via
+  `daily_ingest`. Historical files from 2021 use `backfill.yml` with
+  `fi_doc_type=extrato`.
 - **Engine and report on catalog v52** (branch `demo/engine-extrato`): `src/portfolio/fees.py` reads the
   Extrato columns and follows `disclosed_origin`; the report reads the engine through `report/adapt.py`.
   Both were tested offline against canned rows, not against the live function.
 - **Catalog v55, engine 1.4** (#552, branch `feat/lamina-beside-extrato-552`): when the Extrato files 0 or
   above 5% a.a., `api.portfolio_fees` returns the lâmina's fee beside it, or makes a NEWER lâmina with a
   fee in (0, 5] the source (`fee_resolution`), and flags a factor of exactly 10 or 100
-  (`extrato_scale_factor`). Nothing is rescaled or summed. Live after an analytical apply and a
-  `deploy_mcp.yml` dispatch.
+  (`extrato_scale_factor`). Nothing is rescaled or summed.
 - **Catalog v56, engine 1.5** (branch `feat/fee-totals-lamina-etf`, owner's decisions of 2026-10-03): a
   `lamina_newer` fee is summed and compared like any disclosed fee, still flagged "fontes divergem". ETFs carry
   a fee: `portfolio_resolve` maps an ETF ticker to its CNPJ (`etf_ticker`) and `portfolio_fees` serves the
-  etfsbrasil.com.br fee (`etf_site_*`), summed apart in the engine. Live after an analytical apply and a
-  `deploy_mcp.yml` dispatch. Open: the ETF fee is a third-party scrape that self-skips without `APIFY_TOKEN`;
+  etfsbrasil.com.br fee (`etf_site_*`), summed apart in the engine. Open: the ETF fee is a third-party scrape that self-skips without `APIFY_TOKEN`;
   a CVM-filed ETF fee source (the regulamento) is not ingested.
 - **Catalog v57, engine 1.6** (branch `feat/etf-cotistas-pl`, owner's decision of 2026-10-03): each ETF line
   also shows the site's cotistas and PL from the fee's snapshot (`etf_site_nr_cotistas`, `etf_site_pl`),
-  credited to etfsbrasil.com.br with the date, never summed. Live after an analytical apply and a
-  `deploy_mcp.yml` dispatch. Open: CVM has no 2026 daily report row for any registry ETF, so the same
+  credited to etfsbrasil.com.br with the date, never summed. Open: CVM has no 2026 daily report row for any registry ETF, so the same
   `APIFY_TOKEN` dependency applies.
 - **Engine 1.7** (branch `fix/portfolio-diagnosis-usefulness`, owner's approval of 2026-10-04, after a real
   41-line statement lost 52% of its value to one `portfolio_resolve` timeout): resolve is split and retried, a
@@ -403,8 +384,7 @@ The owner's decisions of 2026-10-02 (UTC-3), recorded on #510:
   above were waiting for. `api.portfolio_instruments` maps a statement's CRA/CRI code to its series in
   `cvm_securit_serie` and a debenture ticker to CDA block 4 (ISIN, issuer code, funds holding it, their mark);
   `api.portfolio_fund_terms` serves the manager and administrator from `cvm_fund_registry` and the redemption
-  terms from the Extrato, else the lâmina. Live after the schema apply (index), an analytical apply and a
-  `deploy_mcp.yml` dispatch. Open: the engine side (identification by code, concentration by manager, the
+  terms from the Extrato, else the lâmina. Open: the engine side (identification by code, concentration by manager, the
   liquidity risk row) is a separate branch.
 - **CVM 175 levels** (#543, branch `claude/cvm175-levels-543`, migration 67):
   `cvm_registro_fundo` / `_classe` / `_subclasse` let a class reach its fund by
@@ -699,7 +679,8 @@ sourced supplemental interpretations accompany dated labels. The existing SQL
 routes expose preserved market/board/term identity and contract fields; HTTP
 history accepts additional raw fields explicitly. The catalog publishes dated
 CODBDI/TPMERC/INDOPC references without inventing unknown descriptions.
-Production analytical apply, MCP redeployment and live acceptance remain pending.
+Analytics and MCP v2 are deployed. The [release checks](../reference/V2_CUTOVER.md)
+cover the routes. Verify individual preserved fields against the audit below.
 No new collection or source-vintage archive is part of this change.
 [Audit and field map](../reference/research/cotahist-storage-serving-map.md).
 
@@ -950,19 +931,15 @@ Rollout and acceptance (Brasília):
   [46645383339](https://github.com/PedroDnT/SILO-BZ/actions/runs/46645383339).
   Wait for an eligible dataset/API issue, then review one bounded Builder trial
   before the owner enables the weekly schedule. Keep the legacy Builder paused.
-- **V1 retirement (#1065).** [#1499](https://github.com/PedroDnT/SILO-BZ/pull/1499)
-  merged on 25 December. The next daily schema application revokes direct
-  anonymous access. Keep [#1052](https://github.com/PedroDnT/SILO-BZ/issues/1052)
-  open until the owner verifies the revoke, the v2 gateway, remaining consumers
-  and retirement of the deployed legacy function. Portfolio diagnosis, some
-  SDK reads and two demo/evaluation scripts still need separate verification.
-- **Sentinel public mode.** [The v2 reader](https://github.com/PedroDnT/SILO-BZ/pull/1503)
-  merged on 25 December. Before the revoke, the reader returned all 39 distinct
-  freshness keys and matched them to the anonymous v2 catalog.
-  After the revoke, check the public probes in [DB Health](../../.github/workflows/health.yml)
-  and repeat the full read from the merged revision. Confirm the routine used
-  that prompt revision and reached check C. An early exit leaves C unchecked.
-  Neither a one-row probe nor key parity proves upstream completeness.
+- **V1 retirement verified on 28 December (#1065, #1052).** The
+  [release record](../reference/V2_CUTOVER.md) covers the removal of direct
+  client grants, the old MCP and the temporary verification users. Both
+  user tiers passed 92 standard reads and seven session-only POSTs.
+- **Sentinel public mode.** After the revoke, the reader returned all 39
+  distinct freshness keys. The public probes in [DB Health](https://github.com/PedroDnT/SILO-BZ/actions/runs/52396037815/job/162072336037)
+  passed. Five unresolved ingestion slices failed the overall run. Confirm
+  that the scheduled Sentinel routine used the merged prompt and reached
+  check C. The key count alone cannot establish upstream completeness.
 
 ## 28. Debenture indexer from the escritura (#1228)
 
@@ -979,6 +956,20 @@ and the cost per filing are measured then.
 
 ## 29. Coverage and data integrity
 
+**28 December 2026 · Brasília · local scope approved.** See [the existing plan](../../plan.md)
+for acceptance and rollback. Keep expansion frozen. GitHub owns assignments and labels.
+
+| Order | Evidence still needed |
+| --- | --- |
+| Recovery | #1532 and #1533 cover the current scheduled failures. Retain missing documents while reconciling the three 2026 member slices. Require successful scheduled daily and health runs. #1540 closed #1536 and delivered the diagnostic. #1544 closed the incident routing follow-up #1543. Both reports remain open. |
+| 1 · Chronology | [#1541](https://github.com/PedroDnT/SILO-BZ/issues/1541) is implemented on its branch under the [approved contract](DOCUMENTS.md#5-how-versions-are-paired). The original 99 synthetic checks now pass, including same-day inversion, stale reads and cutoff cases. Retain every filing edition and one current comparison per filing. Review legacy impact before release. Keep item 2f on hold. |
+| 2 · Identity | Keep the 17 nonunique occurrences and 9 filing-version collisions visible. The local FRE reader retains tied IDs without choosing between same-day editions. Resolve identities only from native evidence. #1515 still loses letters. #1486 has replay evidence. #1510 has a parser fix and outstanding stored-text reconciliation. Preserve all versions and require source key evidence before any repair. |
+| 3 · Tests | Local regressions exercise provenance, period, unit, role and abstention cases. Verify source coverage independently. #1511 has positive monthly witnesses. #1512 now needs separate scope for the opinion member. #1482 closed with residual coverage caveats. |
+| Hold | Keep #1527, all #1513 pilots, new collection and monitoring on hold. #1052 owns rollout. #1489 covers documentation only. #841 covers court links and #1537 covers role evidence. Keep automatic attribution, the blind pilot and §30 deferred. #1480 stays parked. |
+
+<details>
+<summary>25 December baseline, including earlier package numbers and closed alerts</summary>
+
 **25 December 2026 · Brasília.** [Acceptance criteria and measured baseline](../../plan.md).
 The five implementation issues under #1413 are closed. Prioritize recovery,
 coverage and version integrity before new features. GitHub carries current
@@ -988,14 +979,16 @@ assignments and status. Package numbers refer to the plan.
 | --- | --- |
 | P0 | #1404 · Verify failing health checks against receipts and the next scheduled run. Separate source outages from adapter failures. Three dead RJ sites suspended by the owner on 25 Dec; a green scheduled check is still to confirm. |
 | P1 | #1435 · Reconcile failed daily slices and later recoveries. #1488 is the separate P2 archive retry proposal. Any retry must account for the affected session. |
-| P1 | Packages 0 and 3 · Reconcile expected and observed slices and estimate historical load cost in parallel. For #841 verify collection health and document coverage by court before expanding. Track case-to-company evidence separately. |
+| P1 | Packages 0 and 3 · Reconcile expected and observed slices and estimate historical load cost in parallel. For #841 verify collection health and document coverage by court before expanding. Track case-to-company evidence separately under [#1537](https://github.com/PedroDnT/SILO-BZ/issues/1537). The blind pilot awaits an authorized snapshot, dated filings, registry history and independent labels. Automatic attribution remains on hold. |
 | P1 | Package 1 · #1486 blocks governance replay. Reconcile the three affected members by year and filing. Verify the seven tables in 112 separately. |
 | P1 | [#1387](https://github.com/PedroDnT/SILO-BZ/issues/1387#issuecomment-8052042725) · Reconcile the remaining mismatch (276 of 277 covered on 23 Dec). [#1482](https://github.com/PedroDnT/SILO-BZ/issues/1482#issuecomment-8052043719) · Verify the full priced universe after #1483. The 24 Dec capture used the previous parser and omitted one of the four incident codes. Both code fixes have merged. |
-| P1 | #1065 closed with #1499. Verify the scheduled application and consumer access under #1052 (§27). Privilege changes and deployment remain owner actions. |
+| P1 | #1052 · Production access and retirement verified. Check the scheduled Sentinel run against §27. |
 | P2 | Packages 2 and 4 · #1472 and #1473 shipped in #1487 and #1500. Verify migrations 113–114 and the filing index before using relationships. |
-| P2 | Package 5 · Verify serving and point-in-time behavior. Keep #1052 open for rollout evidence. [#1489](https://github.com/PedroDnT/SILO-BZ/issues/1489#issuecomment-8076194937) covers only the [service map](../reference/DATA_INVENTORY.md#5-which-code-calls-which-service) and [gaps](../reference/DATABASE_MAINTENANCE.md#service-map-gaps-checked-2026-12-25). Expansion remains on hold. |
+| P2 | Package 5 · Verify serving and point-in-time behavior. See the [v2 release checks](../reference/V2_CUTOVER.md) for #1052. [#1489](https://github.com/PedroDnT/SILO-BZ/issues/1489#issuecomment-8076194937) covers only the [service map](../reference/DATA_INVENTORY.md#5-which-code-calls-which-service) and [gaps](../reference/DATABASE_MAINTENANCE.md#service-map-gaps-checked-2026-12-25). Expansion remains on hold. |
 | P2 | #1371 · The owner promoted Lei 15.588/2026 on 25 Dec: its 5% IR is in the tax rules from 2027-01-01. The FII and Fiagro charge of art. 36 has no issue yet. |
 | P3 | #1480 stays parked. |
+
+</details>
 
 Release a dataset for historical research only when period coverage, known gaps,
 available versions and cutoff tests are documented. A production replay or

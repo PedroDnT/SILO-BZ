@@ -53,6 +53,9 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
+      # Never resolve a repeated artifact name across review attempts.
+      artifact: codex-review-${{ github.run_attempt }}
+      head: ${{ steps.pr.outputs.head }}
       number: ${{ steps.pr.outputs.number }}
     steps:
       - name: Resolve the pull request
@@ -96,7 +99,7 @@ jobs:
           safety-strategy: drop-sudo
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: codex-review
+          name: codex-review-${{ github.run_attempt }}
           path: ${{ runner.temp }}/codex-result/review.md
           if-no-files-found: error
           retention-days: 1
@@ -113,20 +116,26 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.model.result == 'success'
         with:
-          name: codex-review
+          name: ${{ needs.model.outputs.artifact }}
           path: result
       - name: Post the review comment
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ needs.model.outputs.number || github.event.pull_request.number || inputs.pr }}
           MODEL_RESULT: ${{ needs.model.result }}
+          REVIEWED_HEAD: ${{ needs.model.outputs.head }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           if [ "$MODEL_RESULT" = success ] && [ -s result/review.md ]; then
+            current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .head.sha)
+            if [ -z "$REVIEWED_HEAD" ] || [ "$current" != "$REVIEWED_HEAD" ]; then
+              echo "::error::The PR changed during review. Review the latest revision."
+              exit 1
+            fi
             body="$(head -c 55000 result/review.md)"
           else
             body="Verdict: FAILED (the review did not run: $MODEL_RESULT). See $RUN_URL"
           fi
-          printf '<!-- codex-review -->\n**Codex review**\n\n%s\n\n---\n_Run: %s_\n' "$body" "$RUN_URL" > comment.md
+          printf '<!-- codex-review -->\n**Codex review**\n\n%s\n\n---\n_Revision: %s · Run: %s_\n' "$body" "$REVIEWED_HEAD" "$RUN_URL" > comment.md
           gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" -F body=@comment.md --jq .html_url
           [ "$MODEL_RESULT" = success ]

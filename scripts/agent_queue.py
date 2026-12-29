@@ -37,14 +37,49 @@ def pages(repo, endpoint):
     raise RuntimeError("GitHub pagination exceeded 1000 pages")
 
 
-def issue_paths(issue):
+ROOT = Path(__file__).resolve().parents[1]
+REPAIR_DIRS = ("src/parsers/", "src/fetchers/", "src/pipeline/")
+FIX = re.compile(r"(?im)^#{1,4}\s+(?:done|acceptance(?: criteria)?|crit[eé]rios de aceita[çc][aã]o)[ \t]*\r?\n\s*(?!#)\S")
+PRIORITIES = {"P0-critical", "P1-next"}
+
+
+def issue_paths(issue, *, for_overlap=False):
+    # Compare proposed paths against open PRs even when neither the path nor
+    # its parent has landed on main. Only scope selection needs a known root.
+    # Strip URLs before matching. Keep explicit repo links, including links to
+    # directories. A public data URL or a ratio like 30/90 is not a work path.
     body = issue.get("body") or ""
-    paths = {match.rstrip(".") for match in PATH.findall(body)}
-    # Root files have no slash; accept existing ones without mistaking domains for paths.
+    body = re.sub(r"https://github\.com/PedroDnT/SILO-BZ/(?:tree|blob)/(?:main|[0-9a-f]{7,40})/"
+                  r"([^\s?#)<>`]+)[^\s)<>`]*", r" \1 ", body)
+    body = re.sub(r"\b(?:https?|ftp)://[^\s)\]>`]+", " ", body)
+    paths = {match.rstrip(".") for match in PATH.findall(body)
+             if not {"", ".", ".."}.intersection(match.split("/"))
+             and all(len(part.encode()) <= 255 for part in match.split("/"))
+             and (for_overlap or (ROOT / match.split("/")[0]).is_dir())
+             and not match.startswith(".git/")}
     paths.update(name for name in (match.rstrip(".") for match in
                                   re.findall(r"(?<![\w/])[\w-]+\.[\w.-]+", body))
-                 if Path(name).is_file())
+                 if len(name.encode()) <= 255 and (for_overlap or Path(name).is_file()))
     return sorted(paths)
+
+
+def repair_files(issue):
+    return {p for p in issue_paths(issue) if p.startswith(REPAIR_DIRS) and p.endswith(".py")
+            and "*" not in p and len(p.encode()) < 4096 and (ROOT / p).is_file() and not (ROOT / p).is_symlink()}
+
+
+def repair_reason(issue, labels, paths):
+    if "bug" not in labels or len(labels & PRIORITIES) != 1:
+        return "repairs require bug and one P0-critical or P1-next"
+    if issue.get("author_association") not in {"OWNER", "MEMBER", "COLLABORATOR"}:
+        return "repair scope needs a trusted issue author"
+    files = repair_files(issue)
+    if not 1 <= len(files) <= 3 or any(p not in files and not p.startswith(("tests/", "docs/"))
+                                      for p in paths):
+        return "specify one to three existing Python parser, fetcher or pipeline files only"
+    if not FIX.search(issue.get("body") or ""):
+        return "add a nonempty Done or Acceptance criteria section"
+    return None
 
 
 def body_blockers(issue):
@@ -59,7 +94,7 @@ def overlaps(planned, changed):
                for path in planned for other in changed)
 
 
-def skip_reason(issue, *, blocked=(), linked_pr=False, changed=(), builder=False):
+def skip_reason(issue, *, blocked=(), linked_pr=False, changed=(), builder=False, repair=False):
     labels = {label["name"] for label in issue.get("labels", [])}
     if "ready-for-agent" not in labels:
         return "not ready-for-agent"
@@ -74,11 +109,13 @@ def skip_reason(issue, *, blocked=(), linked_pr=False, changed=(), builder=False
         return "blocked by an open issue" + "".join(f" #{n}" for n in numbers)
     if linked_pr:
         return "already referenced by an open PR"
+    if changed and overlaps(issue_paths(issue, for_overlap=True), changed):
+        return "files overlap an open PR"
     paths = issue_paths(issue)
     if not paths:
         return "no repository paths in issue body"
-    if overlaps(paths, changed):
-        return "files overlap an open PR"
+    if repair:
+        return repair_reason(issue, labels, paths)
     if builder:
         text = issue.get("title", "") + "\n" + (issue.get("body") or "")
         if not re.search(r"\b(dataset|endpoint)\b", text, re.IGNORECASE) or not any(
@@ -88,9 +125,24 @@ def skip_reason(issue, *, blocked=(), linked_pr=False, changed=(), builder=False
     return None
 
 
-def queue(repo, *, builder=False):
+WAIT_MARKER = "<!-- builder:awaiting-evidence -->"
+
+
+def waiting_for_evidence(timeline):
+    # Do not keep spending the weekly slot on an unchanged repair request.
+    events = [e for e in timeline if e.get("event") == "commented"]
+    markers = [e["created_at"] for e in events if (e.get("user") or {}).get("login") == "github-actions[bot]"
+               and (e.get("body") or "").startswith(WAIT_MARKER)]
+    if not markers:
+        return False
+    return not any(e.get("author_association") in {"OWNER", "MEMBER", "COLLABORATOR"}
+                   and e["created_at"] > max(markers) and (e.get("body") or "").strip()
+                   for e in events)
+
+
+def queue(repo, *, builder=False, repair=False):
     pulls = pages(repo, "pulls?state=open")
-    if builder:
+    if builder or repair:
         agent_prs = [pr for pr in pulls if any(label["name"].startswith("agent:")
                                              for label in pr.get("labels", []))]
         if len(agent_prs) >= 3 or any(any(label["name"] == "agent:builder"
@@ -107,7 +159,7 @@ def queue(repo, *, builder=False):
     for issue in sorted(issues, key=order):
         if "pull_request" in issue:
             continue
-        reason = skip_reason(issue, changed=changed, builder=builder)
+        reason = skip_reason(issue, changed=changed, builder=builder, repair=repair)
         if reason is None:
             # Either source blocks: the dependency API, or a `Blocked by: #n` body line
             # naming an issue that is still open (#1084).
@@ -120,7 +172,9 @@ def queue(repo, *, builder=False):
                          and event["source"]["issue"].get("state") == "open"
                          for event in timeline)
             reason = skip_reason(issue, blocked=blocked, linked_pr=linked,
-                                 changed=changed, builder=builder)
+                                 changed=changed, builder=builder, repair=repair)
+            if repair and not reason and waiting_for_evidence(timeline):
+                reason = "waiting for a maintainer comment after an inconclusive repair"
         if reason:
             skipped.append({"number": issue["number"], "reason": reason})
         else:
@@ -131,9 +185,15 @@ def queue(repo, *, builder=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", default="PedroDnT/SILO-BZ")
-    parser.add_argument("--builder", action="store_true")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--builder", action="store_true", help="manual dataset/API queue")
+    scope.add_argument("--repair", action="store_true", help="scheduled maintenance queue")
+    parser.add_argument("--summary", action="store_true", help="omit all free text and issue bodies")
     args = parser.parse_args()
-    print(json.dumps(queue(args.repo, builder=args.builder), indent=2))
+    result = queue(args.repo, builder=args.builder, repair=args.repair)
+    if args.summary:
+        result["eligible"] = [issue["number"] for issue in result["eligible"]]
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":

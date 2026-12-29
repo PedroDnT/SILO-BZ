@@ -1580,7 +1580,7 @@
         "tipo": "CDB",
         "codigo": "CDB-26A00001",
         "status": "unknown",
-        "reason": "O SILO não tem fonte para CDB (bloco 5 da CDA e registros de emissão bancária não ingeridos). Código do registro lido do extrato: CDB-26A00001.",
+        "reason": "O bloco 5 da CDA descreve posições de fundos. O SILO não identifica a emissão de um CDB direto. Código do registro lido do extrato: CDB-26A00001.",
         "reason_code": "bancario_sem_fonte",
         "identity": {
           "kind": null,
@@ -1632,7 +1632,7 @@
         "tipo": "LCA",
         "codigo": "LCA-26A00002",
         "status": "unknown",
-        "reason": "O SILO não tem fonte para LCA. Código do registro lido do extrato: LCA-26A00002.",
+        "reason": "O SILO não identifica a emissão de uma LCA direta. Código do registro lido do extrato: LCA-26A00002.",
         "reason_code": "bancario_sem_fonte",
         "identity": {
           "kind": null,
@@ -5326,6 +5326,8 @@
         "line_no": 3,
         "cnpj": "08935128000159",
         "status": "complete",
+        "coverage": "partial",
+        "bank_rows": 0,
         "reason": null,
         "rows_without_weight": [],
         "n_rows": 8,
@@ -5334,7 +5336,7 @@
         "max_depth_used": 4,
         "explained_weight": 0.9032402,
         "unexplained_weight": 0.0967598,
-        "unexplained_note": "Parte do valor do fundo que nenhum bloco da CDA ingerido explica (caixa, derivativos, blocos 3, 5, 7 e 8 não ingeridos; negativo = passivos e derivativos somados). Não preenchida.",
+        "unexplained_note": "Parte do valor do fundo que nenhum bloco da CDA ingerido explica (caixa, derivativos, blocos 3, 7 e 8 não ingeridos; negativo = passivos e derivativos somados). Não preenchida.",
         "exposures": [
           {
             "line_no": 3,
@@ -5653,6 +5655,8 @@
         "line_no": 4,
         "cnpj": "50088190000119",
         "status": "complete",
+        "coverage": "partial",
+        "bank_rows": 0,
         "reason": null,
         "rows_without_weight": [],
         "n_rows": 34,
@@ -5661,7 +5665,7 @@
         "max_depth_used": 4,
         "explained_weight": 1.00356737,
         "unexplained_weight": -0.00356737,
-        "unexplained_note": "Parte do valor do fundo que nenhum bloco da CDA ingerido explica (caixa, derivativos, blocos 3, 5, 7 e 8 não ingeridos; negativo = passivos e derivativos somados). Não preenchida.",
+        "unexplained_note": "Parte do valor do fundo que nenhum bloco da CDA ingerido explica (caixa, derivativos, blocos 3, 7 e 8 não ingeridos; negativo = passivos e derivativos somados). Não preenchida.",
         "exposures": [
           {
             "line_no": 4,
@@ -6897,6 +6901,8 @@
         "line_no": 5,
         "cnpj": "51488342000133",
         "status": "complete",
+        "coverage": "partial",
+        "bank_rows": 0,
         "reason": null,
         "rows_without_weight": [],
         "n_rows": 34,
@@ -6905,7 +6911,7 @@
         "max_depth_used": 4,
         "explained_weight": 1.00356388,
         "unexplained_weight": -0.00356388,
-        "unexplained_note": "Parte do valor do fundo que nenhum bloco da CDA ingerido explica (caixa, derivativos, blocos 3, 5, 7 e 8 não ingeridos; negativo = passivos e derivativos somados). Não preenchida.",
+        "unexplained_note": "Parte do valor do fundo que nenhum bloco da CDA ingerido explica (caixa, derivativos, blocos 3, 7 e 8 não ingeridos; negativo = passivos e derivativos somados). Não preenchida.",
         "exposures": [
           {
             "line_no": 5,
@@ -8163,6 +8169,8 @@
         "line_no": 7,
         "cnpj": "42592315000115",
         "status": "complete",
+        "coverage": "partial",
+        "bank_rows": 0,
         "reason": null,
         "rows_without_weight": [],
         "n_rows": 6,
@@ -8171,7 +8179,7 @@
         "max_depth_used": 4,
         "explained_weight": 0.99695046,
         "unexplained_weight": 0.00304954,
-        "unexplained_note": "Parte do valor do fundo que nenhum bloco da CDA ingerido explica (caixa, derivativos, blocos 3, 5, 7 e 8 não ingeridos; negativo = passivos e derivativos somados). Não preenchida.",
+        "unexplained_note": "Parte do valor do fundo que nenhum bloco da CDA ingerido explica (caixa, derivativos, blocos 3, 7 e 8 não ingeridos; negativo = passivos e derivativos somados). Não preenchida.",
         "exposures": [
           {
             "line_no": 7,
@@ -9910,6 +9918,50 @@
         }
       ]
     },
+    "bank_credit": {
+      "basis": "latest_known",
+      "maturity_reference": "2026-09-30",
+      "portfolio_brl": 6196424.3,
+      "explained_before_brl": 5251197.74,
+      "explained_after_brl": 5251197.74,
+      "explained_before_pct": 84.7456,
+      "explained_after_pct": 84.7456,
+      "residual_brl": 945226.56,
+      "funds_with_bank_rows": 0,
+      "incomplete_lines": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "bank_rows_without_weight": 0,
+      "valued_bank_brl": 390000.0,
+      "eligible_gross_brl": 390000.0,
+      "matched_gross_brl": 0.0,
+      "issuer_match_pct": 0.0,
+      "unidentified_gross_brl": 390000.0,
+      "breakdown": {
+        "direct_brl": 390000.0,
+        "via_funds_brl": 0.0,
+        "portfolio_pct": 6.294,
+        "indexer_brl": {
+          "DI1": 390000.0
+        },
+        "instrument_brl": {
+          "CDB": 270000.0,
+          "LCA": 120000.0
+        },
+        "cumulative_maturing_brl": {
+          "30": 0.0,
+          "90": 0.0,
+          "180": 0.0
+        },
+        "unknown_maturity_brl": 0.0
+      },
+      "establishments": []
+    },
     "top_exposures": [
       {
         "asset_key": "BRSTNCLF1RS0",
@@ -10276,7 +10328,7 @@
     "errors": [],
     "reason_codes": [],
     "rules_version": "2026-10-04.1",
-    "rules_sha256": "153383702c2c1cb2afdf68e1896eec2f4dd7384b363a6bafc16fd4d3a382cec0",
+    "rules_sha256": "3572b5d38120b3b64c88c8d4e3a9412f1274d12ca4f3a8d07021724d4c8614ad",
     "rules_file": "src/portfolio/rules/indexer_rules.csv",
     "never_inferred_from_name": true,
     "portfolio_value_brl": 6196424.3,
@@ -10341,7 +10393,7 @@
         "portfolio_pct": 0.6914
       },
       {
-        "reason": "parte do fundo que a CDA ingerida não explica (caixa, derivativos, blocos 3, 5, 7, 8)",
+        "reason": "parte do fundo que a CDA ingerida não explica (caixa, derivativos, blocos 3, 7, 8)",
         "value_brl": 19786.56,
         "portfolio_pct": 0.3193
       },

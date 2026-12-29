@@ -4,7 +4,10 @@ description: "Connect a client over Streamable HTTP, list the SILO tools, and re
 icon: "plug"
 ---
 
-SILO MCP v2 provides read-only financial resources and Special Situations tools.
+SILO MCP v2 offers 19 read-only tools. Fourteen `silo_<resource>` tools cover the
+standard REST resources. Four shortcuts and a dossier cover Special Situations.
+The [additional fund and credit reads](/api-docs/v2/signed-reads) require a
+user session over REST. The separate documentation MCP searches these guides.
 
 <Steps>
   <Step title="Connect your client">
@@ -26,7 +29,18 @@ SILO MCP v2 provides read-only financial resources and Special Situations tools.
 
 ## Read tool results
 
-Use the JSON envelope in the first text block of a successful result. It contains `data`, `meta`, and sometimes `next_page_url`. Check `meta.tier` on a data call when testing access. A tool error sets `isError`. Gateway errors include an `error` object and input-validation failures can be plain text. Branch on `error.code` and `error.reason`, not on the message: `over_limit` with `reason: row_cap` means narrow or page, `tier_cap` means narrow or sign in, and `unknown_id` means look the id up again with `silo_search`. The provenance line (the second text block) of a successful call ends with `· cite: SILO <meta.source> · read <meta.endpoint> · data through <meta.data_through>`; cite those three, never a URL the result does not give. MCP has no response headers, so a `rate_limited` result ends its provenance line (the second text block) with `· Retry-After <n> s`. Wait that many seconds before the next call. See [pagination and errors](/api-docs/v2/responses#error-contract).
+Resource tools and shortcuts return a JSON envelope in the first text block.
+Read `data`, `meta` and, when present, `next_page_url`. Check `meta.tier` on a
+data call. The dossier has its own format, described below.
+
+A tool error sets `isError`. A gateway error includes an `error` object.
+Input validation may return plain text. For `over_limit`, inspect `error.reason`.
+Narrow or page on `row_cap` and narrow or sign in on `tier_cap`. Resolve an
+`unknown_id` with `silo_search`. See [pagination and errors](/api-docs/v2/responses#error-contract).
+
+For resource tools, the second text block includes provenance. Cite `meta.source`,
+`meta.endpoint` and `meta.data_through` when present. On `rate_limited`, follow
+the `Retry-After` delay in that block.
 
 For another GET page, extract the opaque `cursor` from `next_page_url` and call the same tool with that cursor alone. If a POST result supplies a next page, send the same body as well. A tier cap marks a partial result. For research and citation, use the [agent workflow](/api-docs/v2/agents).
 
@@ -40,4 +54,4 @@ For another GET page, extract the opaque `cursor` from `next_page_url` and call 
 | `get_group_fiscal_legal_pulse` | Dated notices and fiscal observations on retained exact-root coverage. |
 | `generate_special_sits_dossier` | Bounded evidence for `INSOLVENCY_DIP` or `REAL_ESTATE_CRI` with per-section availability. |
 
-The market screens require signed-in access. The dossier carries source links, dates and scope for the facts it returns. A judicial notice mention establishes no party role. The API provides observations for diligence.
+The market screens require signed-in access. The dossier returns `profile`, `as_of` and `sections`. Inspect each section for `observed`, `no_hits` or `unavailable`. A successful dossier may still contain a failed section. Cite the source link and observation date for each row. A judicial notice mention establishes no party role. The API provides observations for diligence.

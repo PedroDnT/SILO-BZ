@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/1052-bounded-reads | **Reduce work for four slow reads (#1052).** Resolve filing labels after grouping, bound credit facts by trade date and check fund activity once. Cover filing, latest-class and lending lookups with indexes (120). Date rules, page caps, cutoffs and grants stay unchanged. |

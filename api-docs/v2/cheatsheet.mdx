@@ -8,7 +8,7 @@ icon: "table"
   The v2 gateway is live.
 </Warning>
 
-Base URL: `https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2`. Every parameter has a default. A name a resource does not take is refused as `unknown_parameter`, never ignored.
+Base URL: `https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2`. The resource tables below show defaults. Required fields vary by operation. Unknown input names return `unknown_parameter`.
 
 Prefer browsing by task? Open the [operation directory](/api-docs/v2/endpoints), with one playground per operation.
 
@@ -45,15 +45,17 @@ At most 3 main parameters per resource, `kind` included. The default is first.
 | `portfolio` (POST) | `kind` (`resolve`; `fees`, `fee_peers`, `lookthrough`, `movement`, `instruments`, `fund_terms`, `equivalents`, `debenture_returns`), `month` (none) | `limit` | none |
 | `coverage` | `kind` (`freshness`; `metrics`, `catalog`), `dataset` (`all`) | `limit` | none |
 
-`portfolio` is the one POST: its lists (`id`, `names`, `quotas`, `quota_dates`) go in a JSON body. `screens` and `portfolio` are served to signed-in callers only.
+Among the 14 resource routes, `portfolio` uses POST and its lists (`id`, `names`, `quotas`, `quota_dates`) go in a JSON body. `screens` and `portfolio` are served to signed-in callers only.
 
 ### Hidden parameters
 
 Every other parameter is hidden. It works, and `GET /v2/<resource>?help=all` lists it with its default. Examples: `prices` takes `fields` (`core` by default, `all` for every column), `statements` and `search` take `as_of`.
 
+[Additional session-only POSTs](/api-docs/v2/signed-reads) put all inputs in a JSON body. Only the paging cursor goes in the query string. Sign in to [run these seven reads on the dashboard](https://silo-wev.vercel.app/api-directory) or supply a user token over REST.
+
 ### MCP v2
 
-MCP v2 (`silo-mcp-v2`) has one tool per resource, named `silo_<resource>`: `silo_search`, `silo_prices`, and so on. A tool's top-level arguments are its main parameters and the shared ones, with the same enums and defaults as this table. Hidden parameters go in one optional `options` object. The result is the same envelope, and errors come back word for word.
+Alongside [five Special Situations tools](/api-docs/v2/mcp#special-situations), MCP v2 (`silo-mcp-v2`) has one tool per resource, named `silo_<resource>`: `silo_search`, `silo_prices`, and so on. A tool's top-level arguments are its main parameters and the shared ones, with the same enums and defaults as this table. Hidden parameters go in one optional `options` object. The result is the same envelope, and errors come back word for word.
 
 ### Errors
 

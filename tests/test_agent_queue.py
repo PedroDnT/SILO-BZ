@@ -228,7 +228,7 @@ def test_model_job_has_no_github_write_token_or_publication_rights():
 
 def test_prepare_assigns_before_claim_comment(tmp_path, monkeypatch):
     event = tmp_path / "event.json"
-    event.write_text(json.dumps({"inputs": {"dry_run": "false"}}))
+    event.write_text(json.dumps({"inputs": {"dry_run": "false", "scope": "expansion"}}))
     template = tmp_path / ".github/codex"
     template.mkdir(parents=True)
     (template / "builder.md").write_text("trusted prompt")

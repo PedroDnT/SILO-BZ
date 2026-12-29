@@ -5,7 +5,7 @@
 //
 // meta.request echoes every parameter the resource takes, with the default
 // that was applied, so a request can be pasted into a methods section and
-// replayed. next_page_url is present only when more rows remain; it carries
+// replayed. next_page_url is present when more rows may remain; it carries
 // one opaque cursor, set by resources/run.ts (#1059). Rows are passed
 // through as PostgREST returned them: nothing filled, null stays null.
 
@@ -17,7 +17,7 @@ export interface Meta {
   resource: string;
   kind: string | null;
   request: Record<string, Value>;
-  /** Whether the id is one SILO holds; null when the call names no id. */
+  /** Whether SILO holds the id. Null when no id is given or it cannot be resolved. */
   id_known: boolean | null;
   /** The api.* endpoint that answered (provenance). */
   endpoint?: string;
@@ -45,7 +45,7 @@ export function envelope(data: unknown[], meta: Meta, nextPageUrl?: string): Env
 }
 
 export const CORS: Record<string, string> = corsHeaders({
-  methods: "GET, POST, OPTIONS", // POST: portfolio only (#1058)
+  methods: "GET, POST, OPTIONS",
   extraAllowHeaders: ["payment-signature"],
   // #1064: a browser caller may read the rate limit and when to retry; x402 (x402.ts) its two headers.
   exposeHeaders: ["Retry-After", "RateLimit-Limit", "RateLimit-Remaining", "PAYMENT-REQUIRED", "PAYMENT-RESPONSE"],

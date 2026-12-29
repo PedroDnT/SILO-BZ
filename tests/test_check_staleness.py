@@ -429,20 +429,17 @@ def test_every_heal_flag_is_read_by_the_watchdog():
         Path(__file__).resolve().parents[1] / ".github/workflows/watchdog.yml"
     ).read_text(encoding="utf-8")
     for name in cs.SIDE_SOURCES:
-        if name in cs.NO_RECOVERY_STEP:
-            continue
         assert f"outputs.heal_{name} == 'true'" in text, f"heal_{name} gates nothing"
 
 
-def test_only_fnet_distribution_is_reported_without_a_recovery_step():
-    """#1445: its watchdog recovery step is an open choice; nothing else may skip one."""
+def test_distribution_recovery_is_not_report_only():
+    """#1445: the last report-only flag must gate a real, separate recovery job."""
     from pathlib import Path
     text = (
         Path(__file__).resolve().parents[1] / ".github/workflows/watchdog.yml"
     ).read_text(encoding="utf-8")
-    assert cs.NO_RECOVERY_STEP == {"fnet_distribution"}
-    assert cs.NO_RECOVERY_STEP <= set(cs.SIDE_SOURCES)
-    assert "heal_fnet_distribution" not in text, "a recovery step exists: drop it from NO_RECOVERY_STEP"
+    assert "needs.watchdog.outputs.heal_fnet_distribution == 'true'" in text
+    assert text.count("run: python -m src.pipeline.fnet_distribution") == 1
 
 
 def test_a_distribution_error_flags_only_fnet_distribution(monkeypatch):

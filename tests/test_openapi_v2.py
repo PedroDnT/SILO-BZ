@@ -164,3 +164,59 @@ def test_operation_navigation_and_request_examples():
             assert "example" not in media
             assert len(media["schema"]["required"]) == 1
             assert "id" not in media["schema"]["properties"]
+
+
+def test_published_examples_match_working_v2_requests():
+    from scripts.gen_v2_operation_docs import artifacts
+    from scripts.smoke_api_v2 import CASES, SESSION_CASES
+
+    files, _ = artifacts()
+    samples = json.loads((ROOT / "api-docs/v2/examples/operation-responses.json").read_text())
+    assert set(samples) == set(CASES) - set(SESSION_CASES)
+    for path, sample in samples.items():
+        assert sample["status"] == 200, path
+        if not sample.get("prefill"):
+            continue
+        case = CASES[path]
+        assert sample["params"] == {"limit": 1, **case.params}
+        assert sample["body"] == case.body
+        assert sample["excerpt"]["data"], path
+        slug = path.lstrip("/").replace("-", "_")
+        mdx = files[f"api-docs/v2/operations/{slug}.mdx"]
+        props = mdx.split("<OperationQuery operation={", 1)[1].split("} />", 1)[0]
+        operation = json.loads(props)
+        initial = {
+            p["name"]: p["example"] for p in operation["parameters"]
+            if "example" in p and not p["advanced"]
+        }
+        assert initial == sample["params"], path
+        assert operation.get("bodyExample") == sample["body"], path
+
+
+def test_signed_read_guide_matches_the_separate_contract():
+    import re
+
+    signed = json.loads((SPEC.parent / "signed-reads.openapi.json").read_text())
+    assert signed["servers"][0]["url"] == json.loads(SPEC.read_text())["servers"][0]["url"]
+    assert signed["security"] == [{"user": []}]
+    guide = (SPEC.parent / "signed-reads.mdx").read_text()
+    actual = {}
+    for line in guide.splitlines():
+        if line.startswith("| `"):
+            name, required, optional = line.strip("|").split("|")
+            path = "/" + name.strip().strip("`")
+            assert path not in actual
+            actual[path] = [set(re.findall(r"`([a-z_]+)`", field)) for field in (required, optional)]
+    assert actual.keys() == signed["paths"].keys()
+    for path, entry in signed["paths"].items():
+        schema = entry["post"]["requestBody"]["content"]["application/json"]["schema"]
+        required = set(schema["required"])
+        if path == "/fidc/subordination":
+            assert schema["anyOf"] == [{"required": ["cnpjs"]}, {"required": ["date_from"]}]
+            required.update({"cnpjs", "date_from"})
+        assert actual[path] == [required, set(schema["properties"]) - required]
+    page = "api-docs/v2/signed-reads"
+    groups = json.loads((ROOT / "docs.json").read_text())["navigation"]["tabs"][0]["groups"]
+    assert any(page in group.get("pages", []) for group in groups)
+    assert page + ".md)" in (ROOT / "llms.txt").read_text()
+    assert page + ")" in (SPEC.parent / "endpoints.mdx").read_text()

@@ -1,21 +1,17 @@
 # Restatement diffs: what a fund changed between versions
 
-**Status: design approved 2026-09-26 (decisions in §11). Slice 1 is built: ingest (migration 46, `src/pipeline/fnet_diff.py`) and serving (§8, catalog v40).** This is stage 2 of the
-FNET work (`COMPETITIVE_GAPS.md` §4.3 and backlog B4; `OPEN_ITEMS.md` item 14,
-row 2c). It adds a new source class, document bodies, so it needs Pedro's
-decisions (§11) before any schema work starts. It sits on top of the register
-built for B1 (migration 42, `src/fetchers/fnet_fetcher.py`) and its serving
-layer (`src/store/analytical/24_api_fnet.sql`).
+The initial FIDC slice shipped in catalog v40 (migrations 42 and 46).
+[Issue #1541](../../plan.md) revises how catalog v104 selects earlier editions.
+Production rollout and replay remain on hold.
+The September measurements and sizing below describe the original study.
 
 ## 1. The problem
 
 `fnet_document` records that a fund re-filed a document: `versao` 2 or more,
 `modalidade` RE (voluntary) or RC (required by CVM). `api.fund_restatements`
-pairs each re-filing with the version it replaced. Neither says **what
-changed**. That is the question a credit analyst or an auditor actually asks:
-"what did the fund first declare, and what did it change?"
-
-Nobody else answers it as data, and CVM's own files can't:
+retains the event even when its predecessor is uncertain. A version number
+alone cannot establish a correction, error or changed field. Answering what
+the fund first declared and what changed requires the original filings.
 
 - **CVM's files keep only the latest version.** In the FIDC file for 2026-07,
   downloaded on 2026-09-25, FARMERS FIRST I shows amortizations of 0.00 for
@@ -275,7 +271,7 @@ upsert is `ON CONFLICT … DO UPDATE`. Nothing is keyed on a name.
 - **Provenance:** every column comes from the HTTP response or the document
   itself. Nothing is inferred.
 
-### 4.2 `fnet_document_pair`: one row per compared (or uncomparable) re-filing
+### 4.2 `fnet_document_pair` receipts
 
 - **Grain:** the re-filed document and the predecessor it was paired with.
   **Key:** `CONSTRAINT uq_fnet_document_pair UNIQUE NULLS NOT DISTINCT (fnet_id, prev_fnet_id)`.
@@ -285,7 +281,7 @@ upsert is `ON CONFLICT … DO UPDATE`. Nothing is keyed on a name.
   - `fnet_id` (`versao` > 1) and `prev_fnet_id`
   - `cnpj`: from the `fnet_document_filter` cnpjFundo link that made the
     pair; never from a name
-  - `pair_rule`: `'group_key_v1'`, the rule in §5
+  - `pair_rule` records the selection rule used, originally `group_key_v1` and now `group_key_v2` (§5)
   - `status`: `compared` | `unpairable_no_link` | `unpairable_no_reference` |
     `no_predecessor` | `body_not_xml` | `parse_error` | `unsupported_root` |
     `declared_mismatch` (the XML's own CNPJ or reference disagrees with the
@@ -297,8 +293,8 @@ upsert is `ON CONFLICT … DO UPDATE`. Nothing is keyed on a name.
   - `diff_version`: the algorithm's version, so a change of rules is visible
     and re-runnable
   - `compared_at`
-- A pair that compared clean is a row with `n_changed = 0`. So "compared, no
-  change" and "not compared" are never the same thing.
+- A verified `compared` receipt with `n_changed + n_added + n_removed = 0`
+  establishes zero differences. A blank status leaves comparison unconfirmed.
 
 ### 4.3 `fnet_document_diff`: one row per differing field
 
@@ -346,31 +342,50 @@ lineage columns from migration 44.
 
 ## 5. How versions are paired
 
-The diff reuses **exactly** the group key `api.fund_restatements` states
-(analytical file 24):
+The queue, both API reads, tracker and three direct dashboard queries share
+[`public.fnet_revision`](../../src/store/analytical/24_api_fnet.sql).
+This internal function has no client grants. Install analytical 24 before
+analytical 46, the writer and direct queries. Keep every document ID, version,
+delivery, modality and register status. A version can be an unchanged upload.
 
-- the group is **(cnpjFundo link, categoria, tipo_documento, especie, reference_raw)**
-- the predecessor is the document in the group with the **highest lower
-  `versao`**, and the greatest `fnet_id` wins a tie
+1. Both IDs need one exact matching `cnpjFundo` link. Match category, type and
+   species null-safely and require identical, nonblank `reference_raw`.
+   Preserve one event per fund link and one event for an unlinked document.
+2. Cross-check `raw.dataEntrega` against the São Paulo timestamp. A printed
+   day, minute or second spans that unit up to its exclusive end. A predecessor
+   must end by the current start. Ignore provably later deliveries. Pick the
+   highest eligible lower version, then the latest eligible delivery.
+3. Keep gaps explicit in the private diagnostic. If a potential winner has
+   ambiguous links, unknown precision or overlapping intervals, withhold the
+   comparison. Never use document ID as a clock or fall back past a tie.
+   Preserve stored evidence without downloading or writing an ambiguity status.
+4. The writer rechecks missing-link, missing-reference and no-predecessor waits.
+   A wait that still applies keeps its clock and rule. A changed selection or
+   incompatible receipt cannot establish a difference. Reuse a v1 receipt
+   only for the same fund and IDs, valid status, field algorithm, body
+   observations and field counts. Recheck rejections too. A corrected reference
+   can remove a declared mismatch without changing either ID. Preserve a hash
+   conflict because the original body hash is retained. Hold stale v1 results
+   for separate review.
+5. Download outside the transaction. Lock register rows in ID order, repeat
+   selection after waiting, and recheck stored hashes. Keep the first body
+   hash on a mismatch. Commit bodies, replacement fields and the receipt
+   together. A failed write leaves the previous result intact.
 
-A diff pair is therefore always a row `fund_restatements` already serves,
-and the two can't disagree. In all six spike groups, `fnet_id` order matched
-`versao` order.
+List and detail use delivery windows. The tracker also requires delivery and
+observation by its cutoff. Positive evidence requires both filings, supporting
+links, both bodies and completed comparison by that time. Count distinct events
+by reference month for each matching tranche month. A zero-change receipt
+counts as an event. It cannot set `has_fnet_diff`. Disabled metadata is NULL.
+Keep each filing ID and edition in the register. The owner chose one current
+comparison per filing. Earlier calculations can be replaced, so an old
+operational snapshot cannot always be reconstructed. A legal minimum still
+requires dated evidence.
 
-Documents that cannot be paired still get a pair row, with a status and no
-diff rows:
-
-- **No cnpjFundo link yet** (`unpairable_no_link`). The fortnightly sweep
-  hasn't reached the fund. The pair is re-tried on each run and compared on
-  the first run after the link lands. Decision 4 is whether the XML's own
-  `NR_CNPJ_FUNDO` may stand in for the link. It is a source key, not a name.
-- **No `reference_raw`** (`unpairable_no_reference`).
-- **No lower version in the register** (`no_predecessor`). This happens when
-  history starts after v1 (register backfill not yet run). The pair is
-  re-tried after a backfill.
-- **Declared keys disagree** (`declared_mismatch`). If the XML's own CNPJ or
-  reference disagrees with the link or the register, the pair is not diffed.
-  The disagreement itself is the finding.
+Run `python -m pytest -q tests/sql/fnet_chronology.py` with local PostgreSQL 16
+tools. It creates a private socket-only cluster and synthetic documents. On a
+fully installed scratch database, `tests/sql/filing_event_behaviour.sql` also
+checks the separate IPE reference and delivery dates.
 
 ## 6. The diff algorithm, stated
 
@@ -396,9 +411,9 @@ diff rows:
 ## 7. Fetch cadence and backfill cost
 
 - **Daily.** This is a new step after the FNET register step in `run_daily`.
-  - It works through a queue: every document in scope with `versao` > 1 that
-    has no `compared` pair row.
-  - For each, it downloads the body of the document and its predecessor.
+  - Apply §5 to each in-scope re-filing. Skip validated terminal receipts,
+    defer stale legacy comparisons and re-evaluate waits.
+  - For eligible work, it downloads the body of the document and its predecessor.
     Under decision 2 (b) no body is held, so a body is re-downloaded when a
     later pair needs it (within one run, a group's versions share a
     download).
@@ -426,27 +441,21 @@ diff rows:
   `24_api_fnet.sql` beside the register's two functions (built there rather
   than in a new file 27: one FNET file, one guard).
   - Returns one row per differing field, with the pair's context:
-    `fnet_id`, `prev_fnet_id`, `cnpj`, `tipo_documento`, `reference_raw`,
+    `fnet_id`, `previous_fnet_id`, `cnpj`, `tipo_documento`, `reference_raw`,
     `versao`, `modalidade`, `delivered_at` of both versions, `lag_days`,
     `field_path`, `leaf`, `change_kind`, `old_value`, `new_value`,
     `delta = new_num - old_num` (NULL unless both are numeric),
     `match_basis`, `cvm_column`, and both `source_url`s.
-  - Requires either `p_cnpj` or `p_fnet_id`.
+  - SQL requires either `p_cnpj` or `p_fnet_id`. On v2, use a fund and bounded
+    delivery window. Match both IDs and the fund before using any fields.
   - Over the cap it raises 22023 and is never trimmed, like every endpoint
     since catalog v34.
-- **`api.fund_restatements` gains `n_fields_changed` and `diff_status`**
-  (NULL = not compared), so a caller can see which restatements have a diff
-  before asking for one.
-- **Catalog v40**, with a caveat: the diff compares FNET's versions of a
-  document, not CVM's CSVs; tab VIII (debtors) is not in the public XML, so
-  restatements of it are invisible; and `position`-matched rows are
-  approximate by construction.
-- **The MCP tool** is nearly free. `scripts/gen_mcp_contract.py` generates
-  the tool contract from the catalog, and one `t()` line in
-  `supabase/functions/silo-mcp/tools.ts` registers `fund_restatement_diff`
-  (`readOnlyHint`, with its description taken from the catalog), after
-  `scripts/gen_openapi.py`. `tests/test_mcp_contract.py` fails until all
-  three agree.
+- `api.fund_restatements` gives the verified count and status for this pair.
+  Empty detail cannot verify a zero-count receipt on a separate call. The
+  portfolio marks unconfirmed or mixed detail as partial.
+- The comparison covers FNET XML only. Tab VIII (debtors) is absent from it.
+  Position-based matches are approximate. V2 REST and MCP share the
+  [operation registry](../../supabase/functions/silo-api/registry.ts).
 - **Later, not in the first slice:** the "risco subiu" screen
   (`api.screen_restatements`, plan item 2a), for restatements that raised
   delinquency, provisions or a worse SCR bucket. It needs the crosswalk, to

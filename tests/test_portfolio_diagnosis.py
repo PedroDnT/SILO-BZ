@@ -221,13 +221,10 @@ def test_diagnose_reads_investigator_pending_documents(stmt):
     assert res.record.documents == {"docs/fnet/1001/" + "a" * 64 + ".txt": b"public doc"}
 
 
-def test_make_client_dispatches_and_rejects_unknown():
-    from src.portfolio.client import McpClient, PostgrestClient
-
-    assert isinstance(diagnosis.make_client("mcp"), McpClient)
-    assert isinstance(diagnosis.make_client("postgrest"), PostgrestClient)
+@pytest.mark.parametrize("kind", ["mcp", "postgrest", "fake", "unknown"])
+def test_make_client_rejects_legacy_or_fake_transports(kind):
     with pytest.raises(ValueError, match="unknown SILO client"):
-        diagnosis.make_client("unknown")
+        diagnosis.make_client(kind)
 
 
 def test_pdf_adapter_is_split_and_reexported_from_render():

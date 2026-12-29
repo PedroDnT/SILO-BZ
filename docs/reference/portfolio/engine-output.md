@@ -1,6 +1,6 @@
 # Portfolio engine output (schema 2.2)
 
-What `python -m src.portfolio.diagnose <statement> [--client mcp|postgrest|fake] [--out report.json]`
+What `python -m src.portfolio.diagnose <statement> [--client v2|fake] [--out report.json]`
 writes: one JSON document. The report writer (Redator and Revisor, `src/portfolio/report/`)
 builds on it, and every number in a report must be a key of this document.
 
@@ -960,18 +960,31 @@ still renders. The view's `sections` and `gaps` ("O que não foi possível avali
 | `equivalents` (1.13) (`label`, notes, `lines[i]`: `line_id`, `etf`, `windows[j]`)                                                                                                                                                                                                                                                | `equivalents.*`, copied without `sources`; every reason the fixed text of its code (the SQL's own reason never reaches the view); lines with no equivalent and windows not compared are `gaps[i]`, grouped by code; `api.portfolio_equivalents` is credited to `ETFSBRASIL` and dated by the ETF's PL and fee snapshots, never by the run date                                                                                                                                          |
 | `data_dates`                                                                                                                                                                                                                                                                                                                     | the newest `data_date` per source name                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
-## Tools the engine calls
+## Data access
 
-`portfolio_credit_returns` (2.1, catalog v71) and `portfolio_debenture_returns` (2.2, catalog v73; the latter is not
-yet deployed; see the PR's production-read boundary) and
-`inflation` (2.1, IPCA, only for a contracted rate on IPCA), `portfolio_equivalents` and `class_return_distribution` (1.13, catalog v68 and v66; live once the analytical SQL
-and the MCP are deployed), `fund_nav`, `quote_history`, `macro_series` and `trade_consolidated_history` (1.10, the return block; the last
-is catalog v65, merged in #632 and live once the analytical SQL and the MCP are deployed; until then its unknown-tool answer is the expected `etf_rf_sem_api`), `portfolio_instruments` and `portfolio_fund_terms` (catalog v62), `portfolio_movement` (catalog v54), `portfolio_resolve` (`etf_ticker` since catalog v56), `portfolio_fees` (catalog v52: the 21 columns of v51, then 25 appended; 10 more in v55, 5 in v56, 2 in v57, 3 in v68), `portfolio_lookthrough` (merged; the canned
-rows follow their documented columns and have not been run against the live functions), and the
-existing `lookup`, `quote_latest`, `company_financials`, `short_interest`, `fidc_portfolio`,
-`fund_restatements`, `fund_restatement_diff` and the `screen_*` tools. Default client: the public
-read-only MCP `silo-mcp`; fallback `PostgrestClient` (both are API v1, retired by #1065: these anonymous calls now fail). Neither was exercised over a network from the
-build sandbox.
+Live diagnosis uses `silo-api/v2` with `SILO_USER_JWT`. The engine's logical
+tool names remain stable. Each live provenance entry also identifies the
+operation, page count and tier. Portfolio lists travel as JSON arrays,
+including null placeholders. The gateway client checks the response tier and
+replays the same POST body when following a cursor.
+
+The statement date bounds fee peers, equivalents and company filings.
+The sector fallback looks back 90 days, and later reference quotes are
+excluded. Restatement differences are selected by exact document id after
+reading all pages in the fund's delivery window. Screens, the instrument
+registry and other current snapshots are contextual datasets. This report
+does not establish historical availability of those snapshots.
+
+The signed POST operations `portfolio/credit-returns` and
+`funds/class-return-distribution` serve CRA/CRI accounting returns and class
+quartiles. The first keeps the order of codes, series and classes, including
+null placeholders. The second retains the class and fund-of-funds flag.
+Both preserve the requested month. Neither establishes filing availability
+at that month. An unavailable read leaves the calculation unknown with the
+reason in section errors. Debenture returns remain a distinct operation.
+There is no automatic retry on a retired endpoint. Authentication failures
+and incomplete pages prevent report generation. Use `--client fake` only for
+the synthetic example.
 
 ## Brief and client constraints
 

@@ -1,86 +1,114 @@
 # silo-client
 
-Thin Python client for the Silo read API — Brazilian public-markets data
-(CVM funds, B3 COTAHIST quotes/options/termo, B3 securities lending and
-investor flow) served from schema `api` over the Supabase Data API.
+Read Brazilian market data through [SILO API v2](https://octo-98895abd.mintlify.site/api-docs/v2/endpoints).
+From the repository root, install the SDK and try a keyless request.
 
 ```bash
-pip install -e sdk/              # from the repo root, or copy sdk/silo_client/
+pip install -e sdk/
 ```
 
 ```python
 from silo_client import SiloClient
 
-silo = SiloClient()   # the public SILO project and its publishable key by default
-# override with SiloClient(url=..., key=...) or SILO_URL / SILO_ANON_KEY
-
-silo.catalog()                    # metric map + constraints — read it once
-silo.coverage()                   # as_of (elapsed) vs complete_through (served)
-                                  # vs newest_period (may be future) vs landed_at
-silo.metric_coverage()            # which (family, metric) pairs are filed, since when
-silo.lookup("petrobras")          # company rows carry tickers=["PETR3","PETR4"]
-
-df = silo.panel(
-    ["PETR4", "05754060000113"],
-    metrics=["close_return", "delinquency"],
-)                                 # wide DataFrame, (date) x (id, metric)
-df.corr()                         # reductions happen HERE, not over HTTP
-
-silo.panel("PETR4", "close")      # one id, one metric — brackets optional
+with SiloClient() as silo:
+    price = silo.v2.get("prices/latest", ticker="PETR4")
+    print(price.to_pandas())  # or price.to_polars()
+    print(price.meta["tier"])
 ```
 
-## Which API a call goes through
+Use `SILO_TOKEN` for a Bearer credential. [Sign in](https://silo-wev.vercel.app/signin)
+for a user access token. Keep it out of logs and notebooks.
 
-A function call (`rpc()` and the named methods built on it) goes through API v2,
-the `silo-api` gateway, when a v2 operation answers it unchanged:
-`contract.json`'s `v2` block names the operation and the parameter each `p_`
-argument becomes (`scripts/gen_sdk_contract.py`). The gateway's tier limits then
-apply: anonymously 10 rows a page, 50 rows a call and 10 calls a minute; a call
-the gateway stops short of raises `SiloTruncated` with the rows it sent. Pass
-`token=` to sign in. Portfolio, screen and signal functions go through v2 only
-for a signed-in client: v2 refuses them to the anonymous tier.
+If your network requires `HTTPS_PROXY` and the default connection fails,
+try `SiloClient(retries=0)`. This lets the HTTP client use its environment
+proxy settings and disables connection retries.
 
-A call stays on PostgREST (`/rest/v1`) when any of these holds:
+## Migrating to 0.11.0
 
-- the client's `url=` (or `SILO_URL`) is not the project host the SDK ships with
-  (`DEFAULT_URL`): behind a custom host or reverse proxy, every call stays on v1;
-- it sends an argument the gateway types as an enum (`p_scope`, `p_doc_type`,
-  `p_entity_type`, `p_asset_type`, `p_family`, ...): the gateway maps, aliases or
-  drops enum labels, so the function would not get the value sent;
-- no v2 operation answers the function unchanged, or the function needs an enum
-  argument: `anbima_classes`, `balance_sheets`, `cash_flow_statements`,
-  `class_return_distribution`, `company_financials`, `coverage`, the three
-  `credit_*` functions, `curve`, `curve_history`, `financial_statement_history`,
-  `financials`, `income_statements`, `index_history`, `inflation_items`, `my_tier`,
-  `panel`, `portfolio_credit_returns`, `quote_history`, `quote_latest`, `rate_hit`,
-  `trade_consolidated_history`;
-- it sends an argument v2 has no parameter for (`p_after`, so the `iter_*`
-  walkers, and `p_limit`), an empty list, a blank id, or a value the gateway drops
-  (`all`), or it leaves out one the gateway would fill with its own default (most
-  often `p_from`).
+Remove `allow_legacy` from the constructor. Replace `view`, `view_all` and
+`iter_view` with an operation from the [directory](https://silo-wev.vercel.app/api-directory).
+The retired methods raise `SiloError(410)` before sending a request.
+Use `result.collect(max_pages=...)` in place of offsets and SQL cursors.
 
-View reads (`view()`, `view_all()` and the view wrappers) stay on PostgREST too.
+## Routing and completeness
 
-**Every call on PostgREST needs a signed-in token.** API v1 is retired (#1065):
-schema `api` refuses anonymous callers. Pass `token=` or set `SILO_TOKEN`.
+Use `silo.v2.get` and `silo.v2.post` with paths relative to `/v2/`.
+Inspect `data`, `meta` and `next_page_url`. To continue, use
+`result.collect(max_pages=10)`. The first page counts toward the budget.
+Local DataFrame conversion refuses an incomplete result unless you pass
+`allow_partial=True`. Missing fields stay missing.
 
-## Two things that will bite you if nobody says them
+On the default host and custom gateways, all 89 data functions have at least one v2 request shape.
+Named helpers and `rpc` translate supported inputs and collect pages. Provide
+explicit dates, a family for fund NAV and identifiers for panels. Unsupported
+inputs fail locally. Tier caps and partial answers raise `SiloTruncated`.
 
-**A capped response raises.** PostgREST stops at **1,000 rows** and answers
-HTTP 200 with the first page, oldest first. Six years of daily quotes come back
-as three and a half, and the series simply looks like it ended — which is
-indistinguishable from a company that stopped trading. The client asks the
-server for a true count and raises `SiloTruncated` rather than handing you the
-short answer. Range paging does not work on RPC calls — but that is not the
-same as RPC being unpageable, and the difference matters: `p_after` is the RPC
-cursor, `Range`/`limit`/`offset` the view cursor. Since catalog v24/v26 every
-set-returning function **refuses** a call over one 1,000-row page
-(`SiloOverCap`) instead of trimming it, and three of them page with the
-server's own `p_after` cursor: `panel`, `quote_history` and `fund_nav`. The
-other five have no cursor — narrow the window, ask for fewer ids, or take one
-metric at a time. `iter_panel()` / `panel_all()` walk the panel, and
-`panel_all(None, [...], entity_type="fidc", min_nav=1e7, min_months=12)` walks
-a whole family for a signed-in caller.
+For equity holdings, pass a start date and either the fund CNPJ or the
+ticker held. Fund-of-funds lookups and SQL limits have no exact translation.
+Use `income_statements` for income summaries or filter `financials` rows
+locally for a single statement. For filing events, `fund_restatements`
+accepts a dated window and the fund type `FIDC`, `FII` or `ETF`.
+A gateway refusal never retries through another transport.
+
+The v2 catalog exposes metric definitions and applicability. Check `meta.tier`
+on a data call. `silo.limits()["tiers"]` uses
+`anonymous`, `signed_in` and `pro`. The current page ceiling appears in
+`limits.page.size` and `limits.rows_per_response.value`.
+
+| Tier | Rows per page | Rows per call | Daily window | Panel IDs | Requests per minute |
+| --- | ---: | ---: | --- | ---: | ---: |
+| Anonymous | 10 | 50 | 3 months | 1 | 10 |
+| Signed in | 100 | 1,000 | 24 months | 3 | 30 |
+| Pro | 1,000 | Operation limits | Operation limits | 50 | 300 |
+
+Screens and portfolio require authentication. Only Pro can request a panel
+without identifiers. Direct SQL views and `p_after` cursors are retired.
+Replace view queries with explicit operations such as
+`silo.v2.get("positioning/short-interest", ticker="PETR4", **{"from": "2026-09-10"})`.
+Custom hosts must serve v2 at the same path and keep cursor URLs on that host.
+The SDK no longer accepts `allow_legacy`.
+
+## Signed reads
+
+These reads
+need a user JWT in `SILO_TOKEN`. No gateway secret or integration key is
+accepted. Each operation uses POST with a JSON object. The internal RPC
+argument names lose their leading `p_` on the wire. Use `{}` only where all inputs are optional. Subordination needs
+`cnpjs` or `date_from` and refuses more than `limit` matching rows. Subsequent pages must repeat the same body.
+
+| Data function | POST path under `/v2/` |
+| --- | --- |
+| `anbima_classes` | `funds/class-statistics` |
+| `class_return_distribution` | `funds/class-return-distribution` |
+| `portfolio_credit_returns` | `portfolio/credit-returns` |
+| `credit_market_history` | `prices/credit-market-history` |
+| `credit_market_session_status` | `prices/credit-market-sessions` |
+| `credit_implied_rate` | `prices/credit-implied-rate` |
+| `get_fidc_subordination_tracker` | `fidc/subordination` |
+
+See the [signed operation schemas](../api-docs/v2/signed-reads.openapi.json).
+Use an offset-aware timestamp for capture or filing cutoffs. A month
+selects an observation and does not establish when it became available.
+The implied yield is calculated. A class distribution uses fund quotas.
+Neither is a historical executable quote. The server declines an
+inconsistent count or a change in rows during a paginated read.
+
+```python
+with SiloClient() as client:  # SILO_TOKEN comes from the environment
+    tier = client.rpc("my_tier")
+    status = client.rpc("credit_market_session_status", p_from="2026-10-02",
+                        p_to="2026-10-08", p_as_of="2026-10-09T05:00:00-03:00")
+```
+
+The SDK reads `my_tier` from the gateway's catalog response metadata.
+The gateway handles `rate_hit` internally. The seven reads require a user
+session and have no MCP equivalent.
+
+## Research conventions
+
+Use `silo.v2.get("coverage/freshness")` to check coverage before interpreting
+an empty result. `silo.catalog()` returns the metric map and warns on a
+catalog version mismatch. Preserve nulls and filing dates.
 
 Prices for research: `prices(tickers, start, end, fields=None)` returns one
 polars DataFrame (`ticker`, `trade_date`, then the fields), sorted, from ONE data
@@ -93,77 +121,12 @@ outside the coverage, a stretch `close_adj` cannot adjust) raises `SiloError`
 with the server's reason; nothing is dropped or filled in.
 
 ```python
-df = silo.prices(["PETR4", "VALE3"], "2020-01-02", "2026-09-29")
-raw = silo.prices("PETR4", "2020-01-02", "2026-09-29", fields=["close", "volume"])
+with SiloClient() as silo:
+    df = silo.prices(["PETR4", "VALE3"], "2026-11-01", "2026-11-30")
+    raw = silo.prices("PETR4", "2026-11-01", "2026-11-30", fields=["close", "volume"])
 ```
 
-```python
-from silo_client import SiloClient, SiloOverCap, SiloTruncated
-
-try:
-    rows = silo.quote_history("PETR4", start="2019-01-02")
-except SiloOverCap:
-    # Since catalog v26 the server REFUSES rather than trims, and the three
-    # long series page. A cursor walk, not a stitched guess:
-    rows = silo.quote_history_all("PETR4", start="2019-01-02")
-
-# The research universe on a date (the survivorship rule), and the benchmark
-# by INDEX CODE (BOVA11 and IBOV11 are refused, they are not the index).
-pairs = silo.research_universe(as_of="2024-06-03")
-ibov = silo.index_history_all("IBOV", start="1968-01-02")
-
-# Fundamentals as they were known: only documents CVM had received before T.
-silo.financials("PETR4", "DRE", start="2023-01-01", end="2024-06-30", as_of="2024-02-29")
-
-# fund_nav pages within ONE family: its cursor is a bare period, and 385 CNPJs
-# file under two families in the same month, so the family is not optional.
-nav = silo.fund_nav_all("05754060000113", "fi", start="2019-01-01")
-
-# SiloTruncated still fires on the GET views, which do cut at 1000 rows.
-try:
-    page = silo.view("funds", entity_type="eq.fidc")
-except SiloTruncated as e:
-    print(e.returned, "of", e.total)     # 1000 of 4382
-    print(e.rows[-1]["cnpj"])            # where the cut fell — inspect, never use
-```
-
-`option_history`, `termo_history`, `financials`, `company_financials`,
-`anbima_classes`, `inflation`, `inflation_items`, `fidc_tranches`,
-`fidc_aging`, `fund_documents`, `fund_restatements` and the `screen_*`
-functions have no cursor:
-`SiloOverCap` there means narrow the window and call again.
-
-**Views are the one surface that pages**, and the client knows it. `view()`
-with an explicit `limit`/`offset` returns that page whatever the total;
-`view_all()` walks every page for you (an `order` is required — offset paging
-without one can duplicate or drop a row at a boundary without saying so):
-
-```python
-fidcs = silo.view_all("funds", entity_type="eq.fidc", order="cnpj.asc",
-                      select="cnpj,fund_name,first_period,last_period")
-page2 = silo.view("funds", order="cnpj.asc", limit=1000, offset=1000)
-```
-
-A `view()` call with no `limit` that lands on the 1,000-row cap still raises:
-that is the silent cut, not a page.
-
-**The B3 lending views are a ratchet.** `short_interest`,
-`short_interest_by_sector`, `lending_trades`, `lending_participants` and
-`investor_flow` have named wrappers, and they take the same PostgREST filters
-as any other view:
-
-```python
-# Most heavily shorted names. The float_basis filter is NOT optional.
-silo.short_interest(trade_date="eq.2026-09-16",
-                    float_basis="eq.index_free_float",
-                    order="pct_float.desc", limit=25)
-
-silo.lending_participants(ticker="eq.PETR4", order="quantity_borrowed.desc")
-silo.investor_flow(reference_date="gte.2026-09-01", order="reference_date.asc")
-```
-
-Three things make these easy to read wrongly, and the docstrings repeat each
-one at the call site:
+For short interest, lending and flows, use the `positioning` operations.
 
 - **History starts at first capture.** B3 keeps about **21 business days** of
   the underlying tables and publishes no archive, so a short window is the
@@ -185,45 +148,17 @@ snapshot published T+2, and it never differences across a month boundary.
 Check `flow_basis` on every row: `unknown_opening_snapshot` rows carry `None`
 flows by construction and must never be read or summed as zeros.
 
-**Signing in raises four ceilings, and not the fifth.** Pass a user JWT as
-`token=` (or set `SILO_TOKEN`) and the request moves from the anonymous role to
-`authenticated`:
-
-|                       | anonymous | signed in |
-| --------------------- | --------: | --------: |
-| `panel` ids per call  |         3 |        50 |
-| `search_funds` rows   |        25 |       200 |
-| `option_chain` rows   |       200 |     2,000 |
-| query budget          |        3s |        8s |
-| **rows per response** | **1,000** | **1,000** |
-
-That last row is not a typo. `db-max-rows` is a server-wide setting applied
-identically to every caller; no tier changes it. Get a token from the sign-in
-page in the docs, and check `silo.tier` if you need to know which ceiling you
-are under. The same table, as numbers, is `silo.limits()` — read from the
-catalog's `limits` block, which a test pins to the SQL that enforces it.
-
-**The client tells you when it is out of date.** `catalog()` compares the
-server's catalog version with the one this client was written against and
-warns (`SiloCatalogDrift`) on a mismatch — a newer server has endpoints or
-limits the wrappers do not know; an older one lacks some they call. It never
-refuses: everything read off the catalog itself keeps working.
-
-**Any function, by name.** `rpc(name, **params)` calls any published function,
+**Data functions by name.** `rpc(name, **params)` calls published reads,
 including the ones with no named method, with the SQL's own argument names:
 
 ```python
-silo.rpc("portfolio_fees", p_cnpjs=["05754060000113"])
-silo.rpc("termo_history", p_codneg="PETRT100", p_from="2026-01-02")
+with SiloClient() as silo:
+    rows = silo.rpc("portfolio_fees", p_cnpjs=["05754060000113"])  # requires sign-in
 ```
 
-The name and every argument are checked offline, before anything is sent,
-against `contract.json`, which ships in the package and is generated from the
-repository's `openapi.json` (`scripts/gen_sdk_contract.py`). An unknown
-function, an unknown argument or a missing required one raises `ValueError`
-naming what the function declares; the server would answer the same typo with
-a 404. A `date` is sent as ISO and a `None` is left out. Row caps and tier
-ceilings are in `limits()`.
+The SDK checks names against its bundled `contract.json` before sending
+a request. A missing required argument or unknown name raises `ValueError`.
+The SDK converts dates to ISO strings and omits `None` arguments.
 
 ## The contract, in client form
 
@@ -245,24 +180,7 @@ ceilings are in `limits()`.
   models are reductions of the DataFrame this client hands you. The API will
   not compute them, and neither will this client.
 
-The publishable key built into the client names the project, not the caller, so
-it is public by design. It is anonymous until you pass `token=` (or set
-`SILO_TOKEN`). A rotated key is picked up through `SILO_ANON_KEY` without a
-release.
-
 ## Testing
 
-Offline, via `httpx.MockTransport` — see `tests/test_sdk_client.py` in the
-repo root. No network, no fabricated fixtures beyond the documented response
-shapes.
-
-## V2 operations and DataFrames
-
-```python
-with SiloClient() as silo:
-    result = silo.v2.get("macro/series", series="CDI").collect(max_pages=10)
-    df = result.to_pandas()  # or result.to_polars()
-    print(result.meta["tier"])
-```
-
-`SILO_TOKEN` supplies the Bearer credential. Conversion is local and refuses remaining pages or tier-capped results unless `allow_partial=True` is explicit. Dates and identifiers remain strings; decimals retain precision and missing values are not filled. For body operations use `silo.v2.post("portfolio/fees", body={"cnpjs": fund_cnpjs})`.
+Run `python -m pytest tests/test_sdk_client.py tests/test_sdk_rpc.py tests/test_sdk_v2.py`
+from the repository root. These tests use mock HTTP responses.

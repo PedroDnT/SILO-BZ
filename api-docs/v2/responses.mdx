@@ -6,14 +6,15 @@ icon: "arrows-rotate"
 ---
 
 All v2 data operations return an envelope with `data` and
-`meta`. Inspect the actual response in the playground after selecting **Send**;
-schema placeholders are not market observations.
+`meta`. Select **Send** in the playground to see the response for your query.
 
 <AccordionGroup>
   <Accordion title="More pages: next_page_url">
-    Request the returned URL unchanged, using the same Authorization header.
-    For POST requests, resend the original body. The opaque cursor preserves the
-    original filters. Do not append a new identifier or date range to a cursor.
+    Check that the URL points to the same gateway and operation. Request it
+    unchanged with the same authorization. For POST requests, resend the
+    original JSON body. Follow `next_page_url` until it is absent. A full
+    1,000-row page may lead to an empty final page. Check `meta.partial`
+    and `meta.tier_cap_reached` before using the result as a complete series.
   </Accordion>
   <Accordion title="Partial result: meta.tier_cap_reached">
     A true flag means the tier ceiling truncated the available result, even if
@@ -32,8 +33,12 @@ schema placeholders are not market observations.
   </Accordion>
   <Accordion title="Query limit, timeout or unavailable data">
     For `over_limit`, read `error.reason`: `row_cap` means narrow the date range
-    or filters, and `tier_cap` means narrow or sign in. Then read the hint. For HTTP 429, honor `Retry-After`. A timeout or unavailable response
-    provides no evidence about the requested financial result.
+    or filters, and `tier_cap` means narrow or sign in. For HTTP 429, honor
+    `Retry-After`. For HTTP 504, retry later or choose a shorter window.
+    The [restatement screen](/api-docs/v2/operations/screens/restatements)
+    can time out at its 12-month default. The example requests two months.
+    Changing the window changes the counts and rates. A timeout gives no
+    information about the financial result.
   </Accordion>
 </AccordionGroup>
 
@@ -68,6 +73,6 @@ estimated observation.
 
 ## Operation routes
 
-Routes such as `/macro/series?series=CDI` return `data`, essential `meta` and, when more rows remain, `next_page_url`.
+Routes such as `/macro/series?series=CDI` return `data`, essential `meta` and an optional `next_page_url`.
 Use `details=true` to include the applied request and diagnostic fields. Follow the returned URL unchanged.
 The original resource routes and MCP tools keep their existing full response. Units, warnings, nulls and tier limits are retained in both forms.

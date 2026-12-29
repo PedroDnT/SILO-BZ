@@ -28,7 +28,7 @@ Deno.test("integration authenticates via a dedicated account and refuses expiry,
       return Promise.resolve(fail ? new Response(null, { status: 503 }) :
         Response.json({ access_token: "upstream-jwt", expires_in: 3600, user: { id: "dedicated" } }));
     }
-    assertEquals(new Headers(init.headers).get("authorization"), "Bearer upstream-jwt");
+    assertEquals(new Headers(init.headers).get("authorization"), null);
     return Promise.resolve(Response.json([]));
   };
   const cfg = { restUrl: "https://example.test/rest/v1", anonKey: "public-key" };

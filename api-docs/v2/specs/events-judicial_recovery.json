@@ -61,8 +61,7 @@
             "description": "Company ticker or CNPJ.",
             "schema": {
               "type": "string"
-            },
-            "example": "PETR4"
+            }
           },
           {
             "name": "from",
@@ -92,7 +91,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -132,7 +132,13 @@
                   "$ref": "#/components/schemas/Envelope"
                 },
                 "example": {
-                  "data": [],
+                  "data": [
+                    {
+                      "delivery_date": "2026-12-22",
+                      "reference_date": "2026-12-22",
+                      "version": 1
+                    }
+                  ],
                   "meta": {
                     "tier": "pro"
                   }

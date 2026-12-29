@@ -317,13 +317,16 @@ def run_engine(
     log.info("engine start: %d lines (%d read), client=%s", len(stmt.positions), n_read, client.kind)
 
     ident, lines = identify(stmt, client)
+    if client.blocked:
+        raise SiloUnavailable()
     terms = fetch_fund_terms(lines, client)  # engine 1.9: managers and redemption terms, one batch
     attach_to_identification(ident, terms)
     look, exposures = compute_lookthrough(lines, client, params.cda_month, params.max_depth)
     add_portfolio_shares(look, exposures, stmt.sum_of_lines)
     fund_nodes = {ln["line_no"]: ln.get("fund_nodes", []) for ln in look["lines"]}
     fees = compute_fees(lines, client, params.fee_month, fund_nodes)
-    fees["comparison"] = compute_fee_peers(lines, fees, client, clock().astimezone(dt.timezone.utc).date(), stmt.sum_of_lines)
+    comparison_date = stmt.position_date if client.kind == "v2" else clock().astimezone(dt.timezone.utc).date()
+    fees["comparison"] = compute_fee_peers(lines, fees, client, comparison_date, stmt.sum_of_lines)
     _fee_totals_as_portfolio_pct(fees, stmt.sum_of_lines)
     unexplained = _unexplained_values(lines, look)
     indexer = compute_indexer(lines, exposures, unexplained)
@@ -374,12 +377,16 @@ def run_engine(
     # engine 1.13: the market equivalent reads the fee comparison and the return block; its calls come after
     # every block's but the investigator's, which reads it
     equivalents = compute_equivalents(lines, fees, returns, client, stmt.position_date,
-                                      clock().astimezone(dt.timezone.utc).date(), stmt.sum_of_lines)
+                                      comparison_date, stmt.sum_of_lines)
     doc = sections.attach(doc, "equivalents", equivalents)
     # engine 1.12: the investigator of official documents reads the sections above and runs last, behind a flag
+    if client.blocked:
+        raise SiloUnavailable()
     investigation = _investigate(investigator, lines, doc, client, clock)
     doc = sections.attach(doc, "investigation", investigation)
     doc["provenance"] = [{**e.as_dict(), "id": f"p{e.call_id}"} for e in client.provenance]
+    if client.blocked:
+        raise SiloUnavailable()
     log.info("engine done: %d tool calls", len(client.provenance))
     return doc
 

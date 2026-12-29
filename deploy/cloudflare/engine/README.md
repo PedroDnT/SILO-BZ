@@ -50,12 +50,17 @@ the Cloudflare egress CA is added to it as soon as the platform writes it.
 | `SILO_LLM_MODEL`, `SILO_LLM_EFFORT`, `SILO_LLM_FALLBACKS` | model overrides (`src/portfolio/report/llm.py`) |
 | `SILO_LLM_EFFORT_REDATOR`, `SILO_LLM_EFFORT_REVISOR` | effort for one role; wins over `SILO_LLM_EFFORT` (unset by default) |
 | `SILO_REPORT_SIGNATURE` | the report's signature line |
-| `SILO_ENGINE_CLIENT` | `mcp` (default, the public read-only `silo-mcp`) or `postgrest`; there is no fake SILO client in the server, so canned rows never meet a real statement |
+| `SILO_ENGINE_CLIENT` | Only `v2`. The CLI also accepts offline fixtures via `--client fake`. |
+| `SILO_USER_JWT` | Short-lived user token issued for this upload. Only the Worker holds the renewable sign-in. |
 | `PORT` | listen port, default 8080 |
 | `SILO_TRUST_CF_CA` | `1` trusts `/etc/cloudflare/certs/cloudflare-containers-ca.crt` (HTTPS egress interception on Cloudflare) |
 
-The engine reads SILO with the public publishable key only; no database secret
-is needed.
+For local runs set a current user token. In production configure the [Worker secret](../README.md#secrets-and-egress). Never reuse
+the demo token, a service role or the gateway secret. Missing credentials, a
+tier change, denied access, throttling or incomplete pages stop the report
+with HTTP 503. A signed-in run
+can exceed 30 requests per minute. Check representative workloads before
+release. The synthetic fixture uses no real identity or live data.
 
 ## Privacy
 

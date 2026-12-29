@@ -1,0 +1,65 @@
+name: BLC_5 PostgreSQL regression
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/blc5-postgres.yml
+      - scripts/blc5_pilot.py
+      - src/store/blc5_preflight.py
+      - src/store/migrations/117_cda_bancos_withdrawal.sql
+      - src/store/analytical/31_api_portfolio.sql
+      - src/pipeline/gaps.py
+      - tests/test_blc5_pilot.py
+      - src/pipeline/bank_month.py
+      - src/store/cda_bancos.py
+      - src/parsers/fi_cda_bancos.py
+      - src/parsers/field_maps/fi_cda_bancos.py
+      - src/portfolio/indexer.py
+      - src/portfolio/lookthrough.py
+      - tests/test_bank_indexer.py
+      - tests/test_blc5_target.py
+      - tests/test_cda_bancos.py
+
+permissions:
+  contents: read
+
+jobs:
+  bank-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:16
+        env:
+          POSTGRES_DB: silo_blc5_test
+          POSTGRES_PASSWORD: ci
+        ports:
+          - 127.0.0.1:5432:5432
+        options: --health-cmd "pg_isready -U postgres -d silo_blc5_test" --health-interval 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install --quiet -r requirements-dev.txt
+      - name: Verify isolated storage, replay, connection guard and portfolio attribution
+        env:
+          SILO_TEST_BLC5_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/silo_blc5_test
+          PGPASSWORD: ci
+        run: |
+          set -euo pipefail
+          psql "$SILO_TEST_BLC5_DATABASE_URL" -X -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE anon NOLOGIN" -c "CREATE ROLE authenticated NOLOGIN" \
+            -c "CREATE ROLE authenticator LOGIN NOINHERIT"
+          for file in src/store/schema.sql src/store/migrations/*.sql; do
+            psql "$SILO_TEST_BLC5_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f "$file" > /dev/null
+          done
+          POSTGRES_URL="$SILO_TEST_BLC5_DATABASE_URL" PGOPTIONS="-c silo.ci_smoke_bypass=on" bash scripts/apply_analytical.sh
+          python -m pytest -v -rs tests/test_cda_bancos.py tests/test_bank_indexer.py tests/test_blc5_target.py tests/test_blc5_pilot.py \
+            | tee /tmp/blc5-tests.log
+          grep -Fq 'test_bank_versions_local_postgres PASSED' /tmp/blc5-tests.log
+          grep -Fq 'test_pilot_transaction_and_withdrawal PASSED' /tmp/blc5-tests.log
+          if grep -q ' skipped' /tmp/blc5-tests.log; then exit 1; fi

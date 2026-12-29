@@ -7,8 +7,8 @@
 // Tier detection (#1064, tier.ts): no Bearer token (or the publishable key
 // sent as one) is "anonymous"; any other token asks api.my_tier(), which says
 // "pro" for a user in public.api_user_tier and "signed_in" for any other
-// user. PostgREST verifies the token (an invalid one is refused as
-// unauthorized); the gateway does not decode the JWT. requests_per_minute is
+// user. Supabase Auth verifies the session on every request. PostgREST
+// verifies the gateway credential. requests_per_minute is
 // enforced by api.rate_hit(), counted in Postgres per minute.
 
 export type Tier = "anonymous" | "signed_in" | "pro";

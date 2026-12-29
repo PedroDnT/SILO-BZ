@@ -41,11 +41,20 @@ def test_capped_reserve_fits_all_twelve_cases_under_the_cumulative_cap(pre_run_l
     assert prior + len(cases) * agent_eval.worst_case_cost_usd() < agent_eval.DEFAULT_BUDGET_USD
 
 
-@pytest.mark.parametrize("arguments", [["--transport", "v1"], ["--public-demo"]])
-def test_offline_v1_budget_check_passes_for_twelve_cases(pre_run_ledger, monkeypatch, capsys, arguments):
-    monkeypatch.setattr(agent_eval.sys, "argv", ["agent_eval.py", *arguments])
-    assert agent_eval.main() == 0
-    assert "conservative reserve" in capsys.readouterr().out
+@pytest.mark.parametrize("arguments", [["--transport", "v1"], ["--public-demo"], ["--preflight-report", "old.json"]])
+@pytest.mark.parametrize("extra", [[], ["--run"]])
+def test_retired_options_never_authorize_a_run(monkeypatch, arguments, extra):
+    from research_examples import mcp_v2_eval
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("retired flags must fail before loading a key or starting a run")
+
+    monkeypatch.setattr(mcp_v2_eval, "main", unexpected)
+    monkeypatch.setattr(agent_eval, "load_local_openai_key", unexpected)
+    monkeypatch.setattr(agent_eval.sys, "argv", ["agent_eval.py", *arguments, *extra])
+    with pytest.raises(SystemExit) as exc:
+        agent_eval.main()
+    assert exc.value.code == 2
 
 
 def _call(instructions, items, tools=()):
@@ -310,20 +319,23 @@ async def test_usage_is_priced_per_request_not_aggregate_context():
 
 
 @pytest.mark.parametrize("args", [[], ["--run", "--case-id", "L1"]])
-def test_replacement_refuses_unaffordable_v1_before_credentials_or_network(monkeypatch, args):
+def test_mcp_refuses_unaffordable_cases_before_credentials_or_network(monkeypatch, args, capsys):
+    from research_examples import mcp_v2_eval
+
     def unexpected(*args, **kwargs):
         raise AssertionError("must refuse before loading a key or connecting")
 
     monkeypatch.setattr(agent_eval, "load_local_openai_key", unexpected)
     monkeypatch.setattr(agent_eval, "SiloClient", unexpected)
-    monkeypatch.setattr(agent_eval, "AsyncOpenAI", unexpected)
+    monkeypatch.setattr(mcp_v2_eval, "run", unexpected)
     monkeypatch.setattr(agent_eval, "load_spend_ledger", lambda: {
         "entries": [{"estimated_usd": 19.0}], "estimated_usd": 19.0,
     })
-    monkeypatch.setattr(agent_eval.sys, "argv", ["agent_eval.py", "--transport", "v1", *args])
+    monkeypatch.setattr(agent_eval.sys, "argv", ["agent_eval.py", "--transport", "mcp-v2", *args])
     with pytest.raises(SystemExit) as exc:
         agent_eval.main()
     assert exc.value.code == 2
+    assert "exceeds the cumulative budget" in capsys.readouterr().err
 
 
 def test_replacement_writes_separate_results_without_rewriting_baseline(monkeypatch, tmp_path):
@@ -349,6 +361,7 @@ def test_replacement_writes_separate_results_without_rewriting_baseline(monkeypa
 async def test_replacement_agent_uses_responses_and_tools_through_real_sdk():
     import httpx2
     from agents.models.openai_provider import OpenAIProvider
+    from openai import AsyncOpenAI
 
     seen = []
 
@@ -364,7 +377,7 @@ async def test_replacement_agent_uses_responses_and_tools_through_real_sdk():
                       "input_tokens_details": {"cached_tokens": 0}, "output_tokens_details": {"reasoning_tokens": 0}},
         })
 
-    client = agent_eval.AsyncOpenAI(api_key="synthetic-test-key", max_retries=0,
+    client = AsyncOpenAI(api_key="synthetic-test-key", max_retries=0,
         http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)))
     adapter = agent_eval.SiloTools(object(), {"paths": {}})
     agent = agent_eval.Agent(name="Offline migration test", model=agent_eval.MODEL,
@@ -391,43 +404,3 @@ async def test_replacement_agent_uses_responses_and_tools_through_real_sdk():
     assert request["text"]["verbosity"] == "low"
     assert {tool["name"] for tool in request["tools"]} == {"silo_catalog", "silo_tools", "silo_call"}
     assert hooks.estimated_usd == pytest.approx(.000175)
-
-
-def test_v1_model_error_retains_reserve_and_stops_without_rewriting_old_spend(monkeypatch, tmp_path):
-    class Client:
-        def __init__(self, **kwargs):
-            pass
-        def __enter__(self):
-            return self
-        def __exit__(self, *args):
-            pass
-        def catalog(self):
-            return []
-
-    observed = []
-    def fail(agent, question, **kwargs):
-        observed.append(question)
-        raise RuntimeError("synthetic failure")
-
-    monkeypatch.setattr(agent_eval, "SiloClient", Client)
-    monkeypatch.setattr(agent_eval, "validate_preflight_report", lambda *a: None)
-    monkeypatch.setattr(agent_eval, "load_local_openai_key", lambda: True)
-    monkeypatch.setattr(agent_eval, "AsyncOpenAI", lambda **kw: None)
-    monkeypatch.setattr(agent_eval, "set_default_openai_client", lambda *a, **kw: None)
-    monkeypatch.setattr(agent_eval.Runner, "run_sync", fail)
-    monkeypatch.setattr(agent_eval, "worst_case_cost_usd", lambda: .1)
-    monkeypatch.setenv("SILO_URL", "https://example.invalid")
-    monkeypatch.setenv("SILO_ANON_KEY", "synthetic-test-key")
-    monkeypatch.setattr(agent_eval.sys, "argv", ["agent_eval.py", "--run", "--preflight-report", "synthetic.json"])
-    for name in ("JSON_RESULT", "MARKDOWN_RESULT", "SPEND_LEDGER"):
-        monkeypatch.setattr(agent_eval, name, tmp_path / getattr(agent_eval, name).name)
-    previous = {"run": "historical", "estimated_usd": .5}
-    agent_eval.SPEND_LEDGER.write_text(json.dumps({"estimated_usd": .5, "entries": [previous]}))
-    assert agent_eval.main() == 1
-    assert len(observed) == 1
-    record = json.loads(agent_eval.JSON_RESULT.read_text())
-    ledger = json.loads(agent_eval.SPEND_LEDGER.read_text())
-    assert ledger["entries"][0] == previous and ledger["estimated_usd"] == .6
-    assert record["cases"][0]["estimated_usd"] == .1
-    assert record["cases"][0]["observed_usage_estimate_usd"] == 0
-    assert ledger["entries"][1]["model"] == agent_eval.MODEL

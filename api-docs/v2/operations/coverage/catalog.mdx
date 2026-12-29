@@ -21,7 +21,7 @@ Coverage varies by dataset and date. [Check current dataset coverage](/api-docs/
 
 import { OperationQuery } from "/snippets/operation-query.jsx";
 
-<OperationQuery operation={{"resource": "coverage", "kind": "catalog", "path": "/coverage/catalog", "method": "GET", "title": "Data dictionary", "group": "Data coverage", "description": "(): metrics, constraints, limits, applicability, regime breaks, screens.", "parameters": [{"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}], "body": []}} />
+<OperationQuery operation={{"resource": "coverage", "kind": "catalog", "path": "/coverage/catalog", "method": "GET", "title": "Data dictionary", "group": "Data coverage", "description": "Explore available datasets, metrics, constraints, and screens.", "parameters": [{"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}], "body": []}} />
 
 [Request and response schema](/api-docs/v2/specs/coverage-catalog.json)
 
@@ -34,19 +34,19 @@ curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-a
 
 ## Example response
 
-Successful response from a Pro request on 2026-11-13. This excerpt omits fields and pagination links.
+Anonymous REST response on 2026-12-28. This excerpt omits fields and pagination links.
 
 ```json
 {
   "data": [
     {
       "kind": "catalog",
-      "version": 83,
+      "version": 102,
       "primitive": "panel"
     }
   ],
   "meta": {
-    "tier": "pro"
+    "tier": "anonymous"
   }
 }
 ```

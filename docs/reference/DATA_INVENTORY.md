@@ -190,7 +190,7 @@ catalog v93 (#1283), unit `index_level`, as published.
 | `fnet_document`        | FNET document id (**each version is a new id**) | metadata only (no bodies): type, reference date, delivery timestamp, `versao`, `modalidade` (AP original / RE voluntary restatement / RC CVM-required), `status` (AC / IC superseded / CC) as of `fetched_at`. Daily: trailing 3 delivery days. Migration 42.                              |
 | `fnet_document_filter` | document × query filter                         | "FNET returned this id for `tipoFundo`=1/2/3 or `cnpjFundo`=X". FNET rows carry **no CNPJ and no fund type**, so a document's fund is known only this way, never from its name. The daily run sweeps 1/14 of the FII/FIDC registry, so every fund is linked once a fortnight.              |
 | `fnet_document_body`   | FNET document id                                | a downloaded body's hashes (`sha256` as served, `canonical_sha256` of the parsed form), content type, filename and the XML's own CNPJ / reference **as printed**; `parse_status`. No raw XML is kept. Migration 46.                                                                        |
-| `fnet_document_pair`   | restated document × predecessor                 | one row per FIDC informe mensal with `versao` > 1: the predecessor it was compared with (`fund_restatements`' group key) and `n_changed` / `n_added` / `n_removed`, or why it could not be compared (unlinked, no predecessor yet, not XML, a declared key or a body hash that disagrees). |
+| `fnet_document_pair` | re-filed document × predecessor | Current comparison, rejection or wait, including the selection rule, field version, computation time and counts. Unresolved chronology can leave a filing without a receipt. Re-filing alone establishes neither an error nor a correction. |
 | `fnet_document_diff`   | pair × field path                               | one row per differing leaf: old / new text as printed, `old_num` / `new_num` only where the leaf is numeric, `change_kind`, `match_basis` (path / key / position).                                                                                                                         |
 | `fnet_distribution_body` | FNET document id | a distribution notice's body **as served** (raw XML, by owner decision; holds the filer's contact, so private), its hash, the XML's own CNPJ and `parse_status`. Migration 107. |
 | `fnet_distribution` | document × ISIN × event kind × base date | one row per event of a distribution notice (Rendimentos e Amortizações), every version kept: CNPJ from the body, ISIN and ticker as printed, value per quota unrounded, payment date, IR flag. No notice, no row. Not served yet. Migration 107. |
@@ -258,7 +258,7 @@ oversight, and each says what it would cost.
 
 ### CVM CDA — the unread blocks
 
-The monthly CDA archive holds eight blocks. We read four.
+The monthly CDA archive holds eight blocks. Four are scheduled. Block 5 has a separate local rehearsal.
 
 | Block | Content                  | Status                                                                                                                                                                      |
 | ----- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -266,7 +266,7 @@ The monthly CDA archive holds eight blocks. We read four.
 | BLC_2 | Cotas de fundos          | **ingested** (`cvm_fi_cda_cotas`)                                                                                                                                           |
 | BLC_4 | Ações / BDR              | **ingested** (`cvm_fi_cda_acoes`)                                                                                                                                           |
 | BLC_3 | Swaps                    | not ingested — no consumer asked                                                                                                                                            |
-| BLC_5 | Títulos privados         | not ingested                                                                                                                                                                |
+| BLC_5 | Depósitos a prazo e outros títulos de IF | [Local reader, versioned storage and portfolio tests](research/blc5-acceptance.md) (#1523). Production on hold (#1527). |
 | BLC_6 | Debêntures               | **ingested** (`cvm_fi_cda_debentures`) — a debenture has no `CD_ATIVO`, so the key ends in `row_hash` after (fund, month, issuer, maturity); see migration 35 for the audit |
 | BLC_7 | Investimento no exterior | not ingested                                                                                                                                                                |
 | BLC_8 | Disponibilidades         | not ingested — 28.9% of the archive by size for cash balances and a description of "Outros"                                                                                 |
@@ -482,7 +482,7 @@ endpoint of its own.
 | `cia_event` | IPE filings and fatos relevantes | **Yes** (catalog v38, `26_api_events_macro.sql`): `company_events` — one company (resolved by `api.company_ref`, exactly as `financials`: FCA ticker map, CNPJ or CVM code, never a name), one row per protocol at its newest version, text as filed, CVM's RAD `link_download` as `source_url`, window on the delivery date; one `coverage()` row whose notes state that history starts in 2015 and protocol-less filings are not held (§2). |
 | `bacen_sgs` — the seventeen non-inflation series (432, 11, 12, 189, 188, 25, 1, 21619, 4380, and the fiscal 13762, 5793, 5727 in % of GDP since catalog v78, 4513 since v83, the IC-Br index levels 27574–27577 since v93), `bacen_ptax` | BACEN macro and PTAX | **Yes** (catalog v38): `macro_series` (one series by label or SGS code, registry mirrored from `SGS_SERIES` minus `INFLATION_SERIES`, `unit` and `frequency` on every row; measured 2026-09-25: SELIC_META is published ahead to the next Copom date, SGS 25 is the OLD-RULE poupança return per anniversary day) and `ptax` (compra / venda per currency, BRL per unit, the Fechamento bulletin for a completed day — measured against SGS 1 and Olinda), and `coverage()` rows `macro_series` and `ptax`. Nothing derived. |
 | `fnet_document`, `fnet_document_filter`, `dim_fund` + `cvm_fund_registry` (via `25_api_filing_screens.sql`) | filing behaviour: restatements, delivery lag, silence | **Yes** (catalog v37), as signals: `screen_restatements` (per `cnpjFundo` link, re-filings in a trailing delivery window, RE vs RC), `screen_late_filers` (first FNET delivery of the monthly informe against the deadline Resolução CVM 175 states — FIDC Anexo II art. 27 III, FII Anexo III art. 36 I, 15 days — cited on every row, measured from 2024-12 FIDC / 2025-07 FII) and `screen_silent_filers` (registry-active funds whose last filing in CVM's own tables is N complete months behind `latest_complete_period`, FNET's newest delivery as context). No fund is identified by name. |
-| `fnet_document`, `fnet_document_filter` | the FNET register: versions, restatements, delivery timestamps, fund links (migration 42) | **Yes** (catalog v33, `24_api_fnet.sql`): `fund_documents` (one fund's documents through its `cnpjFundo` links, newest delivery first, with FNET's download link as `source_url`) and `fund_restatements` (every `versao` > 1, paired with its predecessor by the stated key (cnpj link, categoria, tipo_documento, especie, reference_raw) because FNET links no versions; unlinked documents are served with `cnpj` NULL and never paired), and one `coverage()` row (`fnet_documents`, keyed on the delivery day). A document's fund is a link row or unknown — never its name; links come from the fortnightly sweep, so the newest documents may have none yet. |
+| `fnet_document`, `fnet_document_filter` | the FNET register: versions, restatements, delivery timestamps, fund links (migration 42) | **Yes** (catalog v33, `24_api_fnet.sql`): `fund_documents` (one fund's documents through its `cnpjFundo` links, newest delivery first, with FNET's download link as `source_url`) and `fund_restatements` (every `versao` > 1, with an eligible predecessor when one is supported by the exact fund link, category, type, species, raw reference and delivery evidence. Unlinked events keep `cnpj` NULL), and one `coverage()` row (`fnet_documents`, keyed on the delivery day). A document's fund is a link row or unknown — never its name; links come from the fortnightly sweep, so the newest documents may have none yet. |
 | `fnet_document_pair`, `fnet_document_diff` (via `fnet_document_body` hashes) | what a restatement changed, field by field (migration 46) | **Yes** (catalog v40, `24_api_fnet.sql`): `fund_restatement_diff` (one row per differing field of a compared pair, needs `p_cnpj` or `p_fnet_id`; text as printed, `old_num` / `new_num` / `delta` on numeric leaves only, `match_basis` path / key / position) and `fund_restatements`' `n_fields_changed` / `diff_status`, for the pair it serves only. FIDC informe mensal, restatements delivered from 2026 on; no body is kept. |
 | `bacen_expectativas` | the Focus survey | **Yes** (catalog v39): `focus_expectations`, one row per indicator × survey date × horizon × statistic. Also read by `/macro` and `/rates`. |
 | `cvm_fii_imovel` | the FII property register: vacancy, delinquency, revenue share per property | **Yes** (catalog v39): `fii_property_history`. Also read by `/fii`. |
@@ -658,6 +658,17 @@ stored data match.
 
 ## 5. Which code calls which service
 
+**Block 5 (#1523, 27 December 2026).** Run
+`python -m scripts.audit_cda_bancos path/to/monthly.zip --month 2026-08`
+from the repository root with a local archive. The audit reads exactly one
+monthly member, prints aggregate JSON and makes no network or database calls.
+The existing `cda` selector remains block 1. Only the explicit `cda_bancos`
+selector accepts a reviewed receipt for one monthly ZIP and a loopback test
+database. It can use local bytes or the shared archive fetcher. In backfill.yml
+the selector routes exclusively to a disposable PostgreSQL service. Daily and
+HIST jobs exclude it. The SQL consumer is `api.portfolio_lookthrough` and the
+portfolio engine reports `look_through.bank_credit` separately.
+
 **25 December 2026 · Brasília.** This map follows the interfaces in
 [`src/fetchers/`](../../src/fetchers/) and related direct readers at
 [17a31dd](https://github.com/PedroDnT/SILO-BZ/tree/17a31ddb59751b4dffc6548e80b886ef9ccfedaf).
@@ -809,7 +820,56 @@ before evaluating historical coverage.
 The figures in §§1–4 are historical. Counts describe the warehouse at inspection,
 not the full universe published upstream.
 
+### Integrity update for 28 December 2026
+
+These bounded observations supersede the corresponding 25 December statements
+below. Keep the older tables as dated evidence. See [the acceptance criteria](../../plan.md#acceptance-criteria-by-work-package).
+
+| Scope | Observation | Still unknown |
+| --- | --- | --- |
+| Bank financials | Of 51 quarter ends from Q1 2014 through Q3 2026, the account and value tables have rows in Q2 and Q3 2026 only. | Check the published report universe by institution and revision. |
+| Governance | All 22 tables from 110, 112, 113 and 114 have 2026 rows. The 2010–2026 filing index has nine issuer/reference/version groups with more than one document ID. | Three 2026 member reads remain incomplete. Resolve each document and its receipt before using ownership evidence. |
+| Insider filings and opinions | A movement and exact filing matched in each of 72 months for 2019–2024. The 2025 annual opinion slice has 3,784 rows, including 677 independent-report first items. Annual and interim opinion rows were found in 2019–2026 only within the respective test ranges. | A monthly witness cannot certify all issuers or editions. Preserve item ordinals, filing ID and receipt evidence. |
+| Revisions | Of 13,018 compared v1 pairs in the measured window, nine pointed forward and two were simultaneous. Twenty more have tied earlier candidates. | Local #1541 revalidates each comparison and withholds unresolved ties. All filing versions remain in the register. Prior comparison history can be overwritten. Hold historical use pending separate acceptance. |
+| Serving | Live catalog v102 has 39 research keys. The audited checkout was at v103. The #1541 branch is v104 locally. Gateway v34 and MCP v2 build 31 contain the three F5 names. Bounded SQL returned rows for all three. | External responses, authorization, parity and historical availability still require separate verification. |
+
+### Bank holdings in fund portfolios (#1523)
+
+**27 December 2026 · isolated PostgreSQL only.** The [August slice
+record](research/blc5-acceptance.md) reconciles 95,884 occurrences, 3,119
+funds or classes, 179 issuer establishments and BRL 941,137,119,277.69.
+A holder × issuer × maturity key loses 33,467 positions. Migration 116 stores
+all occurrences by release and ordinal with earlier releases retained.
+Public availability before the first observation is unknown.
+
+The local RPC returned 71,699 rows across 3,117 holders. The other two
+exceeded the response cap and failed explicitly. Missing NAV leaves weights
+unknown. Issuer identity stops at a validated establishment. No IFData or
+conglomerate link is assumed. The block 5 cutoff, embargo and amendments were
+tested locally. Other blocks and NAV remain latest-known. Production schema,
+ingestion and serving have not been activated. Approval stays with #1527.
+
 ### CNJ to CNPJ
+
+**26 December 2026 · aggregate follow-up.** [#1537](https://github.com/PedroDnT/SILO-BZ/issues/1537) tracks debtor identity.
+Separate reads counted 4,972 case rows for 4,280 distinct process keys and
+40,131 link records across 4,043 cases. Of 2,753 cases with a recorded 2xx,
+1,481 also had a name. Both signals came from the same source for 1,441 cases.
+The remaining 40 require a provenance check across sources. The direct debtor
+field remained empty. The net increase of one case was in the group with
+links, no recorded 2xx and no name. Aggregate counts cannot identify which
+cases entered or left.
+
+**27 December 2026 · validation status.** Batches 01–03 tested the queue,
+proof checks and transaction recovery on synthetic data. All 74 cutoff
+expectations and 12 adversarial checks passed. Seven local database schedules
+agreed on 1,003 artificial cases. The 500 selected keys were synthetic.
+Batch 04 found no reproducible real draw with dated filings, historical
+establishment records and independent labels in the reviewed materials.
+No real cases were scored. Precision and recall remain unknown. Keep
+automatic attribution and the later holdout on hold.
+
+**25 December 2026 · original baseline.**
 
 [Case collection #841](https://github.com/PedroDnT/SILO-BZ/issues/841) tracks links.
 Debtor identity is a separate research question. Count distinct 20-digit

@@ -52,7 +52,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -129,7 +130,8 @@
                 "stable"
               ],
               "default": "all"
-            }
+            },
+            "example": "consistent_worsening"
           },
           {
             "name": "details",
@@ -149,6 +151,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Envelope"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "window_from": "2025-12-01",
+                      "window_to": "2026-11-01",
+                      "n_months": 12,
+                      "months_missing": 0
+                    }
+                  ],
+                  "meta": {
+                    "tier": "pro"
+                  }
                 }
               }
             }

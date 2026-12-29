@@ -360,7 +360,7 @@ export const REGISTRY: Registry = {
       ],
       "kinds": {
         "history": {
-          "doc": "api.quote_history: one ticker, oldest first, 1 year to the latest session by default, paged with the function's p_after cursor. With no id: the research universe (the tickers held).",
+          "doc": "api.quote_history: one ticker, oldest first. The default window ends at the latest session and covers one year. Follow next_page_url for additional pages. Omit id to list the research universe.",
           "endpoint": "quote_history",
           "paging": { "method": "p_after", "key": ["trade_date"] }, "daily": true,
           "args": { "id": "p_ticker", "from": "p_from", "to": "p_to", "board": "p_board" },
@@ -1390,7 +1390,7 @@ export const REGISTRY: Registry = {
           ]
         },
         "restatements": {
-          "doc": "api.fund_restatements: one row per document with versao > 1, with the version it most plausibly replaced and whether SILO diffed the pair.",
+          "doc": "api.fund_restatements: one row per re-filing and fund link, including unlinked events. Ambiguous order leaves the predecessor unset. Only a verified comparison can confirm changed fields.",
           "id_normalizer": "cnpj",
           "endpoint": "fund_restatements",
           "paging": { "method": "date_window", "order": "desc" },
@@ -1402,7 +1402,7 @@ export const REGISTRY: Registry = {
           }
         },
         "restatement_diff": {
-          "doc": "api.fund_restatement_diff: one row per field that changed between a restated document and its predecessor (the FIDC informe mensal for now).",
+          "doc": "api.fund_restatement_diff: changed fields for a verified, strictly earlier predecessor. Match both filing IDs and the fund to the list. Empty detail alone cannot confirm zero changes.",
           "id_normalizer": "cnpj",
           "endpoint": "fund_restatement_diff",
           "paging": { "method": "date_window", "order": "desc" },
@@ -1652,7 +1652,7 @@ export const REGISTRY: Registry = {
       ],
       "kinds": {
         "panel": {
-          "doc": "api.panel: long rows (id, id_type, asset_class, date, metric, value, source), 3 years back from to by default, paged with the function's p_after cursor.",
+          "doc": "api.panel: one row per identifier, asset class, date and metric, with its value and source. The default window covers three years ending on the requested end date. Follow next_page_url for additional pages.",
           "endpoint": "panel",
           "paging": { "method": "p_after", "key": ["date", "id", "metric", "asset_class"] }, "daily": { "parameter": "freq", "value": "day" },
           "args": { "id": "p_ids", "metric": "p_metrics", "from": "p_from", "to": "p_to", "freq": "p_freq", "family": "p_entity_type", "min_nav": "p_min_nav", "min_months": "p_min_months" }
@@ -1718,7 +1718,7 @@ export const REGISTRY: Registry = {
           "args": { "id": "p_cnpjs", "as_of": "p_as_of" }
         },
         "lookthrough": {
-          "doc": "api.portfolio_lookthrough: one CDA month, holdings followed through fund quotas up to max_depth levels.",
+          "doc": "api.portfolio_lookthrough: one CDA month, holdings followed through fund quotas up to max_depth levels. Block 5 bank_credit uses the latest observed disclosure. The month is not a knowledge cutoff.",
           "endpoint": "portfolio_lookthrough",
           "paging": { "method": "single_page", "reason": "a set of ids is the request: no cursor and no window; one call is the whole answer, refused over 1000 rows" },
           "args": { "id": "p_cnpjs", "month": "p_month", "max_depth": "p_max_depth" }
@@ -1813,3 +1813,7 @@ export const SHARED_NAMES: string[] = Object.keys(REGISTRY.shared_parameters);
 export const RESOURCES_BY_NAME: Map<string, ResourceSpec> = new Map(
   REGISTRY.resources.map((r) => [r.name, r]),
 );
+
+// The signed POST supplement has no anonymous, paid-keyless or MCP surface.
+// Keep it outside the public resource block used by discovery and MCP.
+export { default as SIGNED_READS } from "./signed_reads.json" with { type: "json" };

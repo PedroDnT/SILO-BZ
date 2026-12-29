@@ -93,7 +93,9 @@ TABLE = "cvm_ingest_log"
 #: "9" = the FRE debt-issue file is read line by line, literally where default
 #: quoting gives the wrong field count, so a lone quote no longer swallows the
 #: rows after it (#1510).
-PARSER_VERSION = "9"
+#: "10" preserves repeated quarterly register entries on one key (#1565)
+#: and keeps verified native FRE sections distinct from CSV rows (#1533).
+PARSER_VERSION = "10"
 
 # A git object name: SHA-1 (40 hex) or SHA-256 (64 hex). Abbreviated names
 # are accepted from 7 so a locally exported short sha is not thrown away.

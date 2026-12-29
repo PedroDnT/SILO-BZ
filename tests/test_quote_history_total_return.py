@@ -114,7 +114,10 @@ def test_the_function_reads_the_view_and_divides_earlier_sessions():
 def test_an_unresolved_event_blocks_only_its_issuers_share_class():
     helper = _cash_helper()
     assert "m.type_stock = split_part(btrim(p_spec), ' ', 1)" in helper
-    assert "m.stems @> ARRAY[left(p_ticker, 4)]" in helper
+    assert "b.stems @> ARRAY[left(p_ticker, 4)]" in helper
+    assert "public.mv_b3_cash_review" in helper
+    assert "m.kind IN ('cash', 'confirmed')" in helper
+    assert "r.kind <> 'history'" in helper
     # By stem and class, never by an ISIN it does not have.
     assert re.search(r"m\.kind = 'unresolved'\s+AND m\.event_date", helper)
 
@@ -135,7 +138,7 @@ def test_every_total_return_null_has_a_reason():
     for reason in (
         "no cash distribution resolved for this ISIN in B3''s history",
         "a later distribution of this issuer''s share class has no proven ISIN",
-        "a later distribution B3 lists is missing from its cash history",
+        "a later cash distribution is missing or incompletely confirmed",
         "a later distribution has no ex-date close within 7 days",
     ):
         assert f"'{reason}'" in body, reason
@@ -151,8 +154,9 @@ def test_the_matview_is_refreshed_by_the_analytical_apply():
 def test_the_catalog_describes_the_total_return():
     from serve.catalog import CATALOG_VERSION, catalog_payload
 
-    assert CATALOG_VERSION >= 46
+    assert CATALOG_VERSION >= 105
     text = " ".join(catalog_payload()["constraints"])
     assert "until the cash distribution history is backfilled" not in text
+    assert "reviewed issuer notice" in text and "Complete history takes precedence" in text
     assert "ex-date close" in text and "gross of withholding tax" in text
     assert "A NULL is never the price return in disguise" in text

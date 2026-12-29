@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/watchdog-builder | **Classify failed recovery and start one bounded repair (#1543).** Match three independent observations, avoid duplicate claims, keep a single offline draft and recheck evidence before publication. |

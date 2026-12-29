@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/builder-test-tools | **Run Builder verification with the CI toolchain.** Include Poppler, Node and report dependencies before the offline suite. Keep unsuccessful proposals unpublished. |
