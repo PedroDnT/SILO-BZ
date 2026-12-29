@@ -66,8 +66,10 @@ def successors(archive, missing, as_of):
     index = {}
     ids = set()
     for row in archive_rows(archive, f"fre_cia_aberta_{year}.csv"):
-        _check(not row.get(RAGGED_ROW) and row["ID_DOC"] not in ids, "invalid or duplicate index row")
-        ids.add(row["ID_DOC"])
+        # Index IDs identify documents globally, including other companies.
+        doc = _positive(row.get("ID_DOC"))
+        _check(not row.get(RAGGED_ROW) and doc not in ids, "invalid or duplicate index row")
+        ids.add(doc)
         if re.sub(r"[./-]", "", row["CNPJ_CIA"]) not in companies:
             continue
         key = _key(row, True)

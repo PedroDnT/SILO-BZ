@@ -49,6 +49,7 @@ def test_unique_newer_edition_requires_publication_and_a_second_member():
 @pytest.mark.parametrize("index,sibling", [
     (FIRST + LATEST, ""), (FIRST, ROW), (LATEST, ROW),
     (FIRST + LATEST * 2, ROW), (FIRST + LATEST + LATEST.replace("204", "205"), ROW),
+    (FIRST + LATEST + LATEST.replace("204", "0204").replace(CNPJ, "00000000000191"), ROW),
     (FIRST + LATEST.replace("12-20", "12-29"), ROW),
     (FIRST + LATEST.replace("12-20", "04-30"), ROW),
     (FIRST + LATEST.replace(CNPJ, "00000000000191"), ROW),
