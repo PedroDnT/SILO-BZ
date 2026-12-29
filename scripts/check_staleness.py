@@ -87,9 +87,9 @@ STUCK_RUNNING_HOURS = 6
 # them either — that recovery never touches 2010.
 DAILY_LOOKBACK_MONTHS = daily_window.DAILY_LOOKBACK_MONTHS
 # The slices daily_update retries: the lookback above, the four CDA blocks
-# through M+5 and, from January to March, last year's FII files (#551). One
-# predicate shared with the pipeline's own numbers (src/pipeline/daily_window.py)
-# and restated in health.yml as DAILY_WINDOW.
+# through M+5, both closed bank quarters and last year's FII files in Q1.
+# The pipeline and watchdog share src/pipeline/daily_window.py. Health
+# restates the same predicate as DAILY_WINDOW.
 _DAILY_WINDOW_SQL = daily_window.daily_window_sql("e")
 
 EXIT_FRESH = 0
@@ -179,8 +179,9 @@ def unhealed_error_slices(
     or ``skipped`` heals; ``IS NOT DISTINCT FROM`` matches NULL period keys
     (yearly FII/SECURIT). Only slices ``daily_update`` would retry count —
     undated, current-year yearly, monthly periods inside
-    ``DAILY_LOOKBACK_MONTHS``, the CDA blocks through M+5 and last year's FII
-    files from January to March (``daily_window.daily_window_sql``). Watchdog recovery on 2026-08-29 no-op'd because
+    ``DAILY_LOOKBACK_MONTHS``, the last two closed bank quarters, CDA through
+    M+5 and last year's FII files in Q1 (``daily_window.daily_window_sql``).
+    Watchdog recovery on 2026-08-29 no-op'd because
     ``fi/inf_diario`` still had Friday's ``ok`` and Saturday is weekday-gated,
     while DB Health failed on 44 unhealed ``CVMHostUnreachable`` slices from
     the 06:00 run (33237536770). Those are a failed cron, not a quiet weekend.

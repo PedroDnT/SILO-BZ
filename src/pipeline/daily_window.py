@@ -42,6 +42,10 @@ def daily_window_sql(alias: str = "e") -> str:
     Three %s parameters, in order: DAILY_LOOKBACK_MONTHS, CDA_REFRESH_MONTHS,
     FII_PREVIOUS_YEAR_THROUGH_MONTH. The health workflow carries the same
     predicate as its `DAILY_WINDOW` shell variable.
+
+    Bank filings use the quarter-end month. Subtracting one and four months
+    from the current quarter's start gives the two closed quarters that
+    IfDataIngestor.daily_update fetches, including across New Year.
     """
     a = alias
     cda = ", ".join(f"'{d}'" for d in sorted(CDA_DOC_TYPES))
@@ -50,9 +54,14 @@ def daily_window_sql(alias: str = "e") -> str:
     OR ({a}.period_month IS NULL
         AND {a}.period_year = EXTRACT(YEAR FROM CURRENT_DATE)::int)
     OR ({a}.period_month IS NOT NULL
-        AND make_date({a}.period_year, {a}.period_month, 1)
-            >= (date_trunc('month', CURRENT_DATE)
-                - (%s::int - 1) * INTERVAL '1 month')::date)
+        AND CASE WHEN {a}.entity = 'bcb_ifdata' AND {a}.doc_type = 'ifdata'
+            THEN make_date({a}.period_year, {a}.period_month, 1) IN (
+                (date_trunc('quarter', CURRENT_DATE) - INTERVAL '1 month')::date,
+                (date_trunc('quarter', CURRENT_DATE) - INTERVAL '4 months')::date)
+            ELSE make_date({a}.period_year, {a}.period_month, 1)
+                >= (date_trunc('month', CURRENT_DATE)
+                    - (%s::int - 1) * INTERVAL '1 month')::date
+            END)
     OR ({a}.entity = 'fi' AND {a}.doc_type IN ({cda})
         AND {a}.period_month IS NOT NULL
         AND make_date({a}.period_year, {a}.period_month, 1)
