@@ -2732,12 +2732,15 @@ BEGIN
         FROM unnest(ARRAY[12, 6]) AS u(w)
     ),
     universe AS MATERIALIZED (
-        SELECT DISTINCT x.cnpj
+        -- One latest filing per CNPJ. A single active month suffices.
+        SELECT x.cnpj
         FROM public.vw_fi_extrato_latest x
-        JOIN public.fact_fund_monthly a
-          ON a.cnpj = x.cnpj AND a.entity_type = 'fi' AND a.vl_quota IS NOT NULL
-         AND a.period BETWEEN (v_end - INTERVAL '2 months')::date AND v_end
         WHERE NULLIF(btrim(x.classe_anbima), '') = v_cls AND x.fundo_cotas = p_fundo_cotas
+          AND EXISTS (
+              SELECT 1 FROM public.fact_fund_monthly a
+              WHERE a.cnpj = x.cnpj AND a.entity_type = 'fi' AND a.vl_quota IS NOT NULL
+                AND a.period BETWEEN (v_end - INTERVAL '2 months')::date AND v_end
+          )
     ),
     per_fund AS (
         SELECT w.months, w.start_m, u.cnpj, e.vl_quota AS q1, s.vl_quota AS q0,
