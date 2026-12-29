@@ -84,6 +84,7 @@ NOT_RECOVERED = {
 # Watchdog steps with no daily twin, each with its reason.
 WATCHDOG_ONLY = {
     "Check ingest staleness": "decides whether to recover at all.",
+    "Refresh bank reports (recovery)": "run_daily already covers banks on a full retry.",
     "Report no-op": "logs the no-op day.",
 }
 
@@ -270,6 +271,22 @@ def test_twins_keep_the_daily_order_except_the_listed_pairs():
         f"order differences {sorted(inverted)} must equal ALLOWED_ORDER_DIFFS; "
         "keep the daily order or list the pair with its reason"
     )
+
+
+def test_bank_recovery_runs_once_without_the_market_steps():
+    steps = _steps(_job("watchdog.yml", WATCHDOG_JOB))
+    bank = steps["Refresh bank reports (recovery)"]
+    assert bank["run"] == "python -m src.pipeline.ingest_ifdata"
+    assert not bank.get("continue-on-error")
+    assert "steps.schema.outcome == 'success'" in bank["if"]
+    assert "steps.staleness.outputs.heal_ifdata == 'true'" in bank["if"]
+    assert "steps.staleness.outputs.stale == 'false'" in bank["if"]
+    assert "github.event.inputs.force != 'true'" in bank["if"]
+    assert "heal_ifdata == 'true'" in steps["Apply schema + migrations"]["if"]
+    assert "heal_ifdata != 'true'" in steps["Report no-op"]["if"]
+    for name in TWINS:
+        if name != "Apply schema + migrations":
+            assert "heal_ifdata" not in steps[name].get("if", "")
 
 
 def test_recovery_does_not_rebuild_analytics():
