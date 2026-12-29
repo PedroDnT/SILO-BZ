@@ -4554,6 +4554,10 @@ CREATE TABLE IF NOT EXISTS bcb_ifdata_institution (
     fetched_at                   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_bcb_ifdata_institution UNIQUE (cod_inst, ano_mes)
 );
+-- Repeated register key: every source row, including exact repeats.
+-- The scalar fields above carry only information common to the group.
+ALTER TABLE public.bcb_ifdata_institution
+    ADD COLUMN IF NOT EXISTS source_variants JSONB;
 
 -- bcb_ifdata_account — the labels of each report column, per quarter.
 --   Grain: (ano_mes, tipo_instituicao, relatorio, conta, grupo). nome_relatorio,

@@ -1,20 +1,13 @@
 # Data flow
 
 ```
-source file or API
-   │  fetcher            HTTP only, retries; 404 → "not published"
-   ▼
-parser / field map       map by header, drop invalid rows
-   ▼
-pipeline slice           audit start → upsert ON CONFLICT (natural key) → audit finish
-   ▼
-landing table            source rows (legal_*, pgfn_*, cia_parecer, credit_entity_graph)
-   ▼
-normalizing views        filing version, market, instrument type, identity
-   ▼
-dim_ / fact_ matviews    star at (entity, period), rebuilt on analytical apply
-   ▼
-schema api               1,000-row cap (22023), NULL preserved, labels, catalog() / coverage()
+Source → HTTP fetcher (retry, 404 unpublished)
+→ Header map and validation
+→ Slice audit start → upsert on natural key → audit finish
+→ Landing rows (legal_*, pgfn_*, cia_parecer, credit_entity_graph)
+→ Views by filing version, market, instrument type and identity
+→ dim_ / fact_ matviews by entity and period, rebuilt on analytical apply
+→ api (1,000-row cap, 22023, NULL preserved, labels, catalog / coverage)
 ```
 
 ## Ingest
@@ -32,6 +25,8 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
   otherwise. Deep history: `backfill.yml`, `market_backfill.yml`,
   `daily_ingest` modes `b3-backfill`, `b3-trade-consolidated` (kept from
   2025-06-10), `b3-credit`, `b3-corporate-events-full`.
+- Bank registers (119) join once per code and quarter. ``source_variants``
+  keeps repeats. Dual groups share only common fields.
 - Scheduled CDA replaces filed fund-months (`rows_deleted`), FRE (110-114)
   valid documents. Absent ones stay. BLC_5 versions whole months (116). A separate withdrawal (117) hides a release from its withdrawal time.
 - B3 BDI (lending, flow): ratchet, no backfill ([SYSTEM](SYSTEM.md)).
