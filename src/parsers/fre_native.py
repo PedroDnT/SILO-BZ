@@ -110,9 +110,12 @@ def _native_rows(form, kind):
                "missing parent positions or class rows still present")
         for position in positions:
             details = _one(position, "DetalhamentoAcoes")
-            _check(details.find("QtdAcoesOrdinaria") is not None
-                   and details.find("QtdAcoesPreferenciais") is not None, "incomplete position")
-            _check(bool(_one(position, "NumeroIdentificadorAcionista").text), "unidentified position")
+            for field in ("QtdAcoesOrdinaria", "QtdAcoesPreferenciais"):
+                qty = _one(details, field)
+                _check(not len(qty) and re.fullmatch(r"[0-9]+", (qty.text or "").strip()),
+                       "invalid position quantity")
+            owner = _one(position, "NumeroIdentificadorAcionista")
+            _check(not len(owner) and (owner.text or "").strip(), "unidentified position")
             _check(not any("Classe" in child.tag for child in position.iter()), "unknown class details")
         return []
     sections = {HOLDERS: "NumTitularesValoresMobiliarios", MARKETS: "NegociacaoMercadoEstrangeiro"}

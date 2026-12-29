@@ -118,6 +118,26 @@ def test_class_breakdown_can_disappear_only_under_an_explicit_position_section()
             parse(xml(positions=bad), kind)
 
 
+@pytest.mark.parametrize("field", ["QtdAcoesOrdinaria", "QtdAcoesPreferenciais"])
+@pytest.mark.parametrize("bad", ["", " ", "n/a", "4.5", "-2", "2<x/>"])
+def test_class_withdrawal_requires_each_position_to_have_valid_share_counts(field, bad):
+    kind = "fre_posicao_acionaria_classe_acao"
+    amount = "10" if field == "QtdAcoesOrdinaria" else "4"
+    element = f"<{field}>{amount}</{field}>"
+    broken = POSITION.replace(element, f"<{field}>{bad}</{field}>")
+    with pytest.raises(ValueError):
+        parse(xml(positions=POSITION + broken), kind)
+
+
+def test_class_withdrawal_accepts_zero_but_rejects_duplicate_quantities_and_blank_ids():
+    kind = "fre_posicao_acionaria_classe_acao"
+    assert parse(xml(positions=POSITION.replace(">4<", ">0<")), kind)[0] == []
+    duplicate = "<QtdAcoesOrdinaria>10</QtdAcoesOrdinaria>"
+    for bad in (POSITION.replace(duplicate, duplicate * 2), POSITION.replace(">1<", ">  <")):
+        with pytest.raises(ValueError):
+            parse(xml(positions=bad), kind)
+
+
 def test_foreign_market_section_requires_the_security_and_its_market():
     section = """<NegociacaoMercadoEstrangeiro><ValoresMobiliarios>
         <ValorMobiliario>ADR</ValorMobiliario><IdentificacaoValorMobiliario>TEST</IdentificacaoValorMobiliario>
