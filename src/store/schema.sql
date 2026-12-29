@@ -5318,8 +5318,7 @@ END
 $grants$;
 
 -- API v1 is retired (#1065, migration 100): anon holds nothing in schema api.
--- The analytical layer creates that schema and grants it to authenticated and
--- api_gateway only; this revoke converges a database that had the old grants.
+-- Migration 118 below also closes direct access for authenticated clients.
 DO $retire_v1$
 BEGIN
     IF to_regnamespace('api') IS NOT NULL
@@ -5330,6 +5329,23 @@ BEGIN
     END IF;
 END
 $retire_v1$;
+
+-- After the gateway verifies Auth sessions, client roles no longer need
+-- direct access. Leave the shared public schema and internal readers alone.
+DO $retire_direct_api$
+BEGIN
+    IF to_regnamespace('api') IS NOT NULL
+       AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'api_gateway')
+           OR to_regprocedure('api.gateway_user_id()') IS NULL THEN
+            RAISE EXCEPTION 'Apply the gateway identity helpers before retiring direct signed access';
+        END IF;
+        REVOKE ALL ON ALL TABLES IN SCHEMA api FROM PUBLIC, authenticated;
+        REVOKE ALL ON ALL ROUTINES IN SCHEMA api FROM PUBLIC, authenticated;
+        REVOKE ALL ON SCHEMA api FROM PUBLIC, authenticated;
+    END IF;
+END
+$retire_direct_api$;
 
 -- CVM FRE filing index, auditors and signatories (#1473): three members of the
 -- yearly FRE ZIP (CIA_ABERTA/DOC/FRE), as filed.

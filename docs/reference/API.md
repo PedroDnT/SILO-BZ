@@ -3,13 +3,13 @@
 For applications, start with [REST v2](../../api-docs/v2/quickstart.mdx),
 [session-only reads](../../api-docs/v2/signed-reads.mdx) or
 [MCP v2](../../api-docs/v2/mcp.mdx). Discover the public metric catalog with
-`GET /v2/coverage/catalog`. See the [release checklist](V2_CUTOVER.md) for
-remaining retirement work.
+`GET /v2/coverage/catalog`. See the [migration guide](V2_CUTOVER.md) for
+current URLs, client changes and verification results.
 
 This reference covers database functions and the local Flask adapter.
 `/rest/v1/rpc/` is the internal database transport. `/v1/` here belongs to
-`serve/app.py`. Anonymous database access is restricted. The gateway still
-uses authenticated grants for user reads.
+`serve/app.py`. Client roles have no access to schema `api`. Only the gateway
+sends the verified user ID to the database.
 
 ## Newly served held-data RPCs
 
@@ -70,24 +70,24 @@ this repository. Ingest is GitHub Actions cron plus `python -m src.pipeline.run_
 ## Layers
 
 ```
-client  →  HTTP /v1/*   (serve/, bind 127.0.0.1 or a gateway)
+local client → HTTP /v1/* (serve/, bind 127.0.0.1)
               ↓  role silo_api: SELECT/EXECUTE on api.* only
          Postgres schema api     (views + functions)
               ↓  owner rights, not GRANT on landing tables
          public landing + dim_/fact_*     (ingest still writes here)
 ```
 
-The deployed path skips the top box entirely: the caller talks to the `silo-api`
-gateway, which calls PostgREST as `api_gateway` (anonymous) or `authenticated`
-(signed in), and the same schema `api` answers.
+The deployed gateway verifies user sessions with Auth. PostgREST receives
+the gateway credential for every tier. The database accepts a user ID only
+from this restricted role. Guests have no verified ID.
 
 1. **`api` schema is the product.** English names, ticker/CNPJ keys, an explicit
    unadjusted flag, and automatic selection of each ticker's published BDI board.
    Clients never query `b3_cotahist`.
 2. **HTTP is an adapter**, not a second database. Every handler is a single
    `SELECT` / `api.*()` call. No business logic that can invent a price.
-3. **Do not turn on PostgREST for schema `public`.** Schema `api` is the whole
-   client surface; landing tables are revoked from `anon` and `authenticated`, and
+3. **Do not turn on PostgREST for schema `public`.** The gateway reads schema
+   `api` only. Landing tables are revoked from `anon` and `authenticated`, and
    `health.yml` asserts it on every run.
 4. **Cache at the edge.** History whose `to` is in the past is immutable
    (`max-age=86400`). Latest quote is short (`max-age=300`). `serve/` also sends
@@ -214,7 +214,7 @@ CVM publishes no archive of those tabs), the FNET document register
 `fund_restatement_diff`, catalog v40), ANBIMA classes, inflation,
 company financials, company events, macro series and PTAX (catalog v38), and the
 B3 lending and investor-flow views — has no `/v1`
-twin and is reachable only over PostgREST. Read those on the published site.
+twin. Use the [v2 directory](../../api-docs/v2/endpoints.mdx) for those reads.
 
 ### The FNET document register
 
@@ -255,6 +255,8 @@ The operator half, which is what a reviewer needs to check:
   route). Reads raise 22023 above one page. `coverage()` gains an
   `fnet_documents` row (as_of = newest delivery day, complete_through the day
   before; landed_at from `cvm_ingest_log` entity `fnet`, doc_type `register`).
+  These original client grants ended with migration 118. Only the gateway and
+  the internal SQL reader retain access.
 
 ### Company events, macro series and PTAX (catalog v38)
 
@@ -280,7 +282,7 @@ operator half:
   Olinda returns per day (upsert last-write-wins), which for a completed day is
   the Fechamento PTAX; the bulletin type is not stored.
 - Grants follow `fund_documents`: DEFINER with an empty `search_path`, revoked
-  from `PUBLIC`, granted to `authenticated` / `api_gateway` / `silo_api`. All three are
+  from `PUBLIC`, granted to `api_gateway` / `silo_api`. All three are
   raise-only above one page. `coverage()` gains `company_events` (landed_at from
   `cia_aberta` / `ipe`), `macro_series` (`bacen` / `sgs`) and `ptax` (`bacen` /
   `ptax`).
@@ -555,7 +557,7 @@ hard-coded ticker list. The operator half:
   reads the universe at a date T as `first_observed <= T <= last_observed`; a
   pair inside a gap still matches.
 - Grants follow `curve_history`: DEFINER with an empty `search_path`, revoked
-  from `PUBLIC`, granted to `authenticated` / `api_gateway` / `silo_api`. Raise-only
+  from `PUBLIC`, granted to `api_gateway` / `silo_api`. Raise-only
   above one page, and since nothing narrows it the message says it has no
   cursor and one must be added.
 
@@ -642,7 +644,7 @@ serves the daily level of a B3-published index from `b3_index_level` (migration
   tape-start refusal of `quote_history` does not apply. `coverage()` has an
   `index_history` row with the depth of each index in its notes.
 - Grants follow `quote_history`: DEFINER with an empty `search_path`, revoked
-  from `PUBLIC`, granted to `authenticated` / `api_gateway` / `silo_api`. No client
+  from `PUBLIC`, granted to `api_gateway` / `silo_api`. No client
   role can read `b3_index_level`.
 
 ### Risk decomposition (catalog v90)
@@ -712,7 +714,7 @@ tickers (67 on 2026-09-29), so `quote_history` and `panel` have nothing for them
   `coverage()` has a `trade_consolidated_history` row (first session held, landed
   from the `b3` / `trade_consolidated` audit rows).
 - Grants follow `index_history`: DEFINER with an empty `search_path`, revoked
-  from `PUBLIC`, granted to `authenticated` / `api_gateway` / `silo_api`. No client role
+  from `PUBLIC`, granted to `api_gateway` / `silo_api`. No client role
   can read `b3_trade_consolidated`. Executed checks:
   `tests/sql/trade_consolidated_history_behaviour.sql`.
 
@@ -1143,7 +1145,7 @@ The operator half:
   comments, the `coverage()` notes and the docs page say so. Where the tail
   starts is left to research code (`research_examples/dustin_br/`).
 - Grants follow `macro_series`: DEFINER with an empty `search_path`, revoked
-  from `PUBLIC`, granted to `authenticated` / `api_gateway` / `silo_api`. All four are
+  from `PUBLIC`, granted to `api_gateway` / `silo_api`. All four are
   raise-only above one page. `coverage()` gains `di_futures` (landed_at from
   `market` / `b3_price_report`) and `reference_curves` (`market` /
   `b3_reference_rate`).
@@ -1313,15 +1315,15 @@ The operator half: the decision, the measurement, and the levers that are a
 dashboard setting rather than a code change. Caller-facing limits of the v2
 gateway are on [Pagination and errors](https://octo-98895abd.mintlify.site/api-docs/v2/responses).
 
-### Enabling it on a fresh project
+### Internal database access
 
-Supabase Dashboard → Settings → API → add `api` to **Exposed schemas**. The
-generic form is `https://<project-ref>.supabase.co/rest/v1/`; views are read as
-`/rest/v1/quotes?select=...`, functions called as `POST /rest/v1/rpc/<name>` with
-named arguments in the JSON body. The grants in `19_api_contract.sql`
-(`authenticated`, mirrored to `api_gateway` by `54_api_gateway_access.sql`: `USAGE` on schema `api`, `SELECT` on the api views,
-`EXECUTE` on the api functions — and nothing on the `public` landing tables) are
-exactly the surface this exposes.
+Expose schema `api` to the private PostgREST hop. Give the server-only
+`api_gateway` role schema usage and explicit read grants in each analytical
+file. File `54_api_gateway_access.sql` checks the restricted role and
+revokes client privileges on every rebuild. It restores gateway access only
+for current views and exact function signatures. After editing grants, run
+`python scripts/gen_contracts.py --write --only gateway_grants`. Neither an application key
+nor a signed-in user token can call the internal operations below.
 
 ### 1. PostgREST caps every response at 1,000 rows (`db-max-rows`)
 
@@ -1370,24 +1372,20 @@ cursor, and `GET` views on schema `api` still truncate silently, so
 Raising `db-max-rows` (Dashboard → Settings → API → Max rows) is an operator
 decision, not a code change.
 
-### 2. The `statement_timeout` that applies is the caller role's, not `silo_api`'s 15s
+### 2. Query budgets
 
-`12_grants_and_rls.sql` sets 15s on `silo_api` — but that role serves only this
-local adapter. A signed-in caller runs as `authenticated` (Supabase default 8s);
-an anonymous gateway call runs as `api_gateway`. Anything over the limit returns
-`57014 canceling statement due to statement timeout`.
-
-Cold calls are the practical consequence: on a warehouse this size the first call
-after idle can take 16–43s and is cancelled at the ceiling. Warm, the same calls
-return in 0.3–1.9s. Warming the endpoints, or raising a role's timeout, is an
-operator decision.
+The gateway role defaults to three seconds. The seven signed reads,
+screen queries and portfolio RPCs retain eight seconds through per-function
+`statement_timeout` settings. The local `silo_api` reader has 15 seconds.
+A query that exceeds its budget returns SQLSTATE `57014`. Narrow the
+window or select a smaller set of instruments before retrying.
 
 ## Why not the alternatives
 
 | Approach                                            | Why not as the user API                                                                  |
 | --------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | Raw PostgREST on `public`                           | Leaks `cvm_ingest_log`, options tape, Portuguese columns; users must learn the warehouse |
-| `supabase.rpc` only, undocumented                   | Fine as a power-user escape hatch; terrible onboarding without the pages and the catalog |
+| `supabase.rpc` only, undocumented                   | Direct client reads are disabled. Use the documented v2 gateway. |
 | Revive the old ingest Flask (`app.py` / `src/api/`) | No auth, ingest triggers, localhost-only — mixing operators and readers                  |
 | Rebuilding FastAPI microservices                    | Already deleted; duplicates the warehouse                                                |
 
@@ -1487,11 +1485,9 @@ without trimming: narrow the window. Executed check:
 
 ## API v2 tier and rate count (gateway plumbing)
 
-`api.my_tier()` and `api.rate_hit(p_bucket)` (`39_api_tiers.sql`, catalog v82,
-#1064) are what the API v2 gateway (`supabase/functions/silo-api`) calls on
-every data request, with the caller's own token. They are not data and not MCP
-tools; they are listed because anything granted to `authenticated` is reachable
-on PostgREST.
+Only the gateway calls `api.my_tier()` and `api.rate_hit(p_bucket)`
+(`39_api_tiers.sql`, #1064). The SQL checks the role and gateway claims
+before it accepts the identity header. These are internal controls.
 
 - `my_tier()` returns `pro` when the signed-in user has a row in the private
   `public.api_user_tier`, `signed_in` for any other signed-in user, and
@@ -1501,19 +1497,18 @@ on PostgREST.
   ignored; an anonymous caller's is `p_bucket`, which must be `ip:<address>`
   (`22023` otherwise). Each call deletes at most 100 rows older than one hour.
 
-The limits (10, 30 and 300 requests a minute) live in the gateway's
-`config.ts`, not in SQL. Direct PostgREST calls do not pass through the gateway,
-so they are not counted (`docs/planning/API_V2.md`, section on tiers).
+The gateway sets the limits in `config.ts`. Anonymous, signed-in and Pro
+callers can make 10, 30 and 300 requests a minute respectively.
 
 ## Endpoint index
 
-Every route in the `postgrest` section of `api.catalog()` (`serve/catalog.py`),
-less `catalog` itself, which is `POST /rest/v1/rpc/catalog` and returns this map,
-and less the two gateway functions `my_tier` and `rate_hit`. These are database
-routes: direct access needs a signed-in token. `tests/test_api_md_index.py`
-fails while a route in that section is missing here, so a new endpoint ships
-with its line. The prose above covers a subset in depth; the catalog's own
-entry is the description of record.
+This index lists the private database routes from `api.catalog().postgrest`,
+including the gateway controls `my_tier` and `rate_hit`. The catalog itself
+uses `POST /rest/v1/rpc/catalog`. Client roles cannot call these routes.
+Use the [public gateway](../../api-docs/v2/endpoints.mdx) for data.
+
+`tests/test_api_md_index.py` checks this list against `serve/catalog.py`.
+The catalog describes each route.
 
 Functions (90), called with `POST`:
 

@@ -52,7 +52,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -95,11 +96,9 @@
                 "example": {
                   "data": [
                     {
-                      "cnpj": "33000167000101",
-                      "classe_anbima": null,
-                      "fundo_cotas": null,
-                      "tp_fundo_classe": null,
-                      "taxa_adm": null
+                      "fee_as_of": "2026-11-24",
+                      "comparison_as_of": "2026-12-28",
+                      "n_peers": 59
                     }
                   ],
                   "meta": {

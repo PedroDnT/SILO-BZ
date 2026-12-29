@@ -483,25 +483,13 @@ Nothing here is scheduled until Pedro picks it; the picked items then go to
 
 ### B2. A read-only remote MCP over schema `api`
 
-**Retired 2026-12-25 (#1065): MCP v2 replaces this server.** **Status 2026-09-25: deployed** at `https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-mcp`, `verify_jwt` off. `supabase/functions/silo-mcp/` is a Supabase Edge Function (the owner chose Supabase over Vercel for hosting). It speaks stateless streamable HTTP and exposes 49 tools, one for each `catalog().postgrest` endpoint plus `catalog` itself. Every tool is `readOnlyHint`, makes one PostgREST call with the public key, and returns PostgREST errors verbatim as `isError`. `tests/test_mcp_contract.py` pins the tool list to the catalog and to `openapi.json`. A merge does not redeploy it; `supabase functions deploy silo-mcp --project-ref zcjbtpxuhdekpwcxmepn --no-verify-jwt` does. The smallest test below is still to run. Docs: `api-docs/mcp.mdx`.
-
-- **Serves:** S3, S1.
-- **Cost:** a thin server. It calls PostgREST, with one tool per `api`
-  function (`catalog`, `coverage`, `lookup`, `panel`, `fund_*`, `fidc_*`,
-  `short_interest`, `lending_*`, `investor_flow`, `financials`), all marked
-  `readOnlyHint`.
-- **This is a new runtime,** so hosting is Pedro's call. A Vercel function is
-  the obvious candidate, since Vercel already hosts the dashboard.
-- **Hypothesis.** Agents prefer a free, no-signup MCP whose tools refuse
-  honestly. It then becomes the default Brazilian source inside Claude and
-  ChatGPT.
-- **Key assumption.** Anonymous limits (3 ids, 1,000 rows) are enough for a
-  useful first answer.
-- **Smallest test.** Rerun the 2026-08-28 API field test (in git history): give a
-  fresh agent its FIDC delinquency × sector equity question, with only the
-  MCP connected.
-- **Reject if** it rates discoverability no better than the REST run's 6/10,
-  or can't finish the query plan.
+**Superseded by [MCP v2](../../api-docs/v2/mcp.mdx).** The original B2
+proposal exposed one tool per database endpoint. The current server offers
+14 resource tools, four shortcuts and one dossier. Fund and credit queries
+that require a user session use [REST](../../api-docs/v2/signed-reads.mdx).
+See the [migration guide](../reference/V2_CUTOVER.md) for client changes
+and [the benchmark](../reference/research/agent-evaluation-v2-gpt-6.1-terra-results.md)
+for the 14-tool evaluation.
 
 ### B3. Serve what we already hold
 

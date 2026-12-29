@@ -1,14 +1,14 @@
-"""Call every live API v2 operation once and check the answer.
+"""Check live API v2 reads and access gates.
 
-    python scripts/smoke_api_v2.py                      # anonymous tier
-    SILO_TOKEN=<jwt> python scripts/smoke_api_v2.py     # your own tier
-    python scripts/smoke_api_v2.py --only /fidc/        # one group
-    python scripts/smoke_api_v2.py --list               # print the calls, send nothing
+    python scripts/smoke_api_v2.py                  # standard operations
+    python scripts/smoke_api_v2.py --scope session  # seven session-only POSTs
+    python scripts/smoke_api_v2.py --scope all      # both sets
+    python scripts/smoke_api_v2.py --only /fidc/    # one group in the selected scope
+    python scripts/smoke_api_v2.py --list           # preview calls, send nothing
 
-The operation list comes from supabase/functions/silo-api/operations.json, the
-same file the gateway routes on, so a new operation without a case in CASES
-fails here and in tests/test_smoke_api_v2.py. Cases use source-verified inputs
-and check whether the deployed operation can return its documented envelope.
+The gateway registries operations.json and signed_reads.json define the
+inventory. Every path needs a bounded case, checked offline before any call.
+Set SILO_TOKEN privately to a user session to exercise signed reads.
 
 For every operation the script checks:
 
@@ -18,14 +18,10 @@ For every operation the script checks:
   3. the RateLimit-Limit header is a positive integer;
   4. at least one row, unless the case says empty is a correct answer.
 
-With no token, screens and portfolio must answer 403 forbidden_for_tier:
-the anonymous tier does not get them (config.ts). A 504 is tried once more,
-because a cold statement can pass the timeout on the second call; the line
-then says "passed on retry after 504".
-
-The token: sign in at https://silo-wev.vercel.app/signin and copy
-the access token (it expires after about 1 hour). The script sends only
-`Authorization: Bearer <token>`. It never prints the token.
+Without a token, standard screens and portfolio reads must return 403
+forbidden_for_tier. Session-only POSTs must return 401 unauthorized. With
+a user session, verify the signed route, endpoint and nonempty sample.
+The script retries one 504 and reports it. It never follows redirects.
 For live checks, `--expect-tier` requires `SILO_TOKEN` and `--only` must
 match at least one operation.
 
@@ -53,6 +49,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 OPERATIONS = ROOT / "supabase/functions/silo-api/operations.json"
+SIGNED_READS = OPERATIONS.with_name("signed_reads.json")
 DEFAULT_BASE = "https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2"
 
 # Real identifiers, picked from production on 2026-11-30.
@@ -75,7 +72,24 @@ class Case:
     empty_ok: bool = False  # True when no rows is a correct answer for these inputs
 
 
-# One case per operation path in operations.json. limit=1 is added to every call.
+# Pin both ends of each daily credit window. Session POSTs accept no query
+# parameters on the first page, including the standard ?limit=1.
+CREDIT = {"code": "AEGE17", "from": "2026-10-02", "to": "2026-10-08"}
+SESSION_CASES = {
+    "/funds/class-statistics": Case(body={"from": "2026-10-01", "to": "2026-10-31", "level": "category"}),
+    "/funds/class-return-distribution": Case(body={
+        "classe_anbima": "MULTIMERCADO - ESTRATÉGIA - LIVRE", "fundo_cotas": "S", "month": "2026-10-01",
+    }),
+    "/prices/credit-implied-rate": Case(body=CREDIT),
+    "/prices/credit-market-history": Case(body=CREDIT),
+    "/prices/credit-market-sessions": Case(body={"from": CREDIT["from"], "to": CREDIT["to"]}),
+    "/fidc/subordination": Case(body={
+        "cnpjs": [FIDC], "date_from": "2026-10-01", "date_to": "2026-10-31",
+    }),
+    "/portfolio/credit-returns": Case(body={"codes": ["25L3104624"], "end_month": "2026-10-01"}),
+}
+
+# Standard probes request limit=1.
 CASES: dict[str, Case] = {
     "/search/any": Case({"q": "PETR4"}),
     "/search/company": Case({"q": "PETR4"}),
@@ -144,18 +158,20 @@ CASES: dict[str, Case] = {
     "/events/rj-cases": Case({"process_number": RJ_PROCESS, "from": "2026-10-01", "to": "2026-10-16"}),
     "/screens/list": Case(),
     "/screens/captive-vehicles": Case(),
-    "/screens/delinquency-drivers": Case(),
-    "/screens/dormant-funds": Case(),
-    "/screens/dormant-trend": Case(),
+    # Narrow the candidate set in SQL. A small HTTP limit alone cannot
+    # make a screen with over 1,000 qualifying rows fit its database page.
+    "/screens/delinquency-drivers": Case({"driver": "consistent_worsening"}),
+    "/screens/dormant-funds": Case({"dormancy": "parked_capital", "min_nav": 1000000000}),
+    "/screens/dormant-trend": Case({"history_months": 3}),
     "/screens/evergreen-aging": Case(),
-    "/screens/late-filers": Case(),
-    "/screens/overdue-securit": Case(),
-    "/screens/restatements": Case(),
+    "/screens/late-filers": Case({"months": 3, "family": "fii", "min_late": 1}),
+    "/screens/overdue-securit": Case({"min_volume": 10000000}),
+    "/screens/restatements": Case({"months": 2, "min_restatements": 2}),
     "/screens/silent-filers": Case(),
     "/screens/zombie-growth": Case(),
     "/screens/forced-sellers": Case({"asset_type": "debenture"}, empty_ok=True),
-    "/screens/mark-dispersion": Case({"asset_type": "debenture"}),
-    "/screens/carveout-radar": Case({"focus": "fnet"}),
+    "/screens/mark-dispersion": Case({"asset_type": "debenture", "basis": "peer_median", "min_dispersion_bps": 2000}),
+    "/screens/carveout-radar": Case({"focus": "fnet", "days_back": 7}),
     "/panel/panel": Case({"identifiers": "PETR4", **WINDOW}),
     "/portfolio/resolve": Case(body={"cnpjs": [FUND], "names": [None]}),
     "/portfolio/fees": Case(body={"cnpjs": [FUND]}),
@@ -169,17 +185,27 @@ CASES: dict[str, Case] = {
     "/coverage/freshness": Case(),
     "/coverage/metrics": Case(),
     "/coverage/catalog": Case(),
+    **SESSION_CASES,
 }
 
 
 def load_operations() -> list[dict[str, Any]]:
-    return json.loads(OPERATIONS.read_text())
+    operations = json.loads(OPERATIONS.read_text())
+    for name, spec in json.loads(SIGNED_READS.read_text()).items():
+        operations.append({
+            "path": "/" + name, "resource": name.split("/")[0], "method": "POST",
+            "parameters": [], "body": [{"name": key} for key in spec["fields"]],
+            "required": spec["required"], "session_endpoint": spec["endpoint"],
+        })
+    return operations
 
 
 def check_cases(operations: list[dict[str, Any]]) -> list[str]:
-    """Return the problems between CASES and operations.json (empty when they agree)."""
+    """Return the problems between CASES and the gateway registries (empty when they agree)."""
     problems = []
     paths = {o["path"] for o in operations}
+    if len(paths) != len(operations):
+        problems.append("a path appears more than once in the gateway registries")
     for path in sorted(paths - CASES.keys()):
         problems.append(f"{path}: operation has no case in CASES")
     for path in sorted(CASES.keys() - paths):
@@ -188,6 +214,11 @@ def check_cases(operations: list[dict[str, Any]]) -> list[str]:
         case = CASES.get(op["path"])
         if case is None:
             continue
+        if ("session_endpoint" in op) != (op["path"] in SESSION_CASES):
+            problems.append(f"{op['path']}: case and registry disagree about user sessions")
+        for name in op.get("required", []):
+            if name not in (case.body or {}):
+                problems.append(f"{op['path']}: required body field {name} missing")
         names = {p["name"] for p in op["parameters"]}
         body_names = {b["name"] for b in op["body"]}
         for name in case.params:
@@ -207,8 +238,17 @@ def check_cases(operations: list[dict[str, Any]]) -> list[str]:
 
 
 def request_url(base: str, path: str, case: Case) -> str:
+    if path in SESSION_CASES:
+        return base.rstrip("/") + path
     params = {"limit": 1, **case.params}
     return base.rstrip("/") + path + "?" + urllib.parse.urlencode(params)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect must never receive the original request's Bearer token."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
 
 
 def call(url: str, method: str, body: dict[str, Any] | None, token: str | None,
@@ -220,19 +260,25 @@ def call(url: str, method: str, body: dict[str, Any] | None, token: str | None,
     if body is not None:
         data = json.dumps(body).encode()
         headers["Content-Type"] = "application/json"
+    opener = urllib.request.build_opener(_NoRedirect())
     for attempt in range(retries + 1):
         req = urllib.request.Request(url, data=data, method=method, headers=headers)
         start = time.monotonic()
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with opener.open(req, timeout=timeout) as resp:
                 status, hdrs, raw = resp.status, dict(resp.headers), resp.read()
         except urllib.error.HTTPError as err:
-            status, hdrs, raw = err.code, dict(err.headers), err.read()
+            with err:
+                status, hdrs, raw = err.code, dict(err.headers), err.read()
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            # Keep the other reads testable without logging request details.
+            return 0, {}, b'{"error":{"code":"transport_error"}}', time.monotonic() - start
         elapsed = time.monotonic() - start
         if status == 429 and attempt < retries:
-            wait = int(hdrs.get("Retry-After") or hdrs.get("retry-after") or 60)
+            hint = hdrs.get("Retry-After") or hdrs.get("retry-after") or ""
+            wait = min(max(int(hint), 1), 120) if hint.isdecimal() else 60
             print(f"    429, waiting {wait}s", flush=True)
-            time.sleep(min(max(wait, 1), 120))
+            time.sleep(wait)
             continue
         return status, {k.lower(): v for k, v in hdrs.items()}, raw, elapsed
     raise AssertionError("unreachable")
@@ -240,21 +286,22 @@ def call(url: str, method: str, body: dict[str, Any] | None, token: str | None,
 
 def judge(status: int, headers: dict[str, str], raw: bytes, case: Case,
           expect_tier: str | None, token: bool,
-          signed_in_only: bool = False) -> tuple[list[str], int, str | None]:
+          signed_in_only: bool = False, session_op: dict[str, Any] | None = None) -> tuple[list[str], int, str | None]:
     """Return (problems, rows, tier)."""
     problems: list[str] = []
     try:
         payload = json.loads(raw)
     except ValueError:
-        return [f"HTTP {status}, body is not JSON: {raw[:120]!r}"], 0, None
-    if signed_in_only and not token:
-        code = payload.get("error", {}).get("code") if isinstance(payload, dict) else None
-        if status == 403 and code == "forbidden_for_tier":
+        return [f"HTTP {status}, body is not JSON"], 0, None
+    err = payload.get("error") if isinstance(payload, dict) else None
+    code = err.get("code") if isinstance(err, dict) else None
+    if not token and (session_op or signed_in_only):
+        expected = (401, "unauthorized") if session_op else (403, "forbidden_for_tier")
+        if (status, code) == expected:
             return [], 0, None
-        return [f"HTTP {status} {code}: expected 403 forbidden_for_tier with no token"], 0, None
+        return [f"HTTP {status} {code}: expected {expected[0]} {expected[1]} with no token"], 0, None
     if status != 200:
-        err = payload.get("error", {}) if isinstance(payload, dict) else {}
-        return [f"HTTP {status} {err.get('code')}: {str(err.get('message'))[:160]}"], 0, None
+        return [f"HTTP {status} {code}" if status else "transport error"], 0, None
     data = payload.get("data") if isinstance(payload, dict) else None
     meta = payload.get("meta") if isinstance(payload, dict) else None
     if not isinstance(data, list):
@@ -264,12 +311,22 @@ def judge(status: int, headers: dict[str, str], raw: bytes, case: Case,
         problems.append("meta is not an object")
         meta = {}
     tier = meta.get("tier")
+    if not isinstance(tier, str):
+        tier = None
+    if session_op:
+        if tier not in ("signed_in", "pro"):
+            problems.append("expected a user session")
+        if (meta.get("source") != "/v2" + session_op["path"]
+                or meta.get("endpoint") != "api." + session_op["session_endpoint"]):
+            problems.append("unexpected signed operation or endpoint")
+        if any(not isinstance(row, dict) or not row for row in data):
+            problems.append("invalid session row")
     if not token and tier != "anonymous":
         problems.append(f"tier {tier!r}, expected 'anonymous' with no token")
     elif token and expect_tier and tier != expect_tier:
         problems.append(f"tier {tier!r}, expected {expect_tier!r}")
-    elif token and not expect_tier and tier == "anonymous":
-        problems.append("token sent but tier is 'anonymous' (expired or invalid token?)")
+    elif token and not expect_tier and tier not in ("signed_in", "pro"):
+        problems.append(f"token sent but tier is {tier!r} (expired or invalid token?)")
     limit = headers.get("ratelimit-limit", "")
     if not (limit.isdigit() and int(limit) > 0):
         problems.append(f"RateLimit-Limit header missing or bad: {limit!r}")
@@ -281,6 +338,8 @@ def judge(status: int, headers: dict[str, str], raw: bytes, case: Case,
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--base", default=os.environ.get("SILO_API_BASE", DEFAULT_BASE))
+    ap.add_argument("--scope", choices=("standard", "session", "all"), default="standard",
+                    help="standard operations (default), user-session POSTs, or both")
     ap.add_argument("--only", help="run only operation paths that contain this text, e.g. /fidc/")
     ap.add_argument("--expect-tier", choices=("anonymous", "signed_in", "pro"),
                     help="tier meta must report with a caller token")
@@ -293,9 +352,11 @@ def main(argv: list[str] | None = None) -> int:
     operations = load_operations()
     problems = check_cases(operations)
     if problems:
-        print("CASES does not match operations.json:")
+        print("CASES does not match the gateway registries:")
         print("\n".join("  " + p for p in problems))
         return 1
+    if args.scope != "all":
+        operations = [o for o in operations if ("session_endpoint" in o) == (args.scope == "session")]
     if args.only:
         operations = [o for o in operations if args.only in o["path"]]
 
@@ -325,7 +386,8 @@ def main(argv: list[str] | None = None) -> int:
                                                  args.timeout, args.retries)
             note = "  (504 twice)" if status == 504 else "  passed on retry after 504"
         issues, rows, tier = judge(status, headers, raw, case, args.expect_tier, bool(token),
-                                   op["resource"] in SIGNED_IN_ONLY)
+                                   op["resource"] in SIGNED_IN_ONLY,
+                                   op if "session_endpoint" in op else None)
         if tier:
             tiers.add(tier)
         if headers.get("ratelimit-limit"):

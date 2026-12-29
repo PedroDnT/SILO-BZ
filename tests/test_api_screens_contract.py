@@ -10,7 +10,7 @@ exists to keep true:
 * SIGNALS, NOT VERDICTS. Every row carries `screen` and `params`; no column is a
   score; the catalog's `meaning` says what else produces the same pattern.
 * The house serving rules from 19: SECURITY DEFINER with an empty pinned
-  search_path, REVOKE from PUBLIC then GRANT to anon/authenticated, one page
+  search_path, REVOKE from PUBLIC then GRANT to api_gateway, one page
   plus one row and api.assert_row_cap refusing above it, 22023 on bad input.
 * The defaults are the dashboard's own calls, in three places at once: the SQL
   DEFAULTs, catalog SCREENS[...]["params"] and dashboard/sources/supabase.
@@ -165,7 +165,7 @@ def test_wrapper_is_definer_with_an_empty_pinned_search_path(name):
 def test_wrapper_is_revoked_from_public_then_granted_to_the_client_roles(name):
     sig = f"api.{name}({_arg_types(name)})"
     assert f"REVOKE ALL ON FUNCTION {sig} FROM PUBLIC;" in SQL23, sig
-    assert f"GRANT EXECUTE ON FUNCTION {sig} TO authenticated;" in SQL23, sig
+    assert f"GRANT EXECUTE ON FUNCTION {sig} TO api_gateway;" in SQL23, sig
 
 
 def test_silo_api_gets_no_screen_grant():

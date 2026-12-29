@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/1052-diagnosis-session | **Renew the diagnosis session for each upload (#1052).** The Worker signs in as a dedicated user and passes only a fresh session to the engine. A failed sign-in stops before report generation. |

@@ -21,14 +21,14 @@ Coverage varies by dataset and date. [Check current dataset coverage](/api-docs/
 
 import { OperationQuery } from "/snippets/operation-query.jsx";
 
-<OperationQuery operation={{"resource": "portfolio", "kind": "debenture_returns", "path": "/portfolio/debenture-returns", "method": "POST", "title": "Debenture fund marks", "group": "Portfolio analysis", "description": "13 month-ends of median fund marks (CDA block 4) per debenture ticker; marks, not trades.", "parameters": [{"name": "month", "target": "month", "description": "Any date in the requested month.", "schema": {"type": "string", "format": "date"}, "required": true, "advanced": true}, {"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}, {"name": "max_monthly_drop_pct", "target": "max_monthly_drop_pct", "description": "Flag monthly unit-price drops exceeding this percentage.", "schema": {"type": "number", "minimum": 0}, "required": false, "advanced": true}], "body": [{"name": "tickers", "target": "id", "description": "Trading symbols.", "schema": {"name": "id", "items": "string", "default": null, "default_doc": "none: required by every kind except resolve", "doc": "The list: fund CNPJs (fees, fee_peers, lookthrough, movement, fund_terms; resolve: the CNPJ each line prints, parallel to names), instrument codes (instruments), filed ANBIMA class labels (equivalents) or debenture tickers (debenture_returns). Null entries are allowed where the function takes them."}}]}} />
+<OperationQuery operation={{"resource": "portfolio", "kind": "debenture_returns", "path": "/portfolio/debenture-returns", "method": "POST", "title": "Debenture fund marks", "group": "Portfolio analysis", "description": "13 month-ends of median fund marks (CDA block 4) per debenture ticker; marks, not trades.", "parameters": [{"name": "month", "target": "month", "description": "Any date in the requested month.", "schema": {"type": "string", "format": "date"}, "required": true, "advanced": false, "example": "2026-08-31"}, {"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": false, "example": 1}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}, {"name": "max_monthly_drop_pct", "target": "max_monthly_drop_pct", "description": "Flag monthly unit-price drops exceeding this percentage.", "schema": {"type": "number", "minimum": 0}, "required": false, "advanced": true}], "body": [{"name": "tickers", "target": "id", "description": "Trading symbols.", "schema": {"name": "id", "items": "string", "default": null, "default_doc": "none: required by every kind except resolve", "doc": "The list: fund CNPJs (fees, fee_peers, lookthrough, movement, fund_terms; resolve: the CNPJ each line prints, parallel to names), instrument codes (instruments), filed ANBIMA class labels (equivalents) or debenture tickers (debenture_returns). Null entries are allowed where the function takes them."}}], "bodyExample": {"tickers": ["VALE18"]}}} />
 
 [Request and response schema](/api-docs/v2/specs/portfolio-debenture_returns.json)
 
 ## Example
 
 ```bash
-curl --request POST 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/portfolio/debenture-returns?limit=1&month=2026-08-31' \
+curl --request POST 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/portfolio/debenture-returns?month=2026-08-31&limit=1' \
   --header "Authorization: Bearer $SILO_TOKEN" \
   --header 'Content-Type: application/json' \
   --data '{"tickers": ["VALE18"]}'
@@ -36,14 +36,13 @@ curl --request POST 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-
 
 ## Example response
 
-Successful response from a Pro request on 2026-11-13. This excerpt omits fields and pagination links.
+Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.
 
 ```json
 {
   "data": [
     {
       "line_no": 1,
-      "input_ticker": "VALE18",
       "ticker": "VALE18",
       "month": "2025-08-01",
       "n_fundos": 0

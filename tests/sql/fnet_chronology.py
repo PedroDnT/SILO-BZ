@@ -667,18 +667,25 @@ def test_roles_and_refusal_boundaries(f):
                             AND has_function_privilege(%s, oid, 'EXECUTE')""",
             role,
         )
+        if role in ("anon", "authenticated"):
+            # The fixture grants schema USAGE so each refusal tests EXECUTE.
+            for query, params in (
+                ("SELECT * FROM api.fund_restatements(%s,%s,%s)", (FUND, START, END)),
+                ("SELECT * FROM api.fund_restatement_diff(p_fnet_id=>12)", ()),
+                ("SELECT * FROM api.get_fidc_subordination_tracker(ARRAY[%s])", (FUND,)),
+            ):
+                with pytest.raises(psycopg2.errors.InsufficientPrivilege), transaction(f.pg) as cur:
+                    cur.execute("SET LOCAL ROLE " + role)
+                    cur.execute(query, params)
+            continue
         with transaction(f.pg) as cur:
             cur.execute("SET LOCAL ROLE " + role)
-            if role != "anon":
-                cur.execute("SELECT * FROM api.fund_restatements(%s,%s,%s)", (FUND, START, END))
-                assert len(cur.description) == 15 and cur.fetchone()[-1] == "compared"
-                cur.execute("SELECT * FROM api.fund_restatement_diff(p_fnet_id=>12)")
-                assert len(cur.description) == 24 and cur.fetchone()[:3] == (12, 11, FUND)
-                cur.execute("SELECT * FROM api.get_fidc_subordination_tracker(ARRAY[%s])", (FUND,))
-                assert len(cur.description) == 22
-    with pytest.raises(psycopg2.errors.InsufficientPrivilege), transaction(f.pg) as cur:
-        cur.execute("SET LOCAL ROLE anon")
-        cur.execute("SELECT * FROM api.fund_restatement_diff(p_fnet_id=>12)")
+            cur.execute("SELECT * FROM api.fund_restatements(%s,%s,%s)", (FUND, START, END))
+            assert len(cur.description) == 15 and cur.fetchone()[-1] == "compared"
+            cur.execute("SELECT * FROM api.fund_restatement_diff(p_fnet_id=>12)")
+            assert len(cur.description) == 24 and cur.fetchone()[:3] == (12, 11, FUND)
+            cur.execute("SELECT * FROM api.get_fidc_subordination_tracker(ARRAY[%s])", (FUND,))
+            assert len(cur.description) == 22
 
     for i in (1000, 1001):
         f.sql(

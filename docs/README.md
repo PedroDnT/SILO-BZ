@@ -6,6 +6,7 @@
 | --- | --- |
 | Follow a record from ingestion to a reader | [Data flow](architecture/DATA_FLOW.md) and [inventory](reference/DATA_INVENTORY.md) |
 | Check a dataset before estimating a signal | [Research examples](reference/research/README.md) and the [FIDC data guide](reference/research/FIDC_RESEARCH.md) |
+| Switch a client to v2 | [REST and MCP migration](reference/V2_CUTOVER.md), [session-only reads](../api-docs/v2/signed-reads.mdx) and the [dashboard](https://silo-wev.vercel.app/api-directory) |
 | Understand a serving contract | [API reference](reference/API.md) and [modeling guide](reference/DATA_MODELING.md) |
 | Check a decision or find open work | [Decisions](architecture/DECISIONS.md) and [planning index](planning/README.md) |
 

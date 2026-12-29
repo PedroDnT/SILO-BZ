@@ -51,7 +51,8 @@
             "description": "Fund CNPJ (14 digits).",
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "05754060000113"
           },
           {
             "name": "from",
@@ -81,7 +82,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -121,7 +123,13 @@
                   "$ref": "#/components/schemas/Envelope"
                 },
                 "example": {
-                  "data": [],
+                  "data": [
+                    {
+                      "period": "2026-11-30",
+                      "seq": 1,
+                      "valor": 1011242181.13
+                    }
+                  ],
                   "meta": {
                     "tier": "pro"
                   }

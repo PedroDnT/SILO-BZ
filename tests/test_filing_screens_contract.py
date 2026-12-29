@@ -7,7 +7,7 @@ read from the repository and pinned to each other. What this file keeps true:
   `screen` and `params`, no column is a score, the COMMENT leads with the
   disclaimer and the catalog says what else produces the same row.
 * The house serving rules from 19: SECURITY DEFINER with an empty pinned
-  search_path, REVOKE from PUBLIC then GRANT to anon/authenticated (no
+  search_path, REVOKE from PUBLIC then GRANT to api_gateway (no
   silo_api, as for every screen), one page plus one row and
   api.assert_row_cap refusing above it, 22023 on bad input, nothing clamped.
 * FUND IDENTITY IS A cnpjFundo LINK. The FNET screens never compare, join or
@@ -169,7 +169,7 @@ def test_every_relation_is_schema_qualified(name):
 def test_revoked_from_public_then_granted_to_the_client_roles(name):
     sig = f"api.{name}({_arg_types(name)})"
     assert f"REVOKE ALL ON FUNCTION {sig} FROM PUBLIC;" in SQL25, sig
-    assert f"GRANT EXECUTE ON FUNCTION {sig} TO authenticated;" in SQL25, sig
+    assert f"GRANT EXECUTE ON FUNCTION {sig} TO api_gateway;" in SQL25, sig
 
 
 def test_silo_api_gets_no_screen_grant():

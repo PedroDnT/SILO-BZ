@@ -7,6 +7,7 @@ the MDX parser never publishes (that is how /docs/DATA_INVENTORY broke).
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -131,8 +132,20 @@ def test_openapi_specs_in_nav_are_real_readable_files():
 
 def test_mdx_does_not_link_the_unpublished_docs_folder():
     bad = []
-    for path in [ROOT / "index.mdx", *sorted((ROOT / "api-docs").glob("*.mdx"))]:
+    for path in [ROOT / "index.mdx", *sorted((ROOT / "api-docs").rglob("*.mdx"))]:
         text = path.read_text()
         if "](/docs/" in text or 'href="/docs/' in text:
             bad.append(str(path.relative_to(ROOT)))
     assert not bad, "MDX still links to /docs/… which Mintlify does not publish: " + ", ".join(bad)
+
+
+def test_client_guides_and_specs_use_live_gateways():
+    """The Supabase /functions/v1/ prefix still hosts both v2 services."""
+    paths = [ROOT / rel for rel in (
+        "README.md", "sdk/README.md", "index.mdx", "llms.txt", "skill.md", "docs.json"
+    )]
+    for pattern in ("*.mdx", "*.json"):
+        paths.extend((ROOT / "api-docs").rglob(pattern))
+    retired = re.compile(r"/rest/v1\b|/functions/v1/(?:silo-mcp(?!-v2)\b|silo-api/(?!v2\b))")
+    stale = sorted(str(p.relative_to(ROOT)) for p in paths if retired.search(p.read_text()))
+    assert not stale, f"Replace retired API or MCP routes in {stale}"

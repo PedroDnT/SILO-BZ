@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/1052-close-direct-api | **Close direct database reads (#1052).** Migration 118 and analytical rebuilds revoke client access to schema `api`. REST and MCP v2 retain verified identities, per-user limits and eight-second budgets for screen, portfolio and signed queries. The internal contract now requires gateway credentials. |

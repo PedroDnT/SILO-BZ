@@ -74,11 +74,11 @@ def _v2_route(resource: dict, kind_name: str, kind: dict, op: dict, shared: dict
     ``query`` or ``body``; ``enum`` marks a parameter the registry types as an
     enum. The gateway maps, aliases or drops some enum labels (``ind`` is
     ``individual``, ``all`` sends no SQL argument), so a call that sends an
-    enum argument stays on v1 (owner decision 2026-12-11, #1398).
+    enum argument needs a lossless adapter or must fail locally.
     ``needs`` lists the ``p_`` arguments the gateway would fill with its own
     default when left out (the default window's ``from``, a non-null default):
     a call without one of them would get a different answer from v2, so it
-    stays on v1. ``empty`` is the same for a ``when_empty`` parameter, with the
+    requires an adapter or fails locally. ``empty`` is the same for a ``when_empty`` parameter, with the
     value that also means empty.
     """
     specs = {p["name"]: p for p in resource.get("parameters", [])}
@@ -131,19 +131,15 @@ def _v2_route(resource: dict, kind_name: str, kind: dict, op: dict, shared: dict
     if kind.get("single"):
         route["single"] = True
     if resource["name"] in _GATED:
-        route["signed_in"] = True  # the anonymous tier is refused (config.ts): an anonymous call stays on v1
+        route["signed_in"] = True  # reject anonymous requests locally
     return route
 
 
 def build_v2(rpc: Dict[str, Any], registry: Dict[str, Any], operations: list) -> Dict[str, Any]:
     """{function: route} for every contract function one untransformed v2 kind serves.
 
-    A kind that renames columns (``rename``) or keeps only some rows (``where``)
-    answers a different question than the function, so it is no route; a
-    function with no such kind, or two that are not told apart by ``_GATED``,
-    has none either and stays on v1. So does a function that needs an enum
-    argument: left out, the gateway fills its own default; sent, the call
-    stays on v1 (``_v2_route``). No call of it could take the route.
+    Renamed columns, filtered rows, ambiguous routes and mandatory enum
+    arguments require explicit adapters. Omit those routes from this map.
     """
     ops = {(o["resource"], o["kind"]): o for o in operations}
     out: Dict[str, Any] = {}

@@ -161,6 +161,17 @@ def artifacts():
         op.update(operationId=f"v2_{name}_{kind}", summary=title, description=detail)
         op["x-mint"] = {"href": f"/{slug}"}
         snapshot = snapshots[path]
+        if snapshot.get("prefill"):
+            # Keep the playground, example URL and OpenAPI inputs in sync.
+            # The SDK and gateway use the original parameter definitions.
+            definition = copy.deepcopy(definition)
+            for param in definition["parameters"]:
+                param.pop("example", None)
+                if param["name"] in snapshot["params"]:
+                    param["example"] = snapshot["params"][param["name"]]
+                    param["advanced"] = False
+            if snapshot["body"] is not None:
+                definition["bodyExample"] = snapshot["body"]
         if snapshot["status"] == 200 and snapshot.get("capture") != "warehouse":
             op["responses"]["200"]["content"]["application/json"]["example"] = snapshot["excerpt"]
         # An optional HTTP header keeps Mintlify from labelling public access required.
@@ -268,11 +279,10 @@ keywords: ["endpoints", "API", "playground", "data"]
 icon: "compass"
 ---
 
-Browse {len(definitions)} standard operations across {len(registry["resources"])} REST resources. Each operation
-has a dedicated route with task-specific inputs.
-Each operation page describes its inputs and source coverage.
-For additional fund and credit queries, see [reads that require a user session](/api-docs/v2/signed-reads).
-These POST routes have their own schema and require a matching gateway deployment.
+Browse {len(definitions)} standard operations across {len(registry["resources"])} REST resources.
+Each page lists inputs, coverage and a request you can run.
+For fund and credit queries, [seven additional POSTs](/api-docs/v2/signed-reads)
+require a user session. [Run them on the dashboard](https://silo-wev.vercel.app/api-directory).
 
 <Columns cols={{2}}>
   <Card title="Historical prices" icon="chart-line" href="/api-docs/v2/operations/prices/history">Query a ticker and a date window.</Card>

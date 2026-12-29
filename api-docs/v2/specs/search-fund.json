@@ -52,7 +52,7 @@
             "schema": {
               "type": "string"
             },
-            "example": "PETR4"
+            "example": "00322699000106"
           },
           {
             "name": "family",
@@ -80,7 +80,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -120,7 +121,13 @@
                   "$ref": "#/components/schemas/Envelope"
                 },
                 "example": {
-                  "data": [],
+                  "data": [
+                    {
+                      "first_period": "2019-01-02",
+                      "last_period": "2026-12-23",
+                      "latest_aum": 5844829795.61
+                    }
+                  ],
                   "meta": {
                     "tier": "pro"
                   }

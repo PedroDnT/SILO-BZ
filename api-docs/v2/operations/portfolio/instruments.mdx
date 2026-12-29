@@ -21,7 +21,7 @@ Coverage varies by dataset and date. [Check current dataset coverage](/api-docs/
 
 import { OperationQuery } from "/snippets/operation-query.jsx";
 
-<OperationQuery operation={{"resource": "portfolio", "kind": "instruments", "path": "/portfolio/instruments", "method": "POST", "title": "Resolve credit instruments", "group": "Portfolio analysis", "description": "CRA, CRI and debenture codes matched to their series, one line per code.", "parameters": [{"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}], "body": [{"name": "codes", "target": "id", "description": "Instrument codes.", "schema": {"name": "id", "items": "string", "default": null, "default_doc": "none: required by every kind except resolve", "doc": "The list: fund CNPJs (fees, fee_peers, lookthrough, movement, fund_terms; resolve: the CNPJ each line prints, parallel to names), instrument codes (instruments), filed ANBIMA class labels (equivalents) or debenture tickers (debenture_returns). Null entries are allowed where the function takes them."}}]}} />
+<OperationQuery operation={{"resource": "portfolio", "kind": "instruments", "path": "/portfolio/instruments", "method": "POST", "title": "Resolve credit instruments", "group": "Portfolio analysis", "description": "CRA, CRI and debenture codes matched to their series, one line per code.", "parameters": [{"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": false, "example": 1}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}], "body": [{"name": "codes", "target": "id", "description": "Instrument codes.", "schema": {"name": "id", "items": "string", "default": null, "default_doc": "none: required by every kind except resolve", "doc": "The list: fund CNPJs (fees, fee_peers, lookthrough, movement, fund_terms; resolve: the CNPJ each line prints, parallel to names), instrument codes (instruments), filed ANBIMA class labels (equivalents) or debenture tickers (debenture_returns). Null entries are allowed where the function takes them."}}], "bodyExample": {"codes": ["CRA0260025T"]}}} />
 
 [Request and response schema](/api-docs/v2/specs/portfolio-instruments.json)
 
@@ -36,17 +36,15 @@ curl --request POST 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-
 
 ## Example response
 
-Successful response from a Pro request on 2026-11-13. This excerpt omits fields and pagination links.
+Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.
 
 ```json
 {
   "data": [
     {
       "line_no": 1,
-      "input_code": "CRA0260025T",
       "code": "CRA0260025T",
-      "match_kind": "securit_cetip",
-      "instrument_type": "cra_mensal"
+      "data_vencimento": "2031-04-16"
     }
   ],
   "meta": {

@@ -52,7 +52,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -81,7 +82,8 @@
             "schema": {
               "type": "integer",
               "minimum": 0
-            }
+            },
+            "example": 2
           },
           {
             "name": "min_restatements",
@@ -91,7 +93,8 @@
             "schema": {
               "type": "integer",
               "minimum": 0
-            }
+            },
+            "example": 2
           },
           {
             "name": "min_rate_pct",
@@ -136,6 +139,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Envelope"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "window_from": "2026-10-29",
+                      "window_to": "2026-12-28",
+                      "documents": 48,
+                      "restatements": 40
+                    }
+                  ],
+                  "meta": {
+                    "tier": "pro"
+                  }
                 }
               }
             }

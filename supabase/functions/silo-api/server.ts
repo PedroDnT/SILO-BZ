@@ -10,16 +10,16 @@
 //   GET/POST /v2/<group>/<name> explicit operations and signed POST reads
 //
 // Public: verify_jwt = false (supabase/config.toml, or --no-verify-jwt on
-// deploy). Every PostgREST request carries the publishable key. Signed-in
-// callers keep their Bearer JWT; anonymous calls may use the configured
-// gateway-role JWT (postgrest.ts).
-//
+// deploy). The gateway verifies user sessions with Auth. Every PostgREST
+// request uses the gateway credential and carries a verified user ID only
+// for a signed-in caller (postgrest.ts).
+
 // Paging (#1059): a request with `cursor` is the cursor's own walk. Its
 // parameters are parsed again like a fresh request; another parameter with a
 // different value is bad_request (paging.ts).
 //
 // Tier and rate (#1064, tier.ts): the tier is api.my_tier() for a Bearer
-// token (cached 60 s per token), anonymous without one; then api.rate_hit()
+// token (cached 60 s per verified user), anonymous without one; then api.rate_hit()
 // counts the request in the bucket the tier picks (an anonymous tier sends its
 // ip bucket even with a Bearer, #1101); a count above the tier's requests per
 // minute is rate_limited (429, Retry-After). Index and ?help read no data and are not
@@ -159,8 +159,10 @@ async function handle(
     if ("error" in cfg) throw new ApiError(503, "unavailable", "Gateway configuration unavailable.");
     return signedRead(signed, req, cfg, fetchImpl, gate, now, cursorKey);
   }
-  const operationPath = url.pathname.replace(/^\/functions\/v1/, "").replace(/^\/silo-api/, "").replace(/\/+$/, "").replace(/^\/v2/, "");
-  const operation = OPERATIONS_BY_PATH.get(operationPath);
+  // Removing an optional /v2 prefix also matches unversioned operations.
+  // Require the version before looking up any operation or parsing its inputs.
+  const path = url.pathname.replace(/^\/functions\/v1/, "").replace(/^\/silo-api/, "").replace(/\/+$/, "");
+  const operation = path.startsWith("/v2/") ? OPERATIONS_BY_PATH.get(path.slice(3)) : undefined;
   const route = operation?.resource ?? routeOf(url.pathname);
   const details = url.searchParams.get("details") === "true";
   const inputQuery = operation ? operationQuery(operation, url.searchParams) : url.searchParams;
@@ -219,7 +221,8 @@ async function handle(
   const presented = callerBearer(req.headers.get("authorization"), cfg);
   const integration = integrationKey(presented);
   const bearer = integration ? await resolveIntegration(presented, cfg) : presented;
-  let tier: Tier = await gate.tier({ cfg, fetchImpl, bearer });
+  const ctx: CallContext = { cfg, fetchImpl, bearer, now };
+  let tier: Tier = await gate.tier(ctx);
   if (integration && tier !== "pro") {
     throw new ApiError(403, "forbidden_for_tier", "The integration identity does not have Pro access.", "Authorization");
   }
@@ -239,7 +242,7 @@ async function handle(
   let rate: { limit: number; remaining: number };
   try {
     gateTier(resource, tier);
-    const ctx: CallContext = { cfg, fetchImpl, bearer, tier, now };
+    ctx.tier = tier;
     rate = await enforceRate(gate, ctx, tier, req.headers, now);
     // #1176: the coverage read runs beside the data call (cached, so usually no round trip).
     const fresh = freshness(ctx).then((map) => ({ map }), (e) => ({ error: e instanceof Error ? e.message : String(e) }));

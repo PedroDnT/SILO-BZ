@@ -128,6 +128,16 @@ def operation(fn: str, params: dict) -> str | None:
         query.update(family=_FOCUS[endpoint], horizon=horizon)
         if "p_indicator" in args:
             query["indicator"] = args.pop("p_indicator")
+    elif fn == "fund_restatements":
+        # SQL uppercases the type. V2 uses lowercase and drops "all", which
+        # would silently broaden the query. Only translate the shared types.
+        family = args.pop("p_tipo_fundo", None)
+        if not isinstance(family, str) or family.upper() not in ("FII", "FIDC", "ETF"):
+            return None
+        path = "/events/restatements"
+        query["family"] = family.lower()
+        if "p_cnpj" in args:
+            query["cnpj"] = args.pop("p_cnpj")
     elif fn == "inflation_items":
         # The item filter forces p_level=NULL on v2. Only the default
         # group-level query without an item preserves the SQL filter.
