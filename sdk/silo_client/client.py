@@ -40,7 +40,7 @@ DEFAULT_ANON_KEY = "sb_publishable__yfFQsykAglrvc9GS6_PYw_B24ex437"
 #: differ the client warns once — a newer server has endpoints, metrics or
 #: limits this client does not know, an older one lacks some this client
 #: wraps. Neither is an error, both are worth knowing before a long run.
-KNOWN_CATALOG_VERSION = 103  # BLC_5 bank_credit leaves in portfolio_lookthrough (#1523).
+KNOWN_CATALOG_VERSION = 104  # Validated filing chronology (#1541).
 
 #: How many times prices() / quote_history_all() restart a retrieval whose
 #: pages came back with different data revisions before giving up.
@@ -1276,19 +1276,16 @@ class SiloClient:
     def fund_restatements(self, cnpj: Optional[str] = None, start: Datish = None,
                           end: Datish = None,
                           tipo_fundo: Optional[str] = None) -> List[Dict[str, Any]]:
-        """Re-filed FNET documents (versao > 1), each paired with its predecessor.
+        """Re-filed FNET documents (versao > 1), including unresolved events.
 
             silo.fund_restatements("07727002000126", start="2026-01-01")
             silo.fund_restatements(start="2026-01-01", end="2026-01-03", tipo_fundo="FIDC")
 
-        `previous_fnet_id` / `previous_delivered_at` / `lag_days` come from a
-        STATED group key — (cnpj link, categoria, tipo_documento, especie,
-        reference_raw), highest lower versao, greatest fnet_id on a tie —
-        because FNET links no versions. `cnpj` is None when the fund sweep has
-        not linked the document yet; such rows are never paired. `tipo_fundo`
-        is 'FII', 'FIDC' or 'ETF'. `diff_status` / `n_fields_changed` say
-        whether SILO diffed this exact pair (None = not diffed; see
-        `fund_restatement_diff`). No cursor: narrow the window.
+        Pairings require one fund per side and the same category, document
+        type, species and nonblank raw reference. Highest eligible lower
+        version, then latest strictly earlier delivery. Ambiguous order or
+        links leave the predecessor unset. A re-filing alone cannot confirm a
+        changed field. Use a bounded delivery window on v2. No cursor.
         """
         return self.rpc(
             "fund_restatements", p_cnpj=cnpj, p_from=_iso(start), p_to=_iso(end),
@@ -1302,15 +1299,17 @@ class SiloClient:
 
             silo.fund_restatement_diff("07727002000126", start="2026-01-01", end="2026-02-01")
 
-        Needs `cnpj` or `fnet_id`. Rows exist only for pairs SILO diffed (the
+        On v2 use the fund and delivery window, then match both document
+        IDs and the fund locally. Supplying `fnet_id` raises `SiloError`
+        before any request. Rows exist only for pairs SILO diffed (the
         FIDC informe mensal, delivered from 2026 on), against the same
         `previous_fnet_id` `fund_restatements` serves. `field_path` addresses
         repeated blocks by declared key or, lacking one, by position
         (`match_basis`; position rows are approximate). `old_value` /
         `new_value` are the text as printed; `old_num` / `new_num` / `delta`
-        exist on numeric leaves only. No rows can mean "nothing changed" or
-        "not diffed": `fund_restatements`' `diff_status` says which. No cursor:
-        narrow the window or pin `fnet_id`.
+        exist on numeric leaves only. Only a 'compared' receipt with zero
+        changed fields establishes no change. Empty detail cannot confirm a
+        pair independently. Narrow the window on a row cap refusal.
         """
         return self.rpc(
             "fund_restatement_diff", p_cnpj=cnpj, p_from=_iso(start), p_to=_iso(end),

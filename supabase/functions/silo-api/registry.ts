@@ -1390,7 +1390,7 @@ export const REGISTRY: Registry = {
           ]
         },
         "restatements": {
-          "doc": "api.fund_restatements: one row per document with versao > 1, with the version it most plausibly replaced and whether SILO diffed the pair.",
+          "doc": "api.fund_restatements: one row per re-filing and fund link, including unlinked events. Ambiguous order leaves the predecessor unset. Only a verified comparison can confirm changed fields.",
           "id_normalizer": "cnpj",
           "endpoint": "fund_restatements",
           "paging": { "method": "date_window", "order": "desc" },
@@ -1402,7 +1402,7 @@ export const REGISTRY: Registry = {
           }
         },
         "restatement_diff": {
-          "doc": "api.fund_restatement_diff: one row per field that changed between a restated document and its predecessor (the FIDC informe mensal for now).",
+          "doc": "api.fund_restatement_diff: changed fields for a verified, strictly earlier predecessor. Match both filing IDs and the fund to the list. Empty detail alone cannot confirm zero changes.",
           "id_normalizer": "cnpj",
           "endpoint": "fund_restatement_diff",
           "paging": { "method": "date_window", "order": "desc" },

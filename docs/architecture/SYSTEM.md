@@ -46,6 +46,7 @@ SILO stores Brazilian financial data in Postgres for read-only access.
    versions and rejects missing holders.
 7. **Stateless diagnosis.** The engine keeps no user portfolio in Supabase;
    masked traces go to R2 only ([DECISIONS](DECISIONS.md)).
+   Filing detail must match the listed pair and field count.
 8. **v2 tiers.** `silo-api` asks `api.my_tier()` for the caller's tier (pro
    is a private `api_user_tier` row: `manual`, or `stripe` from the signed
    `silo-billing` webhook). Supabase Auth verifies each session. Only

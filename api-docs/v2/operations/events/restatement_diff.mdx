@@ -1,6 +1,6 @@
 ---
 title: "Restatement changes"
-description: "One row per field that changed between a restated document and its predecessor (the FIDC informe mensal for now)."
+description: "Changed fields for a verified, strictly earlier predecessor. Match both filing IDs and the fund to the list. Empty detail alone cannot confirm zero changes."
 keywords: ["events", "restatement_diff", "API", "MCP"]
 openapi: "api-docs/v2/specs/events-restatement_diff.json GET /events/restatement-diff"
 ---
@@ -9,7 +9,7 @@ openapi: "api-docs/v2/specs/events-restatement_diff.json GET /events/restatement
 
 ## Overview
 
-One row per field that changed between a restated document and its predecessor (the FIDC informe mensal for now).
+Changed fields for a verified, strictly earlier predecessor. Match both filing IDs and the fund to the list. Empty detail alone cannot confirm zero changes.
 
 
 ## Coverage
@@ -21,7 +21,7 @@ Coverage varies by dataset and date. [Check current dataset coverage](/api-docs/
 
 import { OperationQuery } from "/snippets/operation-query.jsx";
 
-<OperationQuery operation={{"resource": "events", "kind": "restatement_diff", "path": "/events/restatement-diff", "method": "GET", "title": "Restatement changes", "group": "Filings and events", "description": "One row per field that changed between a restated document and its predecessor (the FIDC informe mensal for now).", "parameters": [{"name": "category", "target": "category", "description": "Exact document category.", "schema": {"type": "string", "default": "all"}, "required": false, "advanced": true}, {"name": "cnpj", "target": "id", "description": "Fund CNPJ (14 digits).", "schema": {"type": "string"}, "required": true, "advanced": false}, {"name": "from", "target": "from", "description": "Start date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "to", "target": "to", "description": "End date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}], "body": []}} />
+<OperationQuery operation={{"resource": "events", "kind": "restatement_diff", "path": "/events/restatement-diff", "method": "GET", "title": "Restatement changes", "group": "Filings and events", "description": "Changed fields for a verified, strictly earlier predecessor. Match both filing IDs and the fund to the list. Empty detail alone cannot confirm zero changes.", "parameters": [{"name": "category", "target": "category", "description": "Exact document category.", "schema": {"type": "string", "default": "all"}, "required": false, "advanced": true}, {"name": "cnpj", "target": "id", "description": "Fund CNPJ (14 digits).", "schema": {"type": "string"}, "required": true, "advanced": false}, {"name": "from", "target": "from", "description": "Start date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "to", "target": "to", "description": "End date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}], "body": []}} />
 
 [Request and response schema](/api-docs/v2/specs/events-restatement_diff.json)
 

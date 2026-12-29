@@ -956,6 +956,20 @@ and the cost per filing are measured then.
 
 ## 29. Coverage and data integrity
 
+**28 December 2026 · Brasília · local scope approved.** See [the existing plan](../../plan.md)
+for acceptance and rollback. Keep expansion frozen. GitHub owns assignments and labels.
+
+| Order | Evidence still needed |
+| --- | --- |
+| Recovery | #1532 and #1533 cover the current scheduled failures. Retain missing documents while reconciling the three 2026 member slices. Require successful scheduled daily and health runs. #1540 closed #1536 and delivered the diagnostic. #1544 closed the incident routing follow-up #1543. Both reports remain open. |
+| 1 · Chronology | [#1541](https://github.com/PedroDnT/SILO-BZ/issues/1541) is implemented on its branch under the [approved contract](DOCUMENTS.md#5-how-versions-are-paired). The original 99 synthetic checks now pass, including same-day inversion, stale reads and cutoff cases. Retain every filing edition and one current comparison per filing. Review legacy impact before release. Keep item 2f on hold. |
+| 2 · Identity | Keep the 17 nonunique occurrences and 9 filing-version collisions visible. The local FRE reader retains tied IDs without choosing between same-day editions. Resolve identities only from native evidence. #1515 still loses letters. #1486 has replay evidence. #1510 has a parser fix and outstanding stored-text reconciliation. Preserve all versions and require source key evidence before any repair. |
+| 3 · Tests | Local regressions exercise provenance, period, unit, role and abstention cases. Verify source coverage independently. #1511 has positive monthly witnesses. #1512 now needs separate scope for the opinion member. #1482 closed with residual coverage caveats. |
+| Hold | Keep #1527, all #1513 pilots, new collection and monitoring on hold. #1052 owns rollout. #1489 covers documentation only. #841 covers court links and #1537 covers role evidence. Keep automatic attribution, the blind pilot and §30 deferred. #1480 stays parked. |
+
+<details>
+<summary>25 December baseline, including earlier package numbers and closed alerts</summary>
+
 **25 December 2026 · Brasília.** [Acceptance criteria and measured baseline](../../plan.md).
 The five implementation issues under #1413 are closed. Prioritize recovery,
 coverage and version integrity before new features. GitHub carries current
@@ -973,6 +987,8 @@ assignments and status. Package numbers refer to the plan.
 | P2 | Package 5 · Verify serving and point-in-time behavior. See the [v2 release checks](../reference/V2_CUTOVER.md) for #1052. [#1489](https://github.com/PedroDnT/SILO-BZ/issues/1489#issuecomment-8076194937) covers only the [service map](../reference/DATA_INVENTORY.md#5-which-code-calls-which-service) and [gaps](../reference/DATABASE_MAINTENANCE.md#service-map-gaps-checked-2026-12-25). Expansion remains on hold. |
 | P2 | #1371 · The owner promoted Lei 15.588/2026 on 25 Dec: its 5% IR is in the tax rules from 2027-01-01. The FII and Fiagro charge of art. 36 has no issue yet. |
 | P3 | #1480 stays parked. |
+
+</details>
 
 Release a dataset for historical research only when period coverage, known gaps,
 available versions and cutoff tests are documented. A production replay or

@@ -49,6 +49,23 @@ def _recording_client(rows=None, meta=None, token=None, url=DEFAULT_URL):
     return client, sent
 
 
+@pytest.mark.parametrize("token", [None, "synthetic"])
+def test_restatement_id_is_refused_locally_and_v2_uses_the_delivery_window(token):
+    fund = "99999990000001"
+    window = {"start": "2026-01-01", "end": "2026-01-31"}
+    client, sent = _recording_client(token=token)
+    with client:
+        # A document ID cannot be translated or dropped, even with a valid window.
+        for filters in ({}, {"cnpj": fund, **window}):
+            with pytest.raises(SiloError, match="no exact v2 operation"):
+                client.fund_restatement_diff(fnet_id=23, **filters)
+        assert not sent
+        client.fund_restatement_diff(fund, **window)
+    assert sent == [(V2 + "/events/restatement-diff", {
+        "cnpj": fund, "from": window["start"], "to": window["end"], "limit": "1000",
+    }, {})]
+
+
 def test_the_bundled_contract_is_current():
     expected = gen_sdk_contract.render(
         json.loads(gen_sdk_contract.OPENAPI.read_text(encoding="utf-8"))

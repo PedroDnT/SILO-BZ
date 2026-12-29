@@ -231,24 +231,28 @@ The operator half, which is what a reviewer needs to check:
   so a document delivered since its fund's last sweep is not listed yet.
   `fund_restatements` serves such a document with `cnpj` NULL rather than
   dropping it. `fund_name` is never a join key.
-- **Versions are paired by a stated key**, because FNET links none:
-  `(cnpj link, categoria, tipo_documento, especie, reference_raw)`, the highest
-  lower `versao`, the greatest `fnet_id` on a tie (a group can hold several v1
-  documents — assemblies). No cnpj link or no reference text → never paired.
-- `source_url` is FNET's public `downloadDocumento?id=<fnet_id>` link, built
-  from the id; nothing is fetched at read time.
-- **What a restatement changed** (catalog v40): `api.fund_restatement_diff`
-  reads `fnet_document_pair` / `fnet_document_diff` (migration 46), filled by
-  `src/pipeline/fnet_diff.py` for the FIDC informe mensal. It serves only pairs
-  with status `compared`, and only against the predecessor
-  `fund_restatements` pairs today: the queue re-diffs a document whose
-  predecessor changed. `fund_restatements` gains `n_fields_changed` and
-  `diff_status` from the pair row of that exact pair (`prev_fnet_id IS NOT
-  DISTINCT FROM previous_fnet_id`), NULL when not diffed. Needs `p_cnpj` or
-  `p_fnet_id`; raise-only.
+- **Filing identity.** A new ID and version record a submission. The local
+  v104 rule requires one matching fund link on each side, equal category, type
+  and species and an identical nonblank raw reference. Select the highest lower
+  version delivered strictly earlier, then the latest eligible delivery.
+  Preserve gaps, abstain on unresolved links or timing and keep the event.
+  A day-only delivery cannot establish order within the day.
+- **Evidence.** `source_url` links to FNET by document ID. The FIDC monthly
+  comparison uses stored hashes, header evidence and field rows (migration 46).
+  Only the exact current predecessor, supported rule and field version, valid
+  status and matching counts can confirm a comparison. A validated
+  `diff_status = 'compared'` and `n_fields_changed = 0` establish no differences.
+  Empty detail alone is inconclusive. Stale legacy evidence stays on hold.
+- **Clients.** SQL detail accepts `p_cnpj` or `p_fnet_id`. V2 uses the fund
+  and delivery window. Check both IDs, edition, reference, dates, paths and
+  count across calls. List and detail carry no shared snapshot token.
+  Only the tracker takes a knowledge cutoff. It counts distinct re-filings per
+  reference month and sets `has_fnet_diff` true only for a proven changed field
+  available by the cutoff. Disabled metadata is NULL. See [selection and
+  limits](../planning/DOCUMENTS.md#5-how-versions-are-paired).
 - Grants follow `fidc_tranches`: DEFINER with an empty `search_path`, revoked
   from `PUBLIC`, granted to `authenticated` / `api_gateway` / `silo_api` (no `/v1`
-  route yet). Both are raise-only above one page. `coverage()` gains an
+  route). Reads raise 22023 above one page. `coverage()` gains an
   `fnet_documents` row (as_of = newest delivery day, complete_through the day
   before; landed_at from `cvm_ingest_log` entity `fnet`, doc_type `register`).
   These original client grants ended with migration 118. Only the gateway and

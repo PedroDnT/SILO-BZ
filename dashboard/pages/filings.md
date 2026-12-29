@@ -214,8 +214,8 @@ order by delivered_at desc, fnet_id desc, field_path
 
 > Re-filings delivered in the last 30 complete days, by FNET document type.
 > **Linked** is how many carry a fund CNPJ link yet. **Diffed** is how many SILO
-> has compared field by field with the version they replaced, which today covers
-> the FIDC informe mensal only.
+> can compare with a verified earlier filing. This currently covers the FIDC
+> informe mensal. A new version alone gives no reason for the re-filing.
 
 <DataTable data={restatements_by_type}>
   <Column id=tipo_documento title="Document Type"/>
@@ -229,10 +229,10 @@ order by delivered_at desc, fnet_id desc, field_path
 > The 50 newest re-filings already linked to a fund CNPJ, each with FNET's
 > download link. The per-fund sweep runs every two weeks, so the newest
 > re-filings are mostly not linked yet. They are counted in the table above and
-> left out here; a fund is never inferred from its name. **Diff status** is the
-> diff job's verdict on the pair: `compared`, or why not. Blank means the
-> document was not considered for a diff, which is every type but the FIDC
-> informe mensal.
+> left out here. **Diff status** shows a verified comparison, a wait or a
+> rejection. Blank means the comparison is unavailable, including when the
+> order or fund link is uncertain. Only `compared` with zero fields confirms
+> an unchanged filing.
 
 <DataTable data={restatements_latest} rows=20>
   <Column id=delivered_at title="Delivered (São Paulo time)"/>

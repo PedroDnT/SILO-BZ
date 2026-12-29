@@ -14,7 +14,9 @@
 -- numeric leaves. match_basis 'position' rows are approximate by construction.
 --
 -- Zero-row guard: union-all fallback emits one all-NULL row; the page filters it.
-with pairs as (
+-- Sort the inexpensive candidates first. Validate in that order until ten
+-- survive, even if the newest receipts are stale.
+with candidates as (
   select pr.fnet_id, pr.prev_fnet_id, pr.cnpj, d.fund_name, d.reference_raw,
          d.versao, d.modalidade, d.delivered_at
   from fnet_document_pair pr
@@ -22,6 +24,14 @@ with pairs as (
   where pr.status = 'compared'
     and pr.n_changed + pr.n_added + pr.n_removed > 0
   order by d.delivered_at desc, pr.fnet_id desc
+),
+pairs as (
+  select c.*
+  from candidates c
+  join lateral public.fnet_revision(c.fnet_id) rev
+    on rev.prev_fnet_id = c.prev_fnet_id and rev.cnpj = c.cnpj
+   and rev.diff_status = 'compared'
+  order by c.delivered_at desc, c.fnet_id desc
   limit 10
 ),
 fields as (

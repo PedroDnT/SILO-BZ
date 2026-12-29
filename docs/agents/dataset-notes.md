@@ -240,15 +240,20 @@ a night; a fund search averages ~25 s, so 1/14 overran the 60-minute step); hist
 Served by `api.fund_documents` / `api.fund_restatements` (analytical file 24).
 
 **Restatement diffs** (migration 46, backlog B4, `docs/planning/DOCUMENTS.md`) say what a
-re-filed FIDC informe mensal changed. `src/pipeline/fnet_diff.py` downloads the body and
-its predecessor, paired by `fund_restatements`' own group key, and stores
-`fnet_document_body` (hashes and header, **no raw XML**), `fnet_document_pair` (one row
-per restatement, with a status for every one it could not compare) and
-`fnet_document_diff` (one row per differing leaf; `match_basis` path / key / position,
-position rows flagged, never hidden). Its own `daily_ingest` job (audit `fnet` / `diff`,
-capped per run, the rest stays queued); history is `backfill.yml` `fnet_diff` over
-`fnet_start..fnet_end`. Served by `api.fund_restatement_diff` and `fund_restatements`'
-`diff_status` / `n_fields_changed` (catalog v40, analytical file 24).
+re-filed FIDC informe mensal changed. The register keeps each version. The queue,
+list, detail, tracker and direct dashboard queries rely on the private resolver
+in analytical 24. It requires one exact fund per document, matching category,
+type, species and raw reference, and a strictly earlier lower version. Ambiguity
+leaves the event visible without asserting a pair. Preserve the original rule
+on usable legacy receipts. Withhold stale legacy results pending review.
+
+`src/pipeline/fnet_diff.py` downloads eligible bodies outside the transaction.
+It locks both document IDs in order and rechecks selection and hashes before
+writing `fnet_document_body` (hashes and headers only), `fnet_document_pair`
+(current receipt or wait) and `fnet_document_diff` (one row per differing
+field) together. Only a validated comparison can confirm zero changes. An
+unchanged wait keeps its observation date. Historical replay needs separate
+approval and cannot reconstruct earlier overwritten results.
 
 **Distribution notices** (migration 107, #1433; design and owner decisions on #1420)
 land the structured "Rendimentos e Amortizações" notices. `src/pipeline/fnet_distribution.py`
@@ -576,7 +581,8 @@ document; `cvm_fre_auditor`, on the document plus `id_auditor`;
 - The index lists every version. The other members hold only the newest one.
   For a past date, pick the version from the index (`filings_as_of` in
   `src/pipeline/fre_filings.py`), then read the member rows of that exact
-  `(cnpj, id_documento, versao)`. No rows means the content is unknown: never
+  `(cnpj, id_documento, versao)`. If a version and receipt day tie across IDs,
+  keep all tied IDs and withhold selection. No rows means the content is unknown: never
   use the newest version in its place. History of superseded content starts
   with what SILO's own reads stored.
 - Reconciled 2026-12-25 on the 2010-2026 archives (`python -m
