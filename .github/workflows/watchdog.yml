@@ -18,6 +18,8 @@ name: Ingest Watchdog
 # RJ (rj_collect.yml) is judged the same way (heal_rj, #1382); the rj job below
 # runs rj_collect.yml's steps when it is flagged (#1397). Indicative price
 # scans run last, one flagged asset at a time, without a second dispatch.
+# Bank register failures use the same two-quarter importer independently
+# when the other daily sources are healthy.
 #
 # This lives entirely in GitHub Actions and reuses the existing POSTGRES_URL
 # secret — no GitHub PAT in the database, no pg_net. See scripts/check_staleness.py.
@@ -143,10 +145,19 @@ jobs:
         if: >-
           ${{ steps.staleness.outputs.stale == 'true' || steps.staleness.outputs.heal_fnet == 'true' ||
              steps.staleness.outputs.heal_fnet_distribution == 'true' || steps.staleness.outputs.heal_indicative_debentures == 'true' ||
-             steps.staleness.outputs.heal_indicative_cri_cra == 'true' || github.event.inputs.force == 'true' }}
+             steps.staleness.outputs.heal_indicative_cri_cra == 'true' || steps.staleness.outputs.heal_ifdata == 'true' ||
+             github.event.inputs.force == 'true' }}
         uses: ./.github/actions/apply-schema
         with:
           postgres-url: ${{ secrets.POSTGRES_URL }}
+
+      # A full or forced run already calls this importer. Keep the original
+      # failure visible if either quarter is still unavailable.
+      - name: Refresh bank reports (recovery)
+        if: >-
+          ${{ !cancelled() && steps.schema.outcome == 'success' && steps.staleness.outputs.heal_ifdata == 'true' &&
+             steps.staleness.outputs.stale == 'false' && github.event.inputs.force != 'true' }}
+        run: python -m src.pipeline.ingest_ifdata
 
       - name: Run daily ingest (recovery)
         if: ${{ !cancelled() && steps.schema.outcome == 'success' && (steps.staleness.outputs.stale == 'true' || github.event.inputs.force == 'true') }}
@@ -211,7 +222,8 @@ jobs:
           ${{ steps.staleness.outputs.stale == 'false' && steps.staleness.outputs.heal_fnet != 'true' &&
              steps.staleness.outputs.heal_fnet_diff != 'true' && steps.staleness.outputs.heal_rj != 'true' &&
              steps.staleness.outputs.heal_fnet_distribution != 'true' && steps.staleness.outputs.heal_indicative_debentures != 'true' &&
-             steps.staleness.outputs.heal_indicative_cri_cra != 'true' && github.event.inputs.force != 'true' }}
+             steps.staleness.outputs.heal_indicative_cri_cra != 'true' && steps.staleness.outputs.heal_ifdata != 'true' &&
+             github.event.inputs.force != 'true' }}
         run: echo "All ingest slices are fresh — watchdog took no action."
 
   # FNET restatement diffs: the same job as daily_ingest.yml's fnet-diff, run

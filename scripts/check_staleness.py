@@ -15,7 +15,7 @@ ingest run (`_log_start`/`_log_finish` in `src/pipeline/cvm_pipeline.py`). A sli
 is *fresh* when its most recent `status='ok'` row finished within the threshold.
 
 Exit codes (consumed by the workflow's `if:` steps):
-    0   — everything fresh (no-op)
+    0   — no full replay needed (check individual recovery flags)
     10  — the daily FI slice or the B3 lending slice is stale, or unhealed
           ingest errors remain → re-run daily ingest
     11  — only the monthly ANBIMA/ETF slice is stale → re-run daily ingest
@@ -31,7 +31,9 @@ it. FNET distribution notices (#1445) are judged the same way and written as
 ``heal_fnet_distribution``, with their own bounded recovery job (#1536). Before #870 an FNET error re-ran run_daily,
 which never touches FNET, so it could never heal. The indicative price
 scans also run outside run_daily. Each has its own flag and only flagged
-assets enter the `indicative_assets` recovery matrix.
+assets enter the `indicative_assets` recovery matrix. The daily bank import
+also runs separately when flagged and no full recovery is needed. A full
+run already reads both closed quarters.
 
 Run standalone:
     POSTGRES_URL=... python scripts/check_staleness.py
@@ -99,8 +101,8 @@ EXIT_FRESH = 0
 EXIT_DAILY_STALE = 10
 EXIT_MONTHLY_STALE = 11
 
-# Sources run_daily does not write, so they never count toward the exit code
-# above; each has its own recovery step in watchdog.yml. name ->
+# Each source has its own recovery step in watchdog.yml and stays out of
+# the full daily replay decision. name ->
 # (entity, doc_types whose errors/stuck rows count (None = every doc_type),
 # doc_type whose latest ok/skipped row is the freshness signal (None = any)).
 # FNET, fnet-diff and fnet-distribution run in every scheduled daily run, so none is weekday-gated. A run that wants no work still writes ok.
@@ -116,6 +118,9 @@ SIDE_SOURCES = {
     # per DJEN tribunal and for the resolver, so every doc_type counts and the
     # freshness signal is the latest ok or skipped row of any of them (#1382).
     "rj": ("rj", None, None),
+    # A register outage alone must not replay healthy lending or credit
+    # exports. The workflow leaves this to run_daily on a full retry.
+    "ifdata": ("bcb_ifdata", ("ifdata",), "ifdata"),
     # Only the complete daily price scan uses the bare asset key. The weekly
     # capture, explicit subsets and one-off chart backfill have their own keys.
     # DB Health still reports those failures. run_daily cannot repair them.
@@ -144,7 +149,7 @@ def _scope(
     return sql, tuple(params)
 
 
-# What run_daily (and the watchdog's market / B3 events steps) can heal.
+# Failures requiring the full run_daily and market recovery path.
 MAIN_SCOPE = _scope(exclude_entities=SIDE_ENTITIES)
 
 
@@ -317,9 +322,12 @@ def side_source_verdicts(conn: Any) -> dict[str, str]:
         stuck = stuck_running_slices(conn, STUCK_RUNNING_HOURS, scope)
         if stuck:
             reasons.append(f"{stuck} slice(s) stuck at running")
-        age = side_success_age_hours(conn, entity, fresh_doc)
-        if age is None or age > SIDE_THRESHOLD_HOURS:
-            reasons.append("never ran" if age is None else f"last ok {age:.0f}h ago")
+        # run_daily already covers a missed day for banks. Only a failed
+        # or stuck quarter should cause an independent bank retry.
+        if name != "ifdata":
+            age = side_success_age_hours(conn, entity, fresh_doc)
+            if age is None or age > SIDE_THRESHOLD_HOURS:
+                reasons.append("never ran" if age is None else f"last ok {age:.0f}h ago")
         out[name] = "; ".join(reasons)
     return out
 

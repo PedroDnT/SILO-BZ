@@ -32,7 +32,9 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 - Quotes and short interest update at once except matview columns. `days_to_cover` joins `mv_b3_adtv_21`;
   `fund_type` in `api.fund_quotas` falls back to `mv_b3_isin_subtype`.
 - Red ingest or DB Health opens/updates its failure issue.
-- Watchdog retries each flagged asset's full price scan. No deploy.
+- If only bank imports fail or stall, the watchdog retries both closed quarters
+  without replaying healthy market imports. A full or forced recovery already
+  includes banks. Each flagged asset still gets its own daily price scan. No deploy.
   [Limits, report cleanup and Monday audit](../agents/agents-manual.md#recovery-and-verification).
 - Routine restatement diffs [defer unavailable downloads](../planning/DOCUMENTS.md#44-audit).
 

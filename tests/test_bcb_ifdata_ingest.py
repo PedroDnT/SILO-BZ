@@ -145,6 +145,18 @@ async def test_shared_codes_keep_the_same_fact_grain_and_clear_resolved_variants
     assert len(store.tables[ing.VALUE_TABLE]) == 78
 
 
+def test_bank_recovery_entry_point_propagates_failure():
+    from unittest.mock import AsyncMock
+
+    failure = ing.IfDataRunFailed([("202606", BacenFetchError("register unavailable"))], 0)
+    with patch.object(ing, "IfDataIngestor") as factory:
+        daily = factory.return_value.daily_update = AsyncMock(side_effect=failure)
+        with pytest.raises(ing.IfDataRunFailed, match="202606"):
+            ing.main()
+        daily.assert_awaited_once_with()
+        factory.return_value.backfill.assert_not_called()
+
+
 async def test_daily_second_run_fetches_nothing_and_writes_nothing():
     from datetime import date
 
