@@ -59,9 +59,11 @@ Pass an explicit start date. The SDK follows the v2 cursor for one ticker at a t
 
 **`close_adj` refuses instead of guessing.** A window it cannot adjust raises `22023` (`reason=adjustment_unavailable`) naming the ticker, the period and the cause: the paper is not a share or a unit, the issuer's corporate events are not proven swept (or were proven before the last session), or a stock event this version does not adjust (a spin-off, a merger, a capital restitution in shares) falls inside the window. It is never the raw close under another name. Dividends, JCP and subscription rights are not adjusted: they move value to holders and change no share count, so they belong to total return.
 
-**Read `close_total_return_null_reason` when the level is null.** A later
-distribution in B3's supplement can block earlier levels until the event
-appears in the cash history. Leave those levels missing.
+**Read `close_total_return_null_reason` when the level is null.** A reviewed
+issuer notice can confirm a recent distribution while cash history catches up.
+The security, dates, gross amounts and ex-session price must agree. Each
+installment counts once. Leave earlier levels missing if the evidence conflicts
+or an installment is missing.
 
 ```python
 rows = silo.quote_history_all(

@@ -40,9 +40,9 @@ Source → HTTP fetcher (retry, 404 unpublished)
 
 ## Analytical
 
-- Views follow new rows; `apply_analytical.sh` recreates matviews. API rebuilds commit definitions and gateway grants together; ADTV builds before swap.
-- `22_b3_tape_matviews.sql` refreshes `mv_b3_isin_subtype`, `mv_b3_monthly_activity`
-  and `mv_b3_cash_event` (56, `cia_ticker` → `close_total_return`).
+- `apply_analytical.sh` rebuilds matviews. API definitions and grants commit together. ADTV builds before swap.
+- `22_b3_tape_matviews.sql` refreshes `mv_b3_isin_subtype`, `mv_b3_monthly_activity`,
+  `mv_b3_cash_event` (56) and `mv_b3_cash_review` (18) for `close_total_return`.
 - `mv_fund_holdings_monthly` (30) scans CDA daily for `/holdings`.
 - `mv_fund_name_history` (`31_api_portfolio.sql`): every filed name, trigram-indexed
   for `api.portfolio_resolve`. `portfolio_lookthrough` reads one CDA month by

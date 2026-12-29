@@ -997,44 +997,36 @@ and macro by date split. The SDK side is `prices()` (many tickers from one data
 revision, every refusal named), `research_universe(as_of=)` and
 `index_history` / `iter_index_history` / `index_history_all`.
 
-### The total-return close (catalog v46)
+### The total-return close (catalog v105)
 
-`close_total_return` is a `quote_history` field (select it in `p_fields`,
-catalog v48): `close_adj` with cash distributions reinvested on the ex session,
-anchored to the instrument's latest session like `close_adj`. The level is
-divided by the product of `1 + cash / ex-session close` over every distribution
-that went ex after the session. The latest session equals `close_adj`, and an
-earlier level is lower by the cash paid since. Unlike `close_adj` it never
-refuses: a session it cannot value is NULL with a reason.
+Request `close_total_return` in `quote_history`. The latest session equals
+`close_adj`. Each earlier level divides `close_adj` by the product of
+`1 + gross cash per share / ex-session close` for later distributions.
+Each installment counts once. Re-fetch the series when `data_revision` changes.
 
-- **Cash** is B3's full history (`b3_cash_dividend`): `DIVIDENDO`, `JRS CAP PROPRIO`
-  (gross of withholding tax), `RENDIMENTO` and `REST CAP DIN`. Installments are
-  identical history rows and each counts once (PETR4 2026-06-01: two JCP of
-  0.35048636). A distribution counts only where its ISIN is resolved against the
-  tape and B3's published pre-ex close agrees with the tape's close (7,459 of 8,190
-  since 2019, all 7,459 agreeing on 2026-09-30).
-- **The ex session** is the ISIN's first printed session after the last cum session,
-  within 7 calendar days. A paper that does not print within a week has no price to
-  reinvest at (189 events print 30+ days later, all in the research universe).
-- **Where it is NULL**, each with a reason in `close_total_return_null_reason`: `close_adj`
-  cannot be served for the session (the same causes it refuses for); the ISIN has no resolved distribution in B3's history
-  (a non-payer, or an issuer B3's history does not match: the two look identical, so
-  neither is given a price return labelled as a total return; 188 of 639 universe
-  ISINs on 2026-09-30); a later distribution of the issuer's share class has no proven
-  ISIN (731 events, 53 issuers, hitting 101 of 639 tickers, none of the large caps);
-  a distribution B3's supplement lists is missing from the history (48 from September,
-  which the history had not caught up with, and 3 older holes: FRAS, BRST); a later
-  distribution has no ex-date close within 7 days.
-- **Why a matview.** `vw_b3_cash_dividend_isin` resolves every distribution's ISIN
-  with a dated join into the tape: 5.3 s over all rows, and an ISIN filter cannot be
-  pushed down (`anon` has a 3 s timeout). `mv_b3_cash_event` (migration 56, no client
-  grant) holds the events once, refreshed by `22_b3_tape_matviews.sql` (about 7 s).
-- **Overlap check** (the lag and the holes are countable at any time):
+The full history covers dividends, gross interest on equity, income and cash
+capital returns. The share class, ISIN and quoted pre-ex price must agree with
+the trading record. If history is late, a [reviewed issuer notice](research/issuer-cash.md)
+can confirm the event. Every installment for that action must match the listing
+by ISIN, last entitled session, payment date and exact gross amount. Both trading
+sessions must have positive prices in the same instrument and unit. A scheduled
+payment date establishes the terms of the entitlement, never proof of settlement.
+
+Complete history takes over automatically. A partial or conflicting match blocks
+earlier values. `close_total_return_null_reason` also explains missing adjusted
+prices, an ISIN with no resolved history, unresolved share classes and missing
+ex-session prices within seven days. Keep those values null.
+
+The private cash snapshot and notice checks refresh together in
+`22_b3_tape_matviews.sql`. The original history and supplementary records stay
+intact. For coverage, compare the underlying pending events with their review.
 
 ```sql
-SELECT kind, count(*) FROM mv_b3_cash_event GROUP BY kind ORDER BY 2 DESC;
-SELECT issuing_company, isin, action, event_date FROM mv_b3_cash_event
-WHERE kind = 'pending' ORDER BY event_date DESC;
+SELECT DISTINCT b.isin, b.action, b.event_date, r.payment_date, r.kind AS review
+FROM public.mv_b3_cash_event b
+LEFT JOIN public.mv_b3_cash_review r USING (isin, event_date, action)
+WHERE b.kind = 'pending' AND b.isin = 'BRPETRACNPR6'
+ORDER BY b.event_date, b.action, r.payment_date;
 ```
 
 ### The tape starts at 2019-01-02

@@ -908,8 +908,8 @@ AS $$
         ('coverage_end',     'date',    FALSE, 'Last session of the series on the tape (the current instrument''s last print).'),
         ('prior_no_trade_sessions', 'integer', FALSE, 'Market sessions (days the B3 cash tape printed) since this ticker''s previous row in which it printed nothing. COTAHIST lists only papers that traded, so a missing session is a session with no trade; holidays are not sessions.'),
         ('events_proven_at', 'string',  FALSE, 'When the issuer''s corporate-event history was last proven complete (b3_corporate_event_sweep), ISO 8601 UTC. Null outside shares and units or when not proven.'),
-        ('data_revision',    'string',  FALSE, 'Revision of the data behind this response: the latest successful load of the B3 cash tape, the corporate events or their proof, ISO 8601 UTC. It changes when adjusted levels can change; pages with different revisions must not be combined.'),
-        ('close_total_return', 'number', FALSE, 'close_adj with cash distributions reinvested at the ex-date close (#418): divided by the product of (1 + cash / ex-session close) over later distributions (DIVIDENDO, JRS CAP PROPRIO gross of tax, RENDIMENTO, REST CAP DIN from B3''s full history, ISIN proven against the tape). 6 decimal places. NULL, with close_total_return_null_reason, where it cannot be valued.'),
+        ('data_revision',    'string',  FALSE, 'Revision of the data behind this response: the latest cash tape or event load, sweep proof or cash review refresh, ISO 8601 UTC. It changes when adjusted levels can change; pages with different revisions must not be combined.'),
+        ('close_total_return', 'number', FALSE, 'close_adj with cash distributions reinvested at the ex-date close (#418): divided by the product of (1 + cash / ex-session close) over later distributions (DIVIDENDO, JRS CAP PROPRIO gross of tax, RENDIMENTO, REST CAP DIN from the full history or an exactly matched issuer notice, ISIN proven against the tape). 6 decimal places. NULL, with close_total_return_null_reason, where it cannot be valued.'),
         ('close_total_return_null_reason', 'string', FALSE, 'Why close_total_return is NULL on the session; null when it has a value.'),
         ('market', 'string', FALSE, 'Original TPMERC code, preserved as text. Cash history is 010 only.'),
         ('term_days', 'string', FALSE, 'PRAZOT as published; blank for spot. Part of the source natural key.'),
@@ -929,7 +929,7 @@ REVOKE ALL ON FUNCTION api.quote_history_fields() FROM PUBLIC;
 
 -- Internal. Revision of the data a price response is built from. Global and
 -- cheap on purpose: the newest successful B3 cash-tape or corporate-event load
--- that wrote rows, or the newest sweep proof. Any of them can move an adjusted
+-- that wrote rows, sweep proof or cash review. Any of them can move an adjusted
 -- level (a new session can take an event ex; a proof can make a stretch
 -- adjustable), so a caller that sees two revisions across its pages restarts.
 CREATE OR REPLACE FUNCTION api.quote_data_revision()
@@ -947,14 +947,15 @@ AS $$
                AND l.doc_type IN ('cotahist_daily', 'cotahist_yearly', 'corporate_events')
                AND l.status = 'ok'
                AND COALESCE(l.rows_upserted, 0) > 0),
-            (SELECT max(s.proven_at) FROM public.b3_corporate_event_sweep s)
+            (SELECT max(s.proven_at) FROM public.b3_corporate_event_sweep s),
+            (SELECT max(r.reviewed_at) FROM public.mv_b3_cash_review r)
         ) AT TIME ZONE 'UTC',
         'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'
     );
 $$;
 
 COMMENT ON FUNCTION api.quote_data_revision() IS
-    'Internal. The data revision served by api.quote_history and api.panel: the newest successful B3 cash-tape or corporate-event load, or corporate-event sweep proof, ISO 8601 UTC.';
+    'Internal. The data revision served by api.quote_history and api.panel: the newest successful B3 cash-tape or corporate-event load, corporate-event sweep proof or cash review refresh, ISO 8601 UTC.';
 
 REVOKE ALL ON FUNCTION api.quote_data_revision() FROM PUBLIC;
 
@@ -1135,7 +1136,10 @@ REVOKE ALL ON FUNCTION api.assert_close_adj(TEXT, TEXT, TEXT, DATE, DATE) FROM P
 --   unresolved  no proven ISIN: blocks THIS issuer's same share class (B3's
 --               typeStock = the first word of ESPECI), by the ticker prefix
 --               the issuer has used, never by a guessed ISIN
---   pending     B3's supplement lists it for this ISIN, the history does not
+--   pending     missing or incomplete history without exact corroboration
+--   confirmed   every payment agrees with a reviewed notice and both prints
+--               (file 18). It contributes a factor but never establishes
+--               history coverage. Matching history supersedes the notice.
 --   no_ex_close resolved, but no ex-session close or no readable amount
 -- The ISIN must also have at least one resolved distribution: an ISIN the
 -- history never saw paying is reported as that, not as a price return.
@@ -1154,6 +1158,21 @@ STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
+    WITH review AS (
+        SELECT r.event_date, r.action, r.kind, r.factor
+        FROM public.mv_b3_cash_review r
+        WHERE r.isin = p_isin
+    ), events AS (
+        SELECT b.isin, b.kind, b.event_date, b.type_stock, b.factor
+        FROM public.mv_b3_cash_event b
+        WHERE (b.isin = p_isin OR (b.kind = 'unresolved' AND b.stems @> ARRAY[left(p_ticker, 4)]))
+          AND (b.kind <> 'pending' OR NOT EXISTS (
+              SELECT FROM review r WHERE r.event_date = b.event_date AND r.action = b.action
+          ))
+        UNION ALL
+        SELECT p_isin, r.kind, r.event_date, NULL, r.factor
+        FROM review r WHERE r.kind <> 'history'
+    )
     SELECT
         COALESCE(bool_or(m.isin = p_isin AND m.kind IN ('cash', 'no_ex_close')), FALSE),
         count(*) FILTER (
@@ -1170,12 +1189,10 @@ AS $$
               AND m.event_date >= p_trade_date AND m.event_date < p_anchor
         ),
         sum(ln(m.factor)) FILTER (
-            WHERE m.kind = 'cash' AND m.isin = p_isin
+            WHERE m.kind IN ('cash', 'confirmed') AND m.isin = p_isin
               AND m.event_date >= p_trade_date AND m.event_date < p_anchor
         )
-    FROM public.mv_b3_cash_event m
-    WHERE m.isin = p_isin
-       OR (m.kind = 'unresolved' AND m.stems @> ARRAY[left(p_ticker, 4)]);
+    FROM events m;
 $$;
 
 COMMENT ON FUNCTION api.close_total_return_cash(TEXT, TEXT, TEXT, DATE, DATE) IS
@@ -1654,7 +1671,7 @@ BEGIN
                     WHEN g.close_unit IS NULL THEN 'no close on the session'
                     WHEN NOT c.has_cash_evidence THEN 'no cash distribution resolved for this ISIN in B3''s history'
                     WHEN c.n_unresolved > 0 THEN 'a later distribution of this issuer''s share class has no proven ISIN'
-                    WHEN c.n_pending > 0 THEN 'a later distribution B3 lists is missing from its cash history'
+                    WHEN c.n_pending > 0 THEN 'a later cash distribution is missing or incompletely confirmed'
                     WHEN c.n_no_ex_close > 0 THEN 'a later distribution has no ex-date close within 7 days'
                 END AS reason,
                 c.log_cash_factor AS log_cash
@@ -6616,7 +6633,7 @@ STABLE
 AS $fn$
 SELECT $json${
   "kind": "catalog",
-  "version": 104,
+  "version": 105,
   "primitive": "panel",
   "agent": "You are querying Silo, a Brazilian public-markets warehouse (CVM funds, B3 COTAHIST cash quotes, options and termo, the B3 securities-lending and investor-flow group, B3's DI1 and dollar futures and reference-rate curves, and Brazilian inflation — BACEN's IPCA series and IBGE's item tree with weights). Call catalog once and cache it. Resolve names with lookup, then fetch a panel. The primitive is a panel (id, date, metric, value). Correlation, ranking, spreads, regressions and other relations are reductions of that panel — compute them in the notebook. Do not fabricate ids, fills, or ticker-CNPJ matches. TWO SURFACES, AND THEY DIFFER: the DEPLOYED api is Supabase PostgREST — POST /rest/v1/rpc/<function> with a JSON body of p_-prefixed named arguments (arrays stay arrays), views at GET /rest/v1/<view>, header `apikey`. The /v1/* routes in `endpoints` are an optional local Flask adapter (serve/app.py) that is not necessarily deployed; its query-string form and its `format=wide` envelope exist ONLY there. Prefer the postgrest section unless you know the /v1 adapter is running. Read the row-cap constraint: EVERY function REFUSES (SQLSTATE 22023) a window over 1000 rows instead of trimming it — page panel, quote_history and fund_nav with p_after, narrow the rest. fund_nav also needs p_entity_type to page. The GET views still cut at 1000 and keep the OLDEST rows, so READ THE Content-Range RESPONSE HEADER on those: `0-999/*` is the only thing that tells you. BEFORE READING A NULL AS A GAP, call coverage() and metric_coverage(): a null outside a family's column set is not applicable, and a metric absent from metric_coverage() is one that family never files. coverage().as_of is the newest ELAPSED period; newest_period can sit in the future when a family files forward-dated (FIP is keyed 31-December), so never read it as freshness. PRICE IS THE DEFAULT, everything else is opt-in: panel with no p_metrics returns `close_adj` (split-, grouping- and bonus-adjusted) for share and unit tickers, `close` for other tickers and `nav` for CNPJs, and quote_history with no p_fields returns ticker, trade_date and close_adj; that is the call to make unless you actually need another measure — name metrics or fields explicitly only when you will use them (p_fields=['close'] for the raw close). A close_adj window SILO cannot adjust is refused with the cause, never served raw. The wide endpoints are the exception and behave the other way round: quote_latest and the views return their full OHLCV/identity row every time, so trim them with PostgREST `?select=` (e.g. `?select=ticker,trade_date,close`) rather than pulling 22 columns to read one. See `defaults`.",
   "defaults": {
@@ -7593,7 +7610,7 @@ SELECT $json${
     "close is the price as published, which for a paper quoted per lot refers to 1000 shares; close_unit divides it by the published quotation_factor so levels are comparable. Neither is corporate-action adjusted, and `adjusted` is FALSE on every view row because it describes close. The adjusted price is close_adj (quote_history's default field, the panel's default metric for shares and units; see the next constraint).",
     "close_adj IS CONTINUOUS ACROSS SPLITS, GROUPINGS AND BONUS SHARES ONLY, AND IT IS ANCHORED TO THE INSTRUMENT'S LATEST SESSION. It is the close per single share divided by the share ratio of every later event, by B3's rule: 1 + factor/100 for DESDOBRAMENTO and BONIFICACAO, factor for GRUPAMENTO, distinct events on one date multiplied. Past levels change when a new event lands and returns do not, so never read a past level as the price seen that day, and never combine pages with different data_revision values. Dividends, JCP and subscription rights are not adjusted in this version (they move value to holders and change no share count; total return is separate). A window close_adj cannot cover is REFUSED (22023, DETAIL reason=adjustment_unavailable; cause=...) naming ticker, period and cause, never served as the raw close: outside shares (ISIN code ACN) and units (CDA/UNT, ticker ending 11); issuer events not proven swept, or the proof older than the last session; a stretch on or before a stock event this version does not adjust (spin-off CIS RED CAP, INCORPORACAO, REST CAP ACOES, RESG TOTAL RV, any new stock label), an unreadable factor, or one label on one date published with two factors. The absence of events is never taken as proof: the sweep proof is. Select close explicitly for the raw close.",
     "quote_history IS KEYED ON THE ISIN AND REFUSES WHAT IT CANNOT SERVE WHOLE. The series follows the instrument across BDI boards (p_board restricts it). 22023 with DETAIL reason=: unknown_ticker (never printed on the cash tape); outside_coverage (no session in the window, or the window starts before the instrument's first session; the tape starts 2019-01-02, see coverage()); isin_change (the ticker printed under two ISINs in the window that its lineage does not splice; a reused receipt code is a new instrument and is never joined); ambiguous_session (two rows on one session; pass p_board); invalid_field; adjustment_unavailable. Inside the coverage a missing session is a session with no trade (COTAHIST lists only papers that traded; prior_no_trade_sessions counts them), holidays are not sessions, and a field with no value is a JSON null. A ticker whose company changed its trading code or ISIN runs through its older instrument (ticker lineage, #381): an older (ticker, ISIN) is spliced in front only when it is the same company (the same ticker, or one CNPJ in CVM's FCA map), the same share class (ISIN characters 7-11), its last cash session is the one right before the newer first session with no overlap, no stock event goes ex at the seam, and exactly one candidate qualifies; every row keeps its own ticker and ISIN, close_adj divides older rows by the later instruments' share ratios too, and close_total_return is NULL before a seam (VIIA3 BRVIIAACNOR7 to BHIA3 BRBHIAACNOR1 on 2023-09-20).",
-    "close_total_return (SELECT IT IN p_fields) IS close_adj with cash distributions reinvested at the ex-date close, also anchored to the latest session: the level is divided by the product of (1 + cash / ex-session close) over every distribution that went ex after the session, so the latest session equals close_adj and earlier levels are lower by the cash paid since. Cash is B3's full history (DIVIDENDO, JRS CAP PROPRIO gross of withholding tax, RENDIMENTO, REST CAP DIN), counted only where its ISIN is proven against the tape. It is NULL, with close_total_return_null_reason saying why, where close_adj cannot be served for that session; where the ISIN has no resolved distribution in B3's history (a non-payer, or one B3's history does not match: the two look the same, so neither gets a price return labelled as a total return); where a later distribution of the issuer's share class has no proven ISIN; where a distribution B3's supplement lists is missing from the history; and where a later distribution has no ex-date close within 7 days. A NULL is never the price return in disguise.",
+    "close_total_return (SELECT IT IN p_fields) IS close_adj with cash distributions reinvested at the ex-date close, also anchored to the latest session: the level is divided by the product of (1 + cash / ex-session close) over every distribution that went ex after the session, so the latest session equals close_adj and earlier levels are lower by the cash paid since. Cash includes DIVIDENDO, JRS CAP PROPRIO gross of withholding tax, RENDIMENTO and REST CAP DIN. When history is late, a reviewed issuer notice can confirm a distribution only if every installment matches the listed ISIN, action, entitlement date, payment date and gross amount, and both the last entitled session and the ex-date close are proven. Complete history takes precedence. Partial or conflicting installments block the level. The level is NULL with close_total_return_null_reason when close_adj is unavailable, the ISIN has no resolved distribution in the full history, a later distribution lacks a proven ISIN or confirmation, or the ex-date close is missing within 7 days. A NULL is never the price return in disguise.",
     "Daily close_return is null when the previous session is more than 7 calendar days back (halts, listing gaps), and null across a quotation-factor change — a fatcot flip rescales the quote with no market move behind it. Across a split, grouping or bonus between the two prints both grains adjust the previous close by the event's share ratio (#396).",
     "Default windows are honest: with no explicit `to`, fund metrics end at each family's latest COMPLETE period (coverage() reports it as complete_through) — a partially-filed trailing month is not served. An explicit `to` serves the window verbatim, partial months included.",
     "lookup MATCHES EVERY WORD AND SAYS WHEN IT CUTS. A name matches when every word of the query is in it, in any order, accents and case ignored; exact ids come first, then companies (one with an active B3 listing first), then funds; a ticker that CVM's FCA map publishes for a company also returns the company row with its CNPJ. At most 20 rows: truncated is TRUE on every row when more matched, so add words rather than read the 20 as all.",

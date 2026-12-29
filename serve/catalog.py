@@ -711,7 +711,8 @@ __all__ = [
 # that a cell holding 11 or more digits in total is NULL. Free text stays out.
 # v103 (#1523) adds bank_credit leaves from monthly CDA block 5 to portfolio_lookthrough.
 # v104 (#1541) revalidates chronological filing pairs and comparison evidence.
-CATALOG_VERSION = 104
+# v105: An exact issuer filing match can corroborate a late cash history.
+CATALOG_VERSION = 105
 
 B3_CASH_ASSET_CLASSES = [
     "equity",
@@ -1219,17 +1220,16 @@ CONSTRAINTS = [
     "close, also anchored to the latest session: the level is divided by the "
     "product of (1 + cash / ex-session close) over every distribution that went "
     "ex after the session, so the latest session equals close_adj "
-    "and earlier levels are lower by the cash paid since. Cash is B3's "
-    "full history (DIVIDENDO, JRS CAP PROPRIO gross of withholding tax, "
-    "RENDIMENTO, REST CAP DIN), counted only where its ISIN is proven against "
-    "the tape. It is NULL, with close_total_return_null_reason saying why, "
-    "where close_adj cannot be served for that session; where the ISIN has no resolved "
-    "distribution in B3's history (a non-payer, or one B3's history does not "
-    "match: the two look the same, so neither gets a price return labelled as "
-    "a total return); where a later distribution of the issuer's share class "
-    "has no proven ISIN; where a distribution B3's supplement lists is missing "
-    "from the history; and where a later distribution has no ex-date close "
-    "within 7 days. A NULL is never the price return in disguise.",
+    "and earlier levels are lower by the cash paid since. Cash includes "
+    "DIVIDENDO, JRS CAP PROPRIO gross of withholding tax, RENDIMENTO and REST CAP DIN. "
+    "When history is late, a reviewed issuer notice can confirm a distribution only if "
+    "every installment matches the listed ISIN, action, entitlement date, payment date "
+    "and gross amount, and both the last entitled session and the ex-date close are proven. "
+    "Complete history takes precedence. Partial or conflicting installments block the level. "
+    "The level is NULL with close_total_return_null_reason when close_adj is unavailable, "
+    "the ISIN has no resolved distribution in the full history, a later distribution lacks "
+    "a proven ISIN or confirmation, or the ex-date close is missing within 7 days. "
+    "A NULL is never the price return in disguise.",
     "Daily close_return is null when the previous session is more than 7 "
     "calendar days back (halts, listing gaps), and null across a quotation-"
     "factor change — a fatcot flip rescales the quote with no market move "
