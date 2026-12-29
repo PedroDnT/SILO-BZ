@@ -947,9 +947,10 @@ class CVMIngestor:
                 conditional.current.reset(token)
         rows, fetched = result if isinstance(result, tuple) else (result, None)
         extra = {} if stats is None else {"deleted": stats.get("rows_deleted", 0)}
-        # BLC_5 reconciles the reviewed count and holder set inside its
-        # transaction. A reviewed withdrawal may legitimately halve the lots.
-        if (entity, doc_type) not in _INCREMENTAL_SLICES and doc_type != "cda_bancos":
+        # BLC_5 and the FII rental members reconcile the reviewed counts inside
+        # their transaction. A reviewed revision may legitimately halve the rows.
+        if ((entity, doc_type) not in _INCREMENTAL_SLICES
+                and doc_type not in ("cda_bancos", "trimestral_locacao")):
             previous = self._previous_ok_rows(entity, doc_type, year, month)
             if previous is not None:
                 extra["previous"] = previous
@@ -1717,6 +1718,24 @@ class CVMIngestor:
             return rows_inserted, len(raw_rows)
         return await self._audited("fii", "trimestral_imovel", year, None, work)
 
+    async def ingest_fii_locacao(self, year: int, receipt: dict, archive: Optional[bytes] = None) -> int:
+        """Tenant sectors and contracts of one reviewed archive year. Rehearsal only (#1525)."""
+        from src.pipeline.ingest_fii import ingest_fii_locacao
+        from src.pipeline.lease_year import DOC_TYPE, local_target
+        from src.store.fii_locacao import check_target
+
+        # Before the audit log is touched. Storage checks its own checkout too.
+        local_target(self._supabase.url)
+        check_target(self._supabase)
+
+        async def work():
+            data = archive if archive is not None else await self._service.fii_quarterly_archive(year)
+            url, _ = self._service._build_url("fii", "trimestral_inquilino", year, None)
+            rows = await self._store(ingest_fii_locacao, self._supabase, data, year, receipt, url)
+            return rows, sum(m["source_rows"] for m in receipt["members"].values())
+
+        return await self._audited("fii", DOC_TYPE, year, None, work)
+
     # ------------------------------------------------------------------
     # Fund registry — DENOM_SOCIAL + status from CVM cadastral files
     # ------------------------------------------------------------------
@@ -2363,6 +2382,8 @@ class CVMIngestor:
         cia_fre_only: bool = False,
         bank_receipt: Optional[dict] = None,
         bank_archive: Optional[bytes] = None,
+        fii_receipt: Optional[dict] = None,
+        fii_archive: Optional[bytes] = None,
     ) -> Dict[str, int]:
         """Full historical backfill for all entities from start_year to today.
 
@@ -2403,6 +2424,18 @@ class CVMIngestor:
             return {"cvm_fi_cda_bancos": n}
         if bank_receipt is not None or bank_archive is not None:
             raise ValueError("BLC_5 inputs require cda_bancos")
+        if doc_type_filter == "trimestral_locacao":
+            from src.pipeline.lease_year import check_receipt, release_health
+
+            if entity_filter != "fii" or months or cia_fre_only or start_year != end_year:
+                raise ValueError("FII rental members require one reviewed FII archive year")
+            # Never enter the shared FII loop, registry seeds or ETF refresh.
+            n = await self.ingest_fii_locacao(start_year, check_receipt(fii_receipt, start_year), fii_archive)
+            if not n or release_health(self._supabase, start_year)["status"] != "ok":
+                raise ValueError("FII rental members: no confirmed release")
+            return {"cvm_fii_locacao_filing": n}
+        if fii_receipt is not None or fii_archive is not None:
+            raise ValueError("FII rental inputs require trimestral_locacao")
         fi_doc_types = {
             "cda_bancos",
             "inf_diario", "inf_diario_month_end", "cda", "cda_acoes", "cda_cotas", "cda_debentures",

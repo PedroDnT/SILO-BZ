@@ -10,12 +10,13 @@ from psycopg2.extras import Json, execute_values
 from src.parsers.fi_cda_bancos import PARSER_VERSION, positions
 
 
-def check_rehearsal_target(params: dict) -> None:
+def check_rehearsal_target(params: dict, label: str = "BLC_5",
+                           dbname: str = "silo_blc5_test") -> None:
     """Check both the planned URL and the effective parameters of pooled connections."""
     if (params.get("host") not in ("127.0.0.1", "::1")
-            or params.get("dbname") != "silo_blc5_test"
+            or params.get("dbname") != dbname
             or params.get("hostaddr") or params.get("service")):
-        raise ValueError("BLC_5 rehearsal requires an explicit loopback silo_blc5_test database")
+        raise ValueError(f"{label} rehearsal requires an explicit loopback {dbname} database")
 
 
 @dataclass(frozen=True)

@@ -2,7 +2,8 @@
 
 Handles three subtypes that all target cvm_fii_mensal (discriminated by
 doc_subtype), the periodic reports (cvm_fii_periodic), and the INF_TRIMESTRAL
-property register (cvm_fii_imovel, its own grain).
+property register (cvm_fii_imovel, its own grain). ``ingest_fii_locacao`` is an
+explicit rehearsal of two more quarterly members and is on no schedule (#1525).
 
 cvm_fii_mensal and cvm_fii_periodic keep EVERY CVM version of a filing
 (migration 43): ``Versao`` is in both conflict keys, so a restatement lands as a
@@ -203,3 +204,26 @@ def ingest_fii_imovel(conn: Any, raw_rows: List[Dict[str, Any]], year: int) -> i
         on_complete=_log_drops,
         upsert=upsert_rows,
     )
+
+
+def ingest_fii_locacao(conn: Any, archive: bytes, year: int, receipt: Dict[str, Any],
+                       source_url: str) -> int:
+    """Store the tenant-sector and contract members of one reviewed yearly ZIP (#1525).
+
+    The receipt is the audit output a person reviewed. Everything it states is
+    recomputed from the bytes before any write. Reads no other member and
+    leaves cvm_fii_imovel and the periodic tables alone.
+    """
+    from hashlib import sha256
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from src.parsers.fii_locacao import evidence, read
+    from src.store.fii_locacao import store_release
+
+    with ZipFile(BytesIO(archive)) as zf:
+        parsed = read(zf, year)
+    digest = sha256(archive).hexdigest()
+    if any(receipt.get(key) != value for key, value in evidence(parsed, digest).items()):
+        raise ValueError("FII rental archive does not match the reviewed receipt")
+    return store_release(conn, parsed, digest, source_url, receipt.get("previous_id", 0))

@@ -119,6 +119,11 @@ look-through and safeguards. Both target tables were absent in the schema check.
 Draft #1542 proposes additional safeguards and migration 117. Historical publication
 remains unknown. Approval for any pilot stays in #1527.
 
+**FII tenant sectors and rental contracts, 2025 archive** · [Slice receipt and checks](docs/reference/research/fii-rental-acceptance.md)
+(#1525, part of #1513). Local reader, migration 123 and internal SQL readers. 38,934
+rows reconcile and none is rejected. Expected filings and historical publication are
+unknown. Not applied, loaded, served or scheduled in production. Approval stays in #1527.
+
 ## Sentinel coverage dependencies
 
 On 25 December the owner [approved step 1 only](https://github.com/PedroDnT/SILO-BZ/issues/1489#issuecomment-8076194937).

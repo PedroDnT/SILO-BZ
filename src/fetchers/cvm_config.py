@@ -304,6 +304,19 @@ class DatasetConfig:
                 "fund per quarter, so it lands in its own table cvm_fii_imovel."
             ),
         },
+        # Explicit archive-year rehearsal only (#1525). No daily or backfill load.
+        "trimestral_inquilino": {
+            "url_pattern": "{base_url}/FII/DOC/INF_TRIMESTRAL/DADOS/inf_trimestral_fii_{year}.zip",
+            "is_zip": True,
+            "csv_name_pattern": "inf_trimestral_fii_imovel_renda_acabado_inquilino_{year}.csv",
+            "description": "FII quarterly report: tenant sectors per finished rental property",
+        },
+        "trimestral_contrato": {
+            "url_pattern": "{base_url}/FII/DOC/INF_TRIMESTRAL/DADOS/inf_trimestral_fii_{year}.zip",
+            "is_zip": True,
+            "csv_name_pattern": "inf_trimestral_fii_imovel_renda_acabado_contrato_{year}.csv",
+            "description": "FII quarterly report: contract characteristics per finished rental property",
+        },
         # INF_ANUAL is multi-member too (12 members in the real 2025 archive:
         # _geral_, _complemento_, _ativo_adquirido_, _ativo_transacao_,
         # _ativo_valor_contabil_, _distribuicao_cotistas_, _diretor_responsavel_,
