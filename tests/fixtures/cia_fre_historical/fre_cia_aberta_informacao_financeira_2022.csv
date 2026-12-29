@@ -1,0 +1,4 @@
+CNPJ_Companhia;Data_Referencia;Versao;ID_Documento;Nome_Companhia;Data_Inicio_Exercicio_Social;Data_Fim_Exercicio_Social;Codigo_Conta;Descricao_Conta;Valor;Informacao_Financeira;Tipo_Moeda;Escala_Moeda
+33.611.500/0001-19;2022-01-01;21;126945;GERDAU S.A.;2019-01-01;2019-12-31;a;Patrimônio Líquido;27173127000.00000000;;Real;Unidade
+33.611.500/0001-19;2022-01-01;21;126945;GERDAU S.A.;2019-01-01;2019-12-31;b;Ativo Total;54002970000.00000000;;Real;Unidade
+00.272.185/0001-93;2022-01-01;5;126988;CIMS S.A.;2019-01-01;2019-12-31;a;Patrimônio Líquido;52183.00000000;Individual;Real;Unidade

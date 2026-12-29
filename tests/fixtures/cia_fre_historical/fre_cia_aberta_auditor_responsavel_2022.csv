@@ -1,0 +1,4 @@
+CNPJ_Companhia;Data_Referencia;Versao;ID_Documento;Nome_Companhia;ID_Auditor;Data_Inicio_Responsavel_Tecnico;Data_Fim_Responsavel_Tecnico;Responsavel_Tecnico;CPF_Responsavel_Tecnico;Logradouro;Complemento;Bairro;Cidade;Sigla_UF;UF;Pais;CEP;DDI_Telefone;DDD_Telefone;Telefone;Fax;Email
+88.611.835/0001-29;2022-01-01;6;127188;MARCOPOLO S.A.;115063;2017-01-01;;PESSOA A;52998224725;;;;;;;;;;;0000;;pessoa@example.com
+88.611.835/0001-29;2022-01-01;6;127188;MARCOPOLO S.A.;115064;2017-01-01;;PESSOA B;11144477735;;;;;;;;;;;0000;;pessoa@example.com
+89.637.490/0001-45;2022-01-01;10;125778;KLABIN S.A.;113978;2017-01-01;;PESSOA C;12345678900;;;;;;;;;;;0000;;pessoa@example.com

@@ -631,3 +631,32 @@ with a negative count is dropped and counted.
 - Measured 2026-12-29 on the 2023 to 2026 archives: 91,407 rows, parsed rows
   equal to source lines in every member and year, none dropped, no quote
   character, about 21 MB in a local PostgreSQL 16 with indexes.
+
+## FRE historical members (#1512, group A)
+
+Migration 126, 25 landing tables `cvm_fre_<member>` for the members of the yearly
+FRE ZIP that ended before the current archives. Members, columns and keys are one
+table: `src/parsers/field_maps/cia_fre_historical.py`; the load is
+`src/pipeline/ingest_fre_historical.py`.
+
+- Years: 2010 to 2023 for 20 members. `grupo_economico_reestruturacao` and
+  `valor_mobiliario_tesouraria_ultimo_exercicio` end in 2016;
+  `capital_social_{aumento,desdobramento,reducao}_classe_acao` end in 2022. 2023
+  holds only the few forms filed in the old layout (1,435 rows in all).
+- Backfill only (`entity=cia_aberta`, `cia_fre_only`, 2010 to 2023: an owner
+  step). A year after a member's last one has no slice, and the backfill logs it.
+  The daily run has no slice for them.
+- Row keys: a natural key where the source has one (checked on every row of every
+  archive), else `ordinal`. Rows that share or miss a natural key are all refused,
+  and the slice ends in `error` with the count.
+- Repeated lines are source rows and are kept in the `ordinal` tables (for example
+  12,493 in `ativo_imobilizado`, 6,514 in `ativo_intangivel`): deduplicate before
+  you count assets.
+- Values are as filed, with impossible dates (9999-12-31, 2917-04-28) and negative
+  amounts among them. Quote characters are text of the cell.
+- `cvm_fre_auditor_responsavel` stores the name and the CPF (`text`, valid check
+  digits only) of the technical partner. Address, phone, fax and e-mail are not stored.
+- `python -m src.pipeline.fre_filings` does not reconcile these members.
+- Measured 2026-12-29 on the 2010 to 2023 archives: 944,732 rows, parsed rows equal
+  to source lines in all 333 slices, none dropped, five invalid CPFs set to NULL,
+  395 MB in a local PostgreSQL 16 with indexes (161 MB of it `ativo_intangivel`).

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 from types import ModuleType
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from src.parsers.field_maps import cia_fre_administrador_declaracao_genero as _adm_genero
 from src.parsers.field_maps import cia_fre_administrador_declaracao_raca as _adm_raca
@@ -75,16 +75,31 @@ def ingest_fre_workforce_member(
     year: Optional[int] = None,
     stats: Optional[Dict[str, int]] = None,
 ) -> int:
-    """Load one year of one FRE workforce member; returns the rows written.
+    """Load one year of one FRE workforce member; returns the rows written."""
+    fm = MEMBERS[doc_type]
+    dataset = f"cia/{doc_type}"
+    parsed = parse_workforce_member(fm, raw_rows, dataset)
+    return load_parsed_member(conn, fm, dataset, parsed, len(raw_rows), year, stats)
+
+
+def load_parsed_member(
+    conn: Any,
+    fm: Any,
+    dataset: str,
+    parsed: gov.Parsed,
+    source_rows: int,
+    year: Optional[int],
+    stats: Optional[Dict[str, int]],
+    delete_rows: Optional[Callable[[Any, str, Any, List[Dict[str, Any]]], int]] = None,
+) -> int:
+    """Check and write one parsed file; returns the rows written. The historical
+    members (``ingest_fre_historical``) use it too, with their own ``delete_rows``.
 
     Fully valid documents replace their stored rows, a stored document with a
     dropped row is kept as stored, and a stored document that this read neither
     carries nor supersedes is kept and fails the slice.
     ``stats["rows_deleted"]`` counts the rows that the replaced documents lost.
     """
-    fm = MEMBERS[doc_type]
-    dataset = f"cia/{doc_type}"
-    parsed = parse_workforce_member(fm, raw_rows, dataset)
     gov._check_year(dataset, year, parsed.years)
     if parsed.unattributed:
         raise gov.UnattributedRowError(
@@ -94,10 +109,10 @@ def ingest_fre_workforce_member(
         )
     if parsed.drops:
         logger.warning("%s: %d of %d source rows kept; %s",
-                       dataset, len(parsed.records), len(raw_rows), dict(parsed.drops))
-    if raw_rows and not parsed.records:
+                       dataset, len(parsed.records), source_rows, dict(parsed.drops))
+    if source_rows and not parsed.records:
         raise PartialIngestError(
-            f"{dataset}: {len(raw_rows)} published rows, none valid "
+            f"{dataset}: {source_rows} published rows, none valid "
             f"({dict(parsed.drops)}); nothing was written", rows=0,
         )
 
@@ -115,7 +130,8 @@ def ingest_fre_workforce_member(
         clean = [r for r in records if _doc(r) not in parsed.partial_docs]
         conflict = ",".join(fm.CONFLICT)
         with transaction(conn) as cur:
-            deleted = gov.delete_replaced_rows(cur, fm.TABLE, fm.ROW_KEY, clean)
+            deleted = (delete_rows or gov.delete_replaced_rows)(
+                cur, fm.TABLE, fm.ROW_KEY, clean)
             for i in range(0, len(records), _UPSERT_CHUNK):
                 n += execute_upsert(cur, fm.TABLE, records[i:i + _UPSERT_CHUNK], conflict)
         if stats is not None:

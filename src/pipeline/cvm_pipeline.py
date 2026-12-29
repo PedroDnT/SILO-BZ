@@ -106,6 +106,8 @@ from src.pipeline.ingest_parecer import (
     FIRST_YEAR as _CIA_PARECER_FIRST_YEAR,
     ingest_cia_parecer,
 )
+from src.parsers.field_maps.cia_fre_historical import MEMBERS as _FRE_HISTORICAL_MEMBERS
+from src.pipeline.ingest_fre_historical import ingest_fre_historical_member
 from src.pipeline.ingest_fre_workforce import (
     MEMBERS as _FRE_WORKFORCE_MEMBERS,
     ingest_fre_workforce_member,
@@ -246,6 +248,7 @@ _ALL_TABLES: List[str] = [
     "cvm_fre_empregado_posicao_faixa_etaria",
     "cvm_fre_empregado_posicao_local",
     "cvm_fre_empregado_pcd",
+    *(member.TABLE for member in _FRE_HISTORICAL_MEMBERS.values()),
 ]
 # The daily scope. oferta (#1005) is backfill-only until the owner approves it
 # for the daily run, so it is not here.
@@ -2169,6 +2172,45 @@ class CVMIngestor:
             if y >= fm.FIRST_YEAR
         ]
 
+    # ------------------------------------------------------------------
+    # CIA_ABERTA — FRE historical members (#1512, group A), backfill only
+    # ------------------------------------------------------------------
+
+    async def ingest_cia_fre_historical(self, doc_type: str, year: int) -> int:
+        """Ingest one year of an FRE historical member (see ``MEMBERS``). Fully
+        valid documents replace their stored rows: the rows that removed go in
+        rows_deleted."""
+        if doc_type not in _FRE_HISTORICAL_MEMBERS:
+            raise ValueError(f"unsupported FRE historical doc_type: {doc_type!r}")
+        stats: Dict[str, int] = {"rows_deleted": 0}
+
+        async def work():
+            raw_rows = await self._fetch_all_pages("cia_aberta", doc_type, year, None)
+            n = await self._store(
+                ingest_fre_historical_member, self._supabase, doc_type, raw_rows, year, stats)
+            return n, len(raw_rows)
+        return await self._audited("cia_aberta", doc_type, year, None, work, stats=stats)
+
+    def _cia_fre_historical_tasks(self, years: List[int]) -> List[IngestTask]:
+        """The FRE historical slices for these years, up to each member's last
+        published year. The years without a slice are logged."""
+        tasks: List[IngestTask] = []
+        for y in years:
+            published = [(doc_type, fm) for doc_type, fm in _FRE_HISTORICAL_MEMBERS.items()
+                         if fm.FIRST_YEAR <= y <= fm.LAST_YEAR]
+            if len(published) < len(_FRE_HISTORICAL_MEMBERS):
+                logger.info("FRE historical members: %d of %d are not in the %d archive; no slice",
+                            len(_FRE_HISTORICAL_MEMBERS) - len(published),
+                            len(_FRE_HISTORICAL_MEMBERS), y)
+            tasks += [
+                IngestTask(
+                    fm.TABLE, f"cia_aberta/{doc_type} {y}",
+                    self.ingest_cia_fre_historical(doc_type, y),
+                )
+                for doc_type, fm in published
+            ]
+        return tasks
+
     def _cia_share_count_tasks(self, years: List[int]) -> List[IngestTask]:
         """The share-count and free-float slices for these years (#1161)."""
         tasks: List[IngestTask] = []
@@ -2903,6 +2945,9 @@ class CVMIngestor:
             cia_tasks += self._cia_fre_governance_tasks(years)
             # FRE workforce and management diversity (#1512), 2023 on.
             cia_tasks += self._cia_fre_workforce_tasks(years)
+            # FRE historical members (#1512), 2010 to 2016, 2022 or 2023. Not in
+            # the daily run: no archive after 2023 has any of them.
+            cia_tasks += self._cia_fre_historical_tasks(years)
             if cia_fre_only or cia_vlmo_only:
                 # By name, so an FRE member added above is in without a second list.
                 only = "cia_aberta/fre_" if cia_fre_only else "cia_aberta/vlmo"
