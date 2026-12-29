@@ -84,6 +84,18 @@ CONDITIONAL_SLICES: FrozenSet[Tuple[str, str]] = frozenset({
     ("cia_aberta", "fre_documento"),
     ("cia_aberta", "fre_auditor"),
     ("cia_aberta", "fre_responsavel"),
+    # FRE workforce and management diversity (#1512, group B).
+    ("cia_aberta", "fre_administrador_declaracao_genero"),
+    ("cia_aberta", "fre_administrador_declaracao_raca"),
+    ("cia_aberta", "fre_administrador_pcd"),
+    ("cia_aberta", "fre_empregado_local_declaracao_genero"),
+    ("cia_aberta", "fre_empregado_local_declaracao_raca"),
+    ("cia_aberta", "fre_empregado_local_faixa_etaria"),
+    ("cia_aberta", "fre_empregado_posicao_declaracao_genero"),
+    ("cia_aberta", "fre_empregado_posicao_declaracao_raca"),
+    ("cia_aberta", "fre_empregado_posicao_faixa_etaria"),
+    ("cia_aberta", "fre_empregado_posicao_local"),
+    ("cia_aberta", "fre_empregado_pcd"),
 })
 
 

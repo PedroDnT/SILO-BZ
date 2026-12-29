@@ -4,7 +4,7 @@
 Source → HTTP fetcher (retry, 404 unpublished)
 → Header map and validation
 → Slice audit start → upsert on natural key → audit finish
-→ Landing rows (legal_*, pgfn_*, cia_parecer, credit_entity_graph)
+→ Landing rows (legal_*, pgfn_*, cia_parecer, cvm_fre_*, credit_entity_graph)
 → Views by filing version, market, instrument type and identity
 → dim_ / fact_ matviews by entity and period, rebuilt on analytical apply
 → api (1,000-row cap, 22023, NULL preserved, labels, catalog / coverage)
