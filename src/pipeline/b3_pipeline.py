@@ -703,31 +703,27 @@ class B3Ingestor:
 
     async def ingest_lending(self) -> Dict[str, int]:
         """Short balances and lending rates for every retrievable missing session."""
-        totals: Dict[str, int] = {}
-        targets = lending.sessions_to_fetch(
-            self._supabase, bdi.TABLE_OPEN_POSITION, "trade_date"
-        )
-        totals[bdi.TABLE_OPEN_POSITION] = await self._ingest_bdi_span(
+        return await self._run_bdi_tables(bdi.TABLE_OPEN_POSITION, bdi.TABLE_LENDING_RATE)
+
+    async def _ingest_lending_open_positions(self) -> int:
+        return await self._ingest_bdi_span(
             doc_type="lending_open_position",
             b3_table="BTBLendingOpenPosition",
             parse=lambda t: bdi.parse_lending_open_position(t, origin="daily"),
             upsert=lending.upsert_open_positions,
-            targets=targets,
+            targets=lending.sessions_to_fetch(self._supabase, bdi.TABLE_OPEN_POSITION, "trade_date"),
             date_field="trade_date",
         )
 
-        rate_targets = lending.sessions_to_fetch(
-            self._supabase, bdi.TABLE_LENDING_RATE, "trade_date"
-        )
-        totals[bdi.TABLE_LENDING_RATE] = await self._ingest_bdi_span(
+    async def _ingest_lending_rates(self) -> int:
+        return await self._ingest_bdi_span(
             doc_type="lending_rate",
             b3_table="BTBLoanBalance",
             parse=lambda t: bdi.parse_lending_rate(t, origin="daily"),
             upsert=lending.upsert_lending_rates,
-            targets=rate_targets,
+            targets=lending.sessions_to_fetch(self._supabase, bdi.TABLE_LENDING_RATE, "trade_date"),
             date_field="trade_date",
         )
-        return totals
 
     async def ingest_lending_trades(self) -> int:
         """Individual lending trades, ONE REQUEST PER SESSION.
@@ -775,22 +771,23 @@ class B3Ingestor:
                     skip_on=(B3BdiEmpty,),
                 )
             except Exception as exc:  # noqa: BLE001 — counted, reported below
-                failures.append(f"{session.isoformat()}: {exc}")
+                failures.append(f"{session.isoformat()}: {ingest_log.describe(exc)[:200]}")
                 continue
             total += n
             logger.info("B3 lending trades %s: %d rows", session, n)
 
-        if failures and total == 0 and targets:
-            raise RuntimeError(
-                f"B3 lending trades: all {len(targets)} sessions failed; "
-                f"first: {failures[0][:200]}"
-            )
         if failures:
-            logger.warning("B3 lending trades: %d/%d sessions failed; first: %s",
-                           len(failures), len(targets), failures[0][:200])
+            raise ingest_log.PartialIngestError(
+                f"B3 lending trades: {len(failures)}/{len(targets)} sessions failed: "
+                + "; ".join(failures), rows=total,
+            )
         return total
 
     async def ingest_investor_flow(self) -> Dict[str, int]:
+        """Refresh both investor reports, even if one export fails."""
+        return await self._run_bdi_tables(bdi.TABLE_INVESTOR, bdi.TABLE_INVESTOR_MONTHLY)
+
+    async def _ingest_investor_flow_daily(self) -> int:
         """Month-to-date investor participation, one request per missing session.
 
         This table has no ranged form worth using: each export is a single
@@ -821,24 +818,16 @@ class B3Ingestor:
                     year=request_date.year, month=request_date.month, skip_on=(B3BdiEmpty,),
                 )
             except Exception as exc:  # noqa: BLE001 — counted, reported below
-                failures.append(f"{request_date.isoformat()}: {exc}")
+                failures.append(f"{request_date.isoformat()}: {ingest_log.describe(exc)[:200]}")
                 continue
             total += n
 
-        if failures and total == 0:
-            # Every request failed: that is a broken source, not a bad day.
-            raise RuntimeError(
-                f"B3 investor participation: all {len(requests)} requests failed; "
-                f"first: {failures[0][:200]}"
-            )
         if failures:
-            logger.warning(
-                "B3 investor participation: %d/%d requests failed; first: %s",
-                len(failures), len(requests), failures[0][:200],
+            raise ingest_log.PartialIngestError(
+                f"B3 investor participation: {len(failures)}/{len(requests)} requests failed: "
+                + "; ".join(failures), rows=total,
             )
-
-        monthly = await self._ingest_investor_flow_monthly()
-        return {bdi.TABLE_INVESTOR: total, bdi.TABLE_INVESTOR_MONTHLY: monthly}
+        return total
 
     async def _ingest_investor_flow_monthly(self) -> int:
         """Last month's participation by market. Only the latest month exists.
@@ -876,7 +865,7 @@ class B3Ingestor:
         codes = indices or [c.strip() for c in
                             os.getenv("B3_INDEX_CODES", default_codes).split(",") if c.strip()]
 
-        async def work() -> Union[int, ingest_log.Outcome]:
+        async def work() -> int:
             total = 0
             failures: List[str] = []
             for code in codes:
@@ -885,18 +874,14 @@ class B3Ingestor:
                     rows = bdi.parse_index_portfolio(records, origin=code)
                     total += lending.upsert_index_portfolio(self._supabase, rows)
                 except Exception as exc:  # noqa: BLE001 — counted, then reported
-                    failures.append(f"{code}: {exc}")
+                    failures.append(f"{code}: {ingest_log.describe(exc)[:200]}")
 
-            if failures and total == 0:
-                raise RuntimeError(
-                    f"B3 index portfolios: all {len(codes)} indices failed; "
-                    f"first: {failures[0][:200]}"
+            if failures:
+                raise ingest_log.PartialIngestError(
+                    f"B3 index portfolios: {len(failures)}/{len(codes)} indices failed: "
+                    + "; ".join(failures), rows=total,
                 )
             logger.info("B3 index portfolios: %d rows from %s", total, ",".join(codes))
-            if failures:
-                msg = f"{len(failures)}/{len(codes)} indices failed; first: {failures[0][:200]}"
-                logger.warning("B3 index portfolios partial: %s", msg)
-                return ingest_log.Outcome(total, "error", msg)
             return total
 
         return await self._audited("index_portfolio", work)
@@ -924,15 +909,38 @@ class B3Ingestor:
             year=reference_date.year, month=reference_date.month, skip_on=(B3BdiEmpty,),
         )
 
-    async def daily_update_bdi(self) -> Dict[str, int]:
-        """Every BDI-sourced table, in one call. Ratchet — see the fetcher."""
+    async def _run_bdi_tables(self, *tables: str) -> Dict[str, int]:
+        """Run independent feeds serially. Each import owns its audit rows."""
+        feeds: Dict[str, Callable[[], Awaitable[int]]] = {
+            bdi.TABLE_OPEN_POSITION: self._ingest_lending_open_positions,
+            bdi.TABLE_LENDING_RATE: self._ingest_lending_rates,
+            bdi.TABLE_LENDING_TRADE: self.ingest_lending_trades,
+            bdi.TABLE_INVESTOR: self._ingest_investor_flow_daily,
+            bdi.TABLE_INVESTOR_MONTHLY: self._ingest_investor_flow_monthly,
+            bdi.TABLE_INDEX_PORTFOLIO: self.ingest_index_portfolios,
+            bdi.TABLE_INSTRUMENT: self.ingest_instruments,
+        }
         totals: Dict[str, int] = {}
-        totals.update(await self.ingest_lending())
-        totals[bdi.TABLE_LENDING_TRADE] = await self.ingest_lending_trades()
-        totals.update(await self.ingest_investor_flow())
-        totals[bdi.TABLE_INDEX_PORTFOLIO] = await self.ingest_index_portfolios()
-        totals[bdi.TABLE_INSTRUMENT] = await self.ingest_instruments()
+        failures: List[str] = []
+        for table in tables or feeds:
+            try:
+                totals[table] = await feeds[table]()
+            except Exception as exc:  # Cancellation must still stop the run.
+                logger.exception("B3 bulletin failed for %s", table)
+                failures.append(f"{table}: {ingest_log.describe(exc)}")
+                if isinstance(exc, ingest_log.PartialIngestError):
+                    totals[table] = exc.rows
+
+        if failures:
+            logger.info("B3 bulletin rows written before reporting failures: %s", totals)
+            raise ingest_log.PartialIngestError(
+                "B3 bulletin failures: " + "; ".join(failures), rows=sum(totals.values()),
+            )
         return totals
+
+    async def daily_update_bdi(self) -> Dict[str, int]:
+        """Attempt all seven feeds before reporting failures to run_daily."""
+        return await self._run_bdi_tables()
 
     async def daily_update(self) -> Dict[str, int]:
         """Re-fetch the trailing calendar window of daily zips.
