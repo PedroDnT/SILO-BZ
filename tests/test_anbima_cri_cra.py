@@ -251,7 +251,7 @@ def test_cri_cra_run_writes_its_own_tables_and_log_row():
                                         fetcher_factory=lambda: FakeFetcher(pages))
         assert asyncio.run(ing.ingest(["TST0000001"])) == 3
     assert finish.call_args.kwargs["status"] == "ok"
-    assert ("anbima", "cri_cra") == tuple(start.call_args.args[2:4])
+    assert ("anbima", "subset_cri_cra") == tuple(start.call_args.args[2:4])
     assert set(written) == {"anbima_cri_cra_capture", "anbima_cri_cra", "anbima_cri_cra_event",
                             "anbima_cri_cra_indicative"}
     assert not any(t.startswith("anbima_debenture") for t in written)

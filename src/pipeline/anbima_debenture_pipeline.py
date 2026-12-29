@@ -5,7 +5,9 @@ characteristics, the event agenda and the last-5-sessions indicative prices.
 ``--asset debentures`` (#1006) reads /debentures into ``anbima_debenture*``;
 ``--asset cri_cra`` (#1014) reads /certificado-de-recebiveis into
 ``anbima_cri_cra*``. Every page read writes one capture row first, then its
-parsed rows. The whole run is one ``cvm_ingest_log`` row (anbima/<asset>).
+parsed rows. Each run has one ``cvm_ingest_log`` row. Only the daily
+``--all-priced --pages precos`` scan uses anbima/<asset>. Weekly all-page
+captures use full_<asset> and narrower selections use subset_<asset>.
 
 A page that does not load or does not parse never stops the other pages, but
 the run then ends as an error with the rows that did land, so a partial run is
@@ -148,8 +150,15 @@ class AnbimaDebentureIngestor:
                 )
             return landed
 
+        # A successful subset cannot heal the daily scan. A prices-only retry
+        # must likewise leave a failed weekly agenda/characteristics run red.
+        doc_type = self.asset.doc_type
+        if codes is None and set(pages) == set(PAGES):
+            doc_type = f"full_{doc_type}"
+        elif codes is not None or pages != ["precos"]:
+            doc_type = f"subset_{doc_type}"
         return await ingest_log.audited(
-            self.conn, "anbima", self.asset.doc_type, work, upsert=upsert_rows, run_id=capture_id,
+            self.conn, "anbima", doc_type, work, upsert=upsert_rows, run_id=capture_id,
         )
 
     async def _priced(self, fetcher) -> list[str]:
@@ -184,6 +193,8 @@ class AnbimaDebentureIngestor:
             await asyncio.to_thread(self._write_capture, row)
             return row["status"], 0
         try:
+            if expect_prices and page == "precos" and cap.explicitly_unpriced:
+                raise P.AnbimaParseError("listing showed an indicative PU but detail explicitly says unpriced")
             records = parse(cap)
             if expect_prices and page == "precos" and not any(
                     r.get("pu_indicativo_brl") is not None for r in records):
