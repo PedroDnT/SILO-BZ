@@ -76,7 +76,8 @@ logging.basicConfig(
 logger = logging.getLogger("run_backfill")
 
 # Every option that selects another source or another slice. Several of them
-# return before the CVM backfill, so --cia-vlmo-only refuses them all (#1511).
+# return before the CVM backfill, so --cia-vlmo-only refuses them all (#1511),
+# and so does --cia-fre-only (#1589).
 CIA_VLMO_CONFLICTS = (
     *(key for key in CONFLICTS if key != "cia_vlmo_only"),
     "doc_type", "fii_receipt", "fii_archive", "buyback_receipt", "buyback_archive", "ifdata_end",
@@ -123,6 +124,17 @@ async def main(args: argparse.Namespace) -> None:
             raise SystemExit(str(exc)) from exc
         if not args.cvm_only:
             raise SystemExit("cia_vlmo_only requires --cvm-only: without it BACEN and IBGE also run")
+    cia_fre_only = getattr(args, "cia_fre_only", False)
+    if cia_fre_only:
+        # The same list. Both flags together were refused just above.
+        if args.entity != "cia_aberta":
+            raise SystemExit("--cia-fre-only requires --entity cia_aberta")
+        mixed = [key for key in CIA_VLMO_CONFLICTS
+                 if key != "cia_fre_only" and getattr(args, key, None) not in (None, False)]
+        if mixed:
+            raise SystemExit(f"cia_fre_only cannot be combined with {', '.join(mixed)}")
+        if not args.cvm_only:
+            raise SystemExit("cia_fre_only requires --cvm-only: without it BACEN and IBGE also run")
     if doc_type == "cda_bancos":
         from pathlib import Path
         from src.pipeline.bank_month import plan
@@ -168,9 +180,6 @@ async def main(args: argparse.Namespace) -> None:
         raise SystemExit("Share buyback arguments require --doc-type recompra_acoes")
     if doc_type and args.entity != "fi":
         raise SystemExit("--doc-type requires --entity fi")
-    cia_fre_only = getattr(args, "cia_fre_only", False)
-    if cia_fre_only and args.entity != "cia_aberta":
-        raise SystemExit("--cia-fre-only requires --entity cia_aberta")
     if (getattr(args, "months", None) or getattr(args, "repair_gaps", False)) and not doc_type:
         raise SystemExit("--months / --repair-gaps require --entity fi --doc-type <t>")
 
@@ -508,7 +517,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--buyback-archive", help="Local buyback ZIP for a network-free rehearsal")
     parser.add_argument(
         "--cia-fre-only", action="store_true",
-        help="Limit an --entity cia_aberta backfill to the FRE tables (no ITR/DFP, IPE, FCA, VLMO)",
+        help="Limit an --entity cia_aberta backfill to the FRE tables (no ITR/DFP, IPE, FCA, VLMO). Requires --cvm-only",
     )
     parser.add_argument(
         "--cia-vlmo-only", action="store_true",
