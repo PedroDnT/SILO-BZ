@@ -398,6 +398,12 @@ class CVMFetcher:
         return ds["url_pattern"].format(**kwargs), ds
 
     # ---------------------------------------------------------------- HTTP
+    async def fre_archive(self, year: int) -> bytes:
+        """Get the same cached annual ZIP used for the governance members."""
+        self._validate_params("cia_aberta", "fre_capital_social", year, None)
+        url, _ = self._build_url("cia_aberta", "fre_capital_social", year, None)
+        return await self._download(url)
+
     async def bank_archive(self, year: int, month: int) -> bytes:
         """Use the same URL lock/cache as the other blocks, retaining original bytes."""
         self._validate_params("fi", "cda_bancos", year, month)
