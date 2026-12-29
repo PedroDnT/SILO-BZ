@@ -86,6 +86,10 @@ on:
         description: "cia_aberta only: fill just the tables read from the yearly FRE ZIPs, without re-reading ITR/DFP, IPE, FCA and VLMO. Requires entity=cia_aberta."
         type: boolean
         default: false
+      cia_vlmo_only:
+        description: "cia_aberta only: fill just the two VLMO tables (insider positions and trades, 2018 on), without re-reading ITR/DFP, IPE, FCA and FRE. Requires entity=cia_aberta; every other input but the years stays at its default."
+        type: boolean
+        default: false
       fnet_start:
         description: "FNET document register: first delivery day (YYYY-MM-DD). Empty = no FNET. Setting it (or fnet_sweep) makes this an FNET-ONLY dispatch: every CVM/BACEN/IBGE job is skipped. Paced at 1 req/s, ~15-25 s a delivery day, so a year is 2-3 h against a 355-min cap: backfill ONE YEAR per dispatch, newest year first."
         type: string
@@ -141,7 +145,7 @@ jobs:
       DOC: ${{ inputs.fi_doc_type }}
     steps:
       - name: Reject mixed scopes
-        if: ${{ inputs.fi_doc_type != 'cda_bancos' || inputs.entity != 'fi' || inputs.bacen_only || inputs.ibge || inputs.tesouro || inputs.cia_fre_only || inputs.fi_repair_gaps || inputs.fi_force || inputs.fnet_start != '' || inputs.fnet_end != '' || inputs.fnet_sweep || inputs.fnet_distribution || inputs.fnet_diff }}
+        if: ${{ inputs.fi_doc_type != 'cda_bancos' || inputs.entity != 'fi' || inputs.bacen_only || inputs.ibge || inputs.tesouro || inputs.cia_fre_only || inputs.cia_vlmo_only || inputs.fi_repair_gaps || inputs.fi_force || inputs.fnet_start != '' || inputs.fnet_end != '' || inputs.fnet_sweep || inputs.fnet_distribution || inputs.fnet_diff }}
         run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -175,6 +179,14 @@ jobs:
     # its normal range turns a slow success into a silent no-op.
     timeout-minutes: 25
     steps:
+      # Here, not in cvm-preflight: BACEN-only and FNET dispatches skip that job.
+      # Every load job needs this one, so nothing is written after a refusal
+      # (#1511). bank-rehearsal refuses the flag for the dispatches it takes.
+      - name: Refuse cia_vlmo_only with any other scope
+        if: ${{ inputs.cia_vlmo_only == true && (inputs.entity != 'cia_aberta' || inputs.cia_fre_only || inputs.bacen_only || inputs.bacen_start != '2019-01-01' || inputs.bacen_sources != 'all' || inputs.ibge || inputs.tesouro || inputs.fi_doc_type != 'all' || inputs.blc5_receipt != '' || inputs.fi_repair_gaps || inputs.fi_force || inputs.fi_months != '' || inputs.fnet_start != '' || inputs.fnet_end != '' || inputs.fnet_sweep || inputs.fnet_diff || inputs.fnet_distribution) }}
+        run: |
+          echo "::error::cia_vlmo_only needs entity=cia_aberta and every other input but the years at its default"
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Shared composite action — same schema bootstrap as daily/watchdog, so the
@@ -413,10 +425,12 @@ jobs:
           START_YEAR: ${{ inputs.start_year }}
           END_YEAR: ${{ inputs.end_year }}
           CIA_FRE_ONLY: ${{ inputs.cia_fre_only }}
+          CIA_VLMO_ONLY: ${{ inputs.cia_vlmo_only }}
         run: |
           args=(--entity "$ENTITY" --start-year "$START_YEAR" --end-year "$END_YEAR" --cvm-only)
-          # cvm-preflight already refused the flag with any other entity.
+          # cvm-preflight (FRE) and apply-schema (VLMO) already refused any other entity.
           [ "$CIA_FRE_ONLY" = "true" ] && args+=(--cia-fre-only)
+          [ "$CIA_VLMO_ONLY" = "true" ] && args+=(--cia-vlmo-only)
           python -m src.pipeline.run_backfill "${args[@]}"
 
   # ETF registry — distinct entity (curated ticker->CNPJ seed enriched from
@@ -718,7 +732,7 @@ jobs:
     name: "Apply analytical layer"
     needs:
       [backfill-fi, backfill-other, backfill-etf, backfill-bacen, backfill-ibge]
-    if: ${{ always() && inputs.fi_doc_type != 'cda_bancos' && inputs.blc5_receipt == '' && (inputs.bacen_only == true || inputs.entity == 'all' || inputs.ibge == true) && !(inputs.fnet_start != '' || inputs.fnet_sweep == true || inputs.fnet_distribution == true) }}
+    if: ${{ always() && inputs.cia_vlmo_only != true && inputs.fi_doc_type != 'cda_bancos' && inputs.blc5_receipt == '' && (inputs.bacen_only == true || inputs.entity == 'all' || inputs.ibge == true) && !(inputs.fnet_start != '' || inputs.fnet_sweep == true || inputs.fnet_distribution == true) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

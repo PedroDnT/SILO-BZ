@@ -10,7 +10,7 @@ from src.store.fii_locacao import LABEL, TEST_DATABASE, count_rows, current_fili
 
 DOC_TYPE = "trimestral_locacao"
 # Every other source selector of run_backfill. One of them set is a mixed scope.
-CONFLICTS = ("months", "repair_gaps", "cia_fre_only", "include_b3", "b3_only", "bacen_only",
+CONFLICTS = ("months", "repair_gaps", "cia_fre_only", "cia_vlmo_only", "include_b3", "b3_only", "bacen_only",
              "ibge_only", "fnet_only", "fnet_start", "fnet_end", "fnet_sweep",
              "b3_cash_dividends_only", "b3_trade_consolidated_start", "b3_corporate_events_full",
              "ifdata_only", "bacen_sources", "b3_credit_start", "b3_credit_end",

@@ -32,7 +32,7 @@ def local_target(url: str, label: str = "BLC_5", dbname: str = "silo_blc5_test")
 def plan(args, url: str) -> tuple[date, dict]:
     """Validate every boundary before opening a connection or fetching bytes."""
     local_target(url)
-    conflicts = ("repair_gaps", "cia_fre_only", "include_b3", "b3_only", "bacen_only",
+    conflicts = ("repair_gaps", "cia_fre_only", "cia_vlmo_only", "include_b3", "b3_only", "bacen_only",
                  "ibge_only", "fnet_only", "fnet_start", "fnet_end", "fnet_sweep",
                  "b3_cash_dividends_only", "b3_trade_consolidated_start", "b3_corporate_events_full",
                  "ifdata_only", "bacen_sources")

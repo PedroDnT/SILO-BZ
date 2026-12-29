@@ -470,7 +470,8 @@ VLMO ZIP (2018 on). Values are stored as filed:
   longer holds still counts. Every version of a month is in that year's file.
   Older versions stay. Restatements arrive for
   years: the daily run reads the current and the previous year, so an older
-  month's new version lands only with a backfill.
+  month's new version lands only with a backfill: `backfill.yml` with
+  `entity=cia_aberta` and `cia_vlmo_only=true` reads the two VLMO members only.
 - `quantidade` can be negative (lent or sold options). Balance rows have no date,
   price or volume. These are NULL, not zero.
 - There is no CPF or birth-date column. Two free-text columns,
