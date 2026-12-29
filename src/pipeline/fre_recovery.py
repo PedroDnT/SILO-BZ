@@ -24,7 +24,8 @@ CONFLICT = "doc_type,cnpj_companhia,id_documento,versao,xml_sha256,archive_sha25
 
 
 def _plan(archive, doc_type, year, raw_rows, missing, today):
-    if doc_type not in SUPPORTED or not raw_rows or not missing:
+    if (doc_type not in SUPPORTED or not raw_rows or not missing
+            or any(ref.year != year for _, _, _, ref in missing)):
         raise ValueError("expected a supported, nonempty FRE member with missing documents")
     member = f"fre_cia_aberta_{doc_type.removeprefix('fre_')}_{year}.csv"
     if list(archive_rows(archive, member)) != raw_rows:
