@@ -2466,8 +2466,9 @@ class CVMIngestor:
                 raise ValueError("Share buybacks require one reviewed snapshot of cia_aberta")
             # Never enter the shared listed-company loop: no FRE, DFP, ITR, FCA, IPE or VLMO.
             receipt = check_receipt(buyback_receipt)
+            earlier = len(self.skips)
             n = await self.ingest_cia_recompra(receipt, buyback_archive)
-            confirm(self._supabase, receipt, n, self.skips)
+            confirm(self._supabase, receipt, n, self.skips[earlier:])
             return {"cvm_cia_recompra_programa": n}
         if buyback_receipt is not None or buyback_archive is not None:
             raise ValueError("Share buyback inputs require recompra_acoes")

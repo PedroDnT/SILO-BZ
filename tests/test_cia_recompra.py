@@ -728,6 +728,14 @@ def test_unchanged_run_is_one_header_request_and_writes_no_source_row(db, audit_
     assert counts(db) == (1, 9, 13, 31)
     # An unchanged answer is a check of its own. No other dataset refreshes it.
     assert release_health(db)["last_checked_at"] > checked
+    # An earlier 304 on the same ingestor says nothing about a later failed request.
+    ingestor = CVMIngestor(client=db)
+    selection = dict(entity_filter="cia_aberta", doc_type_filter=DOC_TYPE, buyback_receipt=receipt_for(a))
+    answers.append(_Response(304))
+    asyncio.run(ingestor.backfill(**selection))
+    answers.append(_Response(404))
+    with pytest.raises(ValueError, match="no confirmed release"):
+        asyncio.run(ingestor.backfill(**selection))
     # A 304 brings no bytes, so any altered hash or count in the receipt is refused.
     good = receipt_for(a)
     altered = [receipt_for(b), good | {"archive_sha256": "0" * 64}, good | {"programmes": 8},
