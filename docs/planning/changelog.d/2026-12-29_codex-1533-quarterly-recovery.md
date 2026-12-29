@@ -1,0 +1,1 @@
+| 2026-12-29 | codex/1533-quarterly-recovery | Health checks, recovery and diagnostics now cover both bank quarters the daily importer reads. The previous four-month window missed the older quarter (#1533). |

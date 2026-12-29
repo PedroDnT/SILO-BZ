@@ -19,7 +19,7 @@ _CNPJ = re.compile(r"[0-9]{14}|[0-9]{2}\.[0-9]{3}\.[0-9]{3}/[0-9]{4}-[0-9]{2}")
 _NUMBER = re.compile(r"-?[0-9]+(?:[.,][0-9]+)?")
 
 
-def _checked_cnpj(value: str | None) -> str | None:
+def checked_cnpj(value: str | None) -> str | None:
     # Check the entire spelling before normalization (#1515).
     if (value and _CNPJ.fullmatch(value) and cnpj.exact(value) not in validator.accepted_demo_cnpjs
             and validate_cnpj(value)):
@@ -56,10 +56,10 @@ def positions(payload: bytes, period: date) -> Iterator[dict]:
     if period.day != 1 or period.year < 2023:
         raise ValueError("expected a monthly CDA period from 2023")
     for number, (source, row, residual) in enumerate(map_rows(_rows(payload), FIELD_MAP), 1):
-        row["cnpj"] = _checked_cnpj(row["fund_as_filed"])
+        row["cnpj"] = checked_cnpj(row["fund_as_filed"])
         if not row["cnpj"]:
             raise ValueError(f"BLC_5 record {number}: invalid fund identifier")
-        row["cnpj_emissor"] = _checked_cnpj(row["issuer_as_filed"])
+        row["cnpj_emissor"] = checked_cnpj(row["issuer_as_filed"])
         for field in DATES:
             value = row[field]
             row[field] = coerce(value, "iso_date")
@@ -77,11 +77,14 @@ def positions(payload: bytes, period: date) -> Iterator[dict]:
 
 
 def select_member(archive, period: date) -> tuple[str, bytes]:
-    """Only a unique basename. Read to EOF so ZipFile also checks the CRC."""
     from src.fetchers.cvm_config import DatasetConfig
 
     pattern = DatasetConfig.FI_DATASETS["cda_bancos"]["csv_name_pattern"]
-    member = pattern.format(year=period.year, month=period.month)
+    return unique_member(archive, pattern.format(year=period.year, month=period.month))
+
+
+def unique_member(archive, member: str) -> tuple[str, bytes]:
+    """Only a unique basename. Read to EOF so ZipFile also checks the CRC."""
     matches = [item for item in archive.infolist()
                if item.filename.rsplit("/", 1)[-1].casefold() == member.casefold()]
     if len(matches) != 1:

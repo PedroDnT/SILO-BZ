@@ -35,6 +35,11 @@ SELECT e.started_at,
          WHEN e.period_year IS NULL THEN 'undated'
          WHEN e.period_month IS NULL
               AND e.period_year = EXTRACT(YEAR FROM CURRENT_DATE)::int THEN 'current-year yearly'
+         WHEN e.entity = 'bcb_ifdata' AND e.doc_type = 'ifdata' AND e.period_month IS NOT NULL
+              THEN CASE WHEN make_date(e.period_year, e.period_month, 1) IN (
+                  (date_trunc('quarter', CURRENT_DATE) - INTERVAL '1 month')::date,
+                  (date_trunc('quarter', CURRENT_DATE) - INTERVAL '4 months')::date)
+                  THEN 'closed bank quarter' ELSE 'historical' END
          WHEN e.period_month IS NOT NULL
               AND make_date(e.period_year, e.period_month, 1)
                   >= (date_trunc('month', CURRENT_DATE) - 3 * INTERVAL '1 month')::date

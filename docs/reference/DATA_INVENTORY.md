@@ -398,6 +398,15 @@ pattern `cvm_fii_imovel` and `cvm_fi_cda_debentures` already use. It changes
 `cia_event`'s grain for the protocol-less era, so it is written up here for the
 owner's call and not proposed as a migration in this release.
 
+### FII tenant sectors and rental contracts (#1525)
+
+The yearly quarterly-report ZIP holds 2 members under the property register:
+`imovel_renda_acabado_inquilino` (tenant sectors) and
+`imovel_renda_acabado_contrato` (contract text). A [local reader and versioned
+storage](research/fii-rental-acceptance.md) exist since 29 December 2026.
+Production is on hold (#1527). Nothing is loaded or served there. The other
+quarterly members stay stopped (#877), and 2019 stays the first year (#1514).
+
 ### FII filings keep every CVM version — fixed 2026-09-24 (migration 43)
 
 `cvm_fii_mensal` and `cvm_fii_periodic` receive CVM's `Versao` (a filer that
@@ -669,6 +678,13 @@ the selector routes exclusively to a disposable PostgreSQL service. Daily and
 HIST jobs exclude it. The SQL consumer is `api.portfolio_lookthrough` and the
 portfolio engine reports `look_through.bank_credit` separately.
 
+**FII rental members (#1525, 29 December 2026).** Run
+`python -m scripts.audit_fii_locacao path/to/yearly.zip --year 2025`. It prints
+aggregate JSON and uses no network or database. Only the `trimestral_locacao`
+selector reads the 2 members. It takes one archive year, that reviewed receipt
+and a loopback test database. No workflow, daily run or default backfill calls it.
+The SQL readers are internal and have no client grant.
+
 **25 December 2026 · Brasília.** This map follows the interfaces in
 [`src/fetchers/`](../../src/fetchers/) and related direct readers at
 [17a31dd](https://github.com/PedroDnT/SILO-BZ/tree/17a31ddb59751b4dffc6548e80b886ef9ccfedaf).
@@ -704,13 +720,13 @@ These two keys cannot establish registry freshness or historical file coverage.
 | [Reader](../../src/pipeline/ingest_fi.py) · `FI/DOC/PERFIL_MENSAL`, `LAMINA`, `EXTRATO`, `BALANCETE` | scheduled, yearly Extrato by backfill | `cvm_fi_perfil`, `cvm_fi_lamina`, `cvm_fi_extrato`, `cvm_fi_balancete_resumo` | — |
 | `FI/CAD` · [legacy and history](../../src/pipeline/ingest_fi.py), [class register](../../src/pipeline/ingest_misc.py), [ETF seed enrichment](../../src/pipeline/ingest_etf.py) | scheduled, level tables stopped (#877), subclass excluded | `cvm_fund_registry`, `cvm_fi_cad_hist`, `cvm_etf_registry` | — |
 | [Reader](../../src/pipeline/ingest_fidc.py) · `FIDC/DOC/INF_MENSAL` and `HIST/` | scheduled, `HIST/` by backfill | `cvm_fidc_mensal`, `_tranche`, `_tranche_flows`, `_aging`, `_setor`, `_scr`, `_sacado`, `_cedente`. Tab X_7 (`cvm_fidc_garantia`) stopped (#877), see §2 for other tabs | `funds_fidc`, `fidc_cedentes`, `fidc_sacados`, `fidc_sectors`, `fidc_scr`, `fidc_tranches`, `fidc_aging` |
-| [Reader](../../src/pipeline/ingest_fii.py) · `FII/DOC/INF_MENSAL`, `INF_TRIMESTRAL`, `INF_ANUAL`, `DFIN` | scheduled for monthly and the property member | `cvm_fii_mensal`, `cvm_fii_imovel`. The other quarterly members, annual and `DFIN` (`cvm_fii_periodic`) stopped (#877) | `funds_fii`, `fii_property_history` |
+| [Reader](../../src/pipeline/ingest_fii.py) · `FII/DOC/INF_MENSAL`, `INF_TRIMESTRAL`, `INF_ANUAL`, `DFIN` | scheduled for monthly and the property member | `cvm_fii_mensal`, `cvm_fii_imovel`. The other quarterly members, annual and `DFIN` (`cvm_fii_periodic`) stopped (#877). Tenant sectors and contracts: manual, local rehearsal only (#1525) | `funds_fii`, `fii_property_history` |
 | [Reader](../../src/pipeline/ingest_misc.py) · `FIP/DOC/INF_TRIMESTRAL`, `INF_QUADRIMESTRAL` | scheduled | `cvm_fip_periodic` | `funds_fip` |
 | [Reader](../../src/pipeline/ingest_misc.py) · `FIAGRO/DOC/INF_MENSAL` | scheduled | `cvm_fiagro_mensal` | `funds_fiagro` |
 | [Reader](../../src/pipeline/ingest_securit.py) · `SECURIT/DOC/INF_MENSAL_{CRA,CRI,OTS}` class and flow members and `DFIN_{CRA,CRI}` | scheduled | `cvm_securit_serie`, `cvm_securit_fluxo`, `cvm_securit_dfin`. Header member (`cvm_securit_mensal`) stopped (#877) | — |
 | [Reader](../../src/pipeline/ingest_credit_entities.py) · originator and debtor members of the same archives | manual CLI | `credit_entity_graph`. [`capture_cri_registry.py`](../../src/pipeline/capture_cri_registry.py) saves the CRI archive to local files, no table | — |
 | [Reader](../../src/pipeline/ingest_cia.py) · `CIA_ABERTA/CAD`, `DOC/IPE`, `FCA`, `ITR`, `DFP` | scheduled | `cia_company`, `cia_event`, `cia_ticker`, `cia_filing`, `cia_account`, `cia_share_count`, `cia_parecer` (not served) | `financials`, `company_events` |
-| `CIA_ABERTA/DOC/FRE` · [capital, free float and other securities](../../src/pipeline/ingest_cia.py), [governance members](../../src/pipeline/ingest_fre_governance.py) | scheduled, [version reconciliation](../../src/pipeline/fre_filings.py) by CLI | `cia_fre_*` and `cvm_fre_*` by filing and version | `company_governance` measures four members only (§11) |
+| `CIA_ABERTA/DOC/FRE` · [capital, free float and other securities](../../src/pipeline/ingest_cia.py), [governance members](../../src/pipeline/ingest_fre_governance.py), [workforce and diversity members](../../src/pipeline/ingest_fre_workforce.py) (not served) | scheduled, [version reconciliation](../../src/pipeline/fre_filings.py) by CLI | `cia_fre_*` and `cvm_fre_*` by filing and version | `company_governance` measures four members only (§11) |
 | [Reader](../../src/pipeline/ingest_vlmo.py) · `CIA_ABERTA/DOC/VLMO` | scheduled | `cvm_vlmo_filing`, `cvm_vlmo_movement` | `insider_trades` (movements only) |
 | [Reader](../../src/pipeline/ingest_oferta.py) · `OFERTA/DISTRIB` | manual, backfill only, not in the daily scope | `cvm_oferta_distrib_160`, `cvm_oferta_distrib_400` | — |
 
@@ -848,6 +864,19 @@ unknown. Issuer identity stops at a validated establishment. No IFData or
 conglomerate link is assumed. The block 5 cutoff, embargo and amendments were
 tested locally. Other blocks and NAV remain latest-known. Production schema,
 ingestion and serving have not been activated. Approval stays with #1527.
+
+### FII tenant sectors and rental contracts (#1525)
+
+**29 December 2026 · isolated PostgreSQL only.** The [2025 slice
+record](research/fii-rental-acceptance.md) reconciles 31,335 tenant rows and
+7,599 contract rows in 2,188 filings, with none rejected. The first reference
+date found is 29 March 2019. The number of filings expected is unknown.
+
+A property links by its exact filed name in the same filing version. In 2025 that
+is unique for 29,892 tenant rows and 5,191 contract rows. The rest keep a reason.
+Shares of fund revenue are usable in 987 filings, all zero in 879 and inconsistent
+in 46. The source gives no contract term, area or amount. The time a version was
+first public is unknown.
 
 ### CNJ to CNPJ
 

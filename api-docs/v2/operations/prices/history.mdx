@@ -11,6 +11,9 @@ openapi: "api-docs/v2/specs/prices-history.json GET /prices/history"
 
 Historical prices for a trading symbol, with optional split adjustment.
 
+For total return, set `adjust=split` and `fields=all`. For `PETR4`, compare the raw close (`close`), the split-adjusted close (`close_adj`) and the level with cash distributions reinvested (`close_total_return`) on the same date.
+
+If the level is null, check `close_total_return_null_reason` and leave the gap. If `data_revision` changes between pages, restart the series. See [how the levels are calculated](/api-docs/guides/research).
 
 ## Coverage
 

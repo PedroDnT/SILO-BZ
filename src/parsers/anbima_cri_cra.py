@@ -13,14 +13,20 @@ layout changed raises ``AnbimaParseError``.
 from __future__ import annotations
 
 import re
+from datetime import timedelta
+from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
+
+from lxml import etree, html
 
 from src.parsers.anbima_debenture import (
     _CNPJ_LINE, AnbimaParseError, _block, _missing, _norm, _pairs, cnpj, day, num,
     parse_agenda, parse_precos as _parse_precos, parse_remuneracao,
 )
+from src.parsers.validation import DataValidator
 
-__all__ = ["AnbimaParseError", "parse_agenda", "parse_caracteristicas", "parse_precos"]
+__all__ = ["AnbimaParseError", "parse_agenda", "parse_caracteristicas", "parse_precos", "parse_published_rates"]
 
 _SECTIONS = frozenset({"CONDIÇÕES GERAIS DA SÉRIE", "CLASSIFICAÇÃO", "PARTES ENVOLVIDAS",
                        "CONDIÇÕES GERAIS DA EMISSÃO", "AGENTES CONTRATADOS", "GARANTIAS"})
@@ -111,3 +117,75 @@ def parse_caracteristicas(capture) -> dict[str, Any]:
 
 def parse_precos(capture) -> list[dict[str, Any]]:
     return _parse_precos(capture, RATES)
+
+
+# The dated public rates table has no interval columns. Its PU is distinct
+# from the historic nominal amount (VNA) on the individual page.
+_PUBLISHED = {
+    "taxa compra": "taxa_compra_pct", "taxa venda": "taxa_venda_pct",
+    "taxa indicativa": "taxa_indicativa_pct", "desvio padrao": "desvio_padrao",
+    "pu": "pu_indicativo_brl", "% pu par % vne": "pct_pu_par",
+    "duration": "duration_du", "% reune": "pct_reune",
+}
+_VALIDATOR = DataValidator()
+
+
+def _published_number(label: str, text: str) -> Decimal | None:
+    if _missing(text):
+        return None
+    # Only the card groups thousands. The rates table uses plain digits
+    # with a decimal comma. A decimal point would change the scale in num().
+    pattern = r"-?\d+(?:,\d+)?"
+    if label == "listing":
+        pattern = r"(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d+)?"
+    if label == "% reune":
+        pattern += r"\s*%?"
+    if not re.fullmatch(pattern, text):
+        raise AnbimaParseError(f"invalid {label} in dated rates")
+    value = num(text)
+    if value is None or not _VALIDATOR.validate_field(label, format(value, "f"), "numeric")[0]:
+        raise AnbimaParseError(f"invalid {label} in dated rates")
+    return value
+
+
+def parse_published_rates(capture, listed_pu: str) -> list[dict[str, Any]]:
+    """Accept only the published dates for this exact code and a matching latest PU."""
+    try:
+        tables = html.fromstring(capture.text).xpath('//table[@class="custom-anbi-ui-table"]')
+    except (etree.ParserError, ValueError) as exc:
+        raise AnbimaParseError("invalid CRI/CRA publication") from exc
+    if len(tables) != 1:
+        raise AnbimaParseError("expected one CRI/CRA rates table")
+    headers = [_norm(h.text_content()) for h in tables[0].xpath("./thead/tr/th")]
+    required = {"codigo", "data de referencia", "referencia ntnb", *_PUBLISHED}
+    if not required.issubset(headers) or len(headers) != len(set(headers)):
+        raise AnbimaParseError("missing or repeated CRI/CRA rate columns")
+    rows, sessions = [], set()
+    for tr in tables[0].xpath("./tbody/tr"):
+        cells = tr.xpath("./td")
+        if len(cells) != len(headers):
+            raise AnbimaParseError("incomplete CRI/CRA rate row")
+        fields = dict(zip(headers, (c.text_content().strip() for c in cells)))
+        reference = day(fields["data de referencia"])
+        if reference is None or not _VALIDATOR.validate_field("data_referencia", reference, "date")[0]:
+            raise AnbimaParseError("missing or invalid reference date")
+        sessions.add(reference)
+        if fields["codigo"] != capture.codigo:
+            continue
+        row = {col: _published_number(label, fields[label]) for label, col in _PUBLISHED.items()}
+        if row["pu_indicativo_brl"] is None or row["pu_indicativo_brl"] <= 0:
+            raise AnbimaParseError("missing or invalid published PU")
+        row.update(codigo=capture.codigo, data_referencia=reference,
+                   referencia_ntnb=day(fields["referencia ntnb"]))
+        rows.append(row)
+
+    if len(sessions) != 5 or len(rows) != 5 or {r["data_referencia"] for r in rows} != sessions:
+        raise AnbimaParseError(f"{capture.codigo}: expected one price per published session")
+    today = capture.observed_at.astimezone(ZoneInfo("America/Sao_Paulo")).date()
+    if min(sessions) < today - timedelta(days=15) or not today - timedelta(days=7) <= max(sessions) <= today:
+        raise AnbimaParseError("stale or future CRI/CRA publication")
+    rows.sort(key=lambda r: r["data_referencia"], reverse=True)
+    quoted = _published_number("listing", listed_pu.removeprefix("R$").strip())
+    if rows[0]["pu_indicativo_brl"] != quoted:
+        raise AnbimaParseError(f"{capture.codigo}: latest published PU differs from the listing")
+    return rows

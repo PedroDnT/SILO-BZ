@@ -29,11 +29,24 @@
 # change the published snapshot, and it is what blocked merge on PR #230.
 # Production (including the daily deploy hook) still always builds.
 #
-# WHAT WE DIFF AGAINST: HEAD^, AND WHY THAT IS RIGHT HERE
-# main only ever advances by MERGE commits (git log --format=%p shows two
-# parents on each). For a merge commit, HEAD^ is the first parent — the tip of
-# main before the PR — so `git diff HEAD^ HEAD` is the ENTIRE pull request, not
-# one commit of it. That is exactly the question a production build should ask.
+# WHAT WE DIFF AGAINST
+# An ordinary commit is compared with its parent, HEAD^.
+#
+# A preview whose tip MERGES main INTO THE BRANCH is compared with HEAD^2, the
+# main commit it merged (#1579). HEAD^ is the old tip of the branch there, so a
+# HEAD^ diff lists what came from main: on 2026-12-29 #1505 and #1551 changed no
+# watched file, and each paid a full build for 4 files of main. HEAD^2 is already
+# contained in HEAD, so `git diff HEAD^2 HEAD` is exactly what the pull request
+# changes on top of main, commits before the merge included. Both parents are one
+# step from HEAD, so a clone that holds HEAD^ holds HEAD^2: no merge base and no
+# particular clone depth is needed.
+#
+# This only works if HEAD^2 IS a commit of main. After a merge of another feature
+# branch, the HEAD^2 diff would hide the changes of that branch, which the pull
+# request also ships. The clone has no origin/main to ask, so two things must
+# agree (merged_main below): the merge subject names main, and HEAD^2 looks like
+# what GitHub writes on main for a merged pull request. Any other merge is
+# compared with EVERY parent and builds if one of the diffs is not empty.
 #
 # An earlier version of this file tried VERCEL_GIT_PREVIOUS_SHA (the SHA of the
 # last successful deployment) on the theory that HEAD^ misses a dashboard change
@@ -47,8 +60,8 @@
 #
 # The residual gap is real but small: on a multi-commit FEATURE BRANCH, a
 # preview build can skip when an earlier commit touched the dashboard and the
-# tip did not. Preview builds are not the published site, and the merge commit
-# rebuilds it correctly.
+# tip is an ordinary commit that did not. Preview builds are not the published
+# site, and the next production build includes the change.
 #
 # PRODUCTION ALWAYS BUILDS; PREVIEWS ARE PATH-FILTERED
 # The dashboard is a static snapshot: new rows in Supabase only reach it when
@@ -135,30 +148,61 @@ case "${VERCEL_GIT_COMMIT_REF:-}" in
         ;;
 esac
 
-# Diff base. On a merge commit HEAD^ is the first parent — main before the PR —
-# so this covers the whole pull request. See the header for why the last
-# successful deployment's SHA is not used instead.
-base=""
-if git rev-parse --verify HEAD^ >/dev/null 2>&1; then
-    base="HEAD^"
-    echo "  diff base               = HEAD^ (previous main for a merge commit)"
+# True when HEAD is a merge of main into the branch. $1 is HEAD's second parent.
+# The subjects are the defaults of git and of GitHub's "Update branch", plus the
+# short "Merge main" / "Merge origin/main". A subject that says more ("Merge main
+# and x") does not match, and neither does the main of another repository.
+merged_main() {
+    local subject second
+    local names_main="^Merge (branch 'main'|remote-tracking branch 'origin/main'|(origin/)?main)( into [^ ]+)?\$"
+    local on_main='^noreply@github\.com (Merge pull request #[0-9]+ from .+|.+ \(#[0-9]+\))$'
+    subject=$(git log -1 --format=%s HEAD 2>/dev/null) || return 1
+    second=$(git log -1 --format='%ce %s' "$1" 2>/dev/null) || return 1
+    [[ "$subject" =~ $names_main && "$second" =~ $on_main ]]
+}
+
+# Parents as the commit object records them. `git log` and HEAD^ hide the parents
+# that a shallow clone cut off, and a hidden parent must build, not be ignored.
+parents=()
+while read -r key value; do
+    [ -n "$key" ] || break
+    [ "$key" = "parent" ] && parents+=("$value")
+done < <(git cat-file commit HEAD 2>/dev/null)
+
+if [ "${#parents[@]}" -eq 0 ]; then
+    build "no parent commit available (first commit, or no readable HEAD)"
+fi
+for parent in "${parents[@]}"; do
+    git cat-file -e "$parent^{commit}" 2>/dev/null ||
+        build "parent $parent is not in this clone (shallow), so nothing can prove a skip"
+done
+
+if [ "${#parents[@]}" -eq 2 ] && merged_main "${parents[1]}"; then
+    bases=("${parents[1]}")
+    echo "  diff base               = HEAD^2 (the main commit this branch merged)"
+elif [ "${#parents[@]}" -gt 1 ]; then
+    bases=("${parents[@]}")
+    echo "  diff base               = every parent (a merge not proven to be of main)"
 else
-    build "no parent commit available (shallow clone or first commit)"
+    bases=("${parents[0]}")
+    echo "  diff base               = HEAD^"
 fi
 
-changed=$(git diff --name-only "$base" HEAD -- "${WATCHED[@]}" 2>/dev/null)
-status=$?
+for base in "${bases[@]}"; do
+    changed=$(git diff --name-only "$base" HEAD -- "${WATCHED[@]}" 2>/dev/null)
+    status=$?
 
-if [ "$status" -ne 0 ]; then
-    build "could not diff $base..HEAD (git exited $status)"
-fi
+    if [ "$status" -ne 0 ]; then
+        build "could not diff $base..HEAD (git exited $status)"
+    fi
 
-if [ -n "$changed" ]; then
-    build "watched paths changed since $base:
+    if [ -n "$changed" ]; then
+        build "watched paths changed since $base:
 $changed"
-fi
+    fi
+done
 
-skip "no change under ${WATCHED[*]} since $base — the built site would be
+skip "no change under ${WATCHED[*]} since ${bases[*]} — the built site would be
      byte-identical. NOTE: a deploy hook fired for a data refresh also lands
      here, because the commit itself is unchanged. If this run WAS a deploy
      hook, the variables logged above are the evidence for a rule that lets it

@@ -71,9 +71,12 @@ Check `status` and `n_funds` for each `window_months` before comparing
 
 <Badge color="purple">POST</Badge> `/prices/credit-implied-rate`
 
-Estimate a debenture's yield from the average trade price. Read
-`implied_rate_pct` alongside `rate_basis` and `confidence`. For observed prices,
-use [credit market history](#credit-market-history).
+Read a debenture’s calculated yield from its average trade price. Interpret
+`implied_rate_pct` alongside `rate_basis` and `confidence`.
+
+As of December 29, 2026, calculations are paused. Available yields cover
+October 1–26, 2026. A trade can have a price without a calculated yield.
+Check [credit market history](#credit-market-history) for observed prices.
 
 ```json Request body wrap
 {"code": "AESLA8", "from": "2026-10-01", "to": "2026-10-26"}

@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 from src.pipeline.cvm_pipeline import CVMIngestor, CVMRunFailed
 from src.pipeline.bacen_pipeline import BacenIngestor
 from src.pipeline.anbima_pipeline import AnbimaIngestor
-from src.pipeline.b3_pipeline import B3Ingestor
+from src.pipeline.b3_pipeline import B3Ingestor, BdiRunFailed
 from src.pipeline.ibge_pipeline import IbgeIngestor
 from src.pipeline.tesouro_pipeline import TesouroIngestor
 from src.pipeline.ingest_ifdata import IfDataIngestor
@@ -204,16 +204,14 @@ async def main() -> None:
     # B3 BDI: securities lending (short balances + rates), investor-type
     # participation, index free float and the cash-market instrument registry.
     #
-    # THIS ONE IS A RATCHET. B3 retains ~21 business days and then the session
-    # is gone at any price (see src/fetchers/b3_bdi_fetcher.py), so unlike
-    # every CVM slice a miss here is permanent, not merely late. It still does
-    # not fail the whole daily run — the CVM sources have their own value and
-    # must land — but the failure is recorded loudly and check_staleness.py
-    # escalates a lending gap harder than a CVM one.
+    # B3 keeps roughly 21 sessions. Attempt each feed, count successful
+    # writes and still fail the daily run when an export raised.
     try:
         bdi_totals = await B3Ingestor().daily_update_bdi()
         totals.update(bdi_totals)
     except Exception as exc:
+        if isinstance(exc, BdiRunFailed):
+            totals.update(exc.totals)
         logger.error("B3 BDI lending/flow refresh failed: %s", exc, exc_info=True)
         failures.append(("b3_bdi", exc))
 

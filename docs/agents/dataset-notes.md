@@ -613,3 +613,20 @@ years by backfill (owner step).
   report in `ordinal` order, not by `num_item` alone.
 - Measured 2026-12-27 on all 33 archives: 149,282 rows, none dropped, 264 MB
   loaded into a local PostgreSQL 16 with its indexes.
+
+## FRE workforce and management diversity (#1512, group B)
+
+Migration 122, eleven landing tables `cvm_fre_<member>` (2023 on), one slice each
+(`src/pipeline/ingest_fre_workforce.py`): `administrador_declaracao_genero`,
+`administrador_declaracao_raca` and `administrador_pcd` per management body;
+`empregado_local_*` per region; `empregado_posicao_*` and `empregado_pcd` per
+leadership position. Same keys and rules as the governance members, plus: a row
+with a negative count is dropped and counted.
+
+- An empty count is NULL, not zero (PCD members). `nao_aplicavel` is the
+  source's `S` / `N`.
+- Source files spell the PCD members `administrador_PCD` and `empregado_PCD`.
+- `python -m src.pipeline.fre_filings` does not reconcile these members.
+- Measured 2026-12-29 on the 2023 to 2026 archives: 91,407 rows, parsed rows
+  equal to source lines in every member and year, none dropped, no quote
+  character, about 21 MB in a local PostgreSQL 16 with indexes.

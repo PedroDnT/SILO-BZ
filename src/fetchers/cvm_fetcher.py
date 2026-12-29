@@ -410,6 +410,12 @@ class CVMFetcher:
         url, _ = self._build_url("fi", "cda_bancos", year, month)
         return await self._download(url)
 
+    async def fii_quarterly_archive(self, year: int) -> bytes:
+        """The original bytes of one yearly quarterly-report ZIP (#1525)."""
+        self._validate_params("fii", "trimestral_inquilino", year, None)
+        url, _ = self._build_url("fii", "trimestral_inquilino", year, None)
+        return await self._download(url)
+
     async def _download(self, url: str) -> bytes:
         cache_path, meta_path = self._cache_paths(url)
         cached = await self._load_cache(cache_path, meta_path)

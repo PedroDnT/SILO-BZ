@@ -2,7 +2,7 @@
 --
 -- Check 1 in health.yml counts unhealed error slices, but since #174 it only
 -- FAILS on slices the daily run would retry: undated ones, current-year yearly
--- ones, and monthly periods inside CVM_DAILY_LOOKBACK_MONTHS. That change is
+-- ones, the last two closed bank quarters and recent monthly periods. That change is
 -- right — daily_update never probes 2005, so a 26-hour alarm on a 2005 slice is
 -- a red light only a backfill can clear, and the watchdog's remedy (re-run
 -- daily) is a no-op for it.
@@ -50,9 +50,14 @@ WITH unhealed AS (
               OR (e.period_month IS NULL
                   AND e.period_year = EXTRACT(YEAR FROM CURRENT_DATE)::int)
               OR (e.period_month IS NOT NULL
-                  AND make_date(e.period_year, e.period_month, 1)
-                      >= (date_trunc('month', CURRENT_DATE)
-                          - 3 * INTERVAL '1 month')::date)
+                  AND CASE WHEN e.entity = 'bcb_ifdata' AND e.doc_type = 'ifdata'
+                      THEN make_date(e.period_year, e.period_month, 1) IN (
+                          (date_trunc('quarter', CURRENT_DATE) - INTERVAL '1 month')::date,
+                          (date_trunc('quarter', CURRENT_DATE) - INTERVAL '4 months')::date)
+                      ELSE make_date(e.period_year, e.period_month, 1)
+                          >= (date_trunc('month', CURRENT_DATE)
+                              - 3 * INTERVAL '1 month')::date
+                      END)
               OR (e.entity = 'fi' AND e.doc_type IN ('cda', 'cda_acoes', 'cda_cotas', 'cda_debentures')
                   AND e.period_month IS NOT NULL
                   AND make_date(e.period_year, e.period_month, 1)
@@ -97,9 +102,14 @@ WITH unhealed AS (
               OR (e.period_month IS NULL
                   AND e.period_year = EXTRACT(YEAR FROM CURRENT_DATE)::int)
               OR (e.period_month IS NOT NULL
-                  AND make_date(e.period_year, e.period_month, 1)
-                      >= (date_trunc('month', CURRENT_DATE)
-                          - 3 * INTERVAL '1 month')::date)
+                  AND CASE WHEN e.entity = 'bcb_ifdata' AND e.doc_type = 'ifdata'
+                      THEN make_date(e.period_year, e.period_month, 1) IN (
+                          (date_trunc('quarter', CURRENT_DATE) - INTERVAL '1 month')::date,
+                          (date_trunc('quarter', CURRENT_DATE) - INTERVAL '4 months')::date)
+                      ELSE make_date(e.period_year, e.period_month, 1)
+                          >= (date_trunc('month', CURRENT_DATE)
+                              - 3 * INTERVAL '1 month')::date
+                      END)
               OR (e.entity = 'fi' AND e.doc_type IN ('cda', 'cda_acoes', 'cda_cotas', 'cda_debentures')
                   AND e.period_month IS NOT NULL
                   AND make_date(e.period_year, e.period_month, 1)
@@ -170,9 +180,14 @@ SELECT
               OR (e.period_month IS NULL
                   AND e.period_year = EXTRACT(YEAR FROM CURRENT_DATE)::int)
               OR (e.period_month IS NOT NULL
-                  AND make_date(e.period_year, e.period_month, 1)
-                      >= (date_trunc('month', CURRENT_DATE)
-                          - 3 * INTERVAL '1 month')::date)
+                  AND CASE WHEN e.entity = 'bcb_ifdata' AND e.doc_type = 'ifdata'
+                      THEN make_date(e.period_year, e.period_month, 1) IN (
+                          (date_trunc('quarter', CURRENT_DATE) - INTERVAL '1 month')::date,
+                          (date_trunc('quarter', CURRENT_DATE) - INTERVAL '4 months')::date)
+                      ELSE make_date(e.period_year, e.period_month, 1)
+                          >= (date_trunc('month', CURRENT_DATE)
+                              - 3 * INTERVAL '1 month')::date
+                      END)
               OR (e.entity = 'fi' AND e.doc_type IN ('cda', 'cda_acoes', 'cda_cotas', 'cda_debentures')
                   AND e.period_month IS NOT NULL
                   AND make_date(e.period_year, e.period_month, 1)

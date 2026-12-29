@@ -193,6 +193,23 @@ def test_published_examples_match_working_v2_requests():
         assert operation.get("bodyExample") == sample["body"], path
 
 
+def test_price_history_guide_exposes_the_total_return_selection():
+    from scripts.gen_v2_operation_docs import artifacts
+
+    files, _ = artifacts()
+    guide = files["api-docs/v2/operations/prices/history.mdx"]
+    spec = json.loads(files["api-docs/v2/specs/prices-history.json"])
+    params = spec["paths"]["/prices/history"]["get"]["parameters"]
+    for setting in ("adjust=split", "fields=all"):
+        name, value = setting.split("=")
+        param = next(p for p in params if p["name"] == name)
+        assert value in param["schema"]["enum"]
+        assert f"`{setting}`" in guide
+    for field in ("close", "close_adj", "close_total_return", "close_total_return_null_reason", "data_revision"):
+        assert f"`{field}`" in guide
+    assert "(/api-docs/guides/research)" in guide
+
+
 def test_signed_read_guide_matches_the_separate_contract():
     import re
 

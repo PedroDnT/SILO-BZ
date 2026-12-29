@@ -23,7 +23,7 @@ def _ingestor(calls):
             return run()
         return make
 
-    for name in ("cad", "ipe", "fca", "share_counts", "fre", "fre_ovm", "vlmo", "parecer", "fre_governance", "itr_dfp"):
+    for name in ("cad", "ipe", "fca", "share_counts", "fre", "fre_ovm", "vlmo", "parecer", "fre_governance", "fre_workforce", "itr_dfp"):
         setattr(ingestor, f"ingest_cia_{name}", stub(name))
     return ingestor
 
@@ -35,7 +35,7 @@ async def test_only_the_fre_slices_run():
         await _ingestor(calls).backfill(
             start_year=2024, end_year=2024, entity_filter="cia_aberta", cia_fre_only=True,
         )
-    assert {c[0] for c in calls} == {"fre", "fre_ovm", "fre_governance"}
+    assert {c[0] for c in calls} == {"fre", "fre_ovm", "fre_governance", "fre_workforce"}
     assert {c[1] for c in calls if c[0] == "fre"} == {"fre_capital_social", "fre_distribuicao_capital"}
     assert {c[1] for c in calls if c[0] == "fre_governance"} == set(_FRE_GOVERNANCE_MEMBERS)
 
@@ -44,7 +44,8 @@ async def test_the_default_still_runs_everything():
     calls = []
     await _ingestor(calls).backfill(start_year=2024, end_year=2024, entity_filter="cia_aberta")
     assert {c[0] for c in calls} == {
-        "cad", "ipe", "fca", "share_counts", "fre", "fre_ovm", "vlmo", "parecer", "fre_governance", "itr_dfp"}
+        "cad", "ipe", "fca", "share_counts", "fre", "fre_ovm", "vlmo", "parecer", "fre_governance", "fre_workforce",
+        "itr_dfp"}
 
 
 @pytest.mark.parametrize("entity", [None, "fi", "fii"])

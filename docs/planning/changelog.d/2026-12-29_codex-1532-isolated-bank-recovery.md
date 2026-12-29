@@ -1,0 +1,1 @@
+| 2026-12-29 | codex/1532-isolated-bank-recovery | Retry the two closed bank quarters separately when market imports are healthy. A full recovery still runs the bank importer once. Failed quarters remain visible (#1532, #1533). |

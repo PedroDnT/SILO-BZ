@@ -9,6 +9,7 @@ same T so age arithmetic is deterministic.
 """
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -282,14 +283,17 @@ def test_side_sources_name_what_the_pipelines_log():
     # #1382: rj_collect.yml runs daily, so RJ is a side source again, every doc_type.
     assert cs.SIDE_SOURCES["rj"] == ("rj", None, None)
     assert not hasattr(cs, "RETIRED_ENTITIES")
-    assert cs.SIDE_ENTITIES == ("fnet", "rj")
+    for asset in ("debentures", "cri_cra"):
+        assert cs.SIDE_SOURCES[f"indicative_{asset}"] == ("anbima", (asset,), asset)
+    assert cs.SIDE_SOURCES["ifdata"] == ("bcb_ifdata", ("ifdata",), "ifdata")
+    assert cs.SIDE_ENTITIES == ("anbima", "bcb_ifdata", "fnet", "rj")
 
 
 def test_main_counts_leave_the_side_sources_out():
     """Before #870 an FNET error re-ran run_daily, which never touches FNET."""
     sql, params = cs.MAIN_SCOPE
     assert "NOT (e.entity = ANY(%s))" in sql
-    assert params == (["fnet", "rj"],)
+    assert params == (["anbima", "bcb_ifdata", "fnet", "rj"],)
     import inspect
     for fn in (cs.unhealed_error_slices, cs.stuck_running_slices):
         assert inspect.signature(fn).parameters["scope"].default is cs.MAIN_SCOPE
@@ -332,7 +336,8 @@ def test_side_sources_fresh_write_false_flags(monkeypatch, tmp_path, capsys):
         assert cs.main() == cs.EXIT_FRESH
     assert out.read_text().splitlines() == [
         "heal_fnet=false", "heal_fnet_diff=false", "heal_fnet_distribution=false",
-        "heal_rj=false",
+        "heal_rj=false", "heal_ifdata=false", "heal_indicative_debentures=false", "heal_indicative_cri_cra=false",
+        "indicative_assets=[]",
     ]
 
 
@@ -344,6 +349,7 @@ def test_stale_side_source_flags_heal_without_rerunning_daily(monkeypatch, tmp_p
     monkeypatch.setattr(cs, "get_pg_client", lambda: conn)
     with p:
         assert cs.main() == cs.EXIT_FRESH, "a stale FNET/RJ must not re-run run_daily"
+    assert "heal_ifdata=false" in out.read_text()  # bank age alone did not fail the daily check
     assert "heal_fnet=true" in out.read_text()
     assert "heal_rj=true" in out.read_text()
     assert "last ok 40h ago" in capsys.readouterr().out
@@ -372,7 +378,8 @@ def test_stale_rj_is_reported_and_leaves_the_daily_verdict_alone(monkeypatch, tm
     assert "[staleness] fnet: fresh" in printed
     assert out.read_text().splitlines() == [
         "heal_fnet=false", "heal_fnet_diff=false", "heal_fnet_distribution=false",
-        "heal_rj=true",
+        "heal_rj=true", "heal_ifdata=false", "heal_indicative_debentures=false", "heal_indicative_cri_cra=false",
+        "indicative_assets=[]",
     ]
 
     rj_age["rj"] = None
@@ -393,7 +400,8 @@ def test_side_errors_flag_only_their_source(monkeypatch):
     monkeypatch.setattr(cs, "side_success_age_hours", lambda *a: 1.0)
     verdicts = cs.side_source_verdicts(object())
     assert verdicts == {"fnet": "", "fnet_diff": "2 unhealed error slice(s)",
-                        "fnet_distribution": "", "rj": ""}
+                        "fnet_distribution": "", "rj": "",
+                        "ifdata": "", "indicative_debentures": "", "indicative_cri_cra": ""}
     assert cs.MAIN_SCOPE not in seen
 
 
@@ -419,7 +427,68 @@ def test_a_site_that_stays_down_flags_rj_from_its_error_row(monkeypatch):
     monkeypatch.setattr(cs, "side_success_age_hours", lambda *a: 1.0)
     verdicts = cs.side_source_verdicts(object())
     assert verdicts == {"fnet": "", "fnet_diff": "", "fnet_distribution": "",
-                        "rj": "1 unhealed error slice(s)"}
+                        "rj": "1 unhealed error slice(s)",
+                        "ifdata": "", "indicative_debentures": "", "indicative_cri_cra": ""}
+
+
+@pytest.mark.parametrize("failed, stuck, expected", [
+    ("cri_cra", None, ["cri_cra"]),
+    (None, "debentures", ["debentures"]),
+    ("debentures", "cri_cra", ["debentures", "cri_cra"]),
+    ("indicative_gap_cri_cra", "full_debentures", []),
+])
+def test_only_the_affected_price_scan_is_recovered(monkeypatch, tmp_path, failed, stuck, expected):
+    output = tmp_path / "out"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    p, now = _patch_now(weekday=6)
+    conn = _SideConn(now - timedelta(hours=2), now - timedelta(hours=2))
+    monkeypatch.setattr(cs, "get_pg_client", lambda: conn)
+
+    def count(doc):
+        def inner(conn, hours, scope=cs.MAIN_SCOPE):
+            return int(scope == cs._scope(entity="anbima", doc_types=(doc,)))
+        return inner
+
+    monkeypatch.setattr(cs, "unhealed_error_slices", count(failed))
+    monkeypatch.setattr(cs, "stuck_running_slices", count(stuck))
+    with p:
+        assert cs.main() == cs.EXIT_FRESH
+    outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    assert json.loads(outputs["indicative_assets"]) == expected
+    assert {k for k, v in outputs.items() if v == "true"} == {f"heal_indicative_{a}" for a in expected}
+
+
+@pytest.mark.parametrize("errors, stuck, other_error, result", [
+    (2, 0, False, cs.EXIT_FRESH),
+    (0, 1, False, cs.EXIT_FRESH),
+    (1, 0, True, cs.EXIT_DAILY_STALE),
+])
+def test_failed_bank_quarters_do_not_replay_healthy_market_imports(
+    monkeypatch, tmp_path, errors, stuck, other_error, result,
+):
+    output = tmp_path / "out"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    clock, now = _patch_now(weekday=2)
+    conn = _SideConn(now - timedelta(hours=2), now - timedelta(hours=2))
+    monkeypatch.setattr(cs, "get_pg_client", lambda: conn)
+    banks = cs._scope(entity="bcb_ifdata", doc_types=("ifdata",))
+    prices = cs._scope(entity="anbima", doc_types=("cri_cra",))
+
+    def failed(conn, hours, scope=cs.MAIN_SCOPE):
+        if scope == banks:
+            return errors
+        if scope == prices:
+            return 1
+        return int(scope == cs.MAIN_SCOPE and other_error)
+
+    monkeypatch.setattr(cs, "unhealed_error_slices", failed)
+    monkeypatch.setattr(cs, "stuck_running_slices",
+                        lambda conn, hours, scope=cs.MAIN_SCOPE: stuck if scope == banks else 0)
+    with clock:
+        assert cs.main() == result
+    outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    assert outputs["heal_ifdata"] == "true"
+    assert json.loads(outputs["indicative_assets"]) == ["cri_cra"]
 
 
 def test_every_heal_flag_is_read_by_the_watchdog():
