@@ -17,7 +17,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from src.fetchers.b3_bdi_fetcher import B3BdiEmpty, B3BdiFetchError, B3BdiFetcher
+from src.fetchers.b3_bdi_fetcher import B3BdiEmpty, B3BdiFetchError, B3BdiFetcher, B3BdiTransient
 from src.parsers import b3_credit as P
 from src.parsers.b3_bdi import reconcile_span
 from src.pipeline import ingest_log
@@ -199,18 +199,38 @@ class B3CreditIngestor:
                 raise
             logger.warning("Credit export %s..%s failed; retrying %d smaller slices",
                            start, end, len(sessions), exc_info=True)
+        # Give every session a chance before revisiting one isolated outage.
+        # Each attempt owns its capture and audit. A bad file or write is
+        # terminal even if some siblings have already succeeded.
+        deferred = []
         total = 0
+
+        async def child(first, last):
+            try:
+                return await self.ingest(first, last)
+            except B3BdiTransient as exc:
+                logger.warning("Deferred credit export %s..%s: %s", first, last, exc)
+                deferred.append((first, last, exc))
+                return 0
+            except Exception as exc:
+                raise ingest_log.PartialIngestError(
+                    f"Credit recovery failed for {first}..{last}: {ingest_log.describe(exc)}",
+                    rows=total + getattr(exc, "rows", 0),
+                ) from exc
+
         for i, session in enumerate(sessions):
             first = start if i == 0 else session
             last = sessions[i + 1] - timedelta(days=1) if i + 1 < len(sessions) else end
-            try:
-                total += await self.ingest(first, last)
-            except Exception as exc:
-                landed = total + getattr(exc, "rows", 0)
-                raise ingest_log.PartialIngestError(
-                    f"Credit recovery failed for {first}..{last}: {ingest_log.describe(exc)}",
-                    rows=landed,
-                ) from exc
+            total += await child(first, last)
+        if len(deferred) == 1:
+            first, last, _ = deferred.pop()
+            total += await child(first, last)
+        if deferred:
+            gaps = ", ".join(f"{a}..{b}" for a, b, _ in deferred)
+            raise ingest_log.PartialIngestError(
+                f"Credit recovery failed for {gaps}: {ingest_log.describe(deferred[0][2])}",
+                rows=total,
+            ) from deferred[0][2]
         return total
 
     async def daily_update(self) -> dict[str, int]:

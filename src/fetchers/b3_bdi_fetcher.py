@@ -121,6 +121,10 @@ class B3BdiFetchError(RuntimeError):
     """Download failed after retries, or the response was unusable."""
 
 
+class B3BdiTransient(B3BdiFetchError):
+    """The export exhausted the transport or upstream retry budget."""
+
+
 def _looks_like_html(text: str) -> bool:
     head = text.lstrip()[:200].lower()
     return head.startswith("<!doctype") or head.startswith("<html")
@@ -181,8 +185,8 @@ class B3BdiFetcher:
                 try:
                     resp = await client.post(url, content=json.dumps(payload))
                 except httpx.HTTPError as exc:
-                    logger.warning("B3 BDI %s transport error attempt=%d/%d: %s",
-                                   label, n, attempts, exc)
+                    logger.warning("B3 BDI %s transport error attempt=%d/%d: %s: %s",
+                                   label, n, attempts, type(exc).__name__, exc)
                     raise Retry(exc) from exc
 
                 if resp.status_code in _RETRY_STATUSES:
@@ -209,9 +213,11 @@ class B3BdiFetcher:
             return await retry_async(
                 attempt,
                 attempts=attempts,
-                backoff=linear(self.retry_delay),
-                exhausted=lambda last, n: B3BdiFetchError(
-                    f"Failed to export {label} after {n} attempts: {last}"
+                # Large, single-session lending exports often stall together.
+                # Space the same number of attempts over a longer interval.
+                backoff=linear(self.retry_delay * (3 if payload.get("Name") == "BTBTrade" else 1)),
+                exhausted=lambda last, n: B3BdiTransient(
+                    f"Failed to export {label} after {n} attempts: {type(last).__name__}: {last}"
                 ),
             )
 

@@ -120,6 +120,10 @@ class B3SupplementEmpty(LookupError):
     """
 
 
+class B3CorporateTransportError(RuntimeError):
+    """The listed-company request timed out or lost its connection."""
+
+
 class B3CorporateEventsFetcher:
     """Fetch published corporate events from B3's listed-companies proxy."""
 
@@ -197,9 +201,10 @@ class B3CorporateEventsFetcher:
             attempt,
             attempts=self.max_retries,
             backoff=exponential(self.sleep_between),
-            exhausted=lambda last, n: RuntimeError(
-                f"B3 {endpoint} failed after {n} attempts for {payload!r}: {last}"
-            ),
+            exhausted=lambda last, n: (
+                B3CorporateTransportError if isinstance(last, (requests.Timeout, requests.ConnectionError))
+                else RuntimeError
+            )(f"B3 {endpoint} failed after {n} attempts for {payload!r}: {type(last).__name__}: {last}"),
         )
 
     # -- public surface -----------------------------------------------------
