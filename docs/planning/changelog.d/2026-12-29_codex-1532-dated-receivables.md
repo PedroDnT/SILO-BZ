@@ -1,0 +1,1 @@
+| 2026-12-29 | codex/1532-dated-receivables | Verify conflicting CRI/CRA prices against ANBIMA’s five dated sessions. Require the exact code and latest listed price, cite the publication and keep unresolved conflicts visible (#1532). |
