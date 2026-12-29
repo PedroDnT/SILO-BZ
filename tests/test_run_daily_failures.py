@@ -170,6 +170,23 @@ async def test_b3_failure_exits_nonzero(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_partial_bdi_counts_reach_the_daily_summary_and_fail_the_job(caplog):
+    p1, p2, p3, p4, *_, b3_ing = _patches()
+    written = {"b3_lending_trade": 17, "b3_instrument_registry": 5}
+    b3_ing.daily_update_bdi.side_effect = rd.BdiRunFailed(["lending trade timeout"], written)
+    with p1, p2, p3, p4, caplog.at_level("INFO", logger="run_daily"):
+        with pytest.raises(SystemExit) as exc:
+            await rd.main()
+    assert exc.value.code == 1
+    summary = next(r for r in caplog.records if r.msg.startswith("Daily update done"))
+    _, total, tables = summary.args
+    assert {name: tables[name] for name in written} == written
+    assert tables["b3_cotahist"] == 4
+    assert total == sum(tables.values())
+    assert "lending trade timeout" in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_cvm_slice_failures_exit_nonzero_after_other_sources(monkeypatch):
     """CVMHostUnreachable per slice must fail the daily run, not only B3/BACEN.
 

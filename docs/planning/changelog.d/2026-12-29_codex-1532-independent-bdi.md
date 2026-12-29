@@ -1,1 +1,1 @@
-| 2026-12-29 | codex/1532-independent-bdi | Continue all seven daily bulletin imports after an export fails. Report failed sessions and indices while retaining successful rows and their audits (#1532). |
+| 2026-12-29 | codex/1532-independent-bdi | Continue all seven daily bulletin imports after an export fails. Report failed sessions and indices, preserve successful rows and count them in the daily summary (#1532). |

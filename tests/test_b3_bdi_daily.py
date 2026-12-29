@@ -85,6 +85,7 @@ async def test_failed_exports_do_not_suppress_later_tables(bulletin, audit_log, 
         await ingestor.daily_update_bdi()
 
     assert raised.value.rows == sum(writes.values()) > 0
+    assert raised.value.totals == writes
     assert all(table in str(raised.value) for table in exports)
     assert [r["doc_type"] for r in audit_log.finished] == DOCS
     assert [r["doc_type"] for r in audit_log.finished if r["status"] == "error"] == failed_docs
@@ -119,6 +120,7 @@ async def test_each_failed_trade_date_survives_other_writes(bulletin, audit_log,
     assert [r["status"] for r in trades] == expected
     assert all(day.isoformat() in str(raised.value) for day in failed)
     assert sum(r["rows"] for r in trades) == writes.get(bdi.TABLE_LENDING_TRADE, 0)
+    assert raised.value.totals.get(bdi.TABLE_LENDING_TRADE, 0) == writes.get(bdi.TABLE_LENDING_TRADE, 0)
     assert (bdi.TABLE_LENDING_TRADE in writes) == ("ok" in expected)
     assert raised.value.rows == sum(writes.values())
     assert writes[bdi.TABLE_INSTRUMENT] > 0

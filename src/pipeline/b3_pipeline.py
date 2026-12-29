@@ -52,6 +52,14 @@ TAPE_START = date(2019, 1, 2)
 EVENT_SWEEP_ROTATION_DAYS = 14
 
 
+class BdiRunFailed(ingest_log.PartialIngestError):
+    """The daily summary needs the counts of all tables that accepted rows."""
+
+    def __init__(self, failures: List[str], totals: Dict[str, int]) -> None:
+        self.totals = dict(totals)
+        super().__init__("B3 bulletin failures: " + "; ".join(failures), rows=sum(totals.values()))
+
+
 class B3Ingestor:
     def __init__(
         self,
@@ -928,14 +936,11 @@ class B3Ingestor:
             except Exception as exc:  # Cancellation must still stop the run.
                 logger.exception("B3 bulletin failed for %s", table)
                 failures.append(f"{table}: {ingest_log.describe(exc)}")
-                if isinstance(exc, ingest_log.PartialIngestError):
+                if isinstance(exc, ingest_log.PartialIngestError) and exc.rows:
                     totals[table] = exc.rows
 
         if failures:
-            logger.info("B3 bulletin rows written before reporting failures: %s", totals)
-            raise ingest_log.PartialIngestError(
-                "B3 bulletin failures: " + "; ".join(failures), rows=sum(totals.values()),
-            )
+            raise BdiRunFailed(failures, totals)
         return totals
 
     async def daily_update_bdi(self) -> Dict[str, int]:

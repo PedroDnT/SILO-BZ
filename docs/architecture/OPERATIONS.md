@@ -23,7 +23,7 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 
 ## A red day
 
-- BDI tries all seven tables. A failed run keeps completed imports.
+- BDI tries all seven tables. Failed runs count completed writes.
   Check `landed_at` and `api.coverage()` for lag.
 - Schema/apply failure blocks publishing until green or
   `mode=analytics-only` with `rebuild_dashboard=true`.
