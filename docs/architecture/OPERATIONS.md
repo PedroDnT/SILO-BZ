@@ -3,16 +3,14 @@
 Times in UTC-3 (UTC).
 
 ```
-03:00 (06:00)  daily_ingest ─┬─ probe CVM             unreachable → skip CVM, run red
-                             ├─ apply schema + migrations
-                             ├─ run_daily: CVM → BACEN → IBGE → ANBIMA → B3 → BDI
-                             │       failure → exit 1, statistics and analytics still run
-                             ├─ ANALYZE               skipped only if schema apply failed
-                             ├─ apply_analytical.sh   refresh matviews/api; smoke guards
-                             └─ Monday deploy hook    successful refresh → build (17–45 min)
-               after ingest: B3 events · rates · ETF · FNET → diff → notices · private indicative prices
-after daily    health         read-only: errors, stuck, freshness, B3 sessions, disk, anon
-after daily    watchdog       Full recovery includes run_daily, B3 events, market and ETF
+03:00 (06:00)  daily_ingest
+  Probe CVM (unreachable → skip CVM, run red), apply schema + migrations.
+  run_daily: CVM → BACEN → IBGE → ANBIMA → B3 → BDI. Exit 1 on failure.
+  Even on failure, ANALYZE and apply_analytical.sh (matviews, API, guards)
+  run if schema applied. Monday hook builds after a successful refresh (17–45 min).
+  After ingest, B3 events, rates, ETF, FNET → diff → notices and private indicative prices.
+after daily    health         read-only errors, stuck, freshness, B3 sessions, disk, anon
+after daily    watchdog       full run_daily, B3 events, market and ETF
                               Banks, FNET, diff, notices, RJ and price scans by flag. Fallbacks 07:30/07:40
 05:00 (08:00)  publish_check  promote stale URL, ERRORed → red
 after a run    publish_check  hook ran or daily green → wait ≤45 min, promote (item 8)
@@ -35,12 +33,9 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 - If only bank imports fail or stall, the watchdog retries both closed quarters.
   It reruns each flagged asset’s daily price scan. No deploy.
   [Limits, report cleanup and Monday audit](../agents/agents-manual.md#recovery-and-verification).
-- If a CRI/CRA detail page explicitly denies a listed price, the scan checks
-  [ANBIMA’s dated rates](https://www.anbima.com.br/pt_br/informar/precos-e-indices/precos/taxas-de-cri-e-cra/).
-  Require one price for the exact code in each of the five sessions and an exact
-  match to the card’s latest price. The latest session must be within seven days,
-  all five within 15. The capture records the publication URL and hash. An
-  unresolved conflict keeps the detail evidence and fails the run.
+- If a CRI/CRA detail denies a listed price, require five [dated ANBIMA prices](https://www.anbima.com.br/pt_br/informar/precos-e-indices/precos/taxas-de-cri-e-cra/)
+  for that code within 15 days. The latest must match the listing exactly
+  and be at most seven days old. Otherwise keep the detail evidence and fail the scan.
 - Routine restatement diffs [defer unavailable downloads](../planning/DOCUMENTS.md#44-audit).
 
 ## Changes
