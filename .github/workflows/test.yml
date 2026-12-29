@@ -841,6 +841,12 @@ jobs:
       - name: rj_listed_documents behaves (executed, not just compiled)
         run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/rj_listed_documents_behaviour.sql
 
+      # When each RJ website was last read and since when it fails
+      # (36_rj_coverage.sql, #1404), executed on synthetic receipts: a skipped
+      # row does not move the last good read, and no client grant. Rolled back.
+      - name: rj_source_observation behaves (executed, not just compiled)
+        run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/rj_source_observation_behaviour.sql
+
       # The private check of the calculated debenture rates against ANBIMA
       # (37_credit_implied_check.sql, #1007), executed on synthetic rows: the
       # gap, the three confidence values, the outlier and thin_trade tags, no

@@ -13,7 +13,11 @@ needs JavaScript or a login is not read.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, Tuple
+from datetime import date, datetime, timedelta
+from typing import Dict, Optional, Tuple
+from zoneinfo import ZoneInfo
+
+BRT = ZoneInfo("America/Sao_Paulo")
 
 
 @dataclass(frozen=True)
@@ -53,7 +57,7 @@ def _doubleone(domain: str, aj_name: str, *paths: str) -> Site:
                 case_pattern=DOUBLEONE_CASE, doc_pattern=DOUBLEONE_DOC, platform="DoubleOne CMS")
 
 
-SITES: Tuple[Site, ...] = (
+ADAPTERS: Tuple[Site, ...] = (
     _doubleone("marquesadmjudicial.com.br", "Marques Administração Judicial", "/processos/recuperacao-judicial"),
     _doubleone("cataliseaj.com.br", "Catalise Administração Judicial", "/processos/recuperacao-judicial"),
     _doubleone("flaviocardosoadv.com.br", "Flávio Cardoso Advogados Associados", "/processos/recuperacao-judicial"),
@@ -63,7 +67,7 @@ SITES: Tuple[Site, ...] = (
     _doubleone("lasproconsultores.com.br", "Laspro Consultores", "/processos/recuperacao-judicial"),
 )
 
-SITES += (
+ADAPTERS += (
     # Medeiros: relative case links without a numeric id; documents on S3.
     Site(domain="administradorjudicial.adv.br", aj_name="Medeiros Administração Judicial",
          list_urls=("https://administradorjudicial.adv.br/recuperacoes-judiciais",),
@@ -75,7 +79,7 @@ SITES += (
 # Batch 1 (#845): sites with their own CMS, one pattern set each. Lists that mix
 # case types keep only the recuperação judicial ones: by URL where the slug or
 # folder names the type, by ``case_text`` where only the card does (CB2D).
-SITES += (
+ADAPTERS += (
     # Adobe Muse static export: every case is a flat /<slug>.html next to the menu pages.
     Site(domain="pmmadv.com.br", aj_name="Pinheiro e Marcondes Machado Sociedade de Advogados",
          list_urls=("https://www.pmmadv.com.br/processos---recupera%c3%a7%c3%a3o-judicial.html",),
@@ -120,7 +124,7 @@ SITES += (
 )
 
 # WordPress sites whose case pages are a custom post type listed on one page.
-SITES += (
+ADAPTERS += (
     # Recupera Soluções: /processos/<slug>/ is a case, except the "falencia-" and
     # "autofalencia-" slugs, which are bankruptcies and not RJ. Documents come
     # through the Download Attachments plugin (download.php?id=N).
@@ -137,7 +141,7 @@ SITES += (
          doc_pattern=r"^https://drive\.google\.com/drive/(?:u/\d+/)?folders/",
          platform="WordPress, Google Drive folders"),
 )
-SITES += (
+ADAPTERS += (
     # Next.js site (TPAJ): /processos/<cuid> case pages; PDFs on media.tpaj.com.br.
     # The list mixes recuperações judiciais and falências (the filter is client-side).
     # The canonical host is www; the apex redirects to it.
@@ -172,7 +176,7 @@ SITES += (
 # are PDFs under wp-content/uploads.
 WP_UPLOADS_PDF = r"/wp-content/uploads/[^?#]+\.(?i:pdf)$"
 
-SITES += (
+ADAPTERS += (
     # Case pages are /recuperacao-judicial/<slug>/ (the falencias list is a separate page).
     Site(domain="fontanaexperts.com.br", aj_name="Fontana Experts Consultoria, Administração Judicial e Perícias",
          list_urls=("https://fontanaexperts.com.br/recuperacoes/",),
@@ -203,7 +207,7 @@ SITES += (
 # each carries its own patterns; documents are PDFs in wp-content/uploads
 # (icon-only links, titled from the file name) or Google Drive file links.
 
-SITES += (
+ADAPTERS += (
     # FVS: the list is a table whose rows carry the case URL in onclick.
     Site(domain="fvsadmj.com.br", aj_name="FVS Administração e Gestão Judicial Ltda",
          list_urls=("https://fvsadmj.com.br/recuperacoes/",),
@@ -251,7 +255,7 @@ def _root_cases(domain: str, menu: str) -> str:
     return rf"^https://{domain.replace('.', r'\.')}/(?!(?:{menu})/?$)[a-z0-9][a-z0-9-]*/?$"
 
 
-SITES += (
+ADAPTERS += (
     Site(domain="k2consultoria.com", aj_name="K2 Consultoria Econômica",
          list_urls=("https://k2consultoria.com/administracao-judicial",),
          case_pattern=_root_cases("k2consultoria.com", "administracao-judicial|modelos|duvidas|contato|home"),
@@ -297,6 +301,7 @@ SITES += (
     # Documents are Google Drive files; the RJ list is separate from /falencias/.
     Site(domain="fatorfiscal.com.br", aj_name="Fator Fiscal Administração Judicial",
          list_urls=("https://fatorfiscal.com.br/recuperacoes-judiciais/",),
+         guard_document_loss=True,
          case_pattern=_root_cases(
              "fatorfiscal.com.br",
              "recuperacoes-judiciais|falencias|habilitacoes-e-divergencias|leiloes|legislacao|contact-2"),
@@ -308,7 +313,7 @@ SITES += (
 # Documents are PDFs in /wp-content/uploads/ unless the site says otherwise.
 # Not read: mdse.com.br and administracaojudicialrs.com.br answer HTTP 403 to the
 # GitHub runners on every run; they are in ``KNOWN_DEAD`` at the end of this file.
-SITES += (
+ADAPTERS += (
     # Case pages sit at the root, beside the menu pages and four articles; the cases are
     # the icon-list links (the falências are pop-ups). The
     # <title> is "<debtor> - Cleverson Neves". The footer holds four creditor-form
@@ -328,6 +333,7 @@ SITES += (
     # title is the slug. The list also links a staging host by IP, which the pattern leaves out.
     Site(domain="ecconsultoria.com.br", aj_name="EC Consultoria e Administração Ltda",
          list_urls=("https://www.ecconsultoria.com.br/recuperacoes-judiciais/",),
+         guard_document_loss=True,
          case_pattern=(r"^https://www\.ecconsultoria\.com\.br/"
                        r"(?!(?:duvidas|falencias|recuperacoes-judiciais|contato|download)/)[a-z0-9-]+/$"),
          doc_pattern=r"^https://www\.ecconsultoria\.com\.br/download/[^/?#]+/?$",
@@ -352,7 +358,7 @@ SITES += (
 )
 
 # --- Batch 12: custom sites ----------------------------------------------------
-SITES += (
+ADAPTERS += (
     # Matuch de Carvalho: a Rails app. The RJ list is a table whose rows carry
     # onclick="window.location='/processo/<id>'"; falências have their own /falencia list.
     # Each document is a /admin/reports/<id>/download_all link, titled in the list item.
@@ -380,7 +386,7 @@ SITES += (
 LUIDY_DOC = (r"/wp-content/plugins/download-attachments/includes/download\.php\?id=\d+$"
              r"|/wp-content/uploads/[^?#]+\.(?i:pdf)$")
 
-SITES += (
+ADAPTERS += (
     # Cases are /recuperacao-judicial/<slug>/ (the falências are under /falencia/); the files are
     # SharePoint share links, one "Download" button each.
     Site(domain="julianamorais.com.br", aj_name="Juliana Morais Sociedade de Advogados",
@@ -422,7 +428,7 @@ SITES += (
 # microsite for documents), CSH (no process number on the case pages), Wald (generic
 # document links, most of them on sub-pages) and Campi (falências filed under the same
 # /recuperacoes/ folder as RJ cases, type only in free text) are not read.
-SITES += (
+ADAPTERS += (
     # AJUDD: cards for RJ, falência, espólio and insolvência civil share one list;
     # the RJ ones carry "recuperacao-judicial" in the slug.
     Site(domain="ajudd.com.br", aj_name="Victor Barbosa Dutra",
@@ -467,7 +473,7 @@ SITES += (
 # veritasaj.com (HTTP 403 to the collector), tomazettepacheco.com.br (no RJ
 # case documents), kraft.adm.br (falências only), exladministracaojudicial.com.br
 # and compassojudicial.com.br (documents behind a login).
-SITES += (
+ADAPTERS += (
     # CALC: /processo/autos--rj-<slug> is a recuperação judicial; "fal-" and untyped slugs are not.
     # Files sit under /plataforma//uploads/arquivo/ and the h2 holds "Autos: RJ <debtor>".
     Site(domain="calc.com.br", aj_name="CALC Perícias e Administração Judicial Ltda",
@@ -494,7 +500,7 @@ SITES += (
 )
 
 # --- Batch 11: custom PHP portals ---------------------------------------------
-SITES += (
+ADAPTERS += (
     # WFSP: /processos/<id>; the case page's <base href> is the site root, so its files are /uploads/arquivos/.
     Site(domain="wfsp.com.br", aj_name="WFSP Administração Empresarial Ltda.",
          list_urls=("https://www.wfsp.com.br/recuperacao-judicial",),
@@ -539,7 +545,7 @@ SITES += (
 # the collector, robots.txt included) and hamt.com.br (each case is a run of
 # sibling paragraphs under a heading, unevenly nested in groups, so no element
 # holds one case and only that case).
-SITES += (
+ADAPTERS += (
     # Drupal view: one accordion row per case under the "Recuperações Extrajudiciais"
     # and "Recuperações Judiciais" headers; the "Falências" view is left out.
     Site(domain="ajruiz.com.br", aj_name="AJ Ruiz Administração Judicial",
@@ -610,7 +616,7 @@ SITES += (
 # Not read: assistjud.com.br (no document links), arj.adm.br (no CNJ number; downloads
 # carry a per-load token), murillolobo.adv.br (rows link other cases' files) and
 # joanamelloadvogados.com (an unfinished template page whose PDFs answer 404).
-SITES += (
+ADAPTERS += (
     # Atlas: the list publishes each case as an inline article. Earlier
     # snapshots use an Elementor details block for the same case and type.
     Site(domain="atlaspartnersaj.com.br", aj_name="Atlas Partners Administração e Consultoria Empresarial Ltda",
@@ -632,6 +638,7 @@ SITES += (
     # document is named in the case paragraph beside it.
     Site(domain="flyrec.com.br", aj_name="FLY Recuperações Empresariais Ltda",
          list_urls=("https://flyrec.com.br/processos/",),
+         guard_document_loss=True,
          case_pattern="",
          doc_pattern=r"^https://flyrec\.com\.br/flwp/wp-content/uploads/[^?#]+\.pdf$",
          platform="WordPress, WPBakery", debtor_xpath="(//p/strong)[1]",
@@ -650,30 +657,96 @@ SITES += (
 )
 
 
-# Known dead (#943, #1334, #1404): inventoried sites the collector cannot read from where
-# it runs. Each run logs one ``skipped`` row per domain (doc_type ``aj_site:<domain>``, as
-# ``Site.source``) with this reason and sends the site no request. The skip stays
-# visible in cvm_ingest_log and heals the domain's earlier error rows. The collector does
-# not notice when such a site comes back: check it by hand. A site whose adapter is still
-# above is collected again once its entry here is removed; one without needs a ``Site``.
+# Human decisions about a source (#1404). A receipt in cvm_ingest_log says what a site
+# did; only an entry here may suspend one. Append-only: to end a decision set
+# ``ended_on`` and keep the entry, so an earlier date still reads the state it had.
+HOLD = "hold"  # owner suspension, no requests or automatic expiry (#1508)
+ACCESS = "access"  # the site refuses or gates us: it gets no request
+OUTAGE = "outage"  # the site is down: it stays in SITES, is still tried on every run, and must be reviewed
+MAX_REVIEW_DAYS = 30
+
+
+@dataclass(frozen=True)
+class Decision:
+    """One dated decision to suspend a source. In force from ``decided_on`` until ``ended_on``."""
+    domain: str
+    kind: str                         # ACCESS, HOLD or OUTAGE
+    decided_on: date                  # policy start in Brasília, independent of deployment time
+    evidence: str                     # the issue that records the decision, e.g. "#1334"
+    reason: str                       # written to the audit row
+    decided_by: str                   # as recorded in ``evidence``; never assumed
+    review_by: Optional[date] = None  # OUTAGE only: after this day the site is an error again
+    ended_on: Optional[date] = None
+
+    def __post_init__(self) -> None:
+        if self.kind not in (ACCESS, HOLD, OUTAGE):
+            raise ValueError(f"{self.domain}: unknown decision kind {self.kind!r}")
+        if not (self.domain.strip() and self.evidence.startswith("#") and self.evidence[1:].isdigit()
+                and self.reason.strip() and self.decided_by.strip()):
+            raise ValueError(f"{self.domain}: a decision needs an issue, a reason and who decided")
+        if self.ended_on is not None and self.ended_on <= self.decided_on:
+            raise ValueError(f"{self.domain}: ended_on must follow decided_on")
+        if self.kind != OUTAGE and self.review_by is not None:
+            raise ValueError(f"{self.domain}: only an outage probe can have a review date")
+        if self.kind == OUTAGE and not (
+                self.review_by and self.decided_on < self.review_by
+                <= self.decided_on + timedelta(days=MAX_REVIEW_DAYS)):
+            raise ValueError(f"{self.domain}: an outage decision needs review_by within {MAX_REVIEW_DAYS} days")
+
+    def in_force(self, day: date) -> bool:
+        return self.decided_on <= day and (self.ended_on is None or day < self.ended_on)
+
+
 _RUNNER_403 = ("known dead since 2026-10-13: HTTP 403 to the GitHub runners on every run; "
                "it answers 200 to the same User-Agent from another network (#943)")
-KNOWN_DEAD: Dict[str, str] = {
-    "mdse.com.br": _RUNNER_403,
-    "administracaojudicialrs.com.br": _RUNNER_403,
-    "ativosajce.com.br": ("document collection suspended since 2026-12-08: public case links "
-                         "redirect to the access screen without case documents (#1334)"),
-    # Suspended by the owner on 2026-12-25; the dates are the last ``ok`` rows in cvm_ingest_log.
-    "flyrec.com.br": ("suspended since 2026-12-25: robots.txt answers HTTP 500 or times out; "
-                      "last read 2026-12-09 (#1404)"),
-    "ecconsultoria.com.br": "suspended since 2026-12-25: HTTP 525 on every run; last read 2026-12-10 (#1404)",
-    "fatorfiscal.com.br": ("suspended since 2026-12-25: the domain does not resolve; "
-                           "last read 2026-12-16 (#1404)"),
-}
+DECISIONS: Tuple[Decision, ...] = (
+    # Dated by the merge. The issues record no owner comment that decides these.
+    Decision("mdse.com.br", ACCESS, date(2026, 10, 13), "#943", _RUNNER_403, "orchestrator, #953"),
+    Decision("administracaojudicialrs.com.br", ACCESS, date(2026, 10, 13), "#943", _RUNNER_403,
+             "orchestrator, #953"),
+    Decision("ativosajce.com.br", ACCESS, date(2026, 12, 9), "#1334",
+             "document collection suspended since 2026-12-08: public case links "
+             "redirect to the access screen without case documents (#1334)", "codex, #1349"),
+    # Owner decision on 25 December, enforced by #1508 on 26 December.
+    # Preserve the reasons already written by the collector.
+    Decision("flyrec.com.br", HOLD, date(2026, 12, 25), "#1404",
+             "suspended since 2026-12-25: robots.txt answers HTTP 500 or times out; "
+             "last read 2026-12-09 (#1404)", "owner, #1508"),
+    Decision("ecconsultoria.com.br", HOLD, date(2026, 12, 25), "#1404",
+             "suspended since 2026-12-25: HTTP 525 on every run; last read 2026-12-10 (#1404)",
+             "owner, #1508"),
+    Decision("fatorfiscal.com.br", HOLD, date(2026, 12, 25), "#1404",
+             "suspended since 2026-12-25: the domain does not resolve; "
+             "last read 2026-12-16 (#1404)", "owner, #1508"),
+)
 
-# Every adapter, then the ones the collector runs.
-ADAPTERS: Tuple[Site, ...] = SITES
-SITES = tuple(s for s in ADAPTERS if s.domain not in KNOWN_DEAD)
+
+def decision_at(domain: str, day: date, decisions: Optional[Tuple[Decision, ...]] = None) -> Optional[Decision]:
+    """Resolve [decided_on, ended_on) in Brasília. Never break ties by insertion order."""
+    registry = DECISIONS if decisions is None else decisions
+    matches = [d for d in registry if d.domain == domain and d.in_force(day)]
+    if len(matches) > 1:
+        raise ValueError(f"{domain}: overlapping decisions on {day}")
+    return matches[0] if matches else None
+
+
+def collection_plan(day: date) -> Tuple[Tuple[Site, ...], Dict[str, str]]:
+    """Keep no-request decisions even when there is no adapter. Probes need an adapter."""
+    dead = {}
+    for domain in dict.fromkeys(d.domain for d in DECISIONS):
+        decision = decision_at(domain, day)
+        if decision is None:
+            continue
+        if decision.kind == OUTAGE:
+            if not any(s.domain == domain for s in ADAPTERS):
+                raise ValueError(f"{domain}: an outage probe needs an adapter")
+        else:
+            dead[domain] = decision.reason
+    return tuple(s for s in ADAPTERS if s.domain not in dead), dead
+
+
+# Compatibility snapshots for inventory readers. Collection always plans at run start.
+SITES, KNOWN_DEAD = collection_plan(datetime.now(BRT).date())
 
 
 def dead_source(domain: str) -> str:
