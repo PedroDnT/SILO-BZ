@@ -28,7 +28,7 @@ Source → HTTP fetcher (retry, 404 unpublished)
 - Bank registers (119) join once per code and quarter. ``source_variants``
   keeps repeats. Dual groups share only common fields.
 - Scheduled CDA replaces filed fund-months (`rows_deleted`), FRE (110-114)
-  valid documents. Absent ones stay. BLC_5 versions whole months (116). A separate withdrawal (117) hides a release from its withdrawal time.
+  valid documents. Keep absent rows. Verified XML sections land separately (121). BLC_5 versions whole months (116). A separate withdrawal (117) hides a release from its withdrawal time.
 - B3 BDI (lending, flow): ratchet, no backfill ([SYSTEM](SYSTEM.md)).
 - OTC DEB (74, 102-3): raw, facts once by hash, knowledge time; gaps fail it.
 - ANBIMA debentures, CRI/CRA (80, 82): terms, agenda, 5-session rates; gap
