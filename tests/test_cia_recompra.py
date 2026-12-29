@@ -368,6 +368,19 @@ def test_replay_amendment_and_reversal_keep_three_states(db):
     assert health["rows"] == {"programa": 9, "quantidade": 13, "intermediario": 31}
 
 
+def test_rebuilt_zip_with_the_same_members_is_an_observation_without_new_versions(db):
+    from src.pipeline.ingest_recompra import ingest_cia_recompra
+
+    a = published()
+    first = load(db, a)
+    rebuilt = pack(a, **{"other.csv": b"not read"})
+    receipt = evidence(parse(a), sha256(rebuilt).hexdigest()) | {"previous_id": first}
+    for _ in range(2):
+        ingest_cia_recompra(db, rebuilt, receipt, "https://example.com/file.zip")
+        assert counts(db) == (2, 9, 13, 31)
+    assert release_health(db)["receipt"]["archive_sha256"] == receipt["archive_sha256"]
+
+
 def test_extension_early_status_and_broker_change_are_named(db):
     a = published()
     first = load(db, a)
@@ -715,9 +728,14 @@ def test_unchanged_run_is_one_header_request_and_writes_no_source_row(db, audit_
     assert counts(db) == (1, 9, 13, 31)
     # An unchanged answer is a check of its own. No other dataset refreshes it.
     assert release_health(db)["last_checked_at"] > checked
-    # 304 with a receipt of another file confirms nothing.
-    with pytest.raises(ValueError, match="no confirmed release"):
-        run(receipt_for(b), _Response(304))
+    # A 304 brings no bytes, so any altered hash or count in the receipt is refused.
+    good = receipt_for(a)
+    altered = [receipt_for(b), good | {"archive_sha256": "0" * 64}, good | {"programmes": 8},
+               good | {"status_as_filed": {}},
+               good | {"members": good["members"] | {"quantidade": good["members"]["quantidade"] | {"source_rows": 14}}}]
+    for bad in altered:
+        with pytest.raises(ValueError, match="no confirmed release"):
+            run(bad, _Response(304))
     # A local file replaces what the server sent, so the next run downloads in full.
     first = release_health(db)["release_id"]
     run(receipt_for(b, previous_id=first), archive=pack(b))

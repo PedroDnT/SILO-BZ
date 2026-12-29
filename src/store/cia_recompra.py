@@ -2,7 +2,9 @@
 
 from dataclasses import astuple
 
-from src.parsers.cia_recompra import MEMBERS, PARSER_VERSION, Snapshot
+from psycopg2.extras import Json
+
+from src.parsers.cia_recompra import MEMBERS, PARSER_VERSION, Snapshot, evidence
 from src.store.cda_bancos import check_rehearsal_target
 from src.store.fii_locacao import _insert as insert_exact
 
@@ -52,14 +54,13 @@ def _store_locked(cur, parsed: Snapshot, archive_sha256: str, source_url: str,
         raise ValueError("Share buyback rows without one programme, any programme may be incomplete")
     accepted = {kind: sum(len(p.rows[kind]) for p in parsed.programmes.values()) for kind in MEMBERS}
     cur.execute("""
-        SELECT r.id, r.parser_version,
-               (SELECT jsonb_object_agg(m.kind, m.member_sha256)
-                FROM public.cvm_cia_recompra_member m WHERE m.release_id = r.id)
+        SELECT r.id, r.parser_version, r.archive_sha256
         FROM public.cvm_cia_recompra_release r ORDER BY r.first_observed_at DESC LIMIT 1
     """)
     prior = cur.fetchone()
     stored = current_programmes(cur)
-    if prior and prior[1:] == (PARSER_VERSION, {kind: m.sha256 for kind, m in parsed.members.items()}):
+    # A ZIP rebuilt around the same members is a new observation with no new programme state.
+    if prior and prior[1:] == (PARSER_VERSION, archive_sha256):
         _reconcile(cur, parsed, stored)
         return sum(accepted.values())
     if (prior[0] if prior else 0) != previous_id:
@@ -67,10 +68,11 @@ def _store_locked(cur, parsed: Snapshot, archive_sha256: str, source_url: str,
     absent = _absent(cur, parsed, stored, previous_id, reviewed_losses)
     cur.execute("""
         INSERT INTO public.cvm_cia_recompra_release
-            (first_observed_at, archive_sha256, source_url, parser_version, programmes)
-        VALUES (clock_timestamp(), %s, %s, %s, %s)
+            (first_observed_at, archive_sha256, source_url, parser_version, programmes, receipt)
+        VALUES (clock_timestamp(), %s, %s, %s, %s, %s)
         ON CONFLICT ON CONSTRAINT uq_cia_recompra_observation DO NOTHING RETURNING id
-    """, (archive_sha256, source_url, PARSER_VERSION, len(parsed.programmes)))
+    """, (archive_sha256, source_url, PARSER_VERSION, len(parsed.programmes),
+          Json(evidence(parsed, archive_sha256))))
     saved = cur.fetchone()
     if saved is None:
         raise ValueError("Share buybacks duplicate observation timestamp")

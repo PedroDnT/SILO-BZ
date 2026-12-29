@@ -65,9 +65,7 @@ def release_health(client) -> dict:
                    (SELECT max(l.finished_at) FROM public.cvm_ingest_log l
                     WHERE l.entity = 'cia_aberta' AND l.doc_type = %s
                       AND (l.status = 'ok' OR (l.status = 'skipped' AND l.error_msg LIKE %s))),
-                   (SELECT jsonb_object_agg(m.kind, m.member_sha256)
-                    FROM public.cvm_cia_recompra_member m WHERE m.release_id = r.id),
-                   r.parser_version
+                   r.receipt
             FROM public.cvm_cia_recompra_release r ORDER BY r.first_observed_at DESC LIMIT 1
         """, (DOC_TYPE, UNCHANGED_PREFIX + "%"))
         release = cur.fetchone()
@@ -78,7 +76,7 @@ def release_health(client) -> dict:
     return {"status": "ok", "release_id": release[0], "first_observed_at": release[1],
             "source_url": release[2], "programmes": len(programmes), "held_programmes": release[3],
             "absent_programmes": release[4], "last_checked_at": release[5],
-            "member_sha256": release[6], "parser_version": release[7], "rows": rows}
+            "receipt": release[6], "rows": rows}
 
 
 def forget_validator(client, local_file: bool) -> None:
@@ -96,10 +94,14 @@ def forget_validator(client, local_file: bool) -> None:
 
 
 def confirm(client, receipt: dict, accepted_rows: int, skips) -> None:
-    """The current release is the reviewed file, loaded now or answered as unchanged."""
+    """The current release is the reviewed file, loaded now or answered as unchanged.
+
+    An unchanged answer brings no bytes to recompute, so every hash and count of
+    the receipt must equal what was recomputed when that release was stored.
+    """
     health = release_health(client)
     unchanged = any(UNCHANGED_PREFIX in skip for skip in skips)
     if (health["status"] != "ok" or not (accepted_rows or unchanged)
-            or health["parser_version"] != PARSER_VERSION
-            or health["member_sha256"] != {k: m["sha256"] for k, m in receipt["members"].items()}):
+            or health["receipt"]["parser_version"] != PARSER_VERSION
+            or any(receipt.get(key) != value for key, value in health["receipt"].items())):
         raise ValueError(f"{LABEL}: no confirmed release")

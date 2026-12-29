@@ -57,7 +57,10 @@ One transaction stores the release, the 3 member hashes, each changed programme
 with its full set of lines, the rejects and the absences.
 
 - A programme is stored again only when its content changed. A to B to A keeps
-  3 states. An identical replay writes no source row.
+  3 states. An identical replay writes no source row. A ZIP rebuilt around the
+  same members adds one observation and no programme row.
+- Each release keeps its receipt. When the server answers "unchanged" there are no
+  bytes to recompute, so the given receipt must equal the stored one in full.
 - Counts and authorised totals are compared for each programme version, so
   differences cannot cancel out between programmes.
 - A line that has no single true programme stops the load. The last accepted
@@ -116,10 +119,10 @@ ticker.
 
 | Step | Network | Seconds | WAL bytes | Relations with indexes |
 | --- | ---: | ---: | ---: | ---: |
-| First load | 90,552 bytes | 1.04 | 3,839,160 | 2,719,744 |
-| Unchanged, conditional request | headers only (HTTP 304) | 0.42 | 864 | unchanged |
-| Unchanged, local replay | none | 0.35 | 704 | unchanged |
-| Correction of 1 programme (synthetic) | none | 0.31 | 5,064 | unchanged |
+| First load | 90,552 bytes | 1.48 | 3,840,368 | 2,719,744 |
+| Unchanged, conditional request | headers only (HTTP 304) | 0.58 | 864 | unchanged |
+| Unchanged, local replay | none | 0.38 | 704 | unchanged |
+| Correction of 1 programme (synthetic) | none | 0.30 | 6,336 | unchanged |
 
 The first step includes a real download. The WAL figures include the audit row.
 A changed file is always downloaded in full. Indexes use 761,856 bytes of the

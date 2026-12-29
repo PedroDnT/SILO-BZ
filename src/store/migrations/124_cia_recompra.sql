@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS public.cvm_cia_recompra_release (
     source_url TEXT NOT NULL,
     parser_version INTEGER NOT NULL,
     programmes INTEGER NOT NULL CHECK (programmes > 0),
+    receipt JSONB NOT NULL, -- every reviewed count and hash, aggregates only
     CONSTRAINT uq_cia_recompra_observation UNIQUE (first_observed_at)
 );
 
