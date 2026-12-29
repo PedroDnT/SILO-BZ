@@ -1050,7 +1050,7 @@ failed**. The 36 skips are the two blocked groups below.
 
 | Check of the 79 | Count | Result here | CI on the same or a recent revision |
 | --- | ---: | --- | --- |
-| Database integration | 16 | 16 passed | 8 run in CI: 5 credit and 1 SGS ([SQL compile](https://github.com/PedroDnT/SILO-BZ/actions/runs/52426241866/job/162174364102)), 2 BLC_5 ([BLC_5 regression](https://github.com/PedroDnT/SILO-BZ/actions/runs/52420560615/job/162155148860), revision `ae49693d`). 7 VLMO concurrency and 1 debenture upsert run in no CI job |
+| Database integration | 16 | 16 passed | All 16 run in CI. 5 credit and 1 SGS ([SQL compile](https://github.com/PedroDnT/SILO-BZ/actions/runs/52426241866/job/162174364102)), 2 BLC_5 ([BLC_5 regression](https://github.com/PedroDnT/SILO-BZ/actions/runs/52420560615/job/162155148860), revision `ae49693d`). 7 VLMO concurrency and 1 debenture upsert: in the SQL compile job since #1582 |
 | Shell (4 document-diff, 9 build-gate) | 13 | 13 passed | Run in [pytest (offline)](https://github.com/PedroDnT/SILO-BZ/actions/runs/52426241866/job/162174363872) |
 | Model reader | 4 | 4 passed | Skipped in CI (no `langextract`) |
 | Report rendering | 4 | 4 passed | Run in pytest (offline) |
@@ -1060,4 +1060,5 @@ failed**. The 36 skips are the two blocked groups below.
 
 The same CI offline job reports 8,268 passed, 87 skipped. `tests/test_blc5_pilot.py`
 has 25 database checks outside the 79 (added with #1542 on 2026-12-28): they also
-passed here, and run in the BLC_5 regression.
+passed here, and run in the BLC_5 regression. The 35 storage checks of
+`tests/test_fii_locacao.py` (added with #1525) run in the SQL compile job since #1582.
