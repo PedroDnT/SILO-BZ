@@ -53,10 +53,11 @@ Credential access to the model remains unverified.
 
 Use [the archived grading](../docs/reference/research/agent-evaluation-grade.md)
 and [saved responses](baseline-results.json) for the original 2/12 baseline.
-Keep these inputs unchanged. Run new evaluations through MCP v2.
+Keep these inputs unchanged. All new evaluations run through MCP v2.
+The CLI rejects `--public-demo`, `--preflight-report` and `--transport v1`.
 The cumulative ledger in `eval-spend.json` applies across runs.
 
-### MCP v2 (default)
+### MCP v2
 
 The benchmark uses the 14 resource tools from [MCP v2](../api-docs/v2/mcp.mdx).
 The four Special Situations shortcuts, dossier and session-only REST operations

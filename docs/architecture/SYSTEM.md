@@ -13,8 +13,8 @@ SILO stores Brazilian financial data in Postgres for read-only access.
       api      views + functions: the contract
            ┌──────────────┬───────────┴──────┬──────────────┬──────────────┐
            ▼              ▼                  ▼              ▼              ▼
-   SDK (see below)    silo-api/mcp-v2   dashboard/      research job   diagnosis
-   serve/ (local)     Edge Functions    Vercel build    read-only      Cloudflare
+   local reads        silo-api/mcp-v2   dashboard/      research job   diagnosis
+   serve/             SDK → REST v2     Vercel build    read-only      Cloudflare
    └──────── read api.* ───────┘        └── read public directly ──┘   Worker+Container
 ```
 
@@ -27,12 +27,12 @@ SILO stores Brazilian financial data in Postgres for read-only access.
 | `src/store/analytical` | Views, matviews and schema `api`. |
 | `src/portfolio` | Diagnosis via authenticated v2, reports and investigation. |
 | `deploy/cloudflare` | Worker (separate upload and saved-report tokens, rate limits), engine Container, private R2 traces. |
-| `sdk/` | Python v2 and opt-in direct reads. |
+| `sdk/` | Python v2 client. |
 | `.github/workflows` | Schedules, recovery and checks. |
 
 ## Boundaries that matter
 
-1. **`api` vs `public`.** Clients use `api`. `anon` has no grant. The Evidence dashboard and research job read `public` directly.
+1. **`api` vs `public`.** REST and MCP access `api` as `api_gateway`. Client roles have no grants. The Evidence dashboard and research job read `public` directly.
 2. **Landed vs complete.** `landed_at` is our health; `complete_through` is
    the source's filing calendar.
 3. **View vs matview.** A plain view is live; a matview is only as fresh as the
@@ -46,10 +46,12 @@ SILO stores Brazilian financial data in Postgres for read-only access.
    versions and rejects missing holders.
 7. **Stateless diagnosis.** The engine keeps no user portfolio in Supabase;
    masked traces go to R2 only ([DECISIONS](DECISIONS.md)).
+   Filing detail must match the listed pair and field count.
 8. **v2 tiers.** `silo-api` asks `api.my_tier()` for the caller's tier (pro
    is a private `api_user_tier` row: `manual`, or `stripe` from the signed
-   `silo-billing` webhook) and counts requests with `api.rate_hit()`.
-   Keyless is `ip:`, else `u:`; direct PostgREST is not. A cursor is
+   `silo-billing` webhook). Supabase Auth verifies each session. Only
+   `api_gateway` carries the verified ID to PostgREST. `api.rate_hit()`
+   counts by IP for guests and by user ID for members. A cursor is
    HMAC-signed (`SILO_CURSOR_KEY`); a POST cursor needs the first body.
    x402 (`X402_PAY_TO`): a keyless call past a tier limit gets 402 and may
    pay for one call at pro limits (`x402.ts`).

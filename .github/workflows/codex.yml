@@ -108,9 +108,28 @@ jobs:
         if: needs.prepare.outputs.mode != 'respond'
         with:
           python-version: '3.12'
-      - name: Install offline test dependencies
+      # Keep offline dependencies aligned with test.yml, including pdftotext.
+      - name: Install PDF tools
         if: needs.prepare.outputs.mode != 'respond'
-        run: python -m pip install -r requirements-dev.txt
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes poppler-utils libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libharfbuzz-subset0
+
+      - name: Set up Node.js 22
+        if: needs.prepare.outputs.mode != 'respond'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        if: needs.prepare.outputs.mode != 'respond'
+        run: pip install -r requirements-dev.txt -r requirements-report.txt
+
+      - name: Verify test tools are available
+        if: needs.prepare.outputs.mode != 'respond'
+        run: |
+          command -v pdftotext
+          node --version
+          python -c "import pypdf, reportlab, weasyprint; print('PDF test dependencies available')"
       - name: Prepare trusted Codex configuration and response directory
         run: |
           mkdir -p "$RUNNER_TEMP/codex-result" "$RUNNER_TEMP/codex-home"
@@ -163,8 +182,24 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
-      - name: Install offline test dependencies
-        run: python -m pip install -r requirements-dev.txt
+      # Keep offline dependencies aligned with test.yml, including pdftotext.
+      - name: Install PDF tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes poppler-utils libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libharfbuzz-subset0
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt -r requirements-report.txt
+
+      - name: Verify test tools are available
+        run: |
+          command -v pdftotext
+          node --version
+          python -c "import pypdf, reportlab, weasyprint; print('PDF test dependencies available')"
       - name: Prepare the downloaded patch for the full suite
         shell: bash
         run: |

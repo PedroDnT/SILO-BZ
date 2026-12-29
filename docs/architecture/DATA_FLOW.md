@@ -1,20 +1,13 @@
 # Data flow
 
 ```
-source file or API
-   │  fetcher            HTTP only, retries; 404 → "not published"
-   ▼
-parser / field map       map by header, drop invalid rows
-   ▼
-pipeline slice           audit start → upsert ON CONFLICT (natural key) → audit finish
-   ▼
-landing table            source rows (legal_*, pgfn_*, cia_parecer, credit_entity_graph)
-   ▼
-normalizing views        filing version, market, instrument type, identity
-   ▼
-dim_ / fact_ matviews    star at (entity, period), rebuilt on analytical apply
-   ▼
-schema api               1,000-row cap (22023), NULL preserved, labels, catalog() / coverage()
+Source → HTTP fetcher (retry, 404 unpublished)
+→ Header map and validation
+→ Slice audit start → upsert on natural key → audit finish
+→ Landing rows (legal_*, pgfn_*, cia_parecer, credit_entity_graph)
+→ Views by filing version, market, instrument type and identity
+→ dim_ / fact_ matviews by entity and period, rebuilt on analytical apply
+→ api (1,000-row cap, 22023, NULL preserved, labels, catalog / coverage)
 ```
 
 ## Ingest
@@ -32,8 +25,10 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
   otherwise. Deep history: `backfill.yml`, `market_backfill.yml`,
   `daily_ingest` modes `b3-backfill`, `b3-trade-consolidated` (kept from
   2025-06-10), `b3-credit`, `b3-corporate-events-full`.
+- Bank registers (119) join once per code and quarter. ``source_variants``
+  keeps repeats. Dual groups share only common fields.
 - Scheduled CDA replaces filed fund-months (`rows_deleted`), FRE (110-114)
-  valid documents. Absent ones stay. BLC_5 versions whole months (116). A separate withdrawal (117) hides a release from its withdrawal time.
+  valid documents. Keep absent rows. Verified XML sections land separately (121). BLC_5 versions whole months (116). A separate withdrawal (117) hides a release from its withdrawal time.
 - B3 BDI (lending, flow): ratchet, no backfill ([SYSTEM](SYSTEM.md)).
 - OTC DEB (74, 102-3): raw, facts once by hash, knowledge time; gaps fail it.
 - ANBIMA debentures, CRI/CRA (80, 82): terms, agenda, 5-session rates; gap
@@ -41,13 +36,13 @@ schema api               1,000-row cap (22023), NULL preserved, labels, catalog(
   offerings (81): backfill. B3 DEB implied rates (83): calculated, private. FRE
   and escritura (IPE) rate/indexer (88, 91): model-read, gated, private.
 - Fund performance (95): monthly, calculated, `fund_perf_*`; a run counts once `complete`.
-- FNET notices (107): raw, all versions.
+- FNET keeps all versions (42), strictly earlier pairs (24, 46) and raw notices (107).
 
 ## Analytical
 
-- Views follow new rows; `apply_analytical.sh` recreates matviews. API rebuilds commit definitions and gateway grants together; ADTV builds before swap.
-- `22_b3_tape_matviews.sql` refreshes `mv_b3_isin_subtype`, `mv_b3_monthly_activity`
-  and `mv_b3_cash_event` (56, `cia_ticker` → `close_total_return`).
+- `apply_analytical.sh` rebuilds matviews. API definitions and grants commit together. ADTV builds before swap.
+- `22_b3_tape_matviews.sql` refreshes `mv_b3_isin_subtype`, `mv_b3_monthly_activity`,
+  `mv_b3_cash_event` (56) and `mv_b3_cash_review` (18) for `close_total_return`.
 - `mv_fund_holdings_monthly` (30) scans CDA daily for `/holdings`.
 - `mv_fund_name_history` (`31_api_portfolio.sql`): every filed name, trigram-indexed
   for `api.portfolio_resolve`. `portfolio_lookthrough` reads one CDA month by

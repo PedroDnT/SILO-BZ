@@ -31,7 +31,7 @@ function setup() {
     now: () => Date.parse("2026-05-12T12:00:00Z"),
     fetchImpl: (url, init) => {
       const headers = new Headers(init.headers);
-      equal(headers.get("Authorization"), "Bearer test-user");
+      equal(headers.get("Authorization"), null); // injected gate, no gateway key, no user token
       equal(headers.get("Prefer"), "count=exact");
       equal(headers.get("Content-Profile"), "api");
       equal(init.redirect, "error");

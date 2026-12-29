@@ -7,11 +7,11 @@ src/parsers/fnet_xml.py; the tables are migration 46.
 The queue is derived, never stored: every FIDC informe mensal in the register
 (``fnet_document``, tipoFundo link 2) with ``versao`` > 1, delivered in the
 window, that has no terminal pair row at the current ``DIFF_VERSION`` against
-the predecessor it pairs with today. Each is
-paired with its predecessor by ``api.fund_restatements``' own group key
-(analytical 24: same cnpjFundo link, categoria, tipo_documento, especie and
-reference_raw; highest lower versao, greatest fnet_id on a tie), so a diff pair
-is always a row that function already serves.
+the predecessor it pairs with today. Analytical 24's private resolver uses
+the same fund, category, type, species and reference, highest lower version
+and latest strictly earlier delivery. An ambiguous order or link stays in
+the register without asserting a pair. Legacy terminals failing revalidation
+are held for review without an implicit re-download.
 
 * A document that cannot be paired yet (no cnpjFundo link: the fortnightly
   sweep has not reached its fund; no reference; no lower version in the
@@ -53,13 +53,13 @@ import os
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from src.fetchers.fnet_fetcher import FnetDocumentUnavailable, FnetFetcher
 from src.parsers import fnet_xml
 from src.pipeline.ingest_log import Outcome, audited
-from src.store.pg_client import get_pg_client, upsert_rows
+from src.store.pg_client import execute_upsert, get_pg_client, transaction, upsert_rows
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +71,7 @@ DIFF_TABLE = "fnet_document_diff"
 BODY_CONFLICT = "fnet_id"
 PAIR_CONFLICT = "fnet_id,prev_fnet_id"
 DIFF_CONFLICT = "fnet_id,prev_fnet_id,field_path"
-PAIR_RULE = "group_key_v1"
+PAIR_RULE = "group_key_v2"
 
 # Slice 1: the FIDC informe mensal. FNET's label as the register stores it
 # (``_clean`` strips its trailing space) and the tipoFundo link 2 = FIDC.
@@ -95,57 +95,25 @@ TERMINAL = ("compared", "body_not_xml", "parse_error", "unsupported_root",
 
 _QUEUE_SQL = """
 WITH cand AS (
-    SELECT d.fnet_id, l.filter_value AS cnpj, d.categoria, d.tipo_documento,
-           d.especie, d.reference_raw, d.versao, d.delivered_at
-    FROM fnet_document d
-    JOIN fnet_document_filter t
+    SELECT d.fnet_id, d.categoria, d.especie, d.reference_raw, d.versao, d.delivered_at
+    FROM public.fnet_document d
+    JOIN public.fnet_document_filter t
       ON t.fnet_id = d.fnet_id
      AND t.filter_name = 'tipoFundo'
      AND t.filter_value = %(tipo_fundo)s
-    LEFT JOIN fnet_document_filter l
-      ON l.fnet_id = d.fnet_id
-     AND l.filter_name = 'cnpjFundo'
-    WHERE d.versao > 1
-      AND d.tipo_documento = %(tipo_documento)s
-      AND d.delivered_at >= %(start)s
-      AND d.delivered_at < %(stop)s
-),
-paired AS (
-    SELECT c.fnet_id, c.cnpj, c.categoria, c.especie, c.reference_raw, c.versao,
-           c.delivered_at, pv.fnet_id AS prev_fnet_id
-    FROM cand c
-    -- api.fund_restatements' pairing, verbatim (analytical 24): an unlinked
-    -- document (cnpj NULL) makes the join empty rather than being grouped by name.
-    LEFT JOIN LATERAL (
-        SELECT p.fnet_id
-        FROM fnet_document_filter pl
-        JOIN fnet_document p ON p.fnet_id = pl.fnet_id
-        WHERE pl.filter_name = 'cnpjFundo'
-          AND pl.filter_value = c.cnpj
-          AND p.versao < c.versao
-          AND p.categoria      IS NOT DISTINCT FROM c.categoria
-          AND p.tipo_documento IS NOT DISTINCT FROM c.tipo_documento
-          AND p.especie        IS NOT DISTINCT FROM c.especie
-          AND p.reference_raw = c.reference_raw
-        ORDER BY p.versao DESC, p.fnet_id DESC
-        LIMIT 1
-    ) pv ON TRUE
+    WHERE d.versao > 1 AND d.tipo_documento = %(tipo_documento)s
+      AND (%(ids)s::bigint[] IS NULL OR d.fnet_id = ANY(%(ids)s))
+      AND (%(start)s::date IS NULL OR d.delivered_at >= %(start)s)
+      AND (%(stop)s::date IS NULL OR d.delivered_at < %(stop)s)
 )
-SELECT x.fnet_id, x.cnpj, x.reference_raw, x.versao, x.delivered_at, x.prev_fnet_id
-FROM paired x
--- Done = a terminal outcome against the predecessor it pairs with TODAY. A
--- lower version that reached the register after the diff (a later backfill or
--- sweep) changes the predecessor, and the document is diffed again, so a
--- served diff is always fund_restatements' pair.
-WHERE NOT EXISTS (
-    SELECT 1 FROM fnet_document_pair p
-    WHERE p.fnet_id = x.fnet_id
-      AND p.prev_fnet_id IS NOT DISTINCT FROM x.prev_fnet_id
-      AND p.diff_version = %(diff_version)s
-      AND p.status = ANY(%(terminal)s))
-ORDER BY max(x.delivered_at) OVER (
-             PARTITION BY x.cnpj, x.categoria, x.especie, x.reference_raw) DESC,
-         x.cnpj, x.reference_raw, x.versao DESC, x.fnet_id DESC
+SELECT c.fnet_id, rev.cnpj, c.categoria, c.especie, c.reference_raw, c.versao, c.delivered_at,
+       rev.prev_fnet_id, rev.reason, rev.version_gap, rev.held_legacy, rev.diff_status
+FROM cand c
+CROSS JOIN LATERAL public.fnet_revision(c.fnet_id) rev
+WHERE rev.diff_status IS NULL OR rev.diff_status <> ALL(%(terminal)s)
+ORDER BY max(c.delivered_at) OVER (
+             PARTITION BY rev.cnpj, c.categoria, c.especie, c.reference_raw) DESC,
+         rev.cnpj, c.reference_raw, c.versao DESC, c.fnet_id DESC
 """
 
 
@@ -253,52 +221,65 @@ class FnetDiffIngestor:
         self._max_docs = max_docs          # 0 = no cap
         self._budget = budget_minutes * 60
         self._clock = clock
-        self._cache: "OrderedDict[int, Body]" = OrderedDict()
+        self._cache: "OrderedDict[int, Tuple[Body, Dict[str, Any]]]" = OrderedDict()
         self._stored = 0
 
     # ── storage ──────────────────────────────────────────────────────────
 
+    @staticmethod
+    def _pending(cur: Any, *, start: Optional[date] = None, stop: Optional[date] = None,
+                 ids: Optional[List[int]] = None) -> List[Dict[str, Any]]:
+        cur.execute(_QUEUE_SQL, {
+            "tipo_fundo": TIPO_FUNDO, "tipo_documento": TIPO_DOCUMENTO,
+            "start": start, "stop": stop, "ids": ids, "terminal": list(TERMINAL),
+        })
+        cols = [c[0] for c in cur.description]
+        return [dict(zip(cols, row)) for row in cur.fetchall()]
+
     def queue(self, start: date, end: date) -> List[Dict[str, Any]]:
-        params = {
-            "tipo_fundo": TIPO_FUNDO,
-            "tipo_documento": TIPO_DOCUMENTO,
-            "start": start,
-            "stop": end + timedelta(days=1),
-            "diff_version": fnet_xml.DIFF_VERSION,
-            "terminal": list(TERMINAL),
-        }
         with self._pg.cursor() as cur:
-            cur.execute(_QUEUE_SQL, params)
-            cols = [c[0] for c in cur.description]
-            return [dict(zip(cols, r)) for r in cur.fetchall()]
+            return self._pending(cur, start=start, stop=end + timedelta(days=1))
 
-    def _upsert(self, table: str, rows: List[Dict[str, Any]], conflict: str) -> None:
-        self._stored += upsert_rows(self._pg, table, rows, conflict_columns=conflict)
+    def _recheck(self, cur: Any, candidates: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Serialize waiters and comparers, including shared not-yet-stored bodies.
 
-    def _stored_sha(self, fnet_id: int) -> Optional[Tuple[str, Optional[str]]]:
-        with self._pg.cursor() as cur:
-            cur.execute("SELECT sha256, canonical_sha256 FROM fnet_document_body WHERE fnet_id = %s",
-                        (fnet_id,))
-            return cur.fetchone()
-
-    def _clear(self, fnet_ids: Sequence[int], keep_prev: Optional[int]) -> None:
-        """Drop a document's pair row for any OTHER predecessor, and all its diff rows.
-
-        A document holds exactly one pair row: its latest outcome. Its diff
-        rows are rewritten whole, so a field that stopped differing (a new
-        diff_version) does not linger.
+        Lock existing register rows in ID order. The *next* statement gets a
+        fresh snapshot after any lock wait. A changed selection or a terminal
+        receipt published by a competing writer cancels this write.
         """
-        with self._pg.cursor() as cur:
-            cur.execute(
-                "DELETE FROM fnet_document_pair WHERE fnet_id = ANY(%s) "
-                "AND prev_fnet_id IS DISTINCT FROM %s",
-                (list(fnet_ids), keep_prev))
-            cur.execute("DELETE FROM fnet_document_diff WHERE fnet_id = ANY(%s)", (list(fnet_ids),))
+        by_id = {c["fnet_id"]: c for c in candidates}
+        ids = set(by_id) | {c["prev_fnet_id"] for c in candidates if c["prev_fnet_id"] is not None}
+        cur.execute("SELECT fnet_id FROM public.fnet_document WHERE fnet_id = ANY(%s) "
+                    "ORDER BY fnet_id FOR UPDATE", (sorted(ids),))
+        return [c for c in self._pending(cur, ids=list(by_id)) if by_id.get(c["fnet_id"]) == c]
+
+    @staticmethod
+    def _clear(cur: Any, ids: List[int], keep_prev: Optional[int]) -> None:
+        """Replace only derived evidence in the same transaction as its receipt."""
+        cur.execute(
+            "DELETE FROM public.fnet_document_pair WHERE fnet_id = ANY(%s) "
+            "AND prev_fnet_id IS DISTINCT FROM %s", (ids, keep_prev))
+        cur.execute("DELETE FROM public.fnet_document_diff WHERE fnet_id = ANY(%s)", (ids,))
+
+    def _wait(self, candidates: List[Dict[str, Any]]) -> None:
+        # Never delete a comparison made while a waiter was queued. Keep the
+        # original timestamp on an unchanged wait. Bound the number of locks.
+        for offset in range(0, len(candidates), 250):
+            with transaction(self._pg) as cur:
+                current = self._recheck(cur, candidates[offset:offset + 250])
+                if not current:
+                    continue
+                cur.execute("SELECT clock_timestamp()")
+                observed_at = cur.fetchone()[0]
+                rows = [_pair_row(c, c["reason"], compared_at=observed_at) for c in current]
+                self._clear(cur, [w["fnet_id"] for w in rows], None)
+                count = execute_upsert(cur, PAIR_TABLE, rows, PAIR_CONFLICT)
+            self._stored += count
 
     # ── one document ─────────────────────────────────────────────────────
 
     async def _body(self, http: Any, fnet_id: int,
-                    unavailable_bodies: Optional[Dict[int, str]]) -> Body:
+                    unavailable_bodies: Optional[Dict[int, str]]) -> Tuple[Body, Dict[str, Any]]:
         if fnet_id in self._cache:
             self._cache.move_to_end(fnet_id)
             return self._cache[fnet_id]
@@ -312,39 +293,58 @@ class FnetDiffIngestor:
             raise
         sha = hashlib.sha256(content).hexdigest()
         parsed = fnet_xml.parse_body(content, ctype)
-        stored = self._stored_sha(fnet_id)
-        mismatch = None
-        if stored is not None and stored[0] != sha:
-            same = "same" if stored[1] is not None and stored[1] == parsed.canonical_sha256 else "different"
-            mismatch = (f"body {fnet_id} re-fetched with sha256 {sha}, stored {stored[0]} "
-                        f"({same} canonical content)")
-            logger.error("FNET diff: %s; the stored body row is kept", mismatch)
-        else:
-            self._upsert(BODY_TABLE, [_body_row(fnet_id, content, ctype, filename, sha, parsed)], BODY_CONFLICT)
-        body = Body(parsed, sha, mismatch)
+        # The cache is only a download cache. No hash decision or uncommitted
+        # database state may survive a failed transaction.
+        body = Body(parsed, sha), _body_row(fnet_id, content, ctype, filename, sha, parsed)
         self._cache[fnet_id] = body
         while len(self._cache) > _CACHE_SIZE:
             self._cache.popitem(last=False)
         return body
 
+    @staticmethod
+    def _store_body(cur: Any, body: Body, row: Dict[str, Any]) -> Tuple[Body, int]:
+        cur.execute("SELECT sha256, canonical_sha256 FROM public.fnet_document_body "
+                    "WHERE fnet_id = %s FOR UPDATE", (row["fnet_id"],))
+        stored = cur.fetchone()
+        if stored is None:
+            return body, execute_upsert(cur, BODY_TABLE, [row], BODY_CONFLICT)
+        if stored[0] == body.sha256:
+            return body, 0
+        same = "same" if stored[1] is not None and stored[1] == body.parsed.canonical_sha256 else "different"
+        mismatch = (f"body {row['fnet_id']} re-fetched with sha256 {body.sha256}, stored {stored[0]} "
+                    f"({same} canonical content)")
+        logger.error("FNET diff: %s; the stored body row is kept", mismatch)
+        return Body(body.parsed, body.sha256, mismatch), 0
+
     async def compare(self, http: Any, cand: Dict[str, Any], *,
                       unavailable_bodies: Optional[Dict[int, str]] = None) -> str:
-        """Download, judge and store one pairable document. Returns its status."""
-        new = await self._body(http, cand["fnet_id"], unavailable_bodies)
-        prev = await self._body(http, cand["prev_fnet_id"], unavailable_bodies)
-        status, detail, diffs = judge(cand["cnpj"], cand["reference_raw"], new, prev)
-        cols: Dict[str, Any] = {"detail": detail, "compared_at": datetime.now(timezone.utc)}
-        if status == "compared":
-            cols.update(fnet_xml.summarize(diffs))
-            cols["identical_bytes"] = new.sha256 == prev.sha256
-            cols["identical_canonical"] = new.parsed.canonical_sha256 == prev.parsed.canonical_sha256
-        self._clear([cand["fnet_id"]], cand["prev_fnet_id"])
-        for r in diffs:
-            r.update(fnet_id=cand["fnet_id"], prev_fnet_id=cand["prev_fnet_id"],
-                     diff_version=fnet_xml.DIFF_VERSION)
-        self._upsert(DIFF_TABLE, diffs, DIFF_CONFLICT)
-        # The pair row last: until it lands the document stays in the queue.
-        self._upsert(PAIR_TABLE, [_pair_row(cand, status, **cols)], PAIR_CONFLICT)
+        """Fetch outside locks, then publish one coherent comparison or nothing."""
+        if cand["prev_fnet_id"] is None or cand["held_legacy"]:
+            return "withheld"
+        current_id, previous_id = cand["fnet_id"], cand["prev_fnet_id"]
+        new_download = await self._body(http, current_id, unavailable_bodies)
+        prev_download = await self._body(http, previous_id, unavailable_bodies)
+        with transaction(self._pg) as cur:
+            if not self._recheck(cur, [cand]):
+                logger.info("FNET diff: selection or receipt changed for %s, skipping", current_id)
+                return "superseded"
+            new, n_new = self._store_body(cur, *new_download)
+            prev, n_prev = self._store_body(cur, *prev_download)
+            status, detail, diffs = judge(cand["cnpj"], cand["reference_raw"], new, prev)
+            cols: Dict[str, Any] = {"detail": detail}
+            if status == "compared":
+                cols.update(fnet_xml.summarize(diffs))
+                cols["identical_bytes"] = new.sha256 == prev.sha256
+                cols["identical_canonical"] = new.parsed.canonical_sha256 == prev.parsed.canonical_sha256
+            self._clear(cur, [current_id], previous_id)
+            for row in diffs:
+                row.update(fnet_id=current_id, prev_fnet_id=previous_id, diff_version=fnet_xml.DIFF_VERSION)
+            count = n_new + n_prev + execute_upsert(cur, DIFF_TABLE, diffs, DIFF_CONFLICT)
+            # now() is the transaction start, possibly before a long lock wait.
+            cur.execute("SELECT clock_timestamp()")
+            cols["compared_at"] = cur.fetchone()[0]
+            count += execute_upsert(cur, PAIR_TABLE, [_pair_row(cand, status, **cols)], PAIR_CONFLICT)
+        self._stored += count
         return status
 
     # ── the run ──────────────────────────────────────────────────────────
@@ -355,28 +355,25 @@ class FnetDiffIngestor:
 
     async def _run(self, start: date, end: date, *, defer_unavailable: bool) -> Outcome:
         self._stored = 0
+        self._cache.clear()  # A later run must recheck the bytes, even on this same instance.
         waiting: List[Dict[str, Any]] = []
         work: List[Dict[str, Any]] = []
-        links: Dict[int, str] = {}
+        held: Dict[str, int] = {}
         for c in self.queue(start, end):
-            if c["fnet_id"] in links:
-                # Linked to two funds (never observed): paired once, on the first link.
-                logger.warning("FNET diff: document %s is linked to %s and %s; paired on %s only",
-                               c["fnet_id"], links[c["fnet_id"]], c["cnpj"], links[c["fnet_id"]])
-                continue
-            links[c["fnet_id"]] = c["cnpj"]
-            if c["cnpj"] is None:
-                waiting.append(_pair_row(c, "unpairable_no_link"))
-            elif not c["reference_raw"]:
-                waiting.append(_pair_row(c, "unpairable_no_reference"))
-            elif c["prev_fnet_id"] is None:
-                waiting.append(_pair_row(c, "no_predecessor"))
-            else:
+            if c["held_legacy"] or (c["reason"] and c["reason"] not in WAITING):
+                reason = "legacy_review" if c["held_legacy"] else c["reason"]
+                held[reason] = held.get(reason, 0) + 1
+                logger.debug("FNET diff: withholding %s (%s)", c["fnet_id"], reason)
+            elif c["reason"] in WAITING:
+                waiting.append(c)
+            elif c["prev_fnet_id"] is not None:
+                if c["version_gap"]:
+                    logger.info("FNET diff %s: %s skipped version(s)", c["fnet_id"], c["version_gap"])
                 work.append(c)
-        if waiting:
-            # No compared_at: an unchanged wait rewrites nothing on the next run.
-            self._clear([w["fnet_id"] for w in waiting], None)
-            self._upsert(PAIR_TABLE, waiting, PAIR_CONFLICT)
+        if held:
+            logger.info("FNET diff: retained without download or replacement: %s", held)
+        # Preserve the original rule and timestamp of an unchanged wait.
+        self._wait([c for c in waiting if c["diff_status"] != c["reason"]])
 
         todo = work[: self._max_docs] if self._max_docs else work
         deadline = self._clock() + self._budget
@@ -419,7 +416,7 @@ class FnetDiffIngestor:
             "FNET diff %s..%s: %d waiting (%s), %d pairable, %d judged %s, "
             "%d failed, %d deferred, %d left in the queue",
             start, end, len(waiting),
-            ", ".join(f"{s} {sum(1 for w in waiting if w['status'] == s)}" for s in WAITING),
+            ", ".join(f"{s} {sum(1 for w in waiting if w['reason'] == s)}" for s in WAITING),
             len(work), done, statuses, len(failed), len(deferred), left)
         deferred_note = f"Deferred {len(deferred)} pair(s): " + "; ".join(deferred) if deferred else None
         if failed or streak >= MAX_CONSECUTIVE_FAILURES:

@@ -20,6 +20,7 @@ from src.fetchers.b3_bdi_fetcher import (
     B3BdiEmpty,
     B3BdiFetchError,
     B3BdiFetcher,
+    B3BdiTransient,
     DEFAULT_INDEX_PORTFOLIO_CODES,
 )
 from src.parsers.b3_bdi import (
@@ -734,3 +735,24 @@ def test_trade_sessions_are_capped_harder_than_the_other_tables():
     """
     assert lending.MAX_TRADE_SESSIONS_PER_RUN < lending.MAX_REQUESTS_PER_RUN
     assert lending.MAX_TRADE_SESSIONS_PER_RUN <= 5
+
+
+@pytest.mark.asyncio
+async def test_lending_500_retries_use_more_spacing_and_keep_the_same_session():
+    post = AsyncMock(side_effect=[_response(500, ""), _response(500, ""), _response(200, "csv")])
+    with patch("httpx.AsyncClient.post", new=post), patch("asyncio.sleep", new_callable=AsyncMock) as sleep:
+        result = await B3BdiFetcher(max_retries=3, retry_delay=5).fetch_table("BTBTrade", date(2026, 12, 23))
+    assert result == "csv" and [c.args[0] for c in sleep.await_args_list] == [15, 30]
+    assert len({c.kwargs["content"] for c in post.await_args_list}) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure, reason", [(httpx.ReadTimeout(""), "ReadTimeout"), (_response(500, ""), "HTTP 500")])
+async def test_exhausted_export_distinguishes_retriable_failure_from_bad_input(failure, reason):
+    with patch("httpx.AsyncClient.post", new=AsyncMock(side_effect=[failure, _response(400, "")])):
+        client = B3BdiFetcher(max_retries=1)
+        with pytest.raises(B3BdiTransient, match=reason):
+            await client.fetch_table("ConsolidatedRecords", date(2026, 12, 23))
+        with pytest.raises(B3BdiFetchError, match="HTTP 400") as exc:
+            await client.fetch_table("ConsolidatedRecords", date(2026, 12, 23))
+        assert not isinstance(exc.value, B3BdiTransient)

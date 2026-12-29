@@ -12,10 +12,8 @@
 -- is fortnightly, so the newest re-filings are nearly all unlinked (measured
 -- 2026-10-14: 50 of the 50 newest), and a list of them would never show a fund
 -- or a diff. Unlinked re-filings are counted in filings_restatements_by_type.
--- The diff columns come from fnet_document_pair, the pairing the diff job
--- stored (src/pipeline/fnet_diff.py), not a re-derived one: the pair row for
--- this document and link, the compared one first. NULL = not diffed, which is
--- every document outside the FIDC informe mensal.
+-- The same private resolver as the API validates both IDs, chronology and
+-- receipt. A missing comparison never removes a linked filing from this list.
 --
 -- delivered_at is São Paulo local time as printed: to_char, no AT TIME ZONE.
 -- current_date is the database's (UTC) date; the production build runs in the
@@ -46,9 +44,8 @@ s as (
     r.modalidade,
     to_char(r.delivered_at, 'YYYY-MM-DD HH24:MI')           as delivered_at,
     p.prev_fnet_id                                          as previous_fnet_id,
-    p.status                                                as diff_status,
-    case when p.status = 'compared'
-         then p.n_changed + p.n_added + p.n_removed end     as fields_changed,
+    p.diff_status                                           as diff_status,
+    p.n_fields_changed                                      as fields_changed,
     'https://fnet.bmfbovespa.com.br/fnet/publico/downloadDocumento?id='
       || r.fnet_id::text                                    as source_url
   from restated r
@@ -61,14 +58,7 @@ s as (
       and t.filter_name = 'tipoFundo'
       and t.filter_value in ('1', '2', '3')
   ) tf on true
-  left join lateral (
-    select pr.prev_fnet_id, pr.status, pr.n_changed, pr.n_added, pr.n_removed
-    from fnet_document_pair pr
-    where pr.fnet_id = r.fnet_id
-      and pr.cnpj = r.cnpj
-    order by (pr.status = 'compared') desc, pr.compared_at desc nulls last, pr.prev_fnet_id desc nulls last
-    limit 1
-  ) p on true
+  left join lateral public.fnet_revision(r.fnet_id) p on true
   order by r.delivered_at desc, r.fnet_id desc, r.cnpj
 )
 select * from s

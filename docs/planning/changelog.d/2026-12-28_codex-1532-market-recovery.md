@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/1532-market-recovery | **Recover isolated market timeouts (#1532, #1533).** Process other credit sessions and issuers before one bounded retry. Space lending retries farther apart. Preserve the original dates, failed attempts and row counts, and only record proofs for successful issuers. |

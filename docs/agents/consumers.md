@@ -1,9 +1,11 @@
 # Read-only consumers
 
 The [web dashboard](https://github.com/PedroDnT/silo-wev) serves live v2
-views and 22 dated reports from its own exports. Its `/api-directory` uses
-the standard operation registry and the session-only POST supplement.
-Use [sign-in](https://silo-wev.vercel.app/signin) for user access.
+views and 22 dated reports from its own exports. The [API directory](https://silo-wev.vercel.app/api-directory)
+lists 92 standard operations. [Sign in](https://silo-wev.vercel.app/signin)
+to run seven additional fund and credit POSTs with editable inputs.
+[Sync the directory](https://github.com/PedroDnT/silo-wev#api-directory-and-live-reads)
+after changing either gateway registry.
 
 The two Evidence projects in this repository read Postgres directly.
 Use `npm install && npm run sources && npm run dev` for local development

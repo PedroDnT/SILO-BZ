@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/signed-reads-docs | **Restore the fund and credit guide (#1548).** Keep the public v2 schema in the documentation build and give each session-only operation a direct link and request example. |

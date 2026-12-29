@@ -21,25 +21,32 @@ Coverage varies by dataset and date. [Check current dataset coverage](/api-docs/
 
 import { OperationQuery } from "/snippets/operation-query.jsx";
 
-<OperationQuery operation={{"resource": "screens", "kind": "dormant_funds", "path": "/screens/dormant-funds", "method": "GET", "title": "Dormant funds", "group": "Research screens", "description": "FI classes that filed every month of the window with zero subscriptions and zero redemptions (empty_shell, parked_capital).", "parameters": [{"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}, {"name": "lookback_months", "target": "lookback_months", "description": "Trailing window, in months.", "schema": {"type": "integer", "minimum": 0}, "required": false, "advanced": true}, {"name": "min_nav", "target": "min_nav", "description": "Minimum net asset value, in BRL.", "schema": {"type": "number", "minimum": 0}, "required": false, "advanced": true}, {"name": "dormancy", "target": "dormancy", "description": "Filter by dormancy category.", "schema": {"type": "string", "enum": ["all", "empty_shell", "parked_capital"], "default": "all"}, "required": false, "advanced": true}], "body": []}} />
+<OperationQuery operation={{"resource": "screens", "kind": "dormant_funds", "path": "/screens/dormant-funds", "method": "GET", "title": "Dormant funds", "group": "Research screens", "description": "FI classes that filed every month of the window with zero subscriptions and zero redemptions (empty_shell, parked_capital).", "parameters": [{"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": false, "example": 1}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}, {"name": "lookback_months", "target": "lookback_months", "description": "Trailing window, in months.", "schema": {"type": "integer", "minimum": 0}, "required": false, "advanced": true}, {"name": "min_nav", "target": "min_nav", "description": "Minimum net asset value, in BRL.", "schema": {"type": "number", "minimum": 0}, "required": false, "advanced": false, "example": 1000000000}, {"name": "dormancy", "target": "dormancy", "description": "Filter by dormancy category.", "schema": {"type": "string", "enum": ["all", "empty_shell", "parked_capital"], "default": "all"}, "required": false, "advanced": false, "example": "parked_capital"}], "body": []}} />
 
 [Request and response schema](/api-docs/v2/specs/screens-dormant_funds.json)
 
 ## Example
 
 ```bash
-curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/screens/dormant-funds?limit=1' \
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/screens/dormant-funds?dormancy=parked_capital&min_nav=1000000000&limit=1' \
   --header "Authorization: Bearer $SILO_TOKEN"
 ```
 
 ## Example response
 
-Error response (HTTP 400) from a Pro request on 2026-11-13. This excerpt omits fields and pagination links.
+Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.
 
 ```json
 {
-  "error": {
-    "code": "over_limit"
+  "data": [
+    {
+      "window_from": "2026-09-01",
+      "window_to": "2026-11-01",
+      "months_observed": 3
+    }
+  ],
+  "meta": {
+    "tier": "pro"
   }
 }
 ```

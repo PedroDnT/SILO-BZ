@@ -52,7 +52,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -86,10 +87,7 @@
                   "data": [
                     {
                       "line_no": 1,
-                      "input_cnpj": "33000167000101",
-                      "cnpj": "33000167000101",
-                      "terms_dt_comptc": null,
-                      "qt_dia_conversao_cota": null
+                      "terms_dt_comptc": "2026-11-24"
                     }
                   ],
                   "meta": {

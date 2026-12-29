@@ -23,6 +23,7 @@ const ENV: Record<string, string> = {
   SUPABASE_URL: "https://example-ref.supabase.co/",
   SUPABASE_ANON_KEY: "test-anon-key",
   SILO_CURSOR_KEY: "test-cursor-key",
+  SILO_GATEWAY_JWT: "test." + btoa(JSON.stringify({ role: "api_gateway" })).replace(/=+$/, "") + ".sig",
 };
 const env = (name: string) => ENV[name];
 const JWT = "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYXV0aGVudGljYXRlZCJ9.sig";
@@ -44,6 +45,10 @@ function stubFetch(status: number, body: string) {
   const impl = (input: string, init: RequestInit): Promise<Response> => {
     const url = String(input);
     const json = (b: string, s = 200) => Promise.resolve(new Response(b, { status: s, headers: { "content-type": "application/json" } }));
+    if (url.endsWith("/auth/v1/user")) {
+      assertEquals(new Headers(init.headers).get("authorization"), `Bearer ${JWT}`);
+      return json(JSON.stringify({ id: "00000000-0000-4000-8000-000000000001", role: "authenticated", is_anonymous: false }));
+    }
     if (url.endsWith("/rpc/my_tier")) {
       gateCalls.push({ url, init });
       return json('"signed_in"');
@@ -151,7 +156,8 @@ Deno.test("a call runs the gateway: one PostgREST request, the envelope verbatim
   assertEquals(sent(stub.calls[0]), { p_query: "petrobras" });
   const h = stub.calls[0].init.headers as Record<string, string>;
   assertEquals(h["apikey"], "test-anon-key");
-  assertEquals(h["Authorization"], undefined, "no caller token: anonymous");
+  assertEquals(h["Authorization"], `Bearer ${ENV.SILO_GATEWAY_JWT}`);
+  assertEquals(h["X-Silo-User-Id"], undefined);
   const envelope = JSON.parse(res.content[0].text);
   assertEquals(envelope.data, rows, "rows pass through; null stays null");
   assertEquals(envelope.meta.resource, "search");
@@ -250,7 +256,7 @@ Deno.test("portfolio: body lists in the JSON body; a caller's Bearer gives the s
   assertEquals(stub.calls.length, 1);
   assert(stub.calls[0].url.endsWith("/rpc/portfolio_lookthrough"));
   assertEquals(sent(stub.calls[0]), { p_cnpjs: ["33000167000101"], p_month: "2026-08-31", p_max_depth: 4 });
-  assertEquals((stub.calls[0].init.headers as Record<string, string>)["Authorization"], `Bearer ${JWT}`);
+  assertEquals((stub.calls[0].init.headers as Record<string, string>)["Authorization"], `Bearer ${ENV.SILO_GATEWAY_JWT}`);
 });
 
 Deno.test("a next page is a cursor the tool takes back", async () => {
@@ -442,7 +448,7 @@ Deno.test("MCP: tools/call returns the envelope; an error is isError; the Bearer
   const n = stub.calls.length;
   await rpc(handler, "tools/call", { name: "silo_screens", arguments: {} }, { authorization: `Bearer ${JWT}` });
   assert(stub.calls.length > n, "signed in: screens is served, so the gateway called PostgREST");
-  assertEquals((stub.calls[stub.calls.length - 1].init.headers as Record<string, string>)["Authorization"], `Bearer ${JWT}`);
+  assertEquals((stub.calls[stub.calls.length - 1].init.headers as Record<string, string>)["Authorization"], `Bearer ${ENV.SILO_GATEWAY_JWT}`);
 });
 
 Deno.test("the caller's IP headers reach the gateway's rate bucket; nothing else is forwarded", async () => {

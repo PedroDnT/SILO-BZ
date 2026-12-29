@@ -3,7 +3,7 @@
 --
 -- linked = the document has a cnpjFundo link, so it is known as a fund's;
 -- the per-fund sweep is fortnightly, so a recent restatement is often not
--- linked yet. diffed = a fnet_document_pair row with status 'compared'
+-- linked yet. diffed = a validated, currently selected comparison
 -- exists for it (the diff job covers the FIDC informe mensal only).
 -- RC = CVM required the re-filing; RE = voluntary.
 --
@@ -28,6 +28,9 @@ s as (
                                                          as linked,
     count(*) filter (where exists (
       select 1 from fnet_document_pair p
+      join lateral public.fnet_revision(p.fnet_id) rev
+        on rev.prev_fnet_id = p.prev_fnet_id and rev.cnpj = p.cnpj
+       and rev.diff_status = 'compared'
       where p.fnet_id = r.fnet_id and p.status = 'compared'))
                                                          as diffed
   from restated r

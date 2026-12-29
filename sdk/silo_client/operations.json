@@ -4560,7 +4560,7 @@
     "method": "GET",
     "title": "Restated filings",
     "group": "Filings and events",
-    "description": "One row per document with versao > 1, with the version it most plausibly replaced and whether SILO diffed the pair.",
+    "description": "One row per re-filing and fund link, including unlinked events. Ambiguous order leaves the predecessor unset. Only a verified comparison can confirm changed fields.",
     "parameters": [
       {
         "name": "cnpj",
@@ -4642,7 +4642,7 @@
     "method": "GET",
     "title": "Restatement changes",
     "group": "Filings and events",
-    "description": "One row per field that changed between a restated document and its predecessor (the FIDC informe mensal for now).",
+    "description": "Changed fields for a verified, strictly earlier predecessor. Match both filing IDs and the fund to the list. Empty detail alone cannot confirm zero changes.",
     "parameters": [
       {
         "name": "category",
@@ -5968,7 +5968,7 @@
     "method": "GET",
     "title": "Cross-asset panel",
     "group": "Cross-asset data",
-    "description": "Long rows (id, id_type, asset_class, date, metric, value, source), 3 years back from to by default, paged with the function's p_after cursor.",
+    "description": "One row per identifier, asset class, date and metric, with its value and source. The default window covers three years ending on the requested end date. Follow next_page_url for additional pages.",
     "parameters": [
       {
         "name": "metric",

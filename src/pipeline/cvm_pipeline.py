@@ -108,9 +108,11 @@ from src.pipeline.ingest_parecer import (
 )
 from src.pipeline.ingest_fre_governance import (
     MEMBERS as _FRE_GOVERNANCE_MEMBERS,
+    MissingFreDocuments,
     first_year as _fre_member_first_year,
     ingest_fre_member,
 )
+from src.pipeline import fre_recovery
 from src.pipeline.ingest_vlmo import (
     FIRST_YEAR as _CIA_VLMO_FIRST_YEAR,
     ingest_vlmo_filing,
@@ -2024,7 +2026,20 @@ class CVMIngestor:
 
         async def work():
             raw_rows = await self._fetch_all_pages("cia_aberta", doc_type, year, None)
-            n = await self._store(ingest_fre_member, self._supabase, doc_type, raw_rows, year, stats)
+            try:
+                n = await self._store(ingest_fre_member, self._supabase, doc_type, raw_rows, year, stats)
+            except MissingFreDocuments as gap:
+                if doc_type not in fre_recovery.SUPPORTED:
+                    raise
+                try:
+                    extra = await fre_recovery.recover(
+                        self._service, self._supabase, doc_type, year, raw_rows, gap.missing,
+                    )
+                except Exception as exc:
+                    raise PartialIngestError(
+                        f"{gap} Native verification failed: {type(exc).__name__}: {exc}", rows=gap.rows,
+                    ) from exc
+                return gap.rows + extra, len(raw_rows) + extra
             return n, len(raw_rows)
         return await self._audited("cia_aberta", doc_type, year, None, work, stats=stats)
 

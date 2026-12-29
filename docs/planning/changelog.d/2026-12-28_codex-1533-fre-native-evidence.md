@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/1533-fre-native-evidence | **Verify missing filing sections against original submissions (#1532, #1533).** Preserve previous editions. Native sections go to a private table (121) only after the index, capital file and filing identity agree. Ambiguous, damaged or unavailable evidence still fails. [Reconciliation](../../reference/research/fre-native.md). |

@@ -51,7 +51,8 @@
             "description": "Fund CNPJ (14 digits).",
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "00322699000106"
           },
           {
             "name": "from",
@@ -81,7 +82,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -130,7 +132,13 @@
                   "$ref": "#/components/schemas/Envelope"
                 },
                 "example": {
-                  "data": [],
+                  "data": [
+                    {
+                      "period": "2026-08-01",
+                      "maturity": "2031-08-10",
+                      "vl_merc_pos_final": 12457817.9
+                    }
+                  ],
                   "meta": {
                     "tier": "pro"
                   }

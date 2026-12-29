@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import ast
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -45,3 +47,14 @@ def test_every_third_party_import_is_in_the_engine_image():
     third_party = {m for m in _imports() if m not in sys.stdlib_module_names and m != "src"}
     missing = sorted(m for m in third_party - TRANSITIVE if DIST.get(m, m).lower() not in _requirements())
     assert not missing, f"add to {REQS.relative_to(ROOT)}: {missing}"
+
+
+def test_engine_loads_with_only_the_source_files_copied_into_the_image(tmp_path):
+    """The filing reader ships separately from the ingestion parsers."""
+    src = tmp_path / "src"
+    src.mkdir()
+    for file in ("__init__.py", "cnpj.py"):
+        shutil.copyfile(ROOT / "src" / file, src / file)
+    shutil.copytree(ROOT / "src" / "portfolio", src / "portfolio")
+    boot = "import sys\nsys.path.insert(0, '.')\nfrom src.portfolio.server import wsgi\nwsgi()"
+    subprocess.run([sys.executable, "-I", "-B", "-c", boot], cwd=tmp_path, env={}, check=True)

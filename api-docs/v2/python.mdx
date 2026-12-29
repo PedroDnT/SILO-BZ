@@ -3,7 +3,7 @@ title: "Python: pandas and Polars"
 description: "Read the latest closing price and convert it locally to a DataFrame."
 ---
 
-Install the SDK from the repository release containing operation routes:
+Install `silo-client` 0.11.0 from the repository. It uses v2 for every request.
 
 ```bash
 pip install 'silo-client @ git+https://github.com/PedroDnT/SILO-BZ.git#subdirectory=sdk'
@@ -29,10 +29,10 @@ DataFrame conversion refuses it unless you explicitly pass `allow_partial=True`.
 
 Conversion itself makes no requests. Identifiers stay strings, missing values stay null,
 and JSON decimals retain their precision. No values are filled or annualized.
-Inspect `result.meta` for units-related warnings and access limits; units returned in rows remain columns.
+Inspect `result.meta` for warnings and access limits. Units returned in rows remain columns.
 
 For [session-only reads](/api-docs/v2/signed-reads), set `SILO_TOKEN` to a user
-access token. Use the matching gateway release and put all inputs in the body.
+access token. Put all inputs in the JSON body and reuse it when paging.
 
 ```python
 with SiloClient() as silo:
@@ -43,7 +43,9 @@ with SiloClient() as silo:
     print(result.to_pandas())
 ```
 
-Named helpers route compatible requests through v2 on the default host.
+Named helpers and `rpc` use v2 on every host. Replace `view`, `view_all` and
+`iter_view` with explicit operations. Remove `allow_legacy`. Pass a start date
+for history, a family for fund NAV and identifiers for panels.
 Unsupported argument combinations fail locally. A rejected call never
 switches to direct database access. See the [operation directory](/api-docs/v2/endpoints)
 and the [response guide](/api-docs/v2/responses).

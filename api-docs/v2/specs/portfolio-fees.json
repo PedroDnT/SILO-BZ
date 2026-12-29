@@ -62,7 +62,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -95,11 +96,8 @@
                 "example": {
                   "data": [
                     {
-                      "cnpj": "33000167000101",
-                      "fund_name": null,
-                      "month": null,
-                      "nav": null,
-                      "adm_fee_flow": null
+                      "month": "2026-11-30",
+                      "fiscal_reset_suspect": false
                     }
                   ],
                   "meta": {

@@ -1570,16 +1570,12 @@ CREATE TABLE IF NOT EXISTS fnet_document_body (
 --   predecessor it was compared with, or why it could not be.
 --   Grain: (fnet_id, prev_fnet_id); NULLS NOT DISTINCT (as migration 43) lets
 --   an unpairable document hold exactly one row with prev_fnet_id NULL.
---   The predecessor is chosen by api.fund_restatements' own group key
---   (analytical 24): same cnpjFundo link, categoria, tipo_documento, especie
---   and reference_raw; the highest lower versao, the greatest fnet_id on a
---   tie. pair_rule names that rule. cnpj is the link that made the pair,
---   never a name. A pair that compared clean is status 'compared' with
---   n_changed = 0, so "no change" and "not compared" are never the same row.
---   Statuses that are waits (unpairable_no_link: the fortnightly sweep has
---   not linked the fund yet; no_predecessor: the register holds no lower
---   version yet) are retried on later runs; the rest are terminal for their
---   diff_version.
+--   Analytical 24 validates the exact fund, category, type, species and
+--   reference. group_key_v2 selects the highest eligible lower version
+--   and latest strictly earlier delivery. Unresolved ties stay in the
+--   register without a new receipt. A legacy rule retains its provenance.
+--   A validated compared receipt with n_changed + n_added + n_removed = 0
+--   records zero differences. Waits are rechecked against each new snapshot.
 CREATE TABLE IF NOT EXISTS fnet_document_pair (
     id                   BIGSERIAL    PRIMARY KEY,
     fnet_id              BIGINT       NOT NULL CHECK (fnet_id > 0),
@@ -4558,6 +4554,10 @@ CREATE TABLE IF NOT EXISTS bcb_ifdata_institution (
     fetched_at                   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_bcb_ifdata_institution UNIQUE (cod_inst, ano_mes)
 );
+-- Repeated register key: every source row, including exact repeats.
+-- The scalar fields above carry only information common to the group.
+ALTER TABLE public.bcb_ifdata_institution
+    ADD COLUMN IF NOT EXISTS source_variants JSONB;
 
 -- bcb_ifdata_account — the labels of each report column, per quarter.
 --   Grain: (ano_mes, tipo_instituicao, relatorio, conta, grupo). nome_relatorio,
@@ -5321,9 +5321,41 @@ BEGIN
 END
 $grants$;
 
+-- Independently verified sections missing from an annual export (121).
+-- Native field names and codes stay separate from the CSV dictionary.
+CREATE TABLE IF NOT EXISTS cvm_fre_native_section (
+    doc_type          TEXT NOT NULL CHECK (doc_type IN (
+        'fre_mercado_estrangeiro', 'fre_posicao_acionaria_classe_acao', 'fre_titular_valor_mobiliario')),
+    cnpj_companhia    TEXT NOT NULL CHECK (cnpj_companhia ~ '^[0-9]{14}$'),
+    cd_cvm            TEXT NOT NULL CHECK (cd_cvm ~ '^[0-9]{6}$'),
+    data_referencia   DATE NOT NULL,
+    id_documento      BIGINT NOT NULL CHECK (id_documento > 0),
+    versao            INTEGER NOT NULL CHECK (versao > 0),
+    dt_receb          DATE NOT NULL,
+    xml_sha256        TEXT NOT NULL CHECK (xml_sha256 ~ '^[0-9a-f]{64}$'),
+    archive_sha256    TEXT NOT NULL CHECK (archive_sha256 ~ '^[0-9a-f]{64}$'),
+    section_rows      JSONB NOT NULL CHECK (
+        jsonb_typeof(section_rows) = 'array' AND
+        (jsonb_array_length(section_rows) > 0 OR doc_type = 'fre_posicao_acionaria_classe_acao')
+    ),
+    fetched_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_cvm_fre_native_section UNIQUE (doc_type, cnpj_companhia, id_documento, versao, xml_sha256, archive_sha256)
+);
+ALTER TABLE cvm_fre_native_section ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON cvm_fre_native_section FROM PUBLIC;
+DO $grants$
+DECLARE role_name TEXT;
+BEGIN
+    FOREACH role_name IN ARRAY ARRAY['anon','authenticated','silo_api','api_gateway'] LOOP
+        IF EXISTS (SELECT FROM pg_roles WHERE rolname = role_name) THEN
+            EXECUTE format('REVOKE ALL ON public.cvm_fre_native_section FROM %I', role_name);
+        END IF;
+    END LOOP;
+END
+$grants$;
+
 -- API v1 is retired (#1065, migration 100): anon holds nothing in schema api.
--- The analytical layer creates that schema and grants it to authenticated and
--- api_gateway only; this revoke converges a database that had the old grants.
+-- Migration 118 below also closes direct access for authenticated clients.
 DO $retire_v1$
 BEGIN
     IF to_regnamespace('api') IS NOT NULL
@@ -5334,6 +5366,23 @@ BEGIN
     END IF;
 END
 $retire_v1$;
+
+-- After the gateway verifies Auth sessions, client roles no longer need
+-- direct access. Leave the shared public schema and internal readers alone.
+DO $retire_direct_api$
+BEGIN
+    IF to_regnamespace('api') IS NOT NULL
+       AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'api_gateway')
+           OR to_regprocedure('api.gateway_user_id()') IS NULL THEN
+            RAISE EXCEPTION 'Apply the gateway identity helpers before retiring direct signed access';
+        END IF;
+        REVOKE ALL ON ALL TABLES IN SCHEMA api FROM PUBLIC, authenticated;
+        REVOKE ALL ON ALL ROUTINES IN SCHEMA api FROM PUBLIC, authenticated;
+        REVOKE ALL ON SCHEMA api FROM PUBLIC, authenticated;
+    END IF;
+END
+$retire_direct_api$;
 
 -- CVM FRE filing index, auditors and signatories (#1473): three members of the
 -- yearly FRE ZIP (CIA_ABERTA/DOC/FRE), as filed.
@@ -5546,3 +5595,25 @@ BEGIN
     END LOOP;
 END
 $grants$;
+
+-- The restatement denominator includes original filings as well as revisions.
+-- Project ids through the date window, then resolve only the surviving labels.
+CREATE INDEX IF NOT EXISTS idx_fnet_screen_window
+    ON public.fnet_document (delivered_at DESC, fnet_id DESC)
+    INCLUDE (versao, modalidade);
+CREATE INDEX IF NOT EXISTS idx_fnet_screen_fund
+    ON public.fnet_document_filter (fnet_id) INCLUDE (filter_value)
+    WHERE filter_name = 'cnpjFundo';
+
+-- Match vw_fi_extrato_latest exactly. Filtering by class before choosing
+-- the latest filing would bring back funds that changed class.
+CREATE INDEX IF NOT EXISTS idx_fi_extrato_latest_class
+    ON public.cvm_fi_extrato (cnpj, dt_comptc DESC, fetched_at DESC, id DESC)
+    INCLUDE (classe_anbima, fundo_cotas);
+
+-- Sector totals group only the exchange's total rows, one position per
+-- date, ticker, ISIN and company before the sector roll-up.
+CREATE INDEX IF NOT EXISTS idx_lending_sector_positions
+    ON public.b3_lending_open_position (trade_date DESC, codneg, isin, empresa)
+    INCLUDE (saldo_quantidade, saldo_brl, tipo_emprestimo)
+    WHERE is_total;

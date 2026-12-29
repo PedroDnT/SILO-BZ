@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/1052-diagnosis-redirect | **Restore diagnosis sign-in on Workers (#1052).** The Worker uses manual redirect handling supported by the runtime. A redirect fails the upload before any credentials can be forwarded. |

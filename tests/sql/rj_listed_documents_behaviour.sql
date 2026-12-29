@@ -104,3 +104,11 @@ END $$;
 RESET ROLE;
 
 ROLLBACK;
+
+-- The SQL job already runs this RJ suite against its disposable database.
+\set rj_actions false
+\getenv rj_actions GITHUB_ACTIONS
+\if :rj_actions
+    \echo 'Running the independent Batch 04 case and receipt audit regression'
+    \ir rj_evidence_audit.sql
+\endif

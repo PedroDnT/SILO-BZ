@@ -16,7 +16,6 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdk"))
 
-from tests.sdk_v2_shim import legacy  # noqa: E402
 from silo_client import (  # noqa: E402
     DEFAULT_ANON_KEY,
     DEFAULT_URL,
@@ -25,6 +24,8 @@ from silo_client import (  # noqa: E402
     SiloCatalogDrift,
     SiloClient,
     SiloError,
+    SiloRefusals,
+    SiloRevisionChanged,
     SiloOverCap,
     SiloTimeout,
     SiloTruncated,
@@ -40,30 +41,35 @@ CATALOG = {
     },
     "limits": {
         "rows_per_response": {"value": 1000},
-        "tiers": {"anon": {"panel_ids": 3}, "authenticated": {"panel_ids": 50}},
+        "tiers": {"anonymous": {"panel_ids": 1}, "signed_in": {"panel_ids": 3}, "pro": {"panel_ids": 50}},
     },
 }
 
 
+V2 = "/functions/v1/silo-api/v2"
+
+
+def envelope(rows, *, next_url=None, **metadata):
+    payload = {"data": rows, "meta": {"tier": "signed_in", **metadata}}
+    if next_url is not None:
+        payload["next_page_url"] = str(next_url)
+    return httpx.Response(200, json=payload)
+
+
 def make_client(handler):
-    # The canonical project requires a user token for non-translatable calls.
-    return SiloClient(url=DEFAULT_URL, key="test-key", token="user-jwt", allow_legacy=True,
-                      transport=httpx.MockTransport(legacy(handler)))
+    def gateway(request):
+        assert request.url.path.startswith(V2 + "/")
+        assert not {"accept-profile", "content-profile", "prefer"}.intersection(request.headers)
+        return handler(request)
 
-
-def direct_client(handler):
-    # These tests exercise SQL page keys, field selections and Content-Range.
-    # The v2 projection and opaque cursor have separate wire tests in test_sdk_rpc.
-    return SiloClient(url="https://compat.example", key="test-key",
-                      transport=httpx.MockTransport(handler))
+    return SiloClient(url=DEFAULT_URL, key="test-key", token="user-jwt",
+                      transport=httpx.MockTransport(gateway))
 
 
 def catalog_then(responder):
-    """Route /rpc/catalog to the fixture, everything else to `responder`."""
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/rpc/catalog"):
-            return httpx.Response(200, json=CATALOG)
+    def handler(request):
+        if request.url.path == V2 + "/coverage/catalog":
+            return envelope([CATALOG])
         return responder(request)
 
     return handler
@@ -78,8 +84,8 @@ def test_url_and_key_default_to_the_public_project(monkeypatch):
     monkeypatch.delenv("SILO_URL", raising=False)
     monkeypatch.delenv("SILO_ANON_KEY", raising=False)
     monkeypatch.delenv("SILO_TOKEN", raising=False)
-    silo = SiloClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=[])))
-    assert silo._rest == f"{DEFAULT_URL}/rest/v1"
+    silo = SiloClient(transport=httpx.MockTransport(lambda r: envelope([])))
+    assert silo._v2_base == f"{DEFAULT_URL}/functions/v1/silo-api/v2"
     assert silo._key == DEFAULT_ANON_KEY
     assert DEFAULT_ANON_KEY.startswith("sb_publishable_")
     assert silo.tier == "anon"
@@ -89,9 +95,9 @@ def test_argument_beats_env_beats_default(monkeypatch):
     monkeypatch.setenv("SILO_URL", "https://env.supabase.co")
     monkeypatch.setenv("SILO_ANON_KEY", "env-key")
     env = SiloClient()
-    assert (env._rest, env._key) == ("https://env.supabase.co/rest/v1", "env-key")
+    assert (env._v2_base, env._key) == ("https://env.supabase.co/functions/v1/silo-api/v2", "env-key")
     arg = SiloClient(url="https://arg.supabase.co", key="arg-key")
-    assert (arg._rest, arg._key) == ("https://arg.supabase.co/rest/v1", "arg-key")
+    assert (arg._v2_base, arg._key) == ("https://arg.supabase.co/functions/v1/silo-api/v2", "arg-key")
 
 
 def _header_probe():
@@ -114,39 +120,29 @@ def test_anonymous_sends_the_key_and_no_bearer():
     assert "authorization" not in seen
 
 
-def test_new_held_data_sdk_methods_send_bounded_rpc_arguments():
+def test_new_held_data_sdk_methods_send_bounded_v2_arguments():
     requests = []
 
     def responder(request):
-        requests.append((request.url.path, json.loads(request.content)))
-        return httpx.Response(200, json=[])
+        requests.append((request.url.path, dict(request.url.params)))
+        return envelope([])
 
-    c = direct_client(catalog_then(responder))
+    c = make_client(responder)
     c.financial_statement_history("PETR4", "DFC_MD", start="2024-01-01")
     c.fii_property_history("12.345.678/0001-90", start="2024-01-01")
     c.focus_expectations("ExpectativasMercadoAnuais", "2027", "IPCA", start="2024-01-01")
     assert requests == [
-        ("/rest/v1/rpc/financial_statement_history", {
-            "p_id": "PETR4", "p_statement": "DFC_MD", "p_from": "2024-01-01",
-            "p_scope": "con",
+        (V2 + "/statements/versions", {
+            "identifier": "PETR4", "statement": "DFC_MD", "from": "2024-01-01", "scope": "consolidated",
         }),
-        ("/rest/v1/rpc/fii_property_history", {
-            "p_cnpj": "12345678000190", "p_from": "2024-01-01",
-        }),
-        ("/rest/v1/rpc/focus_expectations", {
-            "p_endpoint": "ExpectativasMercadoAnuais", "p_horizon": "2027",
-            "p_indicator": "IPCA", "p_from": "2024-01-01",
+        (V2 + "/funds/properties", {"cnpj": "12345678000190", "from": "2024-01-01", "limit": "1000"}),
+        (V2 + "/macro/expectations", {
+            "family": "annual", "horizon": "2027", "indicator": "IPCA", "from": "2024-01-01",
         }),
     ]
 
 
 def test_a_token_moves_the_caller_to_the_authenticated_tier():
-    """The publishable key identifies the PROJECT; the bearer identifies the CALLER.
-
-    Without this the SDK was structurally stuck at the anonymous ceiling —
-    3 panel ids, 25 search_funds rows, a 3s budget — no matter who was using
-    it. The previous version of this test actively pinned that limitation.
-    """
     seen, responder = _header_probe()
     c = SiloClient(
         url=DEFAULT_URL, key="test-key", token="jwt-abc",
@@ -169,122 +165,31 @@ def test_the_token_can_come_from_the_environment(monkeypatch):
     assert seen.get("authorization") == "Bearer env-jwt"
 
 
-def test_the_server_is_asked_to_count():
-    """Without count=exact a capped response is indistinguishable from a whole one."""
-    seen, responder = _header_probe()
-    c = direct_client(catalog_then(responder))
-    c.coverage()
-    assert "count=exact" in seen.get("prefer", "")
-
-
-# ---------------------------------------------------------------------------
-# Truncation. THE defect this release exists to close: PostgREST caps every
-# response at db-max-rows (1000) and answers HTTP 200 with the first page,
-# oldest first. Six years of daily quotes come back as three and a half, and
-# the series simply appears to end. The SDK never returns that short answer as
-# if it were the series.
-#
-# What it offers INSTEAD has moved on, and the message has to keep up. RANGE
-# paging still does not work on RPC — but p_after does, and since catalog
-# v24/v26 panel, quote_history and fund_nav all carry that cursor while the
-# server refuses an over-page window outright (22023) rather than trimming it.
-# So "paging is not a workaround" is no longer true of the responses below;
-# it is true only where no cursor exists, which is a view read with no page
-# bounds. The message names the levers AND the right cursor for the surface.
-# ---------------------------------------------------------------------------
-
-def _rows(n):
-    return [{"date": "2024-01-01", "close": 1} for _ in range(n)]
-
-
-def test_a_capped_response_raises_instead_of_returning_a_short_series():
-    def responder(request):
-        return httpx.Response(
-            200, json=_rows(SERVER_ROW_CAP),
-            headers={"Content-Range": f"0-{SERVER_ROW_CAP - 1}/4382"},
-        )
-
-    c = direct_client(catalog_then(responder))
+@pytest.mark.parametrize("flag", ["partial", "tier_cap_reached"])
+@pytest.mark.parametrize("size", [0, 1, 1000])
+def test_gateway_partial_page_is_never_mistaken_for_a_complete_result(flag, size):
+    rows = [{"id": i} for i in range(size)]
+    c = make_client(lambda req: envelope(rows, **{flag: True}))
     with pytest.raises(SiloTruncated) as exc:
-        c.quote_history("PETR4", start="2019-01-01")
-    assert exc.value.returned == SERVER_ROW_CAP
-    assert exc.value.total == 4382
-    # The message must name what the caller can actually do about it.
-    for lever in ("Narrow the window", "fewer ids", "one metric"):
-        assert lever in str(exc.value)
-    # And it must point at the cursor that actually exists for this surface.
-    # quote_history DOES page with p_after (iter_quote_history), so a message
-    # saying paging is impossible here would send the caller to narrow a window
-    # they could simply have walked.
-    assert "iter_quote_history()" in str(exc.value)
-
-
-def test_an_unconfirmable_full_page_also_raises():
-    """Exactly the cap with no count is indistinguishable from truncation.
-
-    Claiming completeness we cannot prove is the failure mode; a false positive
-    costs the caller one narrower request.
-    """
-    def responder(request):
-        return httpx.Response(200, json=_rows(SERVER_ROW_CAP))  # no Content-Range
-
-    c = make_client(catalog_then(responder))
-    with pytest.raises(SiloTruncated) as exc:
-        c.quote_history("PETR4")
+        c.lookup("PETR4")
+    assert exc.value.rows == rows
+    assert exc.value.returned == size
     assert exc.value.total is None
+    assert flag in str(exc.value)
 
 
-def test_a_truncated_error_carries_the_partial_page_for_inspection():
-    """The rows are evidence of where the cut fell — not a shorter answer.
-
-    They ride on the exception so a caller can see the last date served and
-    narrow the window from there, without the SDK ever RETURNING them as if
-    they were the series.
-    """
-    rows = _rows(SERVER_ROW_CAP)
-    rows[-1] = {"date": "2023-01-09", "close": 1}
-
-    def responder(request):
-        return httpx.Response(
-            200, json=rows, headers={"Content-Range": f"0-{SERVER_ROW_CAP - 1}/1906"},
-        )
-
-    c = direct_client(catalog_then(responder))
-    with pytest.raises(SiloTruncated) as exc:
-        c.quote_history("PETR4", start="2019-01-01")
-    assert len(exc.value.rows) == SERVER_ROW_CAP
-    assert exc.value.rows[-1]["date"] == "2023-01-09", "the cut date is the useful fact"
-    assert ".rows" in str(exc.value)
+@pytest.mark.parametrize("size", [0, 1, 42, 1000])
+def test_v2_completeness_is_independent_of_content_range_or_page_length(size):
+    rows = [{"id": i, "value": None} for i in range(size)]
+    c = make_client(lambda req: envelope(rows))
+    assert c.lookup("PETR4") == rows
 
 
-def test_a_complete_response_is_returned_untouched():
-    def responder(request):
-        return httpx.Response(200, json=_rows(42), headers={"Content-Range": "0-41/42"})
-
-    c = make_client(catalog_then(responder))
-    assert len(c.quote_history("PETR4")) == 42
-
-
-def test_a_star_total_is_treated_as_unknown_not_zero():
-    """PostgREST answers `0-41/*` when it was not asked to count."""
-    def responder(request):
-        return httpx.Response(200, json=_rows(42), headers={"Content-Range": "0-41/*"})
-
-    c = make_client(catalog_then(responder))
-    assert len(c.quote_history("PETR4")) == 42
-
-
-def test_a_statement_timeout_is_its_own_error_with_advice():
-    """57014 is a budget, not a bug — and the caller cannot raise the budget."""
-    def responder(request):
-        return httpx.Response(500, json={
-            "code": "57014", "message": "canceling statement due to statement timeout",
-        })
-
-    c = make_client(catalog_then(responder))
-    with pytest.raises(SiloTimeout) as exc:
-        c.panel(["PETR4"], metrics=["close"])
-    assert "3s to 8s" in str(exc.value), "signing in is the one lever that raises it"
+def test_timeout_preserves_error_class_and_narrowing_advice():
+    c = make_client(lambda req: httpx.Response(504, json={"error": {"code": "timeout"}}))
+    with pytest.raises(SiloTimeout, match="Narrow the window") as exc:
+        c.lookup("PETR4")
+    assert exc.value.status == 504
 
 
 def test_every_published_function_has_a_wrapper():
@@ -300,10 +205,10 @@ def test_every_published_function_has_a_wrapper():
            / "src/store/analytical/19_api_contract.sql").read_text()
     # "Published" is not the same as "defined": an internal helper is CREATEd
     # exactly like a public function and then REVOKEd from PUBLIC. The client
-    # surface is precisely what authenticated may EXECUTE, so read the grants rather
+    # surface is precisely what api_gateway may EXECUTE, so read the grants rather
     # than maintaining a second hand-written list of helpers that drifts.
     published = set(
-        re.findall(r"GRANT EXECUTE ON FUNCTION api\.(\w+)\([^)]*\)\s*TO authenticated", sql)
+        re.findall(r"GRANT EXECUTE ON FUNCTION api\.(\w+)\([^)]*\)\s*TO api_gateway", sql)
     )
     assert len(published) >= 14, f"grant scan found too few functions: {published}"
 
@@ -312,110 +217,20 @@ def test_every_published_function_has_a_wrapper():
 
 
 # ---------------------------------------------------------------------------
-# Views are the ONE surface that pages. The docs' "enumerate every FIDC from
-# the funds view with limit/offset" pattern used to raise SiloTruncated on the
-# first page, because the RPC truncation rule (total > returned => wrong
-# answer) fired on a response that was exactly the page the caller asked for.
-# ---------------------------------------------------------------------------
+# Direct views cannot be translated faithfully into gateway operations.
+@pytest.mark.parametrize("name", SiloClient.VIEWS)
+@pytest.mark.parametrize("method", ["view", "view_all", "iter_view"])
+def test_direct_views_are_retired_without_network_access(method, name):
+    c = make_client(lambda _: pytest.fail("reached the network"))
+    with pytest.raises(SiloError, match="retired") as exc:
+        getattr(c, method)(name, order="cnpj.asc", limit=50, offset=50)
+    assert exc.value.status == 410
 
-def _view_server(total, page_cap=SERVER_ROW_CAP):
-    """A mock view of `total` rows that honours limit/offset and counts."""
-    seen = []
-
-    def responder(request):
-        q = dict(request.url.params)
-        seen.append(q)
-        limit = min(int(q.get("limit", page_cap)), page_cap)
-        offset = int(q.get("offset", 0))
-        rows = [{"cnpj": f"{i:014d}"} for i in range(offset, min(offset + limit, total))]
-        end = offset + len(rows) - 1
-        return httpx.Response(
-            200, json=rows, headers={"Content-Range": f"{offset}-{end}/{total}"},
-        )
-
-    return seen, responder
-
-
-def test_an_explicit_view_page_is_a_page_not_a_truncation():
-    seen, responder = _view_server(total=2500)
-    c = make_client(catalog_then(responder))
-    page = c.view("funds", entity_type="eq.fidc", order="cnpj.asc", limit=1000, offset=1000)
-    assert len(page) == 1000
-    assert page[0]["cnpj"] == f"{1000:014d}", "page two starts at offset 1000"
-    assert seen[-1]["offset"] == "1000"
-
-
-def test_a_view_with_no_limit_that_hits_the_cap_still_raises():
-    """No limit means the caller did not ask for a page; a 1000-row answer to
-    a 2500-row question is the same silent cut a function call would be."""
-    _, responder = _view_server(total=2500)
-    c = make_client(catalog_then(responder))
-    with pytest.raises(SiloTruncated) as exc:
-        c.view("funds", entity_type="eq.fidc")
-    assert exc.value.total == 2500
-
-
-def test_view_all_walks_every_page_and_stops_at_the_total():
-    seen, responder = _view_server(total=2500)
-    c = make_client(catalog_then(responder))
-    rows = c.view_all("funds", entity_type="eq.fidc", order="cnpj.asc")
-    assert len(rows) == 2500
-    assert [r["cnpj"] for r in rows] == [f"{i:014d}" for i in range(2500)], "no dup, no gap"
-    offsets = [q["offset"] for q in seen]
-    assert offsets == ["0", "1000", "2000"], "three pages, no fourth empty round trip"
-    assert all(q["order"] == "cnpj.asc" for q in seen), "the order rides on every page"
-
-
-def test_view_all_stops_on_a_short_page_when_the_server_does_not_count():
-    calls = {"n": 0}
-
-    def responder(request):
-        calls["n"] += 1
-        offset = int(request.url.params.get("offset", 0))
-        rows = [{"cnpj": str(i)} for i in range(offset, min(offset + 1000, 1300))]
-        return httpx.Response(200, json=rows)  # no Content-Range at all
-
-    c = make_client(catalog_then(responder))
-    assert len(c.view_all("funds", order="cnpj.asc")) == 1300
-    assert calls["n"] == 2
-
-
-def test_view_all_page_size_is_clamped_to_the_server_cap():
-    seen, responder = _view_server(total=10)
-    c = make_client(catalog_then(responder))
-    c.view_all("funds", order="cnpj.asc", page_size=5000)
-    assert seen[0]["limit"] == str(SERVER_ROW_CAP), "the server would clamp it silently; we say so"
-
-
-def test_view_all_requires_an_order():
-    """Offset paging with no total order can duplicate a row at one boundary
-    and drop one at the next, with nothing in the response to say so."""
-    _, responder = _view_server(total=10)
-    c = make_client(catalog_then(responder))
-    with pytest.raises(ValueError, match="order"):
-        c.view_all("funds", entity_type="eq.fidc")
-    with pytest.raises(ValueError, match="page_size"):
-        c.view_all("funds", order="cnpj.asc", limit=100)
-
-
-def test_iter_view_is_lazy_and_carries_no_extra_rows():
-    seen, responder = _view_server(total=2500)
-    c = make_client(catalog_then(responder))
-    it = c.iter_view("funds", order="cnpj.asc")
-    first = next(it)
-    assert first["cnpj"] == f"{0:014d}"
-    assert len(seen) == 1, "one page fetched for one row"
-
-
-# ---------------------------------------------------------------------------
-# The catalog carries the limits as numbers, and tells the client when it is
-# out of date.
-# ---------------------------------------------------------------------------
 
 def test_limits_are_read_from_the_catalog():
-    c = make_client(catalog_then(lambda r: httpx.Response(200, json=[])))
+    c = make_client(catalog_then(lambda r: envelope([])))
     assert c.limits()["rows_per_response"]["value"] == SERVER_ROW_CAP
-    assert c.limits()["tiers"]["anon"]["panel_ids"] == 3
+    assert c.limits()["tiers"]["anonymous"]["panel_ids"] == 1
 
 
 def test_the_client_row_cap_matches_the_published_catalog():
@@ -458,7 +273,7 @@ def test_the_package_reports_one_version():
 def test_a_matching_catalog_version_is_silent():
     import warnings
 
-    c = make_client(catalog_then(lambda r: httpx.Response(200, json=[])))
+    c = make_client(catalog_then(lambda r: envelope([])))
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         c.catalog()
@@ -468,7 +283,7 @@ def test_a_newer_server_catalog_warns_and_still_serves():
     newer = {**CATALOG, "version": KNOWN_CATALOG_VERSION + 5}
 
     def handler(request):
-        return httpx.Response(200, json=newer)
+        return envelope([newer])
 
     c = make_client(handler)
     with pytest.warns(SiloCatalogDrift, match="newer"):
@@ -483,67 +298,51 @@ def test_a_newer_server_catalog_warns_and_still_serves():
 
 def test_an_older_server_catalog_warns_too():
     older = {**CATALOG, "version": KNOWN_CATALOG_VERSION - 1}
-    c = make_client(lambda r: httpx.Response(200, json=older))
+    c = make_client(lambda r: envelope([older]))
     with pytest.warns(SiloCatalogDrift, match="older"):
         c.catalog()
 
 
-def test_every_published_view_is_reachable():
-    c = make_client(catalog_then(lambda r: httpx.Response(200, json=[])))
+def test_unknown_view_is_an_input_error():
+    c = make_client(catalog_then(lambda r: envelope([])))
     assert len(SiloClient.VIEWS) == 16
     with pytest.raises(ValueError, match="unknown view"):
         c.view("not_a_view")
 
 
 # ---------------------------------------------------------------------------
-# The B3 lending / investor-flow group (catalog v27).
-#
-# These five views were GRANTed to anon/authenticated and answering on the
-# publishable key for weeks before anything could discover them: absent from
-# api.catalog(), from serve/catalog.py, from every docs page, and not even
-# listed in SiloClient.VIEWS — so view() refused them as unknown. The tests
-# below pin the two halves of the fix together: the catalog publishes them,
-# and the client can reach them by name.
-# ---------------------------------------------------------------------------
-
-_LENDING_VIEWS = (
-    "short_interest",
-    "short_interest_by_sector",
-    "lending_trades",
-    "lending_participants",
-    "investor_flow",
-)
+_POSITIONING = {
+    "short_interest": "short-interest",
+    "short_interest_by_sector": "short-by-sector",
+    "lending_trades": "lending",
+    "lending_participants": "lending-brokers",
+    "investor_flow": "investor-flow",
+}
+_LENDING_VIEWS = tuple(_POSITIONING)
 
 
-@pytest.mark.parametrize("name", _LENDING_VIEWS)
-def test_lending_views_are_published_and_named(name):
-    """Each one is in VIEWS, has a wrapper, and hits its own REST resource."""
-    seen = {}
+@pytest.mark.parametrize("name,route", _POSITIONING.items())
+def test_named_positioning_methods_preserve_their_window_and_all_pages(name, route):
+    seen = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen["path"] = request.url.path
-        return httpx.Response(200, json=[])
+    def handler(request):
+        seen.append(dict(request.url.params))
+        assert request.url.path == V2 + "/positioning/" + route
+        if len(seen) == 1:
+            return envelope([{"id": 1}], next_url=request.url.copy_with(query=b"cursor=next"))
+        return envelope([{"id": 2}])
 
-    assert name in SiloClient.VIEWS
-    c = make_client(catalog_then(handler))
-    method = getattr(c, name)
-    assert callable(method), f"SiloClient.{name} is missing"
-    method(order="trade_date.desc")
-    assert seen["path"].endswith(f"/rest/v1/{name}")
+    method = getattr(make_client(handler), name)
+    assert method(start="2026-09-10", end="2026-09-16", limit=1) == [{"id": 1}, {"id": 2}]
+    assert seen == [{"from": "2026-09-10", "to": "2026-09-16", "limit": "1"}, {"cursor": "next"}]
 
 
-@pytest.mark.parametrize("name", _LENDING_VIEWS)
-def test_lending_view_filters_pass_through_verbatim(name):
-    """PostgREST's own filter syntax, not a query language invented here."""
-    seen = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen["query"] = str(request.url.query, "utf-8")
-        return httpx.Response(200, json=[])
-
-    c = make_client(catalog_then(handler))
-    getattr(c, name)(ticker="eq.PETR4", limit=5)
-    assert "ticker=eq.PETR4" in seen["query"]
+@pytest.mark.parametrize("name", _POSITIONING)
+def test_positioning_rejects_sql_filters_instead_of_reinterpreting_them(name):
+    method = getattr(make_client(lambda _: pytest.fail("reached the network")), name)
+    for args in ({"order": "date.asc"}, {"ticker": "eq.PETR4"}, {"offset": 1}, {"cursor": "old"}):
+        with pytest.raises(ValueError):
+            method(start="2026-09-10", **args)
 
 
 def test_the_catalog_publishes_every_lending_endpoint():
@@ -586,9 +385,9 @@ def test_catalog_is_cached():
     calls = {"n": 0}
 
     def handler(request):
-        assert request.url.path.endswith("/rpc/catalog")
+        assert request.url.path.endswith("/coverage/catalog")
         calls["n"] += 1
-        return httpx.Response(200, json=CATALOG)
+        return envelope([CATALOG])
 
     c = make_client(handler)
     c.catalog()
@@ -612,15 +411,15 @@ def test_panel_omitted_end_sends_no_p_to():
     captured = {}
 
     def responder(request):
-        captured["body"] = json.loads(request.content)
-        return httpx.Response(200, json=[])
+        captured["body"] = dict(request.url.params)
+        return envelope([])
 
     c = make_client(catalog_then(responder))
-    c.panel(["PETR4"], metrics=["close"], wide=False)
+    c.panel(["PETR4"], start="2025-01-01", metrics=["close"], wide=False)
     # None keys are dropped, so the SERVER default (NULL -> the honest
     # completeness clamp) applies — the client must not inject a date.
-    assert "p_to" not in captured["body"]
-    assert captured["body"]["p_ids"] == ["PETR4"]
+    assert "to" not in captured["body"]
+    assert captured["body"]["identifiers"] == "PETR4"
 
 
 def test_panel_wide_keeps_gaps_as_nan():
@@ -634,8 +433,8 @@ def test_panel_wide_keeps_gaps_as_nan():
          "date": "2026-07-01", "metric": "nav", "value": 1e9, "source": "cvm"},
     ]
 
-    c = make_client(catalog_then(lambda r: httpx.Response(200, json=rows)))
-    df = c.panel(["PETR4", "11222333000144"], metrics=["close", "nav"])
+    c = make_client(catalog_then(lambda r: envelope(rows)))
+    df = c.panel(["PETR4", "11222333000144"], start="2026-06-01", metrics=["close", "nav"])
     import pandas as pd
 
     assert list(df.index) == [pd.Timestamp("2026-06-01"), pd.Timestamp("2026-07-01")]
@@ -644,15 +443,15 @@ def test_panel_wide_keeps_gaps_as_nan():
 
 
 def test_empty_panel_is_an_empty_frame_not_an_error():
-    c = make_client(catalog_then(lambda r: httpx.Response(200, json=[])))
-    df = c.panel(["ZZZZ9"], metrics=["close"])
+    c = make_client(catalog_then(lambda r: envelope([])))
+    df = c.panel(["ZZZZ9"], metrics=["close"], start="2025-01-01")
     assert df.empty
 
 
 def test_server_errors_surface_with_the_servers_message():
     err = {"message": "option_chain requires p_prefix: a codneg prefix of at least 3 characters"}
 
-    c = make_client(catalog_then(lambda r: httpx.Response(400, json=err)))
+    c = make_client(catalog_then(lambda r: httpx.Response(400, json={"error": err})))
     with pytest.raises(SiloError, match="requires p_prefix") as ei:
         c.option_chain("PE")
     assert ei.value.status == 400
@@ -664,24 +463,21 @@ def test_dates_serialize_iso():
     captured = {}
 
     def responder(request):
-        captured["body"] = json.loads(request.content)
-        return httpx.Response(200, json=[])
+        captured["body"] = dict(request.url.params)
+        return envelope([])
 
     c = make_client(catalog_then(responder))
     c.fund_nav("11222333000144", start=date(2019, 1, 1), end="2026-07-31")
-    assert captured["body"]["p_from"] == "2019-01-01"
-    assert captured["body"]["p_to"] == "2026-07-31"
+    assert captured["body"]["from"] == "2019-01-01"
+    assert captured["body"]["to"] == "2026-07-31"
 
 
 # ---------------------------------------------------------------------------
-# The panel refuses over the page and pages with p_after (catalog v24)
-# ---------------------------------------------------------------------------
+# Gateway results use opaque cursors and an explicit partial-result flag.
 
-_OVER_CAP_BODY = (
-    '{"code":"22023","message":"panel: your window produces more than 1000 rows, '
-    'which the server would silently cut at 1000. Narrow p_from/p_to, ids or '
-    'metrics, or page with p_after (start with p_after = \'\')."}'
-)
+
+def _page(req, rows, cursor=None):
+    return envelope(rows, next_url=req.url.copy_with(query=f"cursor={cursor}".encode()) if cursor else None)
 
 
 def _panel_rows(n, start=0, id_="PETR4", asset_class="equity", metric="close"):
@@ -693,87 +489,50 @@ def _panel_rows(n, start=0, id_="PETR4", asset_class="equity", metric="close"):
     ]
 
 
-def test_a_refused_panel_is_its_own_error_and_names_the_way_out():
-    c = direct_client(catalog_then(lambda r: httpx.Response(400, text=_OVER_CAP_BODY)))
+@pytest.mark.parametrize("route,run", [
+    ("panel/panel", lambda c: c.panel("PETR4", "close", start="2025-01-02")),
+    ("prices/index", lambda c: c.index_history("IBOV", start="2025-01-02")),
+    ("fidc/cedentes", lambda c: c.fidc_cedentes(cedente="61064911000177", start="2025-01-02")),
+])
+def test_over_limit_includes_the_server_advice(route, run):
+    def responder(req):
+        assert req.url.path == V2 + "/" + route
+        return httpx.Response(400, json={"error": {"code": "over_limit", "message": "More than 1,000 rows.",
+                                                  "innererror": {"hint": "Narrow the window."}}})
     with pytest.raises(SiloOverCap) as exc:
-        c.panel(["PETR4"], metrics=["close"], start="2019-01-01", freq="day")
+        run(make_client(catalog_then(responder)))
     assert exc.value.status == 400
-    assert "iter_panel" in exc.value.hint and "p_after" in exc.value.hint
-    assert isinstance(exc.value, SiloError)
-
-
-def test_a_v34_refusal_carries_the_servers_own_why_and_how():
-    """Since catalog v34 api.assert_row_cap says why and how in the message and
-    again as DETAIL / HINT (PostgREST's `details` / `hint`). The SDK keeps the
-    server's hint and leads with it, so a fidc_cedentes refusal tells the
-    caller to narrow the window rather than to call an iterator that does not
-    exist."""
-    body = json.dumps({
-        "code": "22023",
-        "message": "fidc_cedentes: refused, this request would return more than 1000 rows. "
-                   "Every response is one page of at most 1000 rows ...",
-        "details": "SILO never returns a silently truncated result, so it refuses instead.",
-        "hint": "This function has no cursor. Narrow the window with p_from/p_to, "
-                "or ask explicitly for the newest N rows "
-                "with p_limit (1..1000).",
-    })
-    c = make_client(catalog_then(lambda r: httpx.Response(400, text=body)))
-    with pytest.raises(SiloOverCap) as exc:
-        c.fidc_cedentes(cedente="61064911000177")
-    assert exc.value.server_hint.startswith("This function has no cursor.")
+    assert exc.value.server_hint == "Narrow the window."
     assert exc.value.hint.startswith(exc.value.server_hint)
 
 
-def test_other_22023s_stay_plain_errors():
-    body = '{"code":"22023","message":"panel accepts at most 3 ids per call"}'
-    c = make_client(catalog_then(lambda r: httpx.Response(400, text=body)))
+def test_other_400s_remain_plain_errors():
+    c = make_client(catalog_then(lambda r: httpx.Response(400, json={"error": {"code": "bad_request"}})))
     with pytest.raises(SiloError) as exc:
-        c.panel(["A", "B", "C", "D"], metrics=["close"], wide=False)
-    assert not isinstance(exc.value, SiloOverCap)
+        c.panel(["A", "B", "C", "D"], metrics=["close"], start="2025-01-01", wide=False)
+    assert type(exc.value) is SiloError and exc.value.status == 400
 
 
-def test_iter_panel_walks_pages_with_the_last_rows_key_and_stops_on_a_short_page():
+@pytest.mark.parametrize("size", [1, 1000])
+def test_panel_paging_uses_opaque_cursor_even_for_a_short_page(size):
     seen = []
-    page1 = _panel_rows(SERVER_ROW_CAP)
-    page2 = _panel_rows(3, start=SERVER_ROW_CAP)
-
-    def responder(request):
-        body = json.loads(request.content)
-        seen.append(body.get("p_after"))
-        rows = page1 if body.get("p_after") == "" else page2
-        return httpx.Response(200, json=rows, headers={"Content-Range": f"0-{len(rows)-1}/*"})
-
-    c = direct_client(catalog_then(responder))
-    rows = list(c.iter_panel(["PETR4"], metrics=["close"], start="2019-01-01", freq="day"))
-    assert len(rows) == SERVER_ROW_CAP + 3
-    last = page1[-1]
-    assert seen == ["", f"{last['date']}|{last['id']}|{last['metric']}|{last['asset_class']}"]
-
-
-def test_panel_all_is_iter_panel_collected_and_can_pivot():
-    def responder(request):
-        return httpx.Response(200, json=_panel_rows(5))
-
+    def responder(req):
+        seen.append(dict(req.url.params))
+        if len(seen) == 1:
+            return _page(req, _panel_rows(size), "next")
+        return _page(req, _panel_rows(1, size))
     c = make_client(catalog_then(responder))
-    rows = c.panel_all(["PETR4"], metrics=["close"], freq="day")
-    assert len(rows) == 5
-    df = c.panel_all(["PETR4"], metrics=["close"], freq="day", wide=True)
-    assert df.shape == (5, 1)
+    rows = list(c.iter_panel("PETR4", "close", start="2024-01-01"))
+    assert rows == _panel_rows(size + 1)
+    assert seen == [{"identifiers": "PETR4", "metric": "close", "freq": "month", "from": "2024-01-01"},
+                    {"cursor": "next"}]
 
 
-def test_a_full_page_in_paging_mode_is_a_page_not_a_truncation():
-    """iter_panel passes page=True, so exactly 1000 rows with no total does
-    not raise SiloTruncated — it asks for the next page."""
-    calls = {"n": 0}
-
-    def responder(request):
-        calls["n"] += 1
-        rows = _panel_rows(SERVER_ROW_CAP) if calls["n"] == 1 else []
-        return httpx.Response(200, json=rows)
-
-    c = make_client(catalog_then(responder))
-    assert len(list(c.iter_panel(["PETR4"], metrics=["close"], freq="day"))) == SERVER_ROW_CAP
-    assert calls["n"] == 2
+def test_panel_all_collects_and_pivots():
+    c = make_client(catalog_then(lambda r: envelope(_panel_rows(2))))
+    assert c.panel_all("PETR4", "close", start="2024-01-01", wide=False) == _panel_rows(2)
+    frame = c.panel_all("PETR4", "close", start="2024-01-01", wide=True)
+    assert list(frame["PETR4", "close"]) == [0, 1]
 
 
 def test_wide_pivot_refuses_a_cnpj_that_files_under_two_families():
@@ -783,31 +542,22 @@ def test_wide_pivot_refuses_a_cnpj_that_files_under_two_families():
         {"id": "11726466000195", "id_type": "cnpj", "asset_class": "fidc",
          "date": "2025-06-01", "metric": "nav", "value": 26579571.83, "source": "cvm"},
     ]
-    c = make_client(catalog_then(lambda r: httpx.Response(200, json=rows)))
+    c = make_client(catalog_then(lambda r: envelope(rows)))
     with pytest.raises(ValueError) as exc:
-        c.panel(["11726466000195"], metrics=["nav"])
+        c.panel(["11726466000195"], start="2025-01-01", metrics=["nav"])
     assert "11726466000195" in str(exc.value) and "entity_type" in str(exc.value)
     # long rows are handed back untouched: the caller keeps asset_class
-    assert len(c.panel(["11726466000195"], metrics=["nav"], wide=False)) == 2
+    assert len(c.panel(["11726466000195"], start="2025-01-01", metrics=["nav"], wide=False)) == 2
 
 
-def test_panel_sends_entity_type_and_universe_filters():
-    captured = {}
-
-    def responder(request):
-        captured["body"] = json.loads(request.content)
-        return httpx.Response(200, json=[])
-
-    c = make_client(catalog_then(responder))
-    c.panel(None, metrics=["nav"], entity_type="fidc", min_nav=1e7, min_months=12, wide=False)
-    assert captured["body"]["p_ids"] == []
-    assert captured["body"]["p_entity_type"] == "fidc"
-    assert captured["body"]["p_min_nav"] == 1e7
-    assert captured["body"]["p_min_months"] == 12
+def test_unrepresentable_universe_filters_are_not_ignored():
+    c = make_client(catalog_then(lambda _: pytest.fail("sent incomplete filters")))
+    with pytest.raises(SiloError, match="no exact v2"):
+        c.panel(None, metrics=["nav"], start="2025-01-01", entity_type="fidc", min_nav=1e7, min_months=12, wide=False)
 
 
 def test_universe_mode_needs_a_family_client_side():
-    c = make_client(catalog_then(lambda r: httpx.Response(200, json=[])))
+    c = make_client(catalog_then(lambda r: envelope([])))
     with pytest.raises(ValueError):
         c.panel(None, metrics=["nav"])
     with pytest.raises(ValueError):
@@ -818,73 +568,30 @@ def test_universe_mode_needs_a_family_client_side():
 # v26 — the series functions refuse and page like the panel
 # ---------------------------------------------------------------------------
 
-def _quote_rows(n: int, start: int = 0):
-    return [
-        {"ticker": "PETR4",
-         "trade_date": f"2019-{1 + (start + i) // 28 % 12:02d}-{1 + (start + i) % 28:02d}",
-         "close": 10.0 + i}
-        for i in range(n)
-    ]
-
-
-def test_iter_quote_history_walks_pages_with_the_last_rows_trade_date():
-    seen = []
-    page1 = _quote_rows(SERVER_ROW_CAP)
-    page2 = _quote_rows(7, start=SERVER_ROW_CAP)
-
-    def responder(request):
-        body = json.loads(request.content)
-        seen.append(body.get("p_after"))
-        rows = page1 if body.get("p_after") == "" else page2
-        return httpx.Response(200, json=rows,
-                              headers={"Content-Range": f"0-{len(rows)-1}/*"})
-
-    c = direct_client(catalog_then(responder))
-    rows = list(c.iter_quote_history("PETR4", start="2019-01-01"))
-    assert len(rows) == SERVER_ROW_CAP + 7
-    # The cursor is the bare date of the last row, not a composite key.
-    assert seen == ["", page1[-1]["trade_date"]]
-
-
-def test_quote_history_all_is_the_iterator_collected():
-    def responder(request):
-        return httpx.Response(200, json=_quote_rows(4))
-
-    c = make_client(catalog_then(responder))
-    assert len(c.quote_history_all("PETR4")) == 4
-
-
 def test_iter_fund_nav_refuses_to_page_without_a_family():
-    """The cursor is a bare period, unique only within one family: 385 CNPJs
-    file under two in the same month. Paging without a family would skip or
-    repeat a row at a page edge, so the client refuses before the round trip
-    — the server refuses too (22023), but failing here names the fix."""
-    c = make_client(catalog_then(lambda r: httpx.Response(200, json=[])))
-    with pytest.raises(ValueError) as exc:
-        list(c.iter_fund_nav("05754060000113", ""))
-    assert "entity_type" in str(exc.value)
-    assert "fund_nav()" in str(exc.value), "name the whole-result escape hatch"
+    c = make_client(lambda _: pytest.fail("reached network"))
+    with pytest.raises(ValueError, match="entity_type"):
+        list(c.iter_fund_nav("12345678000190", "", start="2026-10-01"))
 
 
-def test_iter_fund_nav_pages_within_one_family_on_the_period():
+@pytest.mark.parametrize("path,key,run", [
+    ("/funds/nav", {"cnpj": "12345678000190", "family": "fidc"},
+     lambda c: c.fund_nav_all("12345678000190", "fidc", start="2026-10-01")),
+    ("/prices/index", {"index": "IBOV", "fields": "all"},
+     lambda c: c.index_history_all("IBOV", start="2026-10-01")),
+    ("/prices/forward", {"ticker": "IMAB11", "fields": "all"},
+     lambda c: c.trade_consolidated_history_all("IMAB11", start="2026-10-01")),
+])
+def test_history_iterators_follow_gateway_pages(path, key, run):
     seen = []
-    page1 = [{"cnpj": "05754060000113", "period": f"20{19 + i // 12:02d}-{1 + i % 12:02d}-28",
-              "entity_type": "fi", "nav": 1.0 * i} for i in range(SERVER_ROW_CAP)]
-    page2 = [{"cnpj": "05754060000113", "period": "2099-01-31",
-              "entity_type": "fi", "nav": 2.0}]
-
-    def responder(request):
-        body = json.loads(request.content)
-        seen.append((body.get("p_after"), body.get("p_entity_type")))
-        rows = page1 if body.get("p_after") == "" else page2
-        return httpx.Response(200, json=rows,
-                              headers={"Content-Range": f"0-{len(rows)-1}/*"})
-
-    c = make_client(catalog_then(responder))
-    rows = list(c.iter_fund_nav("05754060000113", "fi"))
-    assert len(rows) == SERVER_ROW_CAP + 1
-    # Every page carries the family; the cursor is the last row's period.
-    assert seen == [("", "fi"), (page1[-1]["period"], "fi")]
+    def respond(req):
+        assert req.url.path == V2 + path
+        seen.append(dict(req.url.params))
+        if len(seen) == 1:
+            return _page(req, [{"value": 0}], "opaque")
+        return _page(req, [{"value": None}])
+    assert run(make_client(respond)) == [{"value": 0}, {"value": None}]
+    assert seen == [{**key, "from": "2026-10-01"}, {"cursor": "opaque"}]
 
 
 def test_metric_coverage_is_served_and_separate_from_coverage():
@@ -892,7 +599,7 @@ def test_metric_coverage_is_served_and_separate_from_coverage():
 
     def responder(request):
         calls.append(request.url.path)
-        return httpx.Response(200, json=[
+        return envelope([
             {"entity_type": "fidc", "metric": "delinquency",
              "first_period": "2025-01-31", "last_period": "2026-08-31",
              "filed_rows": 73259, "total_rows": 73259},
@@ -900,7 +607,7 @@ def test_metric_coverage_is_served_and_separate_from_coverage():
 
     c = make_client(catalog_then(responder))
     rows = c.metric_coverage()
-    assert calls[-1].endswith("/rpc/metric_coverage")
+    assert calls == [V2 + "/coverage/metrics"]
     assert rows[0]["first_period"] == "2025-01-31"
 
 
@@ -913,6 +620,15 @@ def test_metric_coverage_is_served_and_separate_from_coverage():
 # ImportError. Defaulting `wide=False` instead would have silently changed the
 # return type under fifteen existing call sites, which is the worse failure.
 # ---------------------------------------------------------------------------
+
+
+def test_sdk_installs_its_request_validation_dependency():
+    # Importing SiloClient also imports the v2 FIDC request models.
+    import re
+
+    project = (Path(__file__).resolve().parents[1] / "sdk" / "pyproject.toml").read_text()
+    dependencies = re.search(r"^dependencies\s*=\s*\[([^\]]+)\]", project, re.MULTILINE)
+    assert dependencies and "pydantic>=2" in dependencies.group(1)
 
 
 def test_pandas_is_a_hard_dependency():
@@ -959,66 +675,30 @@ def test_install_docs_do_not_advertise_a_pandas_extra():
 # ---------------------------------------------------------------------------
 
 
-def _capture_panel_body():
-    """A handler that records the RPC body and returns one row."""
-    seen = {}
-
-    def responder(request):
-        seen["body"] = json.loads(request.content)
-        return httpx.Response(200, json=[
-            {"id": "PETR4", "asset_class": "equity", "date": "2026-08-31",
-             "metric": "close", "value": 38.1},
-        ])
-
-    return seen, catalog_then(responder)
-
-
-def test_a_bare_string_id_is_one_id_not_five_characters():
-    seen, handler = _capture_panel_body()
-    make_client(handler).panel("PETR4", metrics="close")
-    assert seen["body"]["p_ids"] == ["PETR4"]
-    assert seen["body"]["p_metrics"] == ["close"]
-
-
-def test_brackets_and_bare_strings_send_the_same_body():
-    seen_a, handler_a = _capture_panel_body()
-    make_client(handler_a).panel("PETR4", metrics="close")
-    seen_b, handler_b = _capture_panel_body()
-    make_client(handler_b).panel(["PETR4"], metrics=["close"])
-    assert seen_a["body"] == seen_b["body"]
+@pytest.mark.parametrize("ids,metrics,expected_ids,expected_metrics", [
+    ("PETR4", "close", "PETR4", "close"),
+    (["PETR4"], ["close"], "PETR4", "close"),
+    (("PETR4", "VALE3"), ("close", "nav"), "PETR4,VALE3", "close,nav"),
+])
+@pytest.mark.parametrize("iterator", [True, False])
+def test_panel_normalises_bare_strings_and_sequences(ids, metrics, expected_ids, expected_metrics, iterator):
+    calls = []
+    def responder(req):
+        calls.append(dict(req.url.params))
+        return envelope([])
+    c = make_client(catalog_then(responder))
+    if iterator:
+        list(c.iter_panel(ids, metrics, start="2025-01-01"))
+    else:
+        c.panel(ids, metrics, start="2025-01-01", wide=False)
+    assert calls == [{"identifiers": expected_ids, "metric": expected_metrics, "freq": "month", "from": "2025-01-01"}]
 
 
 def test_a_bare_metric_typo_names_the_metric_not_its_letters():
-    _, handler = _capture_panel_body()
-    with pytest.raises(ValueError) as exc:
-        make_client(handler).panel("PETR4", metrics="clse")
-    assert "'clse'" in str(exc.value)
+    c = make_client(catalog_then(lambda _: pytest.fail("bad metric reached gateway")))
+    with pytest.raises(ValueError, match="clse"):
+        c.panel("PETR4", metrics="clse", start="2025-01-01")
 
-
-def test_sequences_still_work_for_ids_and_metrics():
-    seen, handler = _capture_panel_body()
-    make_client(handler).panel(("PETR4", "VALE3"), metrics=("close", "nav"))
-    assert seen["body"]["p_ids"] == ["PETR4", "VALE3"]
-    assert seen["body"]["p_metrics"] == ["close", "nav"]
-
-
-def test_universe_mode_still_sends_an_empty_id_list():
-    """ids=None + entity_type is universe mode; it must not become [''] ."""
-    seen, handler = _capture_panel_body()
-    make_client(handler).panel(None, metrics="nav", entity_type="fidc")
-    assert seen["body"]["p_ids"] == []
-    assert seen["body"]["p_entity_type"] == "fidc"
-
-
-def test_iter_panel_normalises_the_same_way():
-    seen, handler = _capture_panel_body()
-    list(make_client(handler).iter_panel("PETR4", metrics="close"))
-    assert seen["body"]["p_ids"] == ["PETR4"]
-
-
-# ---------------------------------------------------------------------------
-# v45 — prices(): many tickers, close_adj by default, one data revision
-# ---------------------------------------------------------------------------
 
 def _price_rows(ticker, n, start=0, rev="R1", field="close_adj"):
     return [
@@ -1029,138 +709,77 @@ def _price_rows(ticker, n, start=0, rev="R1", field="close_adj"):
     ]
 
 
-def test_prices_defaults_to_close_adj_and_returns_a_sorted_polars_frame():
+@pytest.mark.parametrize("field,adjust", [(None, "split"), ("close", "none")])
+def test_prices_collect_all_tickers_and_select_the_requested_price(field, adjust):
     pl = pytest.importorskip("polars")
-    bodies = []
-
-    def responder(request):
-        body = json.loads(request.content)
-        bodies.append(body)
-        return httpx.Response(200, json=_price_rows(body["p_ticker"], 3))
-
-    c = direct_client(catalog_then(responder))
-    df = c.prices(["VALE3", "PETR4", "VALE3"], "2020-01-01", "2020-12-31")
-    assert isinstance(df, pl.DataFrame)
-    assert df.columns == ["ticker", "trade_date", "close_adj"]
-    assert df.schema["trade_date"] == pl.Date
-    assert df["ticker"].to_list() == ["PETR4"] * 3 + ["VALE3"] * 3
-    # One walk per distinct ticker; the revision is asked for and stripped.
-    assert [b["p_ticker"] for b in bodies] == ["VALE3", "PETR4"]
-    assert all(b["p_fields"] == ["close_adj", "data_revision"] for b in bodies)
-    assert all(b["p_after"] == "" for b in bodies)
-
-
-def test_prices_raw_close_is_an_explicit_selection():
-    bodies = []
-
-    def responder(request):
-        body = json.loads(request.content)
-        bodies.append(body)
-        return httpx.Response(200, json=_price_rows(body["p_ticker"], 2, field="close"))
-
-    c = direct_client(catalog_then(responder))
-    df = c.prices("PETR4", "2020-01-01", "2020-12-31", fields=["close"])
-    assert df.columns == ["ticker", "trade_date", "close"]
-    assert bodies[0]["p_fields"] == ["close", "data_revision"]
-
-
-def test_prices_walks_every_page_of_every_ticker():
     seen = []
-
-    def responder(request):
-        body = json.loads(request.content)
-        seen.append((body["p_ticker"], body["p_after"]))
-        if body["p_after"] == "":
-            return httpx.Response(200, json=_price_rows(body["p_ticker"], SERVER_ROW_CAP))
-        return httpx.Response(200, json=_price_rows(body["p_ticker"], 5, start=SERVER_ROW_CAP))
-
-    c = direct_client(catalog_then(responder))
-    df = c.prices(["PETR4", "VALE3"], "2019-01-01", "2026-01-01")
-    assert df.height == 2 * (SERVER_ROW_CAP + 5)
-    assert [p for p in seen if p[0] == "PETR4"][1][1] != ""
-
-
-def test_prices_restarts_when_the_data_revision_changes_mid_walk():
-    """A load between pages can move every earlier close_adj; the pages must
-    never be combined. The first attempt sees R1 then R2, so the whole call
-    restarts and the retry is served from R2 alone."""
-    calls = {"n": 0}
-
-    def responder(request):
-        body = json.loads(request.content)
-        calls["n"] += 1
-        rev = "R1" if calls["n"] == 1 else "R2"
-        return httpx.Response(200, json=_price_rows(body["p_ticker"], 2, rev=rev))
-
-    c = direct_client(catalog_then(responder))
-    df = c.prices(["PETR4", "VALE3"], "2020-01-01", "2020-12-31")
-    assert df.height == 4
-    assert calls["n"] == 4, "attempt 1: PETR4 (R1), VALE3 (R2) -> restart; attempt 2: both R2"
+    def respond(req):
+        assert req.url.path == V2 + "/prices/history"
+        params = req.url.params
+        seen.append(dict(params))
+        ticker = params.get("ticker") or params["cursor"]
+        return _page(req, _price_rows(ticker, 1, start=int("cursor" in params), field=field or "close_adj"), params.get("ticker"))
+    c = make_client(respond)
+    frame = c.prices(["VALE3", "PETR4"], "2020-01-01", "2020-02-01", fields=field)
+    assert frame.columns == ["ticker", "trade_date", field or "close_adj"]
+    assert frame["trade_date"].dtype == pl.Date
+    assert frame["ticker"].to_list() == ["PETR4", "PETR4", "VALE3", "VALE3"]
+    for req, ticker in zip(seen[::2], ["VALE3", "PETR4"]):
+        assert req == {"adjust": adjust, "ticker": ticker, "fields": "all", "from": "2020-01-01", "to": "2020-02-01"}
+    assert seen[1::2] == [{"cursor": "VALE3"}, {"cursor": "PETR4"}]
 
 
-def test_prices_gives_up_when_the_revision_never_settles():
-    from silo_client import SiloRevisionChanged
-    calls = {"n": 0}
+@pytest.mark.parametrize("stabilises", [True, False])
+def test_prices_restart_every_page_or_refuse_revisions(stabilises):
+    pytest.importorskip("polars")
+    from silo_client.client import REVISION_RETRIES
+    calls = []
+    def respond(req):
+        calls.append(req.url)
+        second = "cursor" in req.url.params
+        revision = "B" if second or (stabilises and len(calls) > 2) else "A"
+        return _page(req, _price_rows("PETR4", 1, start=int(second), rev=revision), None if second else "next")
+    c = make_client(respond)
+    if stabilises:
+        assert c.prices("PETR4", "2020-01-01", "2020-02-01").height == 2
+        assert len(calls) == 4
+    else:
+        with pytest.raises(SiloRevisionChanged):
+            c.prices("PETR4", "2020-01-01", "2020-02-01")
+        assert len(calls) == 2 * REVISION_RETRIES
 
-    def responder(request):
-        body = json.loads(request.content)
-        calls["n"] += 1
-        return httpx.Response(200, json=_price_rows(body["p_ticker"], 1, rev=f"R{calls['n']}"))
 
-    c = direct_client(catalog_then(responder))
-    with pytest.raises(SiloRevisionChanged):
-        c.prices(["PETR4", "VALE3"], "2020-01-01", "2020-12-31")
-
-
-def test_prices_surfaces_a_refusal_instead_of_dropping_the_ticker():
-    def responder(request):
-        body = json.loads(request.content)
-        if body["p_ticker"] in ("SUBS3", "XXXX3"):
-            return httpx.Response(400, json={
-                "code": "22023",
-                "message": "quote_history: refused, close_adj is not available for SUBS3 from 2020-01-01 to 2020-08-13",
-                "details": "reason=adjustment_unavailable; cause=unsupported corporate event SUBSCRICAO",
-            })
-        return httpx.Response(200, json=_price_rows(body["p_ticker"], 2))
-
-    c = direct_client(catalog_then(responder))
-    from silo_client import SiloRefusals
+def test_prices_collect_all_refusals_without_dropping_tickers():
+    pytest.importorskip("polars")
+    calls = []
+    def respond(req):
+        ticker = req.url.params["ticker"]
+        calls.append(ticker)
+        if ticker == "PETR4":
+            return envelope(_price_rows(ticker, 1))
+        return httpx.Response(400, json={"error": {"code": "bad_request", "message": "unknown ticker"}})
     with pytest.raises(SiloRefusals) as exc:
-        c.prices(["SUBS3", "PETR4", "XXXX3"], "2020-01-01", "2020-12-31")
-    # Every ticker is walked; each refusal is reported, none is dropped.
-    assert set(exc.value.errors) == {"SUBS3", "XXXX3"}
-    assert "adjustment_unavailable" in exc.value.errors["SUBS3"].body
+        make_client(respond).prices(["BAD", "PETR4", "BAD2"], "2020-01-01", "2020-02-01")
+    assert set(exc.value.errors) == {"BAD", "BAD2"}
+    assert calls == ["BAD", "PETR4", "BAD2"]
 
 
-def test_iter_quote_history_refuses_to_splice_two_revisions():
-    from silo_client import SiloRevisionChanged
-
-    def responder(request):
-        body = json.loads(request.content)
-        if body["p_after"] == "":
-            return httpx.Response(200, json=_price_rows("PETR4", SERVER_ROW_CAP, rev="R1"))
-        return httpx.Response(200, json=_price_rows("PETR4", 3, start=SERVER_ROW_CAP, rev="R2"))
-
-    c = direct_client(catalog_then(responder))
+def test_iterator_rejects_cross_revision_pages_before_yielding_a_row():
+    def respond(req):
+        second = "cursor" in req.url.params
+        return _page(req, _price_rows("PETR4", 1, rev="B" if second else "A"), None if second else "next")
     with pytest.raises(SiloRevisionChanged):
-        list(c.iter_quote_history("PETR4", "2019-01-01", "2026-01-01"))
+        next(make_client(respond).iter_quote_history("PETR4", "2020-01-01"))
 
 
-def test_quote_history_passes_the_field_selection():
-    bodies = []
-
-    def responder(request):
-        bodies.append(json.loads(request.content))
-        return httpx.Response(200, json=[])
-
-    c = direct_client(catalog_then(responder))
-    c.quote_history("PETR4", "2020-01-01", "2020-02-01")
-    c.quote_history("PETR4", "2020-01-01", "2020-02-01", fields="close")
-    assert "p_fields" not in bodies[0], "no selection = the server's default"
-    assert bodies[1]["p_fields"] == ["close"]
+def test_quote_history_all_is_the_iterator_collected():
+    data = _price_rows("PETR4", 3)
+    c = make_client(lambda r: envelope(data))
+    expected = [{k: v for k, v in row.items() if k != "data_revision"} for row in data]
+    assert c.quote_history_all("PETR4", "2020-01-01") == expected
+    assert list(c.iter_quote_history("PETR4", "2020-01-01")) == expected
 
 
-# ---------------------------------------------------------------------------
 # The research seam (#419): research_universe and index_history
 # ---------------------------------------------------------------------------
 
@@ -1184,16 +803,16 @@ def test_research_universe_is_one_call_and_returns_every_pair():
 
     def responder(request):
         calls.append(request.url.path)
-        return httpx.Response(200, json=UNIVERSE)
+        return envelope(UNIVERSE)
 
     c = make_client(catalog_then(responder))
     rows = c.research_universe()
     assert rows == UNIVERSE, "without as_of the survivors and the dead are all there"
-    assert calls == ["/rest/v1/rpc/research_universe"]
+    assert calls == [V2 + "/search/universe"]
 
 
 def test_research_universe_as_of_is_the_survivorship_rule():
-    c = make_client(catalog_then(lambda r: httpx.Response(200, json=UNIVERSE)))
+    c = make_client(catalog_then(lambda r: envelope(UNIVERSE)))
     on = lambda d: sorted(r["ticker"] for r in c.research_universe(as_of=d))  # noqa: E731
     # a rename is two rows and the pairs never overlap: ELET3 until 2025-11-07, AXIA3 from 2025-11-10
     assert on("2024-06-03") == ["ELET3", "NATU3", "PETR4"]
@@ -1209,78 +828,13 @@ def test_research_universe_as_of_is_the_survivorship_rule():
     assert sorted(r["ticker"] for r in c.research_universe(as_of=_d(2024, 6, 3))) == ["ELET3", "NATU3", "PETR4"]
 
 
-def test_index_history_sends_the_spec_parameters_and_never_a_ticker_default():
-    sent = []
-
-    def responder(request):
-        sent.append(json.loads(request.content))
-        return httpx.Response(200, json=[{"index_code": "IBOV", "trade_date": "2025-12-30",
-                                          "level": 161125.37, "divisor_step": False,
-                                          "source": "b3_index_statistics"}])
-
-    c = direct_client(catalog_then(responder))
-    rows = c.index_history("IBOV", start="2025-12-30", end="2025-12-30")
-    assert rows[0]["level"] == 161125.37
-    assert sent == [{"p_index": "IBOV", "p_from": "2025-12-30", "p_to": "2025-12-30"}]
-
-
-def test_iter_index_history_walks_pages_with_the_last_rows_trade_date():
-    seen = []
-
-    def level_rows(n, offset=0):
-        return [{"index_code": "IBOV", "trade_date": f"{1968 + (offset + i) // 250}-{1 + (offset + i) % 250 // 21:02d}-{1 + (offset + i) % 21:02d}",
-                 "level": 1.0 + offset + i, "divisor_step": False, "source": "b3_index_statistics"}
-                for i in range(n)]
-
-    page1, page2 = level_rows(SERVER_ROW_CAP), level_rows(7, SERVER_ROW_CAP)
-
-    def responder(request):
-        body = json.loads(request.content)
-        seen.append(body.get("p_after"))
-        rows = page1 if body.get("p_after") == "" else page2
-        return httpx.Response(200, json=rows, headers={"Content-Range": f"0-{len(rows) - 1}/*"})
-
-    c = direct_client(catalog_then(responder))
-    rows = c.index_history_all("IBOV", start="1968-01-02")
-    assert len(rows) == SERVER_ROW_CAP + 7
-    assert seen == ["", page1[-1]["trade_date"]]
-
-
-def test_index_history_over_one_page_raises_over_cap_like_every_function():
-    body = ('{"code":"22023","message":"index_history: refused, this request would return '
-            'more than 1000 rows."}')
-    c = direct_client(catalog_then(lambda r: httpx.Response(400, text=body)))
-    with pytest.raises(SiloOverCap):
-        c.index_history("IBOV", start="1968-01-02")
-
-
-# B3's FORWARD segment (catalog v65): the fixed-income ETFs COTAHIST lacks.
-def test_trade_consolidated_history_sends_the_spec_parameters():
-    sent = []
-
-    def responder(request):
-        sent.append(json.loads(request.content))
-        return httpx.Response(200, json=[{"ticker": "IMAB11", "trade_date": "2026-09-29",
-                                          "last_price": 119.16, "ref_price": None}])
-
-    c = direct_client(catalog_then(responder))
-    rows = c.trade_consolidated_history("IMAB11", start="2026-09-29", end="2026-09-29")
-    assert rows[0]["last_price"] == 119.16
-    assert sent == [{"p_ticker": "IMAB11", "p_from": "2026-09-29", "p_to": "2026-09-29"}]
-
-
-def test_iter_trade_consolidated_history_walks_pages_with_the_last_rows_trade_date():
-    seen = []
-    page1 = [{"ticker": "IMAB11", "trade_date": f"row-{i:04d}"} for i in range(SERVER_ROW_CAP)]
-    page2 = [{"ticker": "IMAB11", "trade_date": "row-last"}]
-
-    def responder(request):
-        body = json.loads(request.content)
-        seen.append(body.get("p_after"))
-        rows = page1 if body.get("p_after") == "" else page2
-        return httpx.Response(200, json=rows, headers={"Content-Range": f"0-{len(rows) - 1}/*"})
-
-    c = direct_client(catalog_then(responder))
-    rows = c.trade_consolidated_history_all("IMAB11", start="2025-06-10")
-    assert len(rows) == SERVER_ROW_CAP + 1
-    assert seen == ["", page1[-1]["trade_date"]]
+@pytest.mark.parametrize("path,key,run", [
+    ("index", {"index": "IBOV"}, lambda c: c.index_history("IBOV", start="2025-12-30", end="2025-12-30")),
+    ("forward", {"ticker": "IMAB11"}, lambda c: c.trade_consolidated_history("IMAB11", start="2025-12-30", end="2025-12-30")),
+])
+def test_price_history_never_uses_a_different_identifier_or_default(path, key, run):
+    def respond(req):
+        assert req.url.path == V2 + "/prices/" + path
+        assert dict(req.url.params) == {**key, "from": "2025-12-30", "to": "2025-12-30", "fields": "all"}
+        return envelope([{"level": 161125.37, "divisor_step": False}])
+    assert run(make_client(respond)) == [{"level": 161125.37, "divisor_step": False}]

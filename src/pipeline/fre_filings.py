@@ -50,16 +50,18 @@ class AsOf:
     cutoff, else None. ``unknown_availability`` (versions with no receipt
     date) and ``missing_versions`` (numbers the index skips) are the ones
     above that version: any of them may have been out by the cutoff, so the
-    answer is certain only when both are empty.
+    answer also requires a unique filing at the winning version and receipt
+    date. For a tie, keep both IDs and leave the filing unresolved.
     """
 
     filing: Optional[Mapping[str, Any]]
     unknown_availability: Tuple[int, ...]
     missing_versions: Tuple[int, ...]
+    tied_document_ids: Tuple[int, ...] = ()
 
     @property
     def certain(self) -> bool:
-        return not (self.unknown_availability or self.missing_versions)
+        return not (self.unknown_availability or self.missing_versions or self.tied_document_ids)
 
 
 def filings_as_of(filings: Iterable[Mapping[str, Any]], cutoff: date) -> Dict[Group, AsOf]:
@@ -67,15 +69,18 @@ def filings_as_of(filings: Iterable[Mapping[str, Any]], cutoff: date) -> Dict[Gr
     out: Dict[Group, AsOf] = {}
     for group, rows in _groups(filings).items():
         known = [r for r in rows if r["data_recebimento"] and r["data_recebimento"] <= cutoff]
-        # CVM files a few versions twice under two ids: the later receipt wins.
-        best = max(known, key=lambda r: (r["versao"], r["data_recebimento"], r["id_documento"]),
-                   default=None)
-        floor = best["versao"] if best else 0
+        # A later receipt can resolve a repeated version. Numeric IDs cannot
+        # establish intraday order or which of two documents corrects the other.
+        rank = max(((r["versao"], r["data_recebimento"]) for r in known), default=None)
+        finalists = {r["id_documento"]: r for r in known
+                     if (r["versao"], r["data_recebimento"]) == rank}
+        floor = rank[0] if rank else 0
         out[group] = AsOf(
-            best,
+            next(iter(finalists.values())) if len(finalists) == 1 else None,
             tuple(sorted(r["versao"] for r in rows
                          if not r["data_recebimento"] and r["versao"] >= floor)),
             tuple(v for v in _missing(r["versao"] for r in rows) if v > floor),
+            tuple(sorted(finalists)) if len(finalists) > 1 else (),
         )
     return out
 

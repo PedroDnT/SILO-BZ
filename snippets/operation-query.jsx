@@ -1,7 +1,7 @@
 export const OperationQuery = ({ operation }) => {
   const initial = Object.fromEntries(operation.parameters.filter(p => p.example !== undefined && !p.advanced).map(p => [p.name, String(p.example)]));
   const [values, setValues] = useState(initial);
-  const [body, setBody] = useState(JSON.stringify(Object.fromEntries(operation.body.map(p => [p.name, []])), null, 2));
+  const [body, setBody] = useState(JSON.stringify(operation.bodyExample ?? Object.fromEntries(operation.body.map(p => [p.name, []])), null, 2));
   const [token, setToken] = useState('');
   const [result, setResult] = useState(null);
   const [raw, setRaw] = useState('');

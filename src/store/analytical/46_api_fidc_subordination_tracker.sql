@@ -8,7 +8,7 @@
 -- with fund-level monthly snapshots from public.cvm_fidc_mensal, computes
 -- implied tranche PL and subordination ratios without silent zero-imputation,
 -- and optionally enriches each (cnpj, period) with B3 Fundos.NET (FNET)
--- restatement metadata (versao > 1) and diff presence.
+-- restatement metadata (versao > 1) and confirmed field changes by observation cutoff.
 --
 -- DATA INTEGRITY:
 --   * Strictly additive: CREATE OR REPLACE FUNCTION + REVOKE/GRANT only.
@@ -20,12 +20,14 @@
 --   * Hard row cap: pre-return LIMIT 1001 probe raises SQLSTATE 22023 when the
 --     matched row count exceeds 1000 or p_limit (1..1000), never silently
 --     truncating.
---   * Bitemporal cutoff: p_as_of_date (default now()) bounds fetched_at on
---     CVM tables and delivered_at (America/Sao_Paulo) on FNET documents.
+--   * Observation cutoff: delivery, register, link, bodies and comparison
+--     must be available by p_as_of_date. Overwritten history is unavailable.
 --
--- PRIVILEGES:
+-- Only api_gateway and the optional silo_api reader retain EXECUTE.
+-- Migration 118 closes the earlier client grants.
+-- ORIGINAL PRIVILEGES (historical):
 --   * STABLE SECURITY DEFINER with empty pinned search_path; every relation is
---     schema-qualified. EXECUTE revoked from PUBLIC and granted to anon,
+--     schema-qualified. EXECUTE revoked from PUBLIC and granted to api_gateway,
 --     authenticated, and (when present) silo_api.
 -- =============================================================================
 
@@ -43,8 +45,11 @@ BEGIN
     END IF;
     IF to_regclass('public.fnet_document') IS NULL
        OR to_regclass('public.fnet_document_filter') IS NULL
-       OR to_regclass('public.fnet_document_diff') IS NULL THEN
-        RAISE EXCEPTION '46_api_fidc_subordination_tracker.sql needs FNET tables (fnet_document, fnet_document_filter, fnet_document_diff); apply migrations 42 and 46 first';
+       OR to_regclass('public.fnet_document_diff') IS NULL
+       OR to_regclass('public.fnet_document_pair') IS NULL
+       OR to_regclass('public.fnet_document_body') IS NULL
+       OR to_regprocedure('public.fnet_revision(bigint,timestamptz)') IS NULL THEN
+        RAISE EXCEPTION '46_api_fidc_subordination_tracker.sql needs migrations 42 and 46 and the revision resolver from analytical 24';
     END IF;
 END
 $guard$;
@@ -85,6 +90,8 @@ LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
+-- Preserve the previous signed-only budget through PostgREST.
+SET statement_timeout = '8s'
 AS $fn$
 #variable_conflict use_column
 DECLARE
@@ -228,27 +235,27 @@ BEGIN
     restatement_agg AS (
         SELECT
             f.filter_value AS cnpj,
-            date_trunc('month', d.reference_date)::date AS period,
+            date_trunc('month', d.reference_date::timestamp)::date AS period,
             COUNT(DISTINCT d.fnet_id)::integer AS restatement_count,
             MAX(d.delivered_at AT TIME ZONE 'America/Sao_Paulo') AS latest_restatement_delivered_at,
             MAX(d.versao)::integer AS latest_restatement_version,
-            BOOL_OR(EXISTS (
-                SELECT 1
-                  FROM public.fnet_document_diff diff
-                 WHERE diff.fnet_id = d.fnet_id
-            )) AS has_fnet_diff
-        FROM (SELECT DISTINCT b.cnpj, b.period FROM base b) bp
+            BOOL_OR(rev.diff_status = 'compared' AND rev.n_fields_changed > 0) AS has_fnet_diff
+        FROM (SELECT DISTINCT b.cnpj, date_trunc('month', b.period::timestamp)::date AS period
+              FROM base b) bp
         JOIN public.fnet_document_filter f
           ON f.filter_name = 'cnpjFundo'
          AND f.filter_value = bp.cnpj
         JOIN public.fnet_document d
           ON d.fnet_id = f.fnet_id
+        LEFT JOIN LATERAL public.fnet_revision(d.fnet_id, v_as_of) rev
+          ON rev.cnpj = f.filter_value
         WHERE v_include_restatement
+          AND f.fetched_at <= v_as_of AND d.fetched_at <= v_as_of
           AND d.versao > 1
           AND d.reference_date IS NOT NULL
-          AND date_trunc('month', d.reference_date)::date = bp.period
+          AND date_trunc('month', d.reference_date::timestamp)::date = bp.period
           AND (d.delivered_at AT TIME ZONE 'America/Sao_Paulo') <= v_as_of
-        GROUP BY f.filter_value, date_trunc('month', d.reference_date)::date
+        GROUP BY f.filter_value, date_trunc('month', d.reference_date::timestamp)::date
     )
     SELECT
         s.cnpj,
@@ -287,17 +294,15 @@ BEGIN
     FROM scored s
     LEFT JOIN restatement_agg r
            ON r.cnpj = s.cnpj
-          AND r.period = s.period
+          AND r.period = date_trunc('month', s.period::timestamp)::date
     ORDER BY s.cnpj ASC, s.period ASC, s.classe_serie ASC;
 END;
 $fn$;
 
 COMMENT ON FUNCTION api.get_fidc_subordination_tracker(text[], date, date, timestamptz, boolean, integer) IS
-    'FIDC subordination tracker over public.cvm_fidc_tranche LEFT JOIN public.cvm_fidc_mensal with optional FNET restatement metadata (versao > 1) and diff presence. Classifies CVM-175-safe tranche tiers (senior, mezanino, subordinada, other), computes implied_tranche_pl and subordination ratios without silent zero-imputation (cushion_vs_min_bps stays NULL; missing_source_fields enumerates absent/NULL fields), supports point-in-time cutoff via p_as_of_date, and enforces a pre-return LIMIT 1001 row-cap probe raising SQLSTATE 22023 above 1000 or p_limit.';
+    'FIDC subordination tracker over public.cvm_fidc_tranche LEFT JOIN public.cvm_fidc_mensal with optional FNET restatement metadata (versao > 1) and diff presence. Classifies CVM-175-safe tranche tiers (senior, mezanino, subordinada, other), computes implied_tranche_pl and subordination ratios without silent zero-imputation (cushion_vs_min_bps stays NULL; missing_source_fields enumerates absent/NULL fields), bounds retained observations via p_as_of_date without reconstructing overwritten history, and enforces a pre-return LIMIT 1001 row-cap probe raising SQLSTATE 22023 above 1000 or p_limit.';
 
 REVOKE ALL ON FUNCTION api.get_fidc_subordination_tracker(text[], date, date, timestamptz, boolean, integer) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.get_fidc_subordination_tracker(text[], date, date, timestamptz, boolean, integer)
-    TO authenticated;
 GRANT EXECUTE ON FUNCTION api.get_fidc_subordination_tracker(text[], date, date, timestamptz, boolean, integer)
     TO api_gateway;
 

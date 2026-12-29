@@ -21,25 +21,33 @@ Coverage varies by dataset and date. [Check current dataset coverage](/api-docs/
 
 import { OperationQuery } from "/snippets/operation-query.jsx";
 
-<OperationQuery operation={{"resource": "screens", "kind": "delinquency_drivers", "path": "/screens/delinquency-drivers", "method": "GET", "title": "Delinquency drivers", "group": "Research screens", "description": "FIDC delinquency, first vs last observation in BRL and in points of NAV, the move classified (driver).", "parameters": [{"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}, {"name": "date", "target": "date", "description": "Window end date.", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "months", "target": "months", "description": "Window length (2–24 months).", "schema": {"type": "integer", "minimum": 0}, "required": false, "advanced": true}, {"name": "min_months", "target": "min_months", "description": "Minimum observations required.", "schema": {"type": "integer", "minimum": 0}, "required": false, "advanced": true}, {"name": "min_delta_brl", "target": "min_delta_brl", "description": "Minimum delinquency change, in BRL.", "schema": {"type": "number", "minimum": 0}, "required": false, "advanced": true}, {"name": "min_delta_pp", "target": "min_delta_pp", "description": "Minimum delinquency rate change, in percentage points.", "schema": {"type": "number", "minimum": 0}, "required": false, "advanced": true}, {"name": "driver", "target": "driver", "description": "Filter by movement category.", "schema": {"type": "string", "enum": ["all", "consistent_worsening", "value_up_rate_masked", "denominator_only", "improvement", "stable"], "default": "all"}, "required": false, "advanced": true}], "body": []}} />
+<OperationQuery operation={{"resource": "screens", "kind": "delinquency_drivers", "path": "/screens/delinquency-drivers", "method": "GET", "title": "Delinquency drivers", "group": "Research screens", "description": "FIDC delinquency, first vs last observation in BRL and in points of NAV, the move classified (driver).", "parameters": [{"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": false, "example": 1}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}, {"name": "date", "target": "date", "description": "Window end date.", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "months", "target": "months", "description": "Window length (2–24 months).", "schema": {"type": "integer", "minimum": 0}, "required": false, "advanced": true}, {"name": "min_months", "target": "min_months", "description": "Minimum observations required.", "schema": {"type": "integer", "minimum": 0}, "required": false, "advanced": true}, {"name": "min_delta_brl", "target": "min_delta_brl", "description": "Minimum delinquency change, in BRL.", "schema": {"type": "number", "minimum": 0}, "required": false, "advanced": true}, {"name": "min_delta_pp", "target": "min_delta_pp", "description": "Minimum delinquency rate change, in percentage points.", "schema": {"type": "number", "minimum": 0}, "required": false, "advanced": true}, {"name": "driver", "target": "driver", "description": "Filter by movement category.", "schema": {"type": "string", "enum": ["all", "consistent_worsening", "value_up_rate_masked", "denominator_only", "improvement", "stable"], "default": "all"}, "required": false, "advanced": false, "example": "consistent_worsening"}], "body": []}} />
 
 [Request and response schema](/api-docs/v2/specs/screens-delinquency_drivers.json)
 
 ## Example
 
 ```bash
-curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/screens/delinquency-drivers?limit=1' \
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/screens/delinquency-drivers?driver=consistent_worsening&limit=1' \
   --header "Authorization: Bearer $SILO_TOKEN"
 ```
 
 ## Example response
 
-Error response (HTTP 400) from a Pro request on 2026-11-13. This excerpt omits fields and pagination links.
+Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.
 
 ```json
 {
-  "error": {
-    "code": "over_limit"
+  "data": [
+    {
+      "window_from": "2025-12-01",
+      "window_to": "2026-11-01",
+      "n_months": 12,
+      "months_missing": 0
+    }
+  ],
+  "meta": {
+    "tier": "pro"
   }
 }
 ```

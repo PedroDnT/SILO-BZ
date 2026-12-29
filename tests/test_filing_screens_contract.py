@@ -7,7 +7,7 @@ read from the repository and pinned to each other. What this file keeps true:
   `screen` and `params`, no column is a score, the COMMENT leads with the
   disclaimer and the catalog says what else produces the same row.
 * The house serving rules from 19: SECURITY DEFINER with an empty pinned
-  search_path, REVOKE from PUBLIC then GRANT to anon/authenticated (no
+  search_path, REVOKE from PUBLIC then GRANT to api_gateway (no
   silo_api, as for every screen), one page plus one row and
   api.assert_row_cap refusing above it, 22023 on bad input, nothing clamped.
 * FUND IDENTITY IS A cnpjFundo LINK. The FNET screens never compare, join or
@@ -136,6 +136,16 @@ def test_restatements_has_no_per_fund_lateral_over_the_window():
     assert re.search(r"LEFT\s+JOIN\s+tipo\s+tf\s+ON\s+tf\.cnpj\s*=\s*fl\.cnpj", body)
 
 
+def test_restatements_keep_only_the_latest_identity_in_the_window_sort():
+    body = _strip(_chunk("screen_restatements"))
+    # Keep every document in the denominator. Read one label per result
+    # *after* grouping and break timestamp ties on the stable document id.
+    assert "fund_name" not in body.split("FROM docs dc")[0].split("WITH docs AS")[1]
+    assert "array_agg(dc.fnet_id ORDER BY dc.delivered_at DESC, dc.fnet_id DESC)" in body
+    assert "JOIN public.fnet_document newest ON newest.fnet_id = fl.latest_id" in body
+    assert "newest.fund_name AS label" in body
+
+
 def test_silent_filers_materializes_the_family_bounds():
     """Production, v38: inlined, latest_complete_period(fam) was re-evaluated
     for every dim_fund row (41k rows, 7.1 s for fi alone). MATERIALIZED runs
@@ -169,7 +179,7 @@ def test_every_relation_is_schema_qualified(name):
 def test_revoked_from_public_then_granted_to_the_client_roles(name):
     sig = f"api.{name}({_arg_types(name)})"
     assert f"REVOKE ALL ON FUNCTION {sig} FROM PUBLIC;" in SQL25, sig
-    assert f"GRANT EXECUTE ON FUNCTION {sig} TO authenticated;" in SQL25, sig
+    assert f"GRANT EXECUTE ON FUNCTION {sig} TO api_gateway;" in SQL25, sig
 
 
 def test_silo_api_gets_no_screen_grant():
@@ -403,3 +413,13 @@ def test_sdk_screen_wrappers_send_exactly_the_sql_parameters():
         assert set(sent[name]) == declared, name
     assert sent["screen_restatements"]["p_modalidade"] == "RC"
     assert sent["screen_late_filers"]["p_end"] == "2026-08-01"
+
+
+def test_covering_indexes_apply_to_existing_and_new_databases():
+    store = Path(__file__).parents[1] / "src/store"
+    migration = (store / "migrations/120_bounded_read_indexes.sql").read_text()
+    schema = (store / "schema.sql").read_text()
+    for name in ("idx_fnet_screen_window", "idx_fnet_screen_fund",
+                 "idx_fi_extrato_latest_class", "idx_lending_sector_positions"):
+        stmt = re.search(rf"CREATE INDEX IF NOT EXISTS {name}\s+[^;]+;", migration)
+        assert stmt and stmt.group() in schema

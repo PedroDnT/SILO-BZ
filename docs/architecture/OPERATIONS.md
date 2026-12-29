@@ -43,10 +43,8 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
   Hook and PR CI share a DB-password guard.
   `src/portfolio/`, `deploy/cloudflare/engine/` →
   `engine_image.yml` (build, smoke, no publish).
-- A merge deploys nothing to the DB. Migrations run on the next
-  schema apply, analytics on schedule or `analytics-only`.
-  v2 needs `deploy_mcp.yml`; the Cloudflare demo
-  `deploy_cloudflare.yml`, with a paid e2e report.
+- DB migrations run on schema apply. Analytics run daily or via
+  `analytics-only`. Deploy both v2 bundles with `deploy_mcp.yml`. `deploy_cloudflare.yml` runs a paid report.
 - Dashboard publish via hook after scheduled weekday apply or
   `rebuild_dashboard=true`. No publish on merge (`vercel.json`).
 - Dispatch one writer at a time. `supabase-ingest` replaces pending runs.

@@ -5,7 +5,7 @@
 The point of this script is that NOTHING here is hand-maintained. Every path,
 parameter, column and type is read back out of Postgres — `pg_proc` +
 `pg_get_function_arguments` for the RPCs, `information_schema.columns` for the
-views — and the object set is exactly "what `authenticated` was granted", which is the
+views — and the object set is exactly "what `api_gateway` was granted", which is the
 same question the five endpoints that shipped live and undocumented answered
 wrong. A signature that changes in `19_api_contract.sql` changes here on the
 next run or it does not change at all.
@@ -53,9 +53,7 @@ PAGE_SIZE = 1000
 SPEC_VERSION = "3.1.0"
 
 # --------------------------------------------------------------------------
-# Catalog queries. "Granted" means `authenticated` holds the privilege:
-# api_gateway, the anonymous v2 caller, mirrors that set (analytical/54) and
-# `anon` holds nothing in schema api since v1 was retired (#1065).
+# The server-held gateway role is the only PostgREST reader in this contract.
 # --------------------------------------------------------------------------
 
 FUNCTIONS_SQL = """
@@ -65,11 +63,11 @@ SELECT p.proname,
        p.proretset                                     AS returns_set,
        obj_description(p.oid, 'pg_proc')               AS comment,
        p.prosrc                                        AS src,
-       has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth_granted
+       has_function_privilege('api_gateway', p.oid, 'EXECUTE') AS auth_granted
   FROM pg_proc p
   JOIN pg_namespace n ON n.oid = p.pronamespace
  WHERE n.nspname = 'api'
-   AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+   AND has_function_privilege('api_gateway', p.oid, 'EXECUTE')
  ORDER BY p.proname
 """
 
@@ -80,7 +78,7 @@ SELECT c.relname,
   JOIN pg_namespace n ON n.oid = c.relnamespace
  WHERE n.nspname = 'api'
    AND c.relkind IN ('v', 'm', 'r')
-   AND has_table_privilege('authenticated', c.oid, 'SELECT')
+   AND has_table_privilege('api_gateway', c.oid, 'SELECT')
  ORDER BY c.relname
 """
 
@@ -106,7 +104,7 @@ SELECT p.proname, p.prosrc
   FROM pg_proc p
   JOIN pg_namespace n ON n.oid = p.pronamespace
  WHERE n.nspname = 'api'
-   AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')
+   AND NOT has_function_privilege('api_gateway', p.oid, 'EXECUTE')
 """
 
 
@@ -792,17 +790,8 @@ def build_spec(conn) -> dict[str, Any]:
             "license": {"name": "See repository", "url": "https://github.com/PedroDnT/SILO-BZ"},
         },
         "servers": [{"url": SERVER_URL, "description": "Internal: PostgREST, schema `api`. Not a public API"}],
-        # ONE option, not two. OpenAPI's `security` is a list of ALTERNATIVES, so
-        # [{apikey}, {apikey, bearerAuth}] is the idiomatic way to say "bearer is
-        # optional" — apikey appears in both, so it is always required. Accurate,
-        # and unreadable: a playground renders the two alternatives as a picker,
-        # which invites "maybe I can skip the apikey". You never can.
-        #
-        # So the contract states the mandatory half only. `bearerAuth` stays
-        # defined under securitySchemes (it is real, and it is what raises the
-        # tier ceilings) and is documented on api-docs/conventions.mdx; it is
-        # simply not offered as an alternative to the key.
-        "security": [{"apikey": []}],
+        # A single requirement object requires BOTH headers on the private hop.
+        "security": [{"apikey": [], "bearerAuth": []}],
         "tags": [{"name": t} for t in tags_used],
         "paths": dict(sorted(paths.items())),
         "components": {
@@ -823,10 +812,8 @@ def build_spec(conn) -> dict[str, Any]:
                     "scheme": "bearer",
                     "bearerFormat": "JWT",
                     "description": (
-                        "Required here. A user JWT from Supabase Auth (GitHub, at "
-                        "https://silo-bz-deloslabs.vercel.app/signin.html), sent BESIDE `apikey`, "
-                        "not instead of it. It maps to the `authenticated` role. "
-                        "Anonymous callers use the v2 gateway."
+                        "Internal only. The gateway uses a dedicated api_gateway JWT. "
+                        "Send user sessions only to the v2 gateway."
                     ),
                 },
             },
@@ -874,7 +861,7 @@ functions are `POST /rpc/<function>` with a JSON body.
 
 **This document is generated** from the live Postgres catalog by
 `scripts/gen_openapi.py` — `pg_get_function_arguments` for the RPC signatures,
-`information_schema.columns` for the view columns, and the granted-to-`authenticated`
+`information_schema.columns` for the view columns, and the granted-to-`api_gateway`
 privilege set for which objects exist at all. It is not hand-maintained, and
 `tests/test_openapi_spec.py` fails the build when it drifts from the SQL.
 

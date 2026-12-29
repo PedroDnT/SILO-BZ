@@ -6,8 +6,8 @@ produce no problem line (with the 6-decimal rounding real levels carry), and eac
 test switches ONE defect on and requires the matching line to fail. A verifier that
 cannot fail is not a verifier.
 
-Only the sections added for #420 are driven here (`run_extras`); the first list
-(ETER3, the page edge, close_adj pins) is #461's and is proven on the live API.
+The simulator covers `run_extras` and the v2 page boundary. Price pins also
+run against the live gateway.
 """
 
 from __future__ import annotations
@@ -16,13 +16,14 @@ import datetime as dt
 import importlib.util
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "sdk"))
 
-from silo_client import SiloError, SiloOverCap  # noqa: E402
+from silo_client import SiloError  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("verify_research_seam", ROOT / "scripts/verify_research_seam.py")
 vrs = importlib.util.module_from_spec(_spec)
@@ -154,8 +155,8 @@ class FakeSilo:
             raise SiloError(400, '{"code":"22023","message":"index_history: p_index must be a B3 index code"}', "u")
         start, end = str(start or "2025-09-30"), str(end or TODAY.isoformat())
         rows = [r for r in self._ibov() if start <= r["trade_date"] <= end]
-        if len(rows) > 1000 and not self.defects.get("no_index_cap"):
-            raise SiloOverCap('{"code":"22023","message":"more than 1000 rows"}', "u")
+        if len(rows) > 1000 and self.defects.get("partial_index"):
+            return rows[:1000]
         return rows
 
     def index_history_all(self, index, start=None, end=None):
@@ -176,7 +177,7 @@ class FakeSilo:
         return sorted(best.values())
 
     def financials(self, id, statement=None, start=None, end=None, scope="con", doc_type=None, as_of=None):
-        return [{"ref_date": ref, "doc_type": doc, "version": ver, "account_code": "3.01", "value": 1.0}
+        return [{"ref_date": ref, "doc_type": doc, "version": ver, "statement": "DRE", "account_code": "3.01", "value": 1.0}
                 for ref, doc, ver, _ in self._visible(as_of) if str(start or "") <= ref <= str(end or "9999")]
 
     def company_financials(self, id, start=None, end=None, scope="con", as_of=None):
@@ -195,8 +196,8 @@ class FakeSilo:
     # -- macro and coverage ---------------------------------------------------
     def macro_series(self, series, start=None, end=None):
         rows = [{"reference_date": d, "value": 0.04} for d in weekdays(str(start), str(end))]
-        if len(rows) > 1000 and not self.defects.get("no_macro_cap"):
-            raise SiloOverCap('{"code":"22023","message":"more than 1000 rows"}', "u")
+        if len(rows) > 1000 and self.defects.get("partial_macro"):
+            return rows[:1000]
         return rows
 
     def coverage(self):
@@ -235,11 +236,11 @@ def test_a_healthy_interface_has_no_problem_line_even_with_six_decimal_levels():
     ("tr_last_differs", "equal on the latest session"),
     ("missing_step", "divisor steps flagged"),
     ("ticker_substitutes", "index_history refuses BOVA11"),
-    ("no_index_cap", "a 14,000-row window refuses instead of trimming"),
+    ("partial_index", "complete index history agrees"),
     ("ibov11_equals_index", "a settlement index, never the benchmark"),
     ("leak", "none from a filing received on or after 2024-02-29"),
     ("sibling_ignores_as_of", "company_financials honours as_of"),
-    ("no_macro_cap", "the whole seven-year window refuses"),
+    ("partial_macro", "gateway pagination matches"),
     ("no_tape_note", "the quotes row names the tape start"),
 ])
 def test_each_defect_fails_its_line_and_names_it(defect, needle):
@@ -267,7 +268,7 @@ def test_the_tolerances_catch_a_real_fall_and_ignore_rounding():
 def test_the_script_uses_only_the_public_sdk_and_never_a_database():
     src = (ROOT / "scripts/verify_research_seam.py").read_text(encoding="utf-8")
     assert "from silo_client import" in src
-    for forbidden in ("psycopg2", "POSTGRES_URL", "cur.execute", "requests.post("):
+    for forbidden in ("._rpc(", "p_after", ".view(", "psycopg2", "POSTGRES_URL", "cur.execute", "requests.post("):
         assert forbidden not in src
 
 
@@ -397,3 +398,30 @@ def test_a_failing_history_read_fails_only_the_leak_line_and_the_other_as_of_lin
 
     problems = run(SlowHistory())
     assert len(problems) == 1 and problems[0].startswith("as_of_leak: stopped by SiloTimeout"), problems
+
+
+@pytest.mark.parametrize("defect", [None, "lost_cursor", "missing_tail", "partial"])
+def test_gateway_page_boundary_requires_complete_and_exact_tape(defect):
+    tape = list(weekdays("2019-01-02", "2025-01-01"))
+
+    def read(path, **options):
+        assert path == "prices/history"
+        assert options["limit"] == 1000 and options["from"] == tape[0]
+        n = tape.index(options["to"]) + 1
+        rows = [{"trade_date": d} for d in tape[:n]]
+        cursor = n >= 1000 and defect != "lost_cursor"
+
+        def collect(max_pages):
+            assert max_pages == 2
+            data = rows[:1000] if defect == "missing_tail" else rows
+            return SimpleNamespace(data=data, incomplete=defect == "partial")
+
+        return SimpleNamespace(data=rows[:1000], next_page_url="next" if cursor else None, collect=collect)
+
+    vrs.problems.clear()
+    vrs._page_edge(SimpleNamespace(v2=SimpleNamespace(get=read)), {"tape": tape})
+    assert bool(vrs.problems) == bool(defect)
+
+
+def test_failure_keeps_private_gateway_urls_and_bodies_out_of_the_report():
+    assert vrs._failure(SiloError(403, "private", "https://example.test/?cursor=private")) == "SiloError: HTTP 403"

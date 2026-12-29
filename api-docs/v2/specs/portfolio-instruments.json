@@ -52,7 +52,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -86,10 +87,8 @@
                   "data": [
                     {
                       "line_no": 1,
-                      "input_code": "CRA0260025T",
                       "code": "CRA0260025T",
-                      "match_kind": "securit_cetip",
-                      "instrument_type": "cra_mensal"
+                      "data_vencimento": "2031-04-16"
                     }
                   ],
                   "meta": {

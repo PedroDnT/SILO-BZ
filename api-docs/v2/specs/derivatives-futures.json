@@ -51,7 +51,8 @@
             "description": "Trading symbol.",
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "DI1F27"
           },
           {
             "name": "from",
@@ -61,7 +62,8 @@
             "schema": {
               "type": "string",
               "format": "date"
-            }
+            },
+            "example": "2026-11-01"
           },
           {
             "name": "to",
@@ -71,7 +73,8 @@
             "schema": {
               "type": "string",
               "format": "date"
-            }
+            },
+            "example": "2026-11-30"
           },
           {
             "name": "limit",
@@ -81,7 +84,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -119,6 +123,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Envelope"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "trade_date": "2026-11-03",
+                      "ticker": "DI1F27",
+                      "contract_month": "2027-01-01",
+                      "settlement_rate": 13.63
+                    }
+                  ],
+                  "meta": {
+                    "tier": "pro"
+                  }
                 }
               }
             }

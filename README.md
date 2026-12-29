@@ -54,7 +54,7 @@ Every change is held to these (`AGENTS.md`) by the offline test suite.
 | Macro                             | BACEN, IBGE        | SGS series (SELIC, CDI, IPCA, IGP-M), PTAX, Focus; IPCA item tree (SIDRA)                                                      | daily / monthly                                                               |
 | Sovereign bonds (Tesouro Direto)  | Tesouro Nacional   | the Treasury's posted daily buy and sell rates and prices per title, from 2004-12-31 (`tesouro_direto_daily`, ODbL licence; `api.treasury_direct`, `/v2/curves?kind=treasury`) | daily                                                                         |
 | Global backdrop                   | Treasury, EIA, OFR | UST par curve, Brent, OFR Financial Stress Index (dashboard only, not served by the API)                                       | daily                                                                         |
-| Fund documents                    | B3 FNET            | document register (metadata only), including FIDC restatements                                                                 | daily                                                                         |
+| Fund documents                    | B3 FNET            | filing metadata for each edition and verified field changes for monthly FIDC reports                                           | daily                                                                         |
 | Recuperação judicial documents    | CVM IPE, AJ sites, DJEN | links (never files) to RJ case documents: listed companies' IPE filings (`api.rj_listed_documents`), the case pages of administrador judicial websites, and the RJ cases and acts DJEN publishes (read through a São Paulo Edge Function; needs `DJEN_RELAY_TOKEN`) (`rj_case`, `rj_document`, not served yet) | per filing / daily                                                            |
 | Debentures (private credit)       | CVM, ANBIMA        | public offerings (Res. 160 from 2023, registered ICVM 400); ANBIMA terms, agenda and 5-session indicative rates for debentures, CRI and CRA, and a calculated yield for each B3 DEB trade PU (`b3_credit_implied_rate`, served by `api.credit_implied_rate`) | backfill / manual                                                             |
 | Class benchmarks and ETF snapshot | ANBIMA, Apify      | monthly class figures; scraped ETF NAV and price (gated on `APIFY_TOKEN`)                                                      | monthly / daily                                                               |
@@ -89,14 +89,15 @@ Where every doc lives: [docs/README.md](docs/README.md).
 | Surface | What to use |
 | --- | --- |
 | [REST v2](api-docs/v2/endpoints.mdx) | 92 standard operations across 14 resources. Resolve a name with `search` and check `coverage`. A tier cap marks a partial result. |
-| [Signed reads](api-docs/v2/signed-reads.mdx) | Seven additional fund and credit POSTs require a user session and the matching gateway release. |
+| [Signed reads](api-docs/v2/signed-reads.mdx) | Sign in to run seven fund and credit POSTs in the [API directory](https://silo-wev.vercel.app/api-directory) or send a user token over REST. |
 | [MCP v2](api-docs/v2/mcp.mdx) | 14 resource tools, four Special Situations shortcuts and a dossier at `https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-mcp-v2`. |
-| [Web dashboard](https://github.com/PedroDnT/silo-wev) | Live v2 views, a searchable API directory and 22 dated reports. |
+| [Web dashboard](https://github.com/PedroDnT/silo-wev) | Live v2 views, all 99 REST paths and 22 dated reports. |
 | [Evidence snapshot](dashboard/README.md) | The separate weekly build includes `/dormant`, `/filings`, `/options` and `/recent`. The deploy hook runs after the Monday analytical refresh or an explicit rebuild. |
 | Local development | [SQL and Flask adapter](docs/reference/API.md) · [Company webapp](webapp/README.md) · [Notebooks](notebooks/) |
 
-Use v2 for new integrations. The [retirement checklist](docs/reference/V2_CUTOVER.md)
-tracks the remaining hosted MCP and direct database access checks.
+Use REST or MCP v2 for all integrations. Pass user sessions to the gateway.
+Direct reads from schema `api` are disabled for client roles. See the
+[migration guide and release checks](docs/reference/V2_CUTOVER.md).
 
 ## Operating it
 
