@@ -256,7 +256,11 @@ def test_archive_must_match_the_reviewed_receipt(monkeypatch):
 def test_daily_run_and_default_backfill_never_reach_the_rehearsal():
     assert "recompra" not in (ROOT / "src/pipeline/run_daily.py").read_text()
     for workflow in (ROOT / ".github/workflows").glob("*.yml"):
-        assert "recompra" not in workflow.read_text(), workflow.name
+        text = workflow.read_text()
+        if workflow.name == "test.yml":  # it runs this file against its own Postgres (#1586), and nothing else
+            for own_path in ("tests/test_cia_recompra", "tests/fixtures/cia_recompra/"):
+                text = text.replace(own_path, "")
+        assert "recompra" not in text, workflow.name
     from src.pipeline.cvm_pipeline import CVMIngestor
 
     client = Mock()

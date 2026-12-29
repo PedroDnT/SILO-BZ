@@ -1061,4 +1061,5 @@ failed**. The 36 skips are the two blocked groups below.
 The same CI offline job reports 8,268 passed, 87 skipped. `tests/test_blc5_pilot.py`
 has 25 database checks outside the 79 (added with #1542 on 2026-12-28): they also
 passed here, and run in the BLC_5 regression. The 35 storage checks of
-`tests/test_fii_locacao.py` (added with #1525) run in the SQL compile job since #1582.
+`tests/test_fii_locacao.py` (added with #1525) run in the SQL compile job since #1582,
+and the 27 of `tests/test_cia_recompra.py` (added with #1526) since #1586.
