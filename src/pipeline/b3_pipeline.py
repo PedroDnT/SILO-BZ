@@ -350,6 +350,9 @@ class B3Ingestor:
                     logger.warning("Retrying %s after the sweep: %s", code, deferred[code])
                     try:
                         code_rows = retry.fetch_events(code)
+                    except B3SupplementEmpty:
+                        missing.append(code)
+                        del deferred[code]
                     except Exception as exc:
                         deferred[code] = str(exc)
                     else:

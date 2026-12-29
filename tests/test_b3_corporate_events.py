@@ -577,8 +577,8 @@ def test_migration_72_and_schema_declare_the_upsert_key():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("recovers", [True, False])
-async def test_isolated_timeout_retries_once_and_proves_only_successful_issuers(audit_log, recovers):
+@pytest.mark.parametrize("retry_result", ["success", "missing", "error"])
+async def test_isolated_timeout_retries_once_and_proves_only_successful_issuers(audit_log, retry_result):
     from src.fetchers.b3_corporate_events_fetcher import B3CorporateTransportError
 
     with patch("src.pipeline.b3_pipeline.get_pg_client", return_value=MagicMock()), \
@@ -587,13 +587,14 @@ async def test_isolated_timeout_retries_once_and_proves_only_successful_issuers(
          patch("src.fetchers.b3_corporate_events_fetcher.B3CorporateEventsFetcher") as factory:
         error = B3CorporateTransportError("read timed out")
         fetch = factory.return_value.fetch_events
-        fetch.side_effect = [error, [_event_row("VALE")], [_event_row("PETR")] if recovers else error]
+        outcome = {"success": [_event_row("PETR")], "missing": B3SupplementEmpty(), "error": error}
+        fetch.side_effect = [error, [_event_row("VALE")], outcome[retry_result]]
         n = await B3Ingestor(fetcher=MagicMock()).ingest_corporate_events(issuers=["PETR", "VALE"])
     assert [c.args[0] for c in fetch.call_args_list] == ["PETR", "VALE", "PETR"]
     assert factory.call_args.kwargs["max_retries"] == 1
-    assert n == (2 if recovers else 1)
-    assert proofs.call_args.args[1] == ({"VALE": 1, "PETR": 1} if recovers else {"VALE": 1})
-    assert audit_log.finished[-1]["status"] == ("ok" if recovers else "error")
+    assert n == (2 if retry_result == "success" else 1)
+    assert proofs.call_args.args[1] == ({"VALE": 1, "PETR": 1} if retry_result == "success" else {"VALE": 1})
+    assert audit_log.finished[-1]["status"] == ("error" if retry_result == "error" else "ok")
 
 
 def test_only_transport_errors_are_eligible_for_another_issuer_pass():
