@@ -947,10 +947,10 @@ class CVMIngestor:
                 conditional.current.reset(token)
         rows, fetched = result if isinstance(result, tuple) else (result, None)
         extra = {} if stats is None else {"deleted": stats.get("rows_deleted", 0)}
-        # BLC_5 and the FII rental members reconcile the reviewed counts inside
-        # their transaction. A reviewed revision may legitimately halve the rows.
+        # These rehearsals reconcile the reviewed counts inside their transaction.
+        # A reviewed revision may legitimately halve the rows.
         if ((entity, doc_type) not in _INCREMENTAL_SLICES
-                and doc_type not in ("cda_bancos", "trimestral_locacao")):
+                and doc_type not in ("cda_bancos", "trimestral_locacao", "recompra_acoes")):
             previous = self._previous_ok_rows(entity, doc_type, year, month)
             if previous is not None:
                 extra["previous"] = previous
@@ -1736,6 +1736,27 @@ class CVMIngestor:
 
         return await self._audited("fii", DOC_TYPE, year, None, work)
 
+    async def ingest_cia_recompra(self, receipt: dict, archive: Optional[bytes] = None) -> int:
+        """One reviewed buyback snapshot. Rehearsal only (#1526)."""
+        from src.pipeline.buyback_snapshot import DOC_TYPE, forget_validator, local_target
+        from src.pipeline.ingest_recompra import ingest_cia_recompra
+        from src.store.cia_recompra import check_target
+
+        # Before the audit log is touched. Storage checks its own checkout too.
+        local_target(self._supabase.url)
+        check_target(self._supabase)
+        url, _ = self._service._build_url("cia_aberta", "recompra_programa", None, None)
+        source = url if archive is None else "local file"
+        self._conditional_fetch = archive is None
+        forget_validator(self._supabase, local_file=archive is not None)
+
+        async def work():
+            data = archive if archive is not None else await self._service.buyback_archive()
+            rows = await self._store(ingest_cia_recompra, self._supabase, data, receipt, source)
+            return rows, sum(m["source_rows"] for m in receipt["members"].values())
+
+        return await self._audited("cia_aberta", DOC_TYPE, None, None, work)
+
     # ------------------------------------------------------------------
     # Fund registry — DENOM_SOCIAL + status from CVM cadastral files
     # ------------------------------------------------------------------
@@ -2384,6 +2405,8 @@ class CVMIngestor:
         bank_archive: Optional[bytes] = None,
         fii_receipt: Optional[dict] = None,
         fii_archive: Optional[bytes] = None,
+        buyback_receipt: Optional[dict] = None,
+        buyback_archive: Optional[bytes] = None,
     ) -> Dict[str, int]:
         """Full historical backfill for all entities from start_year to today.
 
@@ -2436,6 +2459,18 @@ class CVMIngestor:
             return {"cvm_fii_locacao_filing": n}
         if fii_receipt is not None or fii_archive is not None:
             raise ValueError("FII rental inputs require trimestral_locacao")
+        if doc_type_filter == "recompra_acoes":
+            from src.pipeline.buyback_snapshot import check_receipt, confirm
+
+            if entity_filter != "cia_aberta" or months or cia_fre_only:
+                raise ValueError("Share buybacks require one reviewed snapshot of cia_aberta")
+            # Never enter the shared listed-company loop: no FRE, DFP, ITR, FCA, IPE or VLMO.
+            receipt = check_receipt(buyback_receipt)
+            n = await self.ingest_cia_recompra(receipt, buyback_archive)
+            confirm(self._supabase, receipt, n, self.skips)
+            return {"cvm_cia_recompra_programa": n}
+        if buyback_receipt is not None or buyback_archive is not None:
+            raise ValueError("Share buyback inputs require recompra_acoes")
         fi_doc_types = {
             "cda_bancos",
             "inf_diario", "inf_diario_month_end", "cda", "cda_acoes", "cda_cotas", "cda_debentures",

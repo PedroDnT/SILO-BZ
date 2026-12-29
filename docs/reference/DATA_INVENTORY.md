@@ -407,6 +407,33 @@ storage](research/fii-rental-acceptance.md) exist since 29 December 2026.
 Production is on hold (#1527). Nothing is loaded or served there. The other
 quarterly members stay stopped (#877), and 2019 stays the first year (#1514).
 
+### Share buyback programmes (#1526)
+
+`CIA_ABERTA/EVENTOS/RECOMPRA_ACOES` is one ZIP with 3 members: programmes,
+authorised quantities and intermediaries. It has no year in its name and is
+rewritten each night. A [local reader and versioned
+storage](research/share-buybacks-acceptance.md) exist since 29 December 2026.
+Production is on hold (#1527). Nothing is loaded or served there. The source
+publishes an authorised ceiling. It publishes no execution.
+
+### Members left out of the four picks of #1513
+
+On 27 December 2026 the owner chose 4 additions: CDA block 5, FII tenants and
+contracts, FIDC tabs V, VII, IX and X_5, and share buybacks. Every member below
+was not chosen. The third column gives a further reason when there is one. The
+member names were read from the 2025 archives on 29 December 2026.
+
+| Archive | Members not read | Further reason |
+| --- | --- | --- |
+| CDA, monthly | `BLC_3`, `BLC_7`, `BLC_8`, `CONFID`, `PL` | `BLC_3` has no consumer. `BLC_8` is large and holds cash balances (table above) |
+| FIDC, monthly | `tab_III`, `tab_X_1`, `tab_X_1_1`, other columns of `tab_I` | `tab_III`: net assets come from `tab_IV` as filed. `tab_I`: see the table above |
+| FII, quarterly | `alienacao_imovel`, `alienacao_terreno`, `aquisicao_imovel`, `aquisicao_terreno`, `ativo`, `ativo_garantia_rentabilidade`, `direito`, `imovel_desempenho`, `rentabilidade_efetiva`, `resultado_contabil_financeiro`, `terreno` | No consumer named. `geral` and `complemento` have a config and stopped (#877) |
+| FII, annual | `ativo_adquirido`, `ativo_transacao`, `ativo_valor_contabil`, `complemento`, `distribuicao_cotistas`, `prestador_servico`, `processo`, `processo_semelhante` | The annual report stopped (#877) |
+| FII, annual | `diretor_responsavel`, `experiencia_profissional`, `representante_cotista` | They describe people |
+| Securitisation, monthly | `geral`, `desembolso`, `derivativos` (CRA, CRI, OTS), `direitos_creditorios` (CRA, OTS), `creditos`, `carteira`, `carteira_modificacao`, `responsavel` (CRI) | No consumer named. `cedente_devedor` has a manual reader (§5) |
+| FCA, yearly | filing index, `auditor`, `canal_divulgacao`, `departamento_acionistas`, `dri`, `endereco`, `escriturador`, `geral`, `pais_estrangeiro_negociacao` | `dri` and `departamento_acionistas` name contact people |
+| No config | governance code report, sanction and administrative proceedings, insurance-linked funds, crowdfunding offers, delivery log and index of fund documents, registers of auditors, managers, fiduciary agents and intermediaries | A new source each, with its own network cost |
+
 ### FII filings keep every CVM version — fixed 2026-09-24 (migration 43)
 
 `cvm_fii_mensal` and `cvm_fii_periodic` receive CVM's `Versao` (a filer that
@@ -685,6 +712,14 @@ selector reads the 2 members. It takes one archive year, that reviewed receipt
 and a loopback test database. No workflow, daily run or default backfill calls it.
 The SQL readers are internal and have no client grant.
 
+**Share buybacks (#1526, 29 December 2026).** Run
+`python -m scripts.audit_cia_recompra path/to/snapshot.zip`. It prints aggregate
+JSON and uses no network or database. Only the `recompra_acoes` selector reads the
+file, with that reviewed receipt and a loopback test database. A repeated request
+is conditional. No workflow, daily run or default backfill calls it, and it never
+reads FRE, DFP, ITR, FCA, IPE or VLMO. The SQL readers are internal and have no
+client grant.
+
 **25 December 2026 · Brasília.** This map follows the interfaces in
 [`src/fetchers/`](../../src/fetchers/) and related direct readers at
 [17a31dd](https://github.com/PedroDnT/SILO-BZ/tree/17a31ddb59751b4dffc6548e80b886ef9ccfedaf).
@@ -728,6 +763,7 @@ These two keys cannot establish registry freshness or historical file coverage.
 | [Reader](../../src/pipeline/ingest_cia.py) · `CIA_ABERTA/CAD`, `DOC/IPE`, `FCA`, `ITR`, `DFP` | scheduled | `cia_company`, `cia_event`, `cia_ticker`, `cia_filing`, `cia_account`, `cia_share_count`, `cia_parecer` (not served) | `financials`, `company_events` |
 | `CIA_ABERTA/DOC/FRE` · [capital, free float and other securities](../../src/pipeline/ingest_cia.py), [governance members](../../src/pipeline/ingest_fre_governance.py), [workforce and diversity members](../../src/pipeline/ingest_fre_workforce.py) (not served) | scheduled, [version reconciliation](../../src/pipeline/fre_filings.py) by CLI | `cia_fre_*` and `cvm_fre_*` by filing and version | `company_governance` measures four members only (§11) |
 | [Reader](../../src/pipeline/ingest_vlmo.py) · `CIA_ABERTA/DOC/VLMO` | scheduled | `cvm_vlmo_filing`, `cvm_vlmo_movement` | `insider_trades` (movements only) |
+| [Reader](../../src/pipeline/ingest_recompra.py) · `CIA_ABERTA/EVENTOS/RECOMPRA_ACOES` | manual, local rehearsal only (#1526) | `cvm_cia_recompra_*`, empty in production | — |
 | [Reader](../../src/pipeline/ingest_oferta.py) · `OFERTA/DISTRIB` | manual, backfill only, not in the daily scope | `cvm_oferta_distrib_160`, `cvm_oferta_distrib_400` | — |
 
 ### Filing downloads
@@ -877,6 +913,20 @@ is unique for 29,892 tenant rows and 5,191 contract rows. The rest keep a reason
 Shares of fund revenue are usable in 987 filings, all zero in 879 and inconsistent
 in 46. The source gives no contract term, area or amount. The time a version was
 first public is unknown.
+
+### Share buyback programmes (#1526)
+
+**29 December 2026 · isolated PostgreSQL only.** The [snapshot
+record](research/share-buybacks-acceptance.md) reconciles 1,953 programmes, 2,419
+quantity lines and 4,375 intermediary lines, with none rejected. Decisions run
+from 10 January 1997 to 17 December 2026. The number of programmes expected is
+unknown. 57 programme numbers are absent, with no reason given.
+
+A programme links to its company by the filed CNPJ. A quantity line links to one
+ticker in force on the decision date in 669 of 1,408 lines decided from 2010, and
+in none before. The rest keep a reason. 19 programmes state no quantity and 399
+name no intermediary. Status follows the deadline and is no evidence of purchases.
+The first observation is 29 December 2026. Earlier states are unknown.
 
 ### CNJ to CNPJ
 

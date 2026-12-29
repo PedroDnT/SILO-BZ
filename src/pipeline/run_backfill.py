@@ -128,10 +128,24 @@ async def main(args: argparse.Namespace) -> None:
         archive = Path(args.fii_archive).read_bytes() if args.fii_archive else None
         await CVMIngestor().backfill(year, year, "fii", doc_type, fii_receipt=pin, fii_archive=archive)
         return
+    if doc_type == "recompra_acoes":
+        from pathlib import Path
+        from src.pipeline.buyback_snapshot import plan
+
+        try:
+            pin = plan(args, os.getenv("POSTGRES_URL", ""))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise SystemExit(str(exc)) from exc
+        archive = Path(args.buyback_archive).read_bytes() if args.buyback_archive else None
+        await CVMIngestor().backfill(entity_filter="cia_aberta", doc_type_filter=doc_type,
+                                     buyback_receipt=pin, buyback_archive=archive)
+        return
     if getattr(args, "blc5_receipt", None) or getattr(args, "blc5_archive", None):
         raise SystemExit("BLC_5 arguments require --doc-type cda_bancos")
     if getattr(args, "fii_receipt", None) or getattr(args, "fii_archive", None):
         raise SystemExit("FII rental arguments require --doc-type trimestral_locacao")
+    if getattr(args, "buyback_receipt", None) or getattr(args, "buyback_archive", None):
+        raise SystemExit("Share buyback arguments require --doc-type recompra_acoes")
     if doc_type and args.entity != "fi":
         raise SystemExit("--doc-type requires --entity fi")
     cia_fre_only = getattr(args, "cia_fre_only", False)
@@ -459,14 +473,18 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--doc-type",
         choices=["inf_diario", "inf_diario_month_end", "cda", "cda_acoes", "cda_cotas", "cda_debentures", "cda_bancos",
-                 "perfil_mensal", "balancete", "lamina", "extrato", "trimestral_locacao"],
+                 "perfil_mensal", "balancete", "lamina", "extrato", "trimestral_locacao",
+                 "recompra_acoes"],
         default=None,
-        help="Limit an --entity fi backfill to one document type (trimestral_locacao: --entity fii, local rehearsal)",
+        help="Limit an --entity fi backfill to one document type "
+             "(local rehearsals: trimestral_locacao with --entity fii, recompra_acoes with --entity cia_aberta)",
     )
     parser.add_argument("--blc5-receipt", help="Reviewed audit JSON, one BLC_5 month only")
     parser.add_argument("--blc5-archive", help="Local CDA ZIP for a network-free BLC_5 rehearsal")
     parser.add_argument("--fii-receipt", help="Reviewed audit JSON, one FII quarterly archive year only")
     parser.add_argument("--fii-archive", help="Local quarterly ZIP for a network-free FII rental rehearsal")
+    parser.add_argument("--buyback-receipt", help="Reviewed audit JSON, one share-buyback snapshot only")
+    parser.add_argument("--buyback-archive", help="Local buyback ZIP for a network-free rehearsal")
     parser.add_argument(
         "--cia-fre-only", action="store_true",
         help="Limit an --entity cia_aberta backfill to the FRE tables (no ITR/DFP, IPE, FCA, VLMO)",

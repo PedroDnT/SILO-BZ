@@ -416,6 +416,15 @@ class CVMFetcher:
         url, _ = self._build_url("fii", "trimestral_inquilino", year, None)
         return await self._download(url)
 
+    async def buyback_archive(self) -> bytes:
+        """The original bytes of the one daily buyback ZIP. It has no year (#1526).
+
+        Always asks the server. A copy from the disk cache would count as a check
+        of a source that nobody asked.
+        """
+        url, _ = self._build_url("cia_aberta", "recompra_programa", None, None)
+        return await self._download_uncached(url, *self._cache_paths(url))
+
     async def _download(self, url: str) -> bytes:
         cache_path, meta_path = self._cache_paths(url)
         cached = await self._load_cache(cache_path, meta_path)

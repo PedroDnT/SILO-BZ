@@ -122,7 +122,7 @@ def _insert(cur, table: str, constraint: str, columns: tuple, rows: list) -> Non
              f" ON CONFLICT ON CONSTRAINT {constraint} DO NOTHING RETURNING 1",
         rows, page_size=1000, fetch=True)
     if len(stored) != len(rows):
-        raise ValueError(f"FII rental unexpected {table} row count")
+        raise ValueError(f"unexpected {table} row count")
 
 
 def _reconcile(cur, parsed: Archive, stored: dict) -> None:
