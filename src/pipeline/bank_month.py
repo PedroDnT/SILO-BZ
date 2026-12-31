@@ -14,25 +14,25 @@ from src.parsers.fi_cda_bancos import PARSER_VERSION
 from src.store.cda_bancos import check_rehearsal_target
 
 
-def local_target(url: str) -> None:
+def local_target(url: str, label: str = "BLC_5", dbname: str = "silo_blc5_test") -> None:
     # parse_dsn only sees the URI. libpq also reads a service profile and
     # can route by hostaddr independently of the explicitly supplied host.
     for key in ("PGHOSTADDR", "PGSERVICE"):
         if key in os.environ:
-            raise ValueError(f"BLC_5 rehearsal requires {key} to be unset")
+            raise ValueError(f"{label} rehearsal requires {key} to be unset")
     if not url.startswith(("postgres://", "postgresql://")) or "?" in url or "#" in url:
-        raise ValueError("BLC_5 requires a local PostgreSQL URL without options")
+        raise ValueError(f"{label} requires a local PostgreSQL URL without options")
     try:
         target = parse_dsn(url)
     except ProgrammingError:
-        raise ValueError("BLC_5 requires a local PostgreSQL URL") from None
-    check_rehearsal_target(target)
+        raise ValueError(f"{label} requires a local PostgreSQL URL") from None
+    check_rehearsal_target(target, label, dbname)
 
 
 def plan(args, url: str) -> tuple[date, dict]:
     """Validate every boundary before opening a connection or fetching bytes."""
     local_target(url)
-    conflicts = ("repair_gaps", "cia_fre_only", "include_b3", "b3_only", "bacen_only",
+    conflicts = ("repair_gaps", "cia_fre_only", "cia_vlmo_only", "include_b3", "b3_only", "bacen_only",
                  "ibge_only", "fnet_only", "fnet_start", "fnet_end", "fnet_sweep",
                  "b3_cash_dividends_only", "b3_trade_consolidated_start", "b3_corporate_events_full",
                  "ifdata_only", "bacen_sources")

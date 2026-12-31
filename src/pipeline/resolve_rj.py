@@ -37,7 +37,7 @@ from lxml import etree, html as lxml_html
 from src.fetchers.rj.aj_index import aj_by_name
 from src.fetchers.rj.client import FetchError, PoliteClient, RobotsDisallowed
 from src.fetchers.rj.parse import parse_case_page
-from src.fetchers.rj.sites import ADAPTERS, Site
+from src.fetchers.rj.sites import ADAPTERS, BRT, Site, decision_at
 from src.pipeline.ingest_log import Outcome, audited
 from src.pipeline.ingest_rj import SiteHarvest, _read_case
 from src.store.pg_client import get_pg_client, upsert_rows
@@ -111,6 +111,10 @@ class Resolution:
 
 def resolve_case(client: Any, numero: str, domain: str, aj_name: str, seen_at: datetime, out: Resolution) -> bool:
     """Search one domain for one case; True when a page printing the number was accepted."""
+    # The resolver must not bypass a hold or write from a probe-only site.
+    if decision_at(domain, seen_at.astimezone(BRT).date()) is not None:
+        return False
+    out.tried += 1
     site = _site_for(domain)
     try:
         page = client.get(f"https://{domain}/?s={masked(numero)}")
@@ -158,7 +162,6 @@ class Resolver:
                 aj = aj_by_name(aj_name)
                 if not aj:
                     continue
-                out.tried += 1
                 resolve_case(client, numero, aj.domain, aj_name, seen_at, out)
         finally:
             client.close()

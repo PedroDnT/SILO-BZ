@@ -964,7 +964,7 @@ for acceptance and rollback. Keep expansion frozen. GitHub owns assignments and 
 | Recovery | #1532 and #1533 cover the current scheduled failures. Retain missing documents while reconciling the three 2026 member slices. Require successful scheduled daily and health runs. #1540 closed #1536 and delivered the diagnostic. #1544 closed the incident routing follow-up #1543. Both reports remain open. |
 | 1 · Chronology | [#1541](https://github.com/PedroDnT/SILO-BZ/issues/1541) is implemented on its branch under the [approved contract](DOCUMENTS.md#5-how-versions-are-paired). The original 99 synthetic checks now pass, including same-day inversion, stale reads and cutoff cases. Retain every filing edition and one current comparison per filing. Review legacy impact before release. Keep item 2f on hold. |
 | 2 · Identity | Keep the 17 nonunique occurrences and 9 filing-version collisions visible. The local FRE reader retains tied IDs without choosing between same-day editions. Resolve identities only from native evidence. #1515 still loses letters. #1486 has replay evidence. #1510 has a parser fix and outstanding stored-text reconciliation. Preserve all versions and require source key evidence before any repair. |
-| 3 · Tests | Local regressions exercise provenance, period, unit, role and abstention cases. Verify source coverage independently. #1511 has positive monthly witnesses. #1512 now needs separate scope for the opinion member. #1482 closed with residual coverage caveats. |
+| 3 · Tests | Local regressions exercise provenance, period, unit, role and abstention cases. Verify source coverage independently. #1511 has positive monthly witnesses. #1512 covers the opinion member and all remaining FRE members in code; their history loads are owner steps. #1482 closed with residual coverage caveats. |
 | Hold | Keep #1527, all #1513 pilots, new collection and monitoring on hold. #1052 owns rollout. #1489 covers documentation only. #841 covers court links and #1537 covers role evidence. Keep automatic attribution, the blind pilot and §30 deferred. #1480 stays parked. |
 
 <details>
@@ -1033,3 +1033,33 @@ research model first.
 * Smallest test: run it on reports from other trustees and compare with an answer key. The 6 in the current test set are too few for a decision.
 * Reject if: fewer than 95% of its facts are right, or it finds no more than our readers.
 * Cost: paid model calls. Above US$ 5 needs the owner's approval.
+
+## 31. Environment-dependent pytest skips (#1547)
+
+Run on 2026-12-29 at 00:26 UTC-3 (03:26 UTC) at revision
+`c1be4e56`. No production connection and no private input.
+
+Environment: Ubuntu container, Python 3.12.3, Bash and GNU date 9.4, PostgreSQL 16
+on loopback (throwaway databases `silo_credit_test`, `silo_sgs_test`,
+`silo_blc5_test`, `silo_debenture_test`), `requirements-dev.txt`,
+`requirements-report.txt` and `requirements-extract.txt`, pango, Poppler,
+Tesseract 5.3.4 with `por`, `SILO_REQUIRE_OCR=1`.
+
+`python -m pytest tests/ -q -rs --tb=short`: **8,319 passed, 36 skipped, 0
+failed**. The 36 skips are the two blocked groups below.
+
+| Check of the 79 | Count | Result here | CI on the same or a recent revision |
+| --- | ---: | --- | --- |
+| Database integration | 16 | 16 passed | All 16 run in CI. 5 credit and 1 SGS ([SQL compile](https://github.com/PedroDnT/SILO-BZ/actions/runs/52426241866/job/162174364102)), 2 BLC_5 ([BLC_5 regression](https://github.com/PedroDnT/SILO-BZ/actions/runs/52420560615/job/162155148860), revision `ae49693d`). 7 VLMO concurrency and 1 debenture upsert: in the SQL compile job since #1582 |
+| Shell (4 document-diff, 9 build-gate) | 13 | 13 passed | Run in [pytest (offline)](https://github.com/PedroDnT/SILO-BZ/actions/runs/52426241866/job/162174363872) |
+| Model reader | 4 | 4 passed | Skipped in CI (no `langextract`) |
+| Report rendering | 4 | 4 passed | Run in pytest (offline) |
+| OCR | 6 | 6 passed | Skipped in CI (no Tesseract) |
+| Reconciliation | 30 | **blocked** | Needs `SILO_RECON_SNAPSHOT` (an authorized snapshot) or `SILO_RECON_DATABASE_URL` (a permitted read-only connection) |
+| PDF | 6 | **blocked** | Needs `SILO_EVAL_PDF_FIXTURES`, a local directory with the authorized original PDFs (also PyMuPDF, and Tesseract for the scanned one) |
+
+The same CI offline job reports 8,268 passed, 87 skipped. `tests/test_blc5_pilot.py`
+has 25 database checks outside the 79 (added with #1542 on 2026-12-28): they also
+passed here, and run in the BLC_5 regression. The 35 storage checks of
+`tests/test_fii_locacao.py` (added with #1525) run in the SQL compile job since #1582,
+and the 27 of `tests/test_cia_recompra.py` (added with #1526) since #1586.

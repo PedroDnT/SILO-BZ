@@ -26,6 +26,7 @@ _TAGS = {"LEI 12.431", "CRI", "CRA"}
 class Listed(NamedTuple):
     codigo: str
     priced: bool  # "PU Indicativo" shows a value, not '-'
+    pu_text: str | None = None  # cross-check only, never a dated observation
 
 
 class ListingPage(NamedTuple):
@@ -58,7 +59,8 @@ def parse_listing(text: str) -> ListingPage:
             raise AnbimaParseError(f"{lines[j]}: listing card without 'PU Indicativo'") from exc
         if k + 1 >= end:
             raise AnbimaParseError(f"{lines[j]}: 'PU Indicativo' without a value")
-        items.append(Listed(lines[j], not _missing(lines[k + 1])))
+        pu = lines[k + 1]
+        items.append(Listed(lines[j], False) if _missing(pu) else Listed(lines[j], True, pu))
     shown = _SHOWN.search(text)
     if shown is None:
         raise AnbimaParseError("listing page without its 'Exibindo a - b de N resultados' counter")

@@ -156,12 +156,13 @@ jobs:
         run: |
           set -euo pipefail
           # Everything the sql-compile steps read: the schema, migrations and
-          # analytical SQL, the scripts and tests they run (tests/sql, the two
-          # real-Postgres pytest tests, which import src/), the committed
+          # analytical SQL, the scripts and tests they run (tests/sql, and the
+          # real-Postgres pytest files with the helper module and fixtures they
+          # read; all of them import src/), the committed
           # openapi.json, both Evidence source folders, the apply-schema action
           # and this file. When in doubt a path belongs here. If this job
           # fails, sql-compile runs anyway.
-          pattern='^(src/|scripts/|tests/sql/|tests/test_b3_credit\.py$|tests/test_convert_credit_legacy\.py$|tests/test_bacen_sgs_soft_version\.py$|tests/test_guard_noop_ddl\.py$|tests/conftest\.py$|pytest\.ini$|openapi\.json$|dashboard/sources/|webapp/sources/|requirements[^/]*\.txt$|\.github/actions/|\.github/workflows/test\.yml$)'
+          pattern='^(src/|scripts/|tests/sql/|tests/test_b3_credit\.py$|tests/test_convert_credit_legacy\.py$|tests/test_bacen_sgs_soft_version\.py$|tests/test_guard_noop_ddl\.py$|tests/test_vlmo_concurrency\.py$|tests/test_cia_vlmo\.py$|tests/test_anbima_debenture\.py$|tests/test_fii_locacao\.py$|tests/test_cia_recompra\.py$|tests/fixtures/(cia_vlmo|fii_locacao)/|tests/fixtures/cia_recompra/|tests/conftest\.py$|pytest\.ini$|openapi\.json$|dashboard/sources/|webapp/sources/|requirements[^/]*\.txt$|\.github/actions/|\.github/workflows/test\.yml$)'
           # A renamed file counts by its old path too: a migration moved out
           # of src/ still changes what the replay applies.
           files=""
@@ -841,6 +842,12 @@ jobs:
       - name: rj_listed_documents behaves (executed, not just compiled)
         run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/rj_listed_documents_behaviour.sql
 
+      # When each RJ website was last read and since when it fails
+      # (36_rj_coverage.sql, #1404), executed on synthetic receipts: a skipped
+      # row does not move the last good read, and no client grant. Rolled back.
+      - name: rj_source_observation behaves (executed, not just compiled)
+        run: psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f tests/sql/rj_source_observation_behaviour.sql
+
       # The private check of the calculated debenture rates against ANBIMA
       # (37_credit_implied_check.sql, #1007), executed on synthetic rows: the
       # gap, the three confidence values, the outlier and thin_trade tags, no
@@ -1020,6 +1027,24 @@ jobs:
         with:
           postgres-url: ${{ env.SILO_TEST_CREDIT_DATABASE_URL }}
 
+      # tests/test_fii_locacao.py accepts only a database named silo_fii_test on
+      # 127.0.0.1 (its guard refuses the name localhost), and reads the
+      # analytical functions. tests/test_cia_recompra.py has the same rules for
+      # silo_buyback_test (#1586). A copy of the credit-test database, taken
+      # before any test writes to it, has the schema and migrations without a
+      # second replay (#1582). The buyback copy is taken from the FII one after
+      # the analytical layer is in, also before any test.
+      - name: Create the FII-test and buyback-test databases with the analytical layer
+        run: |
+          set -euo pipefail
+          psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE silo_fii_test TEMPLATE silo_credit_test;"
+          url="${POSTGRES_URL%/*}/silo_fii_test"
+          url="${url/@localhost:/@127.0.0.1:}"
+          POSTGRES_URL="$url" PGOPTIONS="-c silo.ci_smoke_bypass=on" bash scripts/apply_analytical.sh
+          psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE silo_buyback_test TEMPLATE silo_fii_test;"
+          echo "SILO_TEST_FII_DATABASE_URL=$url" >> "$GITHUB_ENV"
+          echo "SILO_TEST_BUYBACK_DATABASE_URL=${url%/*}/silo_buyback_test" >> "$GITHUB_ENV"
+
       - name: Install test dependencies
         run: pip install --quiet --disable-pip-version-check -r requirements-dev.txt
 
@@ -1046,6 +1071,32 @@ jobs:
           export SILO_TEST_SGS_DATABASE_URL="${POSTGRES_URL%/*}/silo_sgs_test"
           python -m pytest -v -rs -p no:cacheprovider \
             tests/test_bacen_sgs_soft_version.py::test_real_sgs_upgrade_concurrency_and_audit
+
+      # The other tests that skip without a disposable database (#1582). Each
+      # call gives the exact number of tests that must pass: a skipped, missing
+      # or new test fails the step. When you add or remove a test (or a
+      # parametrize case) in a file below, change its number in the same pull
+      # request. The VLMO, FII and buyback files run whole, so a new database
+      # test cannot stay skipped unseen; the FII and buyback numbers include
+      # their offline tests. The debenture test applies its own migrations and
+      # must start from an empty database. It is the only database test of its
+      # file, so it is named: name a new one here too.
+      - name: VLMO, debenture, FII and buyback database tests run against their databases
+        run: |
+          set -euo pipefail
+          psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE silo_debenture_test;"
+          export SILO_TEST_DEBENTURE_DATABASE_URL="${POSTGRES_URL%/*}/silo_debenture_test"
+          run_exactly() {
+            local expected="$1" target="$2"
+            python -m pytest -v -rs -p no:cacheprovider "$target" | tee /tmp/database-tests.log
+            # The whole summary line: "N passed" with nothing but warnings.
+            grep -Eq "^=+ $expected passed(, [0-9]+ warnings?)? in " /tmp/database-tests.log || {
+              echo "::error::$target: expected exactly $expected passed, none skipped"; exit 1; }
+          }
+          run_exactly 7 tests/test_vlmo_concurrency.py
+          run_exactly 1 tests/test_anbima_debenture.py::test_real_compact_upserts_use_receipt_and_count_actual_writes
+          run_exactly 76 tests/test_fii_locacao.py
+          run_exactly 83 tests/test_cia_recompra.py
 
   # The Edge Functions' own offline Deno tests (#1054). Before this job no
   # workflow ran the Edge functions' Deno tests. Every function

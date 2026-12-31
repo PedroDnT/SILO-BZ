@@ -668,7 +668,7 @@ def _final_order_by(fn: str) -> str:
     starts = [mm.start() for mm in re.finditer(rf"CREATE OR REPLACE FUNCTION api\.{fn}\(", sql)]
     assert starts, fn
     body = sql[starts[-1]:]
-    nxt = re.search(r"CREATE OR REPLACE FUNCTION api\.", body[10:])
+    nxt = re.search(r"CREATE OR REPLACE FUNCTION ", body[10:])
     body = body[: nxt.start() + 10] if nxt else body
     orders = [o for o in re.findall(r"ORDER BY ([^\n]*)", body) if "OVER" not in o]
     assert orders, fn

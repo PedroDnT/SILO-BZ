@@ -1,15 +1,17 @@
 """Operator-only August pilot. No workflow, fetch, schema bootstrap or broad selector."""
 
 import argparse
+import csv
 import json
 import os
 import re
 import subprocess
 from contextlib import closing
 from datetime import date, datetime, timezone
-from decimal import Decimal
+from decimal import Context, Decimal, localcontext
 from hashlib import sha256
-from io import BytesIO
+from io import BytesIO, TextIOWrapper
+from itertools import batched
 from pathlib import Path
 from time import monotonic
 from uuid import UUID
@@ -18,11 +20,22 @@ from zipfile import ZipFile
 from psycopg2 import ProgrammingError
 from psycopg2.extensions import parse_dsn
 
+from src import cnpj
 from src.parsers.fi_cda_bancos import PARSER_VERSION, select_member
+from src.parsers.mapping import row_hash
 from src.pipeline import ingest_log
 from src.store import pg_client
-from src.store.blc5_preflight import preflight
+from src.store.blc5_nav import (
+    AUGUST_BANK_SHA256,
+    AUGUST_DAILY_SHA256,
+    AUGUST_NAV_SHA256,
+    AUGUST_SUBCLASS_SHA256,
+    nav_digest,
+    subclass_digest,
+)
+from src.store.blc5_preflight import check_nav_source, lock_nav_inputs, preflight
 from src.store.cda_bancos import Release, _store_locked
+from src.store.fi_diario import lock_month
 
 MIB = 1 << 20
 PERIOD = date(2026, 8, 1)
@@ -30,7 +43,7 @@ ARCHIVE_BYTES = 27_191_012
 MEMBER_BYTES = 31_382_439
 RECEIPT = Release(
     PERIOD,
-    "b03b2a8dd7eb02613570077c8509e156b1fc0c3970914c53ab138b6f933e7aa2",
+    AUGUST_BANK_SHA256,
     "eba51fb2c35fffd9d0c8db027429c1188b8043864970078e42c63f9a66a8bb1c",
     "cda_fi_BLC_5_202608.csv",
     "https://dados.cvm.gov.br/dados/FI/DOC/CDA/DADOS/cda_fi_202608.zip",
@@ -39,6 +52,14 @@ RECEIPT = Release(
 # Distinct issuers, explicit zeroes, invalid fields, compound keys, row hashes,
 # then lots with no embargo, September embargo and November embargo.
 PROFILE = (179, 401, 0, 62417, 95884, 34212, 1985, 59687)
+# The reviewed daily member, its parser, source rows, accepted keys and funds.
+# Deliberately independent of future changes to the ingest's parser version.
+DAILY_RECEIPT = (
+    AUGUST_DAILY_SHA256, "inf_diario_fi_202608.csv",
+    "faaa3469883d60c580b721f23705ed0d86bc2b7896f2c3372885324703ccf1f4",
+    11, 538_690, 538_690, 25_594,
+)
+SUBCLASS_COUNT = 3_177
 BUDGET = dict(relation_mib=80, wal_mib=128, stage_mib=64, spill_mib=32, seconds=300)
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -71,15 +92,34 @@ def _valid_nav(rows):
     ))
 
 
+def _check_nav_plan(plan):
+    # Even an approved plan cannot select a different source, or attest to
+    # digests derived from stale facts instead of the independent archives.
+    if (type(plan.get("daily_revision_id")) is not int or plan["daily_revision_id"] < 1
+            or plan.get("daily_archive_sha256") != AUGUST_DAILY_SHA256
+            or plan.get("nav_sha256") != AUGUST_NAV_SHA256
+            or plan.get("subclass_sha256") != AUGUST_SUBCLASS_SHA256
+            or not _valid_nav(plan.get("nav"))):
+        raise ValueError("invalid August NAV evidence")
+
+
+def _unique_fields(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate pilot plan field")
+    return obj
+
+
 def _authorize(action, raw):
     # The digest comes from the owner-controlled runner, never from a CLI flag.
     if sha256(raw).hexdigest() != os.environ.get(f"BLC5_{action.upper()}_APPROVAL_SHA256"):
         raise ValueError("HOLD: exact owner-approved plan required")
-    plan = json.loads(raw)
+    plan = json.loads(raw, object_pairs_hook=_unique_fields)
     keys = {"action", "approval_id", "commit", "host", "user", "archive_sha256",
             "scope", "budget", "recovery_point", "checked_at", "free_bytes",
             "health_run", "health_ok", "queue_clear", "release_id"}
-    keys |= {"nav"} if action == "load" else {"reason"}
+    keys |= ({"nav", "daily_revision_id", "daily_archive_sha256", "nav_sha256",
+              "subclass_sha256"} if action == "load" else {"reason"})
     if (not isinstance(plan, dict) or set(plan) != keys or action not in ("load", "withdraw")
             or plan["action"] != action or plan["scope"] != "fi/cda_bancos/2026-08"
             or plan["archive_sha256"] != RECEIPT.archive_sha256 or plan["budget"] != BUDGET
@@ -90,9 +130,11 @@ def _authorize(action, raw):
             or plan["health_run"] <= 0 or plan["health_ok"] is not True or plan["queue_clear"] is not True
             or type(plan["free_bytes"]) is not int or plan["free_bytes"] < 512 * MIB
             or type(plan["release_id"]) is not int
-            or (action == "load" and (plan["release_id"] != 0 or not _valid_nav(plan["nav"])))
+            or (action == "load" and plan["release_id"] != 0)
             or (action == "withdraw" and (plan["release_id"] < 1 or not plan["reason"].strip()))):
         raise ValueError("invalid scope, recovery evidence, health or budget")
+    if action == "load":
+        _check_nav_plan(plan)
     _fresh(plan, datetime.now(timezone.utc))
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if (head != plan["commit"] or os.getenv("GITHUB_SHA", head) != head
@@ -123,27 +165,92 @@ def _destination(plan):
     return url
 
 
+def _check_lots(cur, release_id, payload):
+    """Swapping equal-value lots can preserve *every* holder total.
+
+    Bind the stored holder, amount and source hash to the original ordinal,
+    independently of the field map. Hash small indexed ranges on the server
+    so neither a second full sort nor a download of the filing is needed.
+    """
+    batch_size = 5000
+    cur.execute("""
+        SELECT batch.digest
+        FROM generate_series(1, %s, %s) AS batches(lo)
+        CROSS JOIN LATERAL (
+            SELECT encode(sha256(convert_to(string_agg(
+                source_record::text || ',' || cnpj || ',' || vl_merc_pos_final::text
+                || ',' || row_hash || chr(10), '' ORDER BY source_record), 'UTF8')), 'hex') AS digest
+            FROM public.cvm_fi_cda_bancos
+            WHERE release_id = %s AND source_record >= lo AND source_record < lo + %s
+        ) batch ORDER BY lo
+    """, (RECEIPT.source_rows, batch_size, release_id, batch_size))
+    with TextIOWrapper(BytesIO(payload), encoding="cp1252", newline="") as member:
+        rows = csv.DictReader(member, delimiter=";", strict=True)
+        for batch in batched(enumerate(rows, 1), batch_size):
+            digest = sha256()
+            for ordinal, row in batch:
+                holder = cnpj.exact(row["CNPJ_FUNDO_CLASSE"])
+                amount = Decimal(row["VL_MERC_POS_FINAL"].replace(",", "."))
+                digest.update(f"{ordinal},{holder},{amount:f},{row_hash(row)}\n".encode("ascii"))
+            if cur.fetchone() != (digest.hexdigest(),):
+                raise ValueError("August lot identity or amount changed")
+    if cur.fetchone() is not None:
+        raise ValueError("August lot count changed")
+
+
 def _nav(cur, release_id):
-    """Return holder / lot counts and BRL for missing, nonpositive and exceeded NAV."""
+    """Verify both the API's denominators and the daily evidence behind them.
+
+    The two reference digests come from independent reads of the pinned ZIPs.
+    Exception totals alone can miss a changed positive NAV or a swapped fund.
+    """
     cur.execute("""
         WITH b AS (
             SELECT cnpj, count(*) lots, sum(vl_merc_pos_final) brl
             FROM public.cvm_fi_cda_bancos WHERE release_id = %s GROUP BY cnpj
-        ), classified AS (
-            SELECT lots, brl, CASE WHEN f.vl_patrim_liq IS NULL THEN 1
-                                  WHEN f.vl_patrim_liq <= 0 THEN 2
-                                  WHEN brl > f.vl_patrim_liq THEN 3 ELSE 0 END AS kind
-            FROM b LEFT JOIN public.fact_fund_monthly f
-              ON f.entity_type = 'fi' AND f.period = %s AND f.cnpj = b.cnpj
         )
-        SELECT kind, count(*), sum(lots), sum(brl) FROM classified GROUP BY kind
-    """, (release_id, PERIOD))
-    counts = [[0, 0, "0.00"] for _ in range(4)]
-    for kind, holders, lots, brl in cur:
-        counts[kind] = [holders, int(lots), format(brl, ".2f")]
-    if sum(row[0] for row in counts) != RECEIPT.fund_count:
-        raise ValueError("NAV join multiplied holders")
-    return counts[1:]
+        SELECT b.cnpj, b.lots, b.brl, f.vl_patrim_liq
+        FROM b LEFT JOIN public.fact_fund_monthly f
+          ON f.entity_type = 'fi' AND f.period = %s AND f.cnpj = b.cnpj
+        WHERE f.cnpj IS NULL OR (f.vl_patrim_liq IS NOT NULL AND NOT EXISTS (
+            SELECT FROM public.cvm_etf_registry e WHERE e.cnpj = b.cnpj
+        ))
+        LIMIT %s
+    """, (release_id, PERIOD, RECEIPT.fund_count + 1))
+    holders = cur.fetchall()
+    if len(holders) != RECEIPT.fund_count or nav_digest(holders) != AUGUST_NAV_SHA256:
+        raise ValueError("August holder NAV reconciliation failed")
+
+    # A stale materialized view could still agree with the reference. Probe
+    # just these holders and this month, preserving valid blank subclasses and
+    # earlier last reports. Match the source ZIP even for an ETF, so that
+    # exclusion from FI facts cannot hide a stray daily observation.
+    cur.execute("""
+        SELECT b.cnpj, d.id_subclasse, d.dt_comptc, d.vl_patrim_liq
+        FROM (SELECT DISTINCT cnpj FROM public.cvm_fi_cda_bancos WHERE release_id = %s) b
+        CROSS JOIN LATERAL (
+            SELECT DISTINCT ON (id_subclasse) id_subclasse, dt_comptc, vl_patrim_liq
+            FROM public.cvm_fi_diario
+            WHERE cnpj = b.cnpj AND dt_comptc >= %s AND dt_comptc < DATE '2026-09-01'
+              AND vl_patrim_liq IS NOT NULL
+            ORDER BY id_subclasse, dt_comptc DESC
+        ) d
+        LIMIT %s
+    """, (release_id, PERIOD, SUBCLASS_COUNT + 1))
+    daily = cur.fetchall()
+    if len(daily) != SUBCLASS_COUNT or subclass_digest(daily) != AUGUST_SUBCLASS_SHA256:
+        raise ValueError("August daily NAV subclass reconciliation failed")
+
+    with localcontext(Context(prec=48)):
+        counts = [[0, 0, Decimal(0)] for _ in range(3)]
+        for _, lots, gross, nav in holders:
+            if nav is not None and nav > 0 and gross <= nav:
+                continue
+            bucket = counts[0 if nav is None else 1 if nav <= 0 else 2]
+            bucket[0] += 1
+            bucket[1] += lots
+            bucket[2] += gross
+        return [[n, lots, format(gross, ".2f")] for n, lots, gross in counts]
 
 
 def _load(cur, payload, plan):
@@ -163,8 +270,13 @@ def _load(cur, payload, plan):
     """, (release_id,))
     if cur.fetchone() != PROFILE:
         raise ValueError("August issuer, occurrence or embargo reconciliation failed")
+    _check_lots(cur, release_id, payload)
+    lock_nav_inputs(cur)
+    version = check_nav_source(cur, PERIOD, plan["daily_revision_id"], DAILY_RECEIPT)
     if _nav(cur, release_id) != plan["nav"]:
         raise ValueError("August NAV exceptions changed")
+    if check_nav_source(cur, PERIOD, plan["daily_revision_id"], DAILY_RECEIPT) != version:
+        raise ValueError("August monthly facts changed during reconciliation (refresh or maintenance)")
     return release_id
 
 
@@ -223,12 +335,18 @@ def _run(conn, plan, payload, started):
         raise ValueError("invalid pilot operation")
     if load and sha256(payload).hexdigest() != RECEIPT.member_sha256:
         raise ValueError("member changed")
+    if load:
+        _check_nav_plan(plan)
     audit = (plan["approval_id"], "fi", "cda_bancos" if load else "cda_bancos_withdrawal")
     failure = None
     with conn, conn.cursor() as cur:
-        cur.execute("""SET LOCAL lock_timeout = '2s';
+        # Read the current receipt *after* the month lock. Fail instead of
+        # silently comparing a subset of rows if the role is subject to RLS.
+        cur.execute("""SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+                       SET LOCAL lock_timeout = '2s';
                        SET LOCAL statement_timeout = '60s';
                        SET LOCAL search_path = pg_catalog, pg_temp;
+                       SET LOCAL row_security = off;
                        SET LOCAL max_parallel_workers_per_gather = 0;
                        SET LOCAL temp_file_limit = '32MB'""")
         cur.execute("SELECT pg_try_advisory_xact_lock(1523, %s)", (PERIOD.toordinal(),))
@@ -236,7 +354,10 @@ def _run(conn, plan, payload, started):
             raise ValueError("August writer already running")
         cur.execute("""LOCK TABLE public.cvm_fi_cda_bancos_release, public.cvm_fi_cda_bancos,
                        public.cvm_fi_cda_bancos_withdrawal IN SHARE ROW EXCLUSIVE MODE NOWAIT""")
-        preflight(cur)
+        preflight(cur, load=load)
+        if load:
+            lock_month(cur, PERIOD)
+            check_nav_source(cur, PERIOD, plan["daily_revision_id"], DAILY_RECEIPT)
         cur.execute("SELECT clock_timestamp()")
         _fresh(plan, cur.fetchone()[0])
         cur.execute("SELECT id FROM public.cvm_fi_cda_bancos_release WHERE period = %s LIMIT 2", (PERIOD,))
@@ -265,6 +386,10 @@ def _run(conn, plan, payload, started):
         cur.execute("SAVEPOINT pilot")
         try:
             release_id = _load(cur, payload, plan) if load else _withdraw(cur, plan)
+            # Table locks do not freeze reader definitions or grants. With
+            # READ COMMITTED, recheck changes committed while staging before
+            # accepting either action. Keep the operational DDL freeze too.
+            preflight(cur, load=load)
             ingest_log.finish(cur, *audit, status="ok", rows=RECEIPT.source_rows if load else 1, upsert=write)
             cur.execute("SELECT clock_timestamp()")
             _fresh(plan, cur.fetchone()[0])

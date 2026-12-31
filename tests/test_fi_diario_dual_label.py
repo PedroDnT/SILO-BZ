@@ -21,7 +21,9 @@ def _row(tp_fundo: str, patrim: str) -> Dict[str, Any]:
         "TP_FUNDO_CLASSE": tp_fundo,
         "CNPJ_FUNDO_CLASSE": "12.345.678/0001-90",
         "ID_SUBCLASSE": None,
-        "DT_COMPTC": "2025-06-30",
+        # Exercise the legacy chunk path. The monthly ZIP path tests the
+        # 2025 dual label across COPY boundaries on real PostgreSQL.
+        "DT_COMPTC": "2020-06-30",
         "VL_TOTAL": patrim,
         "VL_QUOTA": "1.0",
         "VL_PATRIM_LIQ": patrim,
@@ -77,3 +79,12 @@ def test_distinct_subclasses_are_not_collapsed() -> None:
 
     assert n == 2
     assert {row[2] for row in captured} == {"RBMFN", "MZMRC"}
+
+
+def test_direct_old_chunk_path_cannot_overwrite_a_monthly_receipt():
+    row = _row("FI", "100.00")
+    row["DT_COMPTC"] = "2025-06-30"
+    with patch("psycopg2.extras.execute_values") as write:
+        with pytest.raises(ValueError, match="complete ZIP"):
+            ingest_fi_diario(_client(), [row])
+    write.assert_not_called()

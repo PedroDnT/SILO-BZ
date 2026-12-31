@@ -12,6 +12,7 @@ import threading
 import time
 from contextlib import AbstractContextManager, contextmanager
 from datetime import date, datetime
+from itertools import batched
 from typing import Any, Dict, Iterable, List, Optional, Protocol, Sequence, runtime_checkable
 
 import psycopg2
@@ -629,7 +630,7 @@ def _format_copy_field(value: Any) -> str:
     return _escape_copy_text(str(value))
 
 
-def _serialize_copy_chunk(chunk: List[Dict[str, Any]], cols: List[str]) -> io.StringIO:
+def _serialize_copy_chunk(chunk: Sequence[Dict[str, Any]], cols: List[str]) -> io.StringIO:
     """Build a COPY TEXT stream for one chunk of rows."""
     buf = io.StringIO()
     for row in chunk:
@@ -637,6 +638,22 @@ def _serialize_copy_chunk(chunk: List[Dict[str, Any]], cols: List[str]) -> io.St
         buf.write("\n")
     buf.seek(0)
     return buf
+
+
+def copy_to_stage(cur, table: str, cols: List[str], rows: Iterable[Dict[str, Any]]) -> int:
+    """Stream validated rows into a caller-owned temporary table. Never commit a chunk."""
+    from psycopg2 import sql
+
+    statement = sql.SQL("COPY pg_temp.{} ({}) FROM STDIN").format(
+        sql.Identifier(table), sql.SQL(", ").join(map(sql.Identifier, cols)),
+    )
+    total = 0
+    for chunk in batched(rows, _get_upsert_chunk_size()):
+        cur.copy_expert(statement, _serialize_copy_chunk(chunk, cols))
+        if cur.rowcount != len(chunk):
+            raise ValueError("incomplete COPY to staging table")
+        total += len(chunk)
+    return total
 
 
 def _copy_upsert_rows_impl(

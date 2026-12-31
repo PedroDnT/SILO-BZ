@@ -4,6 +4,8 @@ import os
 from enum import Enum
 from typing import Dict, List
 
+from src.parsers.field_maps.cia_fre_historical import MEMBERS as FRE_HISTORICAL_MEMBERS
+
 
 class FetcherConfig:
     CVM_BASE_URL = os.getenv("CVM_BASE_URL", "https://dados.cvm.gov.br/dados")
@@ -303,6 +305,19 @@ class DatasetConfig:
                 "(vacancy, delinquency, share of revenue per property). MANY rows per "
                 "fund per quarter, so it lands in its own table cvm_fii_imovel."
             ),
+        },
+        # Explicit archive-year rehearsal only (#1525). No daily or backfill load.
+        "trimestral_inquilino": {
+            "url_pattern": "{base_url}/FII/DOC/INF_TRIMESTRAL/DADOS/inf_trimestral_fii_{year}.zip",
+            "is_zip": True,
+            "csv_name_pattern": "inf_trimestral_fii_imovel_renda_acabado_inquilino_{year}.csv",
+            "description": "FII quarterly report: tenant sectors per finished rental property",
+        },
+        "trimestral_contrato": {
+            "url_pattern": "{base_url}/FII/DOC/INF_TRIMESTRAL/DADOS/inf_trimestral_fii_{year}.zip",
+            "is_zip": True,
+            "csv_name_pattern": "inf_trimestral_fii_imovel_renda_acabado_contrato_{year}.csv",
+            "description": "FII quarterly report: contract characteristics per finished rental property",
         },
         # INF_ANUAL is multi-member too (12 members in the real 2025 archive:
         # _geral_, _complemento_, _ativo_adquirido_, _ativo_transacao_,
@@ -606,9 +621,9 @@ class DatasetConfig:
             "csv_name_pattern": "fre_cia_aberta_distribuicao_capital_{year}.csv",
             "description": "FRE distribuição do capital — shares in circulation (free float), ON / PN / total and percent (2010 on)",
         },
-        # FRE (Formulário de Referência) yearly ZIP holds 61 member CSVs; several
-        # are ingested (the entries around this one). This is the "outros
-        # valores mobiliários" member: the debt issues
+        # The FRE yearly ZIPs held 61 different member CSVs between 2010 and 2026
+        # (36 to 56 per year), and each of them has an entry here. This is the
+        # "outros valores mobiliários" member: the debt issues
         # (debentures, commercial notes, CRI) of listed companies with issue
         # date, maturity, quantity, value and outstanding balance (#1164).
         # Header identical in the 2010, 2016, 2025 and 2026 archives.
@@ -734,6 +749,54 @@ class DatasetConfig:
                 ("responsavel", "_responsavel", "responsáveis: who signed the form"),
             )
         },
+        # FRE workforce and management diversity members (#1512, group B):
+        # counts by gender, race, age band, region and disability. Headers
+        # identical in every archive 2023 to 2026, no quote character in any
+        # of them, and every line has the header's field count (checked
+        # 2026-12-29). quote_none as for the other unquoted FRE members. The
+        # two PCD files spell it in capitals.
+        **{
+            f"fre_{member.lower()}": {
+                "url_pattern": "{base_url}/CIA_ABERTA/DOC/FRE/DADOS/fre_cia_aberta_{year}.zip",
+                "is_zip": True,
+                "multi_csv": False,
+                "csv_name_pattern": f"fre_cia_aberta_{member}_{{year}}.csv",
+                "quote_none": True,
+                "flag_ragged": True,
+                "description": f"FRE {label} (2023 on)",
+            }
+            for member, label in (
+                ("administrador_declaracao_genero", "management bodies by self-declared gender"),
+                ("administrador_declaracao_raca", "management bodies by self-declared race"),
+                ("administrador_PCD", "management members with disabilities"),
+                ("empregado_local_declaracao_genero", "employees by gender and region"),
+                ("empregado_local_declaracao_raca", "employees by race and region"),
+                ("empregado_local_faixa_etaria", "employees by age band and region"),
+                ("empregado_posicao_declaracao_genero", "employees by gender and leadership"),
+                ("empregado_posicao_declaracao_raca", "employees by race and leadership"),
+                ("empregado_posicao_faixa_etaria", "employees by age band and leadership"),
+                ("empregado_posicao_local", "employees by region and leadership"),
+                ("empregado_PCD", "employees with disabilities"),
+            )
+        },
+        # FRE historical members (#1512, group A): 25 members that the source
+        # stopped publishing in 2016, 2022 or 2023, so backfill only. Headers and
+        # keys: cia_fre_historical. quote_none: under default quoting
+        # ativo_intangivel, politica_negociacao_cargo and plano_recompra lose 507
+        # rows (2010 to 2022). With it, every line of every archive is one row
+        # with the header's field count (checked 2026-12-29).
+        **{
+            doc_type: {
+                "url_pattern": "{base_url}/CIA_ABERTA/DOC/FRE/DADOS/fre_cia_aberta_{year}.zip",
+                "is_zip": True,
+                "multi_csv": False,
+                "csv_name_pattern": f"fre_cia_aberta_{fm.name}_{{year}}.csv",
+                "quote_none": True,
+                "flag_ragged": True,
+                "description": f"FRE {fm.label} (2010 to {fm.LAST_YEAR})",
+            }
+            for doc_type, fm in FRE_HISTORICAL_MEMBERS.items()
+        },
         # VLMO (#1457): monthly insider positions and trades, yearly ZIP since
         # 2018 with two members, the filing index and the consolidated
         # movements. Headers verified live 2026-12-17 against
@@ -751,6 +814,29 @@ class DatasetConfig:
             "multi_csv": False,
             "csv_name_pattern": "vlmo_cia_aberta_con_{year}.csv",
             "description": "VLMO consolidated movements — insider positions and trades by group, per filing (2018 on)",
+        },
+        # Share buybacks (#1526): one file with every programme since 1997, rewritten
+        # each night. No year in the URL. Explicit rehearsal only, on no schedule.
+        "recompra_programa": {
+            "url_pattern": "{base_url}/CIA_ABERTA/EVENTOS/RECOMPRA_ACOES/DADOS/cia_aberta_recompra_acoes.zip",
+            "is_zip": True,
+            "multi_csv": False,
+            "csv_name_pattern": "cia_aberta_recompra_acoes.csv",
+            "description": "Buyback programmes: decision date, deadline, status and purpose, one row per programme",
+        },
+        "recompra_quantidade": {
+            "url_pattern": "{base_url}/CIA_ABERTA/EVENTOS/RECOMPRA_ACOES/DADOS/cia_aberta_recompra_acoes.zip",
+            "is_zip": True,
+            "multi_csv": False,
+            "csv_name_pattern": "cia_aberta_recompra_acoes_quantidades.csv",
+            "description": "Buyback programmes: authorised quantity per share type and class",
+        },
+        "recompra_intermediario": {
+            "url_pattern": "{base_url}/CIA_ABERTA/EVENTOS/RECOMPRA_ACOES/DADOS/cia_aberta_recompra_acoes.zip",
+            "is_zip": True,
+            "multi_csv": False,
+            "csv_name_pattern": "cia_aberta_recompra_acoes_intermediarios.csv",
+            "description": "Buyback programmes: brokers named by each programme",
         },
         "itr": {
             "url_pattern": "{base_url}/CIA_ABERTA/DOC/ITR/DADOS/itr_cia_aberta_{year}.zip",

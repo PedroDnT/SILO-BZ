@@ -1,0 +1,4 @@
+CNPJ_Companhia;Data_Referencia;Versao;ID_Documento;Nome_Companhia;ID_Capital_Social_Desdobramento;Data_Aprovacao;Tipo_Evento;Quantidade_Acoes_Ordinarias_Antes_Aprovacao;Quantidade_Acoes_Preferenciais_Antes_Aprovacao;Quantidade_Total_Acoes_Antes_Aprovacao;Quantidade_Acoes_Ordinarias_Depois_Aprovacao;Quantidade_Acoes_Preferenciais_Depois_Aprovacao;Quantidade_Total_Acoes_Depois_Aprovacao
+08.159.965/0001-33;2022-01-01;7;123754;IGUA SANEAMENTO S.A.;31042;2018-12-31;Bonificação;0;0;0;0;0;0
+08.159.965/0001-33;2022-01-01;7;123754;IGUA SANEAMENTO S.A.;31043;2018-12-31;Desdobramento;0;0;0;0;0;0
+08.811.643/0001-27;2022-01-01;10;126121;TRISUL S.A.;31524;2018-04-27;Desdobramento;0;0;0;0;0;0

@@ -1,0 +1,11 @@
+CNPJ_Companhia;Data_Referencia;Versao;ID_Documento;Nome_Empresarial;Valor_Mobiliario;Sigla_Classe_Acao_Preferencial;Classe_Acao_Preferencial;Codigo_Negociacao;Composicao_BDR_Unit;Mercado;Sigla_Entidade_Administradora;Entidade_Administradora;Data_Inicio_Negociacao;Data_Fim_Negociacao;Segmento;Data_Inicio_Listagem;Data_Fim_Listagem
+08.343.492/0001-20;2026-01-01;1;156504;MRV ENGENHARIA E PARTICIPACOES S.A.;Ações Ordinárias;;;MRVE3;;Bolsa;B3;B3 S.A. - Brasil, Bolsa, Balcão.;2007-07-23;;Novo Mercado;2007-07-19;
+08.902.291/0001-15;2026-01-01;1;158711;CSN MINERAÇÃO S.A.;Ações Ordinárias;;;25585;;Bolsa;B3;B3 S.A. - Brasil, Bolsa, Balcão.;2021-02-12;;Nível 2 de Governança Corporativa;2021-02-12;
+60.543.816/0001-93;2026-01-01;1;158558;IGUATEMI S.A.;Ações Ordinárias;;;IGTI3;;Bolsa;B3;B3 S.A. - Brasil, Bolsa, Balcão.;2021-11-22;;Nível 1 de Governança Corporativa;2021-11-22;
+60.543.816/0001-93;2026-01-01;1;158558;IGUATEMI S.A.;Ações Preferenciais;;;IGTI4;;Bolsa;B3;B3 S.A. - Brasil, Bolsa, Balcão.;2022-09-22;;Nível 1 de Governança Corporativa;2022-09-22;
+73.178.600/0001-18;2026-01-01;1;154270;CYRELA BRAZIL REALTY S.A.EMPREEND E PART;Ações Ordinárias;;;CYRE3;;Bolsa;B3;B3 S.A. - Brasil, Bolsa, Balcão.;2005-09-22;;Novo Mercado;2005-09-22;
+73.178.600/0001-18;2026-01-01;1;154270;CYRELA BRAZIL REALTY S.A.EMPREEND E PART;Ações Preferenciais;;;CYRE4;;Bolsa;B3;B3 S.A. - Brasil, Bolsa, Balcão.;2026-01-02;;Novo Mercado;2026-01-02;
+81.243.735/0001-48;2026-01-01;1;154850;POSITIVO TECNOLOGIA S.A.;Ações Ordinárias;;;POSI3;;Bolsa;B3;B3 S.A. - Brasil, Bolsa, Balcão.;2006-12-11;;Novo Mercado;2006-12-11;
+87.043.832/0001-73;2026-01-01;2;163026;SEIVA S.A. - FLORESTAS E INDÚSTRIAS;Ações Ordinárias;;;SEIVA;;Balcão Não-Organizado;;;;;;1981-12-11;
+87.043.832/0001-73;2026-01-01;2;163026;SEIVA S.A. - FLORESTAS E INDÚSTRIAS;Ações Preferenciais;;;SEIVA;;Balcão Não-Organizado;;;;;;1981-12-11;
+94.813.102/0001-70;2026-01-01;2;163012;Três Tentos Agroindustrial S/A;Ações Ordinárias;;;TTEN3;;Bolsa;B3;B3 S.A. - Brasil, Bolsa, Balcão.;2021-07-12;;Novo Mercado;2021-07-12;

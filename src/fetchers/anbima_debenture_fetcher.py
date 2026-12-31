@@ -25,10 +25,15 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
 
+import httpx
+
+from src.fetchers.http import Retry, linear, retry_async
+
 logger = logging.getLogger(__name__)
 
 BASE_URL = "https://data.anbima.com.br/debentures"
 CRI_CRA_BASE_URL = "https://data.anbima.com.br/certificado-de-recebiveis"
+CRI_CRA_RATES_URL = "https://www.anbima.com.br/pt_br/informar/precos-e-indices/precos/taxas-de-cri-e-cra/"
 PAGES = ("caracteristicas", "agenda", "precos")
 AGENDA_PAGE_SIZE = 100
 LIST_PAGE_SIZE = 100
@@ -37,6 +42,7 @@ _SHOWN = re.compile(r"Exibindo\s+(\d+)\s*-\s*(\d+)\s+de\s+(\d+)\s+resultados")
 # says the source publishes no agenda page for that code (#1411), which is not
 # the same statement as "Nenhum" (no scheduled event).
 NOT_FOUND = "Página não encontrada"
+_UNPRICED = "Este ativo não é precificado pela ANBIMA"
 
 # Every table on the page as {"headers": [...], "rows": [[...], ...]}.
 _TABLES_JS = """() => [...document.querySelectorAll('table')].map(t => ({
@@ -81,6 +87,12 @@ class PageCapture:
     not_published: bool = False  # agenda only: the asset renders, its agenda page does not exist
 
     @property
+    def explicitly_unpriced(self) -> bool:
+        """A denial beneath this code's header, distinct from a blank or loading tab."""
+        header, marker, _ = self.text.partition(_UNPRICED)
+        return self.page == "precos" and bool(marker) and self.codigo in header.splitlines()
+
+    @property
     def sha256(self) -> str:
         return hashlib.sha256(self.text.encode("utf-8")).hexdigest()
 
@@ -112,9 +124,11 @@ class AnbimaDebentureFetcher:
         self.executable_path = executable_path or os.getenv("ANBIMA_CHROMIUM_PATH") or None
         self._sem = asyncio.Semaphore(concurrency)
         self._pw = self._browser = None
+        self._rates_task: Optional[asyncio.Task] = None
 
     async def __aenter__(self):
         from playwright.async_api import async_playwright  # optional dependency
+        self._rates_task = None
         self._pw = await async_playwright().start()
         self._browser = await self._pw.chromium.launch(
             headless=True, executable_path=self.executable_path)
@@ -126,15 +140,48 @@ class AnbimaDebentureFetcher:
         if self._pw is not None:
             await self._pw.stop()
 
+    async def fetch_cri_cra_rates(self, codigo: str) -> PageCapture:
+        """Share one dated publication across all conflicting cards in this scan."""
+        if self._rates_task is None:
+            self._rates_task = asyncio.create_task(self._download_rates())
+        text, observed = await self._rates_task
+        return PageCapture(codigo, "precos", CRI_CRA_RATES_URL, observed, text)
+
+    async def _download_rates(self) -> tuple[str, datetime]:
+        async with httpx.AsyncClient(timeout=self.timeout_ms / 1000) as client:
+            async def attempt(_):
+                try:
+                    response = await client.get(CRI_CRA_RATES_URL)
+                    response.raise_for_status()
+                except httpx.HTTPStatusError as exc:
+                    if exc.response.status_code == 429 or exc.response.status_code >= 500:
+                        raise Retry(exc) from exc
+                    raise AnbimaPageError(str(exc)) from exc
+                except httpx.RequestError as exc:
+                    raise Retry(exc) from exc
+                return response.text, datetime.now(timezone.utc)
+
+            return await retry_async(
+                attempt, attempts=self.max_retries + 1, backoff=linear(2),
+                exhausted=lambda last, n: AnbimaPageError(f"CRI/CRA rates failed after {n} attempts: {last}"),
+            )
+
     async def fetch(self, codigo: str, page: str) -> PageCapture:
         if page not in PAGES:
             raise ValueError(f"unknown ANBIMA debenture page {page!r}")
         last: Exception | None = None
+        unpriced = None
         for attempt in range(self.max_retries + 1):
             try:
                 async with self._sem:
                     capture = await self._fetch_once(codigo, page)
-                if page != "precos" or _has_rendered_price_rows(capture):
+                if page != "precos":
+                    return capture
+                if capture.explicitly_unpriced:
+                    # A historical VNA can render before the indicative price.
+                    # Keep the source statement if later attempts time out.
+                    unpriced = capture
+                elif _has_rendered_price_rows(capture):
                     return capture
                 # Keep the final receipt (including raw skeleton) so the parser
                 # records a parse_error, rather than silently returning no_data.
@@ -146,7 +193,10 @@ class AnbimaDebentureFetcher:
             except AnbimaPageError as exc:
                 last = exc
                 logger.warning("ANBIMA %s/%s attempt %d failed: %s", codigo, page, attempt + 1, exc)
-                await asyncio.sleep(2 * (attempt + 1))
+                if attempt < self.max_retries:
+                    await asyncio.sleep(2 * (attempt + 1))
+        if unpriced is not None:
+            return unpriced
         raise AnbimaPageError(f"{codigo}/{page}: {last}") from last
 
     async def _fetch_once(self, codigo: str, page: str) -> PageCapture:
@@ -165,9 +215,9 @@ class AnbimaDebentureFetcher:
                 except Exception as exc:  # noqa: BLE001 — re-raised as a page failure
                     raise AnbimaPageError(f"{url}: values still loading ('--')") from exc
             else:
-                # PU Histórico always renders; the rate table only for bonds that
-                # have an indicative price. Its absence is recorded, not guessed.
-                await self._wait(tab, "table tbody tr td", url)
+                # The detail page may explicitly deny a price without showing
+                # any historical table. Still wait for a late indicative table.
+                await self._wait(tab, f'table tbody tr td:visible, :text("{_UNPRICED}"):visible', url)
                 try:
                     await tab.wait_for_function(_RATE_TABLE_JS, timeout=self.rate_wait_ms)
                 except Exception:  # noqa: BLE001 — absence is the observed state

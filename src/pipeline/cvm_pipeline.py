@@ -36,6 +36,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 from src import cnpj as cnpj_text
 from src.fetchers import conditional
 from src.fetchers.cvm_fetcher import CVMFetcher
+from src.store.fi_diario import CompleteRevision, read_predecessor as daily_predecessor
 from src.store.pg_client import get_pg_client, upsert_rows
 from src.pipeline.ingest_log import (
     PartialIngestError,
@@ -48,7 +49,9 @@ from src.pipeline import daily_window
 
 # Per-entity ingest modules (parsing logic lives there)
 from src.pipeline.ingest_fi import (
+    check_hist_month,
     ingest_fi_diario,
+    ingest_fi_month,
     ingest_fi_cda,
     ingest_fi_cda_acoes,
     ingest_fi_cda_debentures,
@@ -105,6 +108,12 @@ from src.fetchers.cia_fetcher import CIAFetcher
 from src.pipeline.ingest_parecer import (
     FIRST_YEAR as _CIA_PARECER_FIRST_YEAR,
     ingest_cia_parecer,
+)
+from src.parsers.field_maps.cia_fre_historical import MEMBERS as _FRE_HISTORICAL_MEMBERS
+from src.pipeline.ingest_fre_historical import ingest_fre_historical_member
+from src.pipeline.ingest_fre_workforce import (
+    MEMBERS as _FRE_WORKFORCE_MEMBERS,
+    ingest_fre_workforce_member,
 )
 from src.pipeline.ingest_fre_governance import (
     MEMBERS as _FRE_GOVERNANCE_MEMBERS,
@@ -231,6 +240,18 @@ _ALL_TABLES: List[str] = [
     "cvm_fre_distribuicao_capital_classe_acao", "cvm_fre_titulo_exterior",
     "cvm_fre_mercado_estrangeiro", "cvm_fre_titular_valor_mobiliario",
     "cvm_fre_documento", "cvm_fre_auditor", "cvm_fre_responsavel",
+    "cvm_fre_administrador_declaracao_genero",
+    "cvm_fre_administrador_declaracao_raca",
+    "cvm_fre_administrador_pcd",
+    "cvm_fre_empregado_local_declaracao_genero",
+    "cvm_fre_empregado_local_declaracao_raca",
+    "cvm_fre_empregado_local_faixa_etaria",
+    "cvm_fre_empregado_posicao_declaracao_genero",
+    "cvm_fre_empregado_posicao_declaracao_raca",
+    "cvm_fre_empregado_posicao_faixa_etaria",
+    "cvm_fre_empregado_posicao_local",
+    "cvm_fre_empregado_pcd",
+    *(member.TABLE for member in _FRE_HISTORICAL_MEMBERS.values()),
 ]
 # The daily scope. oferta (#1005) is backfill-only until the owner approves it
 # for the daily run, so it is not here.
@@ -635,6 +656,27 @@ def _classify_finish(
     return "ok", None
 
 
+def check_cia_vlmo_only(
+    entity: Optional[str], start_year: int, end_year: Optional[int], **others: Any,
+) -> None:
+    """Refuse a VLMO-only backfill that also asks for something else (#1511).
+
+    Runs before any fetch. ``others`` are the filters it cannot be combined
+    with, by name. A year before the first VLMO archive has no slice, so it
+    would write no audit row: refused, not skipped in silence.
+    """
+    if entity != "cia_aberta":
+        raise ValueError("cia_vlmo_only requires entity cia_aberta")
+    mixed = [name for name, value in others.items() if value not in (None, False)]
+    if mixed:
+        raise ValueError(f"cia_vlmo_only cannot be combined with {', '.join(mixed)}")
+    if start_year < _CIA_VLMO_FIRST_YEAR or (end_year is not None and end_year < start_year):
+        raise ValueError(
+            f"cia_vlmo_only needs a year range from {_CIA_VLMO_FIRST_YEAR} on, "
+            f"got {start_year}..{end_year or 'today'}"
+        )
+
+
 class CVMIngestor:
     """Downloads CVM data via CVMFetcher and persists to Supabase Postgres."""
 
@@ -873,6 +915,7 @@ class CVMIngestor:
             period_year=year,
             period_month=month,
             rows_deleted=deleted,
+            preserve_terminal=entity == "fi" and doc_type == "inf_diario" and month is not None,
             upsert=upsert_rows,
         )
 
@@ -885,6 +928,7 @@ class CVMIngestor:
         work: Callable[[], Awaitable[Union[int, Tuple[int, int]]]],
         *,
         stats: Optional[Dict[str, int]] = None,
+        atomic_run_id: Optional[str] = None,
     ) -> int:
         """Run one CVM slice under one cvm_ingest_log row. Returns its rows.
 
@@ -903,7 +947,10 @@ class CVMIngestor:
         ``stats`` is the CDA blocks' counter: its ``rows_deleted`` goes to the
         audit row, also when a later batch failed after earlier ones committed.
         """
-        run_id = str(uuid4())
+        # A monthly FI publisher validates the count and writes its successful
+        # terminal audit in the same transaction as the receipt. A failed
+        # publisher leaves the running audit for this handler to finish.
+        run_id = atomic_run_id or str(uuid4())
         self._log_start(run_id, entity, doc_type, year, month)
         name = f"{entity}/{doc_type}"
         if year:
@@ -912,6 +959,10 @@ class CVMIngestor:
         token = conditional.current.set(sources) if sources is not None else None
         try:
             result = await work()
+        except asyncio.CancelledError:
+            if atomic_run_id:
+                self._log_finish(run_id, 0, "cancelled before publication")
+            raise
         except conditional.SourceUnchanged as exc:
             # The file is the one this slice last loaded 'ok' (HTTP 304): not a
             # failure, and not a load either. One audit row, status 'skipped'.
@@ -931,10 +982,14 @@ class CVMIngestor:
             if token is not None:
                 conditional.current.reset(token)
         rows, fetched = result if isinstance(result, tuple) else (result, None)
+        if atomic_run_id:
+            logger.info("%s: %d rows", name, rows)
+            return rows
         extra = {} if stats is None else {"deleted": stats.get("rows_deleted", 0)}
-        # BLC_5 reconciles the reviewed count and holder set inside its
-        # transaction. A reviewed withdrawal may legitimately halve the lots.
-        if (entity, doc_type) not in _INCREMENTAL_SLICES and doc_type != "cda_bancos":
+        # These rehearsals reconcile the reviewed counts inside their transaction.
+        # A reviewed revision may legitimately halve the rows.
+        if ((entity, doc_type) not in _INCREMENTAL_SLICES
+                and doc_type not in ("cda_bancos", "trimestral_locacao", "recompra_acoes")):
             previous = self._previous_ok_rows(entity, doc_type, year, month)
             if previous is not None:
                 extra["previous"] = previous
@@ -1154,11 +1209,44 @@ class CVMIngestor:
     # FI — daily snapshot  (INF_DIARIO)
     # ------------------------------------------------------------------
 
-    async def ingest_fi_diario(self, year: int, month: int) -> int:
+    async def ingest_fi_diario(
+        self, year: int, month: int, *, review: Optional[CompleteRevision] = None,
+    ) -> int:
+        """A monthly FI edition is one transaction, never a series of independent upserts."""
+        run_id = str(uuid4())
+        cancelled = False
+
         async def work():
-            raw_rows = await self._fetch_all_pages("fi", "inf_diario", year, month)
-            return await self._store(ingest_fi_diario, self._supabase, raw_rows), len(raw_rows)
-        return await self._audited("fi", "inf_diario", year, month, work)
+            nonlocal cancelled
+            period = date(year, month, 1)
+            expected = await self._store(daily_predecessor, self._supabase, period)
+            archive, url, modified = await self._service.daily_archive(year, month)
+            previous = self._previous_ok_rows("fi", "inf_diario", year, month)
+
+            def check_count(fetched: int, rows: int) -> None:
+                # The shared shrink guard must fail *before* publication.
+                status, message = _classify_finish(None, fetched, rows, previous)
+                if status != "ok":
+                    raise ValueError(message)
+
+            writer = asyncio.create_task(self._store(
+                ingest_fi_month, self._supabase, period, archive, url, modified,
+                expected, review, check_count, run_id,
+            ))
+            # Cancelling a coroutine does not stop psycopg2 in its worker
+            # thread. Drain the writer and record its actual outcome first.
+            while not writer.done():
+                try:
+                    await asyncio.shield(writer)
+                except asyncio.CancelledError:
+                    cancelled = True
+            return writer.result()[0]
+
+        try:
+            return await self._audited("fi", "inf_diario", year, month, work, atomic_run_id=run_id)
+        finally:
+            if cancelled:
+                raise asyncio.CancelledError
 
     # ------------------------------------------------------------------
     # FI — historical daily snapshot (2000-2020) from HIST/ yearly ZIPs
@@ -1180,6 +1268,8 @@ class CVMIngestor:
         year of FI daily rows does not fit comfortably in memory at once).
         """
         async def work():
+            if year >= 2021:
+                raise ValueError("HIST daily cannot write monthly editions")
             rows_inserted = 0
             fetched = 0
             errors: List[str] = []
@@ -1191,6 +1281,7 @@ class CVMIngestor:
             for month in range(1, 13):
                 try:
                     raw_rows = await self._fetch_all_pages("fi", "hist_inf_diario", year, month)
+                    check_hist_month(raw_rows, date(year, month, 1))
                 except Exception as exc:
                     # Record it and keep going: the other months are still
                     # real data. Whether the gap is expected is decided below.
@@ -1702,6 +1793,51 @@ class CVMIngestor:
             return rows_inserted, len(raw_rows)
         return await self._audited("fii", "trimestral_imovel", year, None, work)
 
+    async def ingest_fii_locacao(self, year: int, receipt: dict, archive: Optional[bytes] = None) -> int:
+        """Tenant sectors and contracts of one reviewed archive year. Rehearsal only (#1525)."""
+        from src.pipeline.ingest_fii import ingest_fii_locacao
+        from src.pipeline.lease_year import DOC_TYPE, local_target
+        from src.store.fii_locacao import check_target
+
+        # Before the audit log is touched. Storage checks its own checkout too.
+        local_target(self._supabase.url)
+        check_target(self._supabase)
+
+        async def work():
+            data = archive if archive is not None else await self._service.fii_quarterly_archive(year)
+            url, _ = self._service._build_url("fii", "trimestral_inquilino", year, None)
+            rows = await self._store(ingest_fii_locacao, self._supabase, data, year, receipt, url)
+            return rows, sum(m["source_rows"] for m in receipt["members"].values())
+
+        return await self._audited("fii", DOC_TYPE, year, None, work)
+
+    async def ingest_cia_recompra(self, receipt: dict, archive: Optional[bytes] = None) -> int:
+        """One reviewed buyback snapshot. Rehearsal only (#1526)."""
+        from src.pipeline.buyback_snapshot import DOC_TYPE, forget_validator, local_target
+        from src.pipeline.ingest_recompra import ingest_cia_recompra
+        from src.store.cia_recompra import check_target
+
+        # Before the audit log is touched. Storage checks its own checkout too.
+        local_target(self._supabase.url)
+        check_target(self._supabase)
+        url, _ = self._service._build_url("cia_aberta", "recompra_programa", None, None)
+        source = url if archive is None else "local file"
+        forget_validator(self._supabase, new_bytes=False)
+
+        async def work():
+            data = archive if archive is not None else await self._service.buyback_archive()
+            forget_validator(self._supabase, new_bytes=True)
+            rows = await self._store(ingest_cia_recompra, self._supabase, data, receipt, source)
+            return rows, sum(m["source_rows"] for m in receipt["members"].values())
+
+        # For this request only. A later dataset on the same ingestor must not inherit it.
+        before = getattr(self, "_conditional_fetch", False)
+        self._conditional_fetch = archive is None
+        try:
+            return await self._audited("cia_aberta", DOC_TYPE, None, None, work)
+        finally:
+            self._conditional_fetch = before
+
     # ------------------------------------------------------------------
     # Fund registry — DENOM_SOCIAL + status from CVM cadastral files
     # ------------------------------------------------------------------
@@ -2056,6 +2192,76 @@ class CVMIngestor:
                 ))
         return tasks
 
+    # ------------------------------------------------------------------
+    # CIA_ABERTA — FRE workforce and management diversity (#1512, group B)
+    # ------------------------------------------------------------------
+
+    async def ingest_cia_fre_workforce(self, doc_type: str, year: int) -> int:
+        """Ingest one year of an FRE workforce member (see ``MEMBERS``). Fully
+        valid documents replace their stored rows: the rows that removed go in
+        rows_deleted."""
+        if doc_type not in _FRE_WORKFORCE_MEMBERS:
+            raise ValueError(f"unsupported FRE workforce doc_type: {doc_type!r}")
+        stats: Dict[str, int] = {"rows_deleted": 0}
+
+        async def work():
+            raw_rows = await self._fetch_all_pages("cia_aberta", doc_type, year, None)
+            n = await self._store(
+                ingest_fre_workforce_member, self._supabase, doc_type, raw_rows, year, stats)
+            return n, len(raw_rows)
+        return await self._audited("cia_aberta", doc_type, year, None, work, stats=stats)
+
+    def _cia_fre_workforce_tasks(self, years: List[int]) -> List[IngestTask]:
+        """The FRE workforce slices for these years (2023 on)."""
+        return [
+            IngestTask(
+                fm.TABLE, f"cia_aberta/{doc_type} {y}",
+                self.ingest_cia_fre_workforce(doc_type, y),
+            )
+            for y in years
+            for doc_type, fm in _FRE_WORKFORCE_MEMBERS.items()
+            if y >= fm.FIRST_YEAR
+        ]
+
+    # ------------------------------------------------------------------
+    # CIA_ABERTA — FRE historical members (#1512, group A), backfill only
+    # ------------------------------------------------------------------
+
+    async def ingest_cia_fre_historical(self, doc_type: str, year: int) -> int:
+        """Ingest one year of an FRE historical member (see ``MEMBERS``). Fully
+        valid documents replace their stored rows: the rows that removed go in
+        rows_deleted."""
+        if doc_type not in _FRE_HISTORICAL_MEMBERS:
+            raise ValueError(f"unsupported FRE historical doc_type: {doc_type!r}")
+        stats: Dict[str, int] = {"rows_deleted": 0}
+
+        async def work():
+            raw_rows = await self._fetch_all_pages("cia_aberta", doc_type, year, None)
+            n = await self._store(
+                ingest_fre_historical_member, self._supabase, doc_type, raw_rows, year, stats)
+            return n, len(raw_rows)
+        return await self._audited("cia_aberta", doc_type, year, None, work, stats=stats)
+
+    def _cia_fre_historical_tasks(self, years: List[int]) -> List[IngestTask]:
+        """The FRE historical slices for these years, up to each member's last
+        published year. The years without a slice are logged."""
+        tasks: List[IngestTask] = []
+        for y in years:
+            published = [(doc_type, fm) for doc_type, fm in _FRE_HISTORICAL_MEMBERS.items()
+                         if fm.FIRST_YEAR <= y <= fm.LAST_YEAR]
+            if len(published) < len(_FRE_HISTORICAL_MEMBERS):
+                logger.info("FRE historical members: %d of %d are not in the %d archive; no slice",
+                            len(_FRE_HISTORICAL_MEMBERS) - len(published),
+                            len(_FRE_HISTORICAL_MEMBERS), y)
+            tasks += [
+                IngestTask(
+                    fm.TABLE, f"cia_aberta/{doc_type} {y}",
+                    self.ingest_cia_fre_historical(doc_type, y),
+                )
+                for doc_type, fm in published
+            ]
+        return tasks
+
     def _cia_share_count_tasks(self, years: List[int]) -> List[IngestTask]:
         """The share-count and free-float slices for these years (#1161)."""
         tasks: List[IngestTask] = []
@@ -2315,8 +2521,13 @@ class CVMIngestor:
         doc_type_filter: Optional[str] = None,
         months: Optional[List[Tuple[int, int]]] = None,
         cia_fre_only: bool = False,
+        cia_vlmo_only: bool = False,
         bank_receipt: Optional[dict] = None,
         bank_archive: Optional[bytes] = None,
+        fii_receipt: Optional[dict] = None,
+        fii_archive: Optional[bytes] = None,
+        buyback_receipt: Optional[dict] = None,
+        buyback_archive: Optional[bytes] = None,
     ) -> Dict[str, int]:
         """Full historical backfill for all entities from start_year to today.
 
@@ -2334,8 +2545,15 @@ class CVMIngestor:
 
         cia_fre_only limits entity_filter='cia_aberta' to the slices read from
         the yearly FRE ZIPs, so an FRE history load does not re-read the ITR/DFP
-        statements (#1486).
+        statements (#1486). cia_vlmo_only does the same for the two VLMO members
+        (#1511), and check_cia_vlmo_only refuses it with any other filter.
         """
+        if cia_vlmo_only:
+            check_cia_vlmo_only(
+                entity_filter, start_year, end_year,
+                cia_fre_only=cia_fre_only, doc_type=doc_type_filter,
+                buyback_receipt=buyback_receipt, buyback_archive=buyback_archive,
+            )
         # Every doc type the year loop below can schedule. Kept in step with
         # backfill.yml's dropdown, run_backfill's argparse choices and
         # gaps.FI_MONTHLY_TABLES by a parity test — a value in one list and not
@@ -2357,6 +2575,31 @@ class CVMIngestor:
             return {"cvm_fi_cda_bancos": n}
         if bank_receipt is not None or bank_archive is not None:
             raise ValueError("BLC_5 inputs require cda_bancos")
+        if doc_type_filter == "trimestral_locacao":
+            from src.pipeline.lease_year import check_receipt, release_health
+
+            if entity_filter != "fii" or months or cia_fre_only or start_year != end_year:
+                raise ValueError("FII rental members require one reviewed FII archive year")
+            # Never enter the shared FII loop, registry seeds or ETF refresh.
+            n = await self.ingest_fii_locacao(start_year, check_receipt(fii_receipt, start_year), fii_archive)
+            if not n or release_health(self._supabase, start_year)["status"] != "ok":
+                raise ValueError("FII rental members: no confirmed release")
+            return {"cvm_fii_locacao_filing": n}
+        if fii_receipt is not None or fii_archive is not None:
+            raise ValueError("FII rental inputs require trimestral_locacao")
+        if doc_type_filter == "recompra_acoes":
+            from src.pipeline.buyback_snapshot import check_receipt, confirm
+
+            if entity_filter != "cia_aberta" or months or cia_fre_only:
+                raise ValueError("Share buybacks require one reviewed snapshot of cia_aberta")
+            # Never enter the shared listed-company loop: no FRE, DFP, ITR, FCA, IPE or VLMO.
+            receipt = check_receipt(buyback_receipt)
+            earlier = len(self.skips)
+            n = await self.ingest_cia_recompra(receipt, buyback_archive)
+            confirm(self._supabase, receipt, n, self.skips[earlier:])
+            return {"cvm_cia_recompra_programa": n}
+        if buyback_receipt is not None or buyback_archive is not None:
+            raise ValueError("Share buyback inputs require recompra_acoes")
         fi_doc_types = {
             "cda_bancos",
             "inf_diario", "inf_diario_month_end", "cda", "cda_acoes", "cda_cotas", "cda_debentures",
@@ -2709,7 +2952,7 @@ class CVMIngestor:
         # CAD: single static file — run once.
         # IPE: one yearly ZIP per year.
         if _want("cia_aberta"):
-            if not cia_fre_only:
+            if not (cia_fre_only or cia_vlmo_only):
                 n_cad = await self._isolated(self.ingest_cia_cad())
                 totals["cia_company"] += n_cad
 
@@ -2751,10 +2994,16 @@ class CVMIngestor:
             cia_tasks += self._cia_parecer_tasks(years)
             # FRE governance members (#1458, #1471-#1473), 2010 on (six start later).
             cia_tasks += self._cia_fre_governance_tasks(years)
-            if cia_fre_only:
+            # FRE workforce and management diversity (#1512), 2023 on.
+            cia_tasks += self._cia_fre_workforce_tasks(years)
+            # FRE historical members (#1512), 2010 to 2016, 2022 or 2023. Not in
+            # the daily run: no archive after 2023 has any of them.
+            cia_tasks += self._cia_fre_historical_tasks(years)
+            if cia_fre_only or cia_vlmo_only:
                 # By name, so an FRE member added above is in without a second list.
-                dropped = [t for t in cia_tasks if not t.description.startswith("cia_aberta/fre_")]
-                cia_tasks = [t for t in cia_tasks if t.description.startswith("cia_aberta/fre_")]
+                only = "cia_aberta/fre_" if cia_fre_only else "cia_aberta/vlmo"
+                dropped = [t for t in cia_tasks if not t.description.startswith(only)]
+                cia_tasks = [t for t in cia_tasks if t.description.startswith(only)]
                 for task in dropped:
                     task.operation.close()  # never awaited
             await self._run_task_batches(
@@ -2776,7 +3025,8 @@ class CVMIngestor:
             # concurrency 2). They are therefore loaded STRICTLY SERIALLY — do
             # not raise this above 1.
             itr_dfp_years = [
-                y for y in years if y >= _CIA_ITR_DFP_FIRST_YEAR and not cia_fre_only
+                y for y in years
+                if y >= _CIA_ITR_DFP_FIRST_YEAR and not (cia_fre_only or cia_vlmo_only)
             ]
             fin_tasks: List[IngestTask] = []
             for year in itr_dfp_years:
@@ -2954,6 +3204,8 @@ class CVMIngestor:
             # FRE governance members (#1458, #1471-#1473): the same years as the
             # FRE share counts, the current one plus the previous in Q1.
             tasks += self._cia_fre_governance_tasks(yearly_years)
+            # FRE workforce and management diversity (#1512): the same years.
+            tasks += self._cia_fre_workforce_tasks(yearly_years)
             # The current year: a full read on the weekly full-read day (the
             # first run after CVM regenerates the ZIPs), otherwise only the
             # documents SILO does not hold (#961). No `today` keeps the full read.

@@ -39,14 +39,15 @@ def page(cards, first, last, total):
 def test_debenture_cards_read_code_and_priced():
     got = L.parse_listing(page([deb_card("TSTA11", "R$ 1.020,12"), deb_card("TSTB12", "-", lei=True),
                                 deb_card("SNB 11", "-")], "4.101", "4.103", "4.167"))
-    assert got.items == [L.Listed("TSTA11", True), L.Listed("TSTB12", False), L.Listed("SNB 11", False)]
+    assert got.items == [L.Listed("TSTA11", True, "R$ 1.020,12"), L.Listed("TSTB12", False),
+                         L.Listed("SNB 11", False)]
     assert (got.first, got.last, got.total) == (4101, 4103, 4167)
 
 
 def test_cri_cra_cards_skip_the_name_tag():
     got = L.parse_listing(page([cri_card("CRA019001E7", "R$ 1.470,22", name="Klabin", tipo="CRA"),
                                 cri_card("13F0056986", "-")], 1, 2, 503))
-    assert got.items == [L.Listed("CRA019001E7", True), L.Listed("13F0056986", False)]
+    assert got.items == [L.Listed("CRA019001E7", True, "R$ 1.470,22"), L.Listed("13F0056986", False)]
 
 
 def test_card_count_must_match_the_counter():
@@ -168,7 +169,7 @@ def test_list_page_read_again_when_the_counter_is_not_whole():
     f, tab = _fetcher([HALF, WHOLE])
     with patch("asyncio.sleep", _no_sleep):
         got = asyncio.run(f.list_codes())
-    assert got == [L.Listed("CRA019001E7", True), L.Listed("13F0056986", False)]
+    assert got == [L.Listed("CRA019001E7", True, "R$ 1.470,22"), L.Listed("13F0056986", False)]
     assert len(tab.urls) == 2 and tab.urls[0] == tab.urls[1]
 
 

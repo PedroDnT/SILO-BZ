@@ -84,6 +84,7 @@ NOT_RECOVERED = {
 # Watchdog steps with no daily twin, each with its reason.
 WATCHDOG_ONLY = {
     "Check ingest staleness": "decides whether to recover at all.",
+    "Refresh bank reports (recovery)": "run_daily already covers banks on a full retry.",
     "Report no-op": "logs the no-op day.",
 }
 
@@ -104,7 +105,7 @@ ALLOWED_ORDER_DIFFS = {
 OTHER_DAILY_JOBS = {
     **{job: "post-hook job whose steps the watchdog twins by name (#868)." for job in POST_HOOK_JOBS},
     "fnet-diff": "twinned by the watchdog's own fnet-diff job (#870); compared below.",
-    "anbima-indicative": "the next five-session capture recovers missed days within the window.",
+    "anbima-indicative": "the watchdog repeats the flagged daily price scans only.",
     "fnet-distribution": "dedicated 7-day recovery queue (#1536).",
     "notify-failure": "files the daily-failure tracking issue; a red watchdog run shows on its own.",
 }
@@ -112,6 +113,7 @@ OTHER_DAILY_JOBS = {
 # Watchdog jobs besides WATCHDOG_JOB (#870), each with what it twins.
 WATCHDOG_JOBS = {
     WATCHDOG_JOB: "re-runs the daily ingest job's steps.",
+    "anbima-indicative": "daily price pages for flagged assets only (#1532).",
     "fnet-diff": "daily_ingest.yml's fnet-diff job, gated on heal_fnet_diff.",
     "fnet-distribution": "daily notices on their own flag (#1536).",
     "rj": "rj_collect.yml's collect job, gated on heal_rj (#1397); compared below.",
@@ -271,6 +273,22 @@ def test_twins_keep_the_daily_order_except_the_listed_pairs():
     )
 
 
+def test_bank_recovery_runs_once_without_the_market_steps():
+    steps = _steps(_job("watchdog.yml", WATCHDOG_JOB))
+    bank = steps["Refresh bank reports (recovery)"]
+    assert bank["run"] == "python -m src.pipeline.ingest_ifdata"
+    assert not bank.get("continue-on-error")
+    assert "steps.schema.outcome == 'success'" in bank["if"]
+    assert "steps.staleness.outputs.heal_ifdata == 'true'" in bank["if"]
+    assert "steps.staleness.outputs.stale == 'false'" in bank["if"]
+    assert "github.event.inputs.force != 'true'" in bank["if"]
+    assert "heal_ifdata == 'true'" in steps["Apply schema + migrations"]["if"]
+    assert "heal_ifdata != 'true'" in steps["Report no-op"]["if"]
+    for name in TWINS:
+        if name != "Apply schema + migrations":
+            assert "heal_ifdata" not in steps[name].get("if", "")
+
+
 def test_recovery_does_not_rebuild_analytics():
     # docs/architecture/OPERATIONS.md: "The watchdog heals data only."
     text = (WORKFLOWS / "watchdog.yml").read_text()
@@ -378,8 +396,33 @@ def test_heal_flags_gate_their_own_recovery():
     for flag in ("heal_fnet ", "heal_fnet_diff", "heal_rj", "heal_fnet_distribution"):
         assert flag in noop
     outputs = _job("watchdog.yml", WATCHDOG_JOB)["outputs"]
-    assert set(outputs) == {"heal_fnet_diff", "heal_rj", "heal_fnet_distribution"}
+    assert set(outputs) == {"heal_fnet_diff", "heal_rj", "heal_fnet_distribution", "indicative_assets"}
     assert outputs["heal_rj"] == "${{ steps.staleness.outputs.heal_rj }}"
+
+
+def test_price_recovery_is_serial_and_runs_the_same_bounded_scan_after_schema():
+    daily = _job("daily_ingest.yml", "anbima-indicative")
+    job = _job("watchdog.yml", "anbima-indicative")
+    parent = _job("watchdog.yml", WATCHDOG_JOB)
+    steps = _steps(parent)
+    for asset in daily["strategy"]["matrix"]["asset"]:
+        flag = f"steps.staleness.outputs.heal_indicative_{asset}"
+        assert f"{flag} == 'true'" in steps["Apply schema + migrations"]["if"]
+        assert f"{flag} != 'true'" in steps["Report no-op"]["if"]
+        assert flag not in steps["Run daily ingest (recovery)"]["if"]
+    assert parent["outputs"]["indicative_assets"] == (
+        "${{ steps.schema.outcome == 'success' && steps.staleness.outputs.indicative_assets || '[]' }}"
+    )
+    assert set(job["needs"]) == set(WATCHDOG_JOBS) - {"anbima-indicative"}
+    assert "!cancelled()" in job["if"] and "force" not in job["if"]
+    assert "needs.watchdog.outputs.indicative_assets != '[]'" in job["if"]
+    assert "needs.watchdog.outputs.indicative_assets != ''" in job["if"]
+    assert job["strategy"] == {
+        "max-parallel": 1, "fail-fast": False,
+        "matrix": {"asset": "${{ fromJSON(needs.watchdog.outputs.indicative_assets) }}"},
+    }
+    for key in ("runs-on", "timeout-minutes", "env", "steps"):
+        assert job[key] == daily[key], key
 
 
 def test_distribution_recovery_twins_daily_and_serializes_writers():

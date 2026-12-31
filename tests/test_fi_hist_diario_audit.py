@@ -33,7 +33,7 @@ def _ingestor(monkeypatch, fail):
         exc = fail(month)
         if exc is not None:
             raise exc
-        return [{"month": month}] * 3
+        return [{"DT_COMPTC": f"{year}-{month:02d}-01"}] * 3
 
     ing._fetch_all_pages = fake_fetch
     monkeypatch.setattr(cvm_pipeline, "ingest_fi_diario", lambda client, rows: len(rows))
@@ -98,3 +98,30 @@ async def test_leading_month_failing_for_another_reason_is_an_error(monkeypatch)
     rows, status, error = finished[0]
     assert (rows, status) == (33, "error")
     assert "01: read timed out" in error
+
+
+@pytest.mark.asyncio
+async def test_hist_rejects_modern_year_before_fetch(monkeypatch):
+    ing, finished = _ingestor(monkeypatch, lambda m: pytest.fail("unexpected fetch"))
+    with pytest.raises(CVMSliceError, match="HIST daily cannot write monthly editions"):
+        await ing.ingest_fi_hist_diario(2025)
+    assert finished[0][:2] == (0, "error")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wrong", ["2025-06-03", "2019-07-03", "", "2019-06-40"])
+async def test_wrong_last_record_rejects_whole_hist_member(monkeypatch, wrong):
+    ing, finished = _ingestor(monkeypatch, lambda m: None)
+    fetch = ing._fetch_all_pages
+
+    async def malformed(*args):
+        rows = await fetch(*args)
+        if args[-1] == 6:
+            rows[-1] = {"DT_COMPTC": wrong}
+        return rows
+
+    ing._fetch_all_pages = malformed
+    monkeypatch.setattr(cvm_pipeline, "_PAGE_SIZE", 1)
+    with pytest.raises(CVMSliceError, match="06: HIST daily row outside requested month"):
+        await ing.ingest_fi_hist_diario(2019)
+    assert finished[0][:2] == (33, "error")

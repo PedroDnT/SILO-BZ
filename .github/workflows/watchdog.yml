@@ -16,7 +16,10 @@ name: Ingest Watchdog
 # judges each on its own (heal_fnet / heal_fnet_diff) and only a flagged one is
 # re-run: the FNET register step in this job, the fnet-diff job below (#870).
 # RJ (rj_collect.yml) is judged the same way (heal_rj, #1382); the rj job below
-# runs rj_collect.yml's steps when it is flagged (#1397).
+# runs rj_collect.yml's steps when it is flagged (#1397). Indicative price
+# scans run last, one flagged asset at a time, without a second dispatch.
+# Bank register failures use the same two-quarter importer independently
+# when the other daily sources are healthy.
 #
 # This lives entirely in GitHub Actions and reuses the existing POSTGRES_URL
 # secret — no GitHub PAT in the database, no pg_net. See scripts/check_staleness.py.
@@ -73,6 +76,7 @@ jobs:
       heal_fnet_distribution: ${{ steps.staleness.outputs.heal_fnet_distribution == 'true' && steps.schema.outcome == 'success' && (steps.register.outcome == 'success' || steps.register.outcome == 'skipped') }}
       heal_fnet_diff: ${{ steps.staleness.outputs.heal_fnet_diff }}
       heal_rj: ${{ steps.staleness.outputs.heal_rj }}
+      indicative_assets: ${{ steps.schema.outcome == 'success' && steps.staleness.outputs.indicative_assets || '[]' }}
     env:
       POSTGRES_URL: "${{ secrets.POSTGRES_URL }}"
       CVM_DNS_NAMESERVERS: "1.1.1.1,8.8.8.8,9.9.9.9"
@@ -138,10 +142,22 @@ jobs:
       # columns) failed silently — the exact drift this guards against.
       - name: Apply schema + migrations
         id: schema
-        if: ${{ steps.staleness.outputs.stale == 'true' || steps.staleness.outputs.heal_fnet == 'true' || steps.staleness.outputs.heal_fnet_distribution == 'true' || github.event.inputs.force == 'true' }}
+        if: >-
+          ${{ steps.staleness.outputs.stale == 'true' || steps.staleness.outputs.heal_fnet == 'true' ||
+             steps.staleness.outputs.heal_fnet_distribution == 'true' || steps.staleness.outputs.heal_indicative_debentures == 'true' ||
+             steps.staleness.outputs.heal_indicative_cri_cra == 'true' || steps.staleness.outputs.heal_ifdata == 'true' ||
+             github.event.inputs.force == 'true' }}
         uses: ./.github/actions/apply-schema
         with:
           postgres-url: ${{ secrets.POSTGRES_URL }}
+
+      # A full or forced run already calls this importer. Keep the original
+      # failure visible if either quarter is still unavailable.
+      - name: Refresh bank reports (recovery)
+        if: >-
+          ${{ !cancelled() && steps.schema.outcome == 'success' && steps.staleness.outputs.heal_ifdata == 'true' &&
+             steps.staleness.outputs.stale == 'false' && github.event.inputs.force != 'true' }}
+        run: python -m src.pipeline.ingest_ifdata
 
       - name: Run daily ingest (recovery)
         if: ${{ !cancelled() && steps.schema.outcome == 'success' && (steps.staleness.outputs.stale == 'true' || github.event.inputs.force == 'true') }}
@@ -202,7 +218,12 @@ jobs:
           exit 1
 
       - name: Report no-op
-        if: ${{ steps.staleness.outputs.stale == 'false' && steps.staleness.outputs.heal_fnet != 'true' && steps.staleness.outputs.heal_fnet_diff != 'true' && steps.staleness.outputs.heal_rj != 'true' && steps.staleness.outputs.heal_fnet_distribution != 'true' && github.event.inputs.force != 'true' }}
+        if: >-
+          ${{ steps.staleness.outputs.stale == 'false' && steps.staleness.outputs.heal_fnet != 'true' &&
+             steps.staleness.outputs.heal_fnet_diff != 'true' && steps.staleness.outputs.heal_rj != 'true' &&
+             steps.staleness.outputs.heal_fnet_distribution != 'true' && steps.staleness.outputs.heal_indicative_debentures != 'true' &&
+             steps.staleness.outputs.heal_indicative_cri_cra != 'true' && steps.staleness.outputs.heal_ifdata != 'true' &&
+             github.event.inputs.force != 'true' }}
         run: echo "All ingest slices are fresh — watchdog took no action."
 
   # FNET restatement diffs: the same job as daily_ingest.yml's fnet-diff, run
@@ -350,3 +371,30 @@ jobs:
       - name: Resolve DJEN cases on their AJ sites
         if: ${{ !cancelled() && steps.schema.outcome == 'success' && (!inputs.only || inputs.only == 'resolve') }}
         run: python -m src.pipeline.resolve_rj
+
+  # Complete rolling price scan only. A partial retry cannot certify the asset.
+  # Wait for all earlier writers, including skipped jobs, even on a red run.
+  anbima-indicative:
+    name: Indicative prices (recovery, ${{ matrix.asset }})
+    needs: [watchdog, fnet-diff, fnet-distribution, rj]
+    if: ${{ !cancelled() && needs.watchdog.outputs.indicative_assets != '' && needs.watchdog.outputs.indicative_assets != '[]' }}
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        asset: ${{ fromJSON(needs.watchdog.outputs.indicative_assets) }}
+    # Pinned: ubuntu-latest became 26.04, which the pinned Playwright has no Chromium for (#1332).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
+      ASSET: ${{ matrix.asset }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m src.pipeline.anbima_debenture_pipeline --asset "$ASSET" --all-priced --pages precos

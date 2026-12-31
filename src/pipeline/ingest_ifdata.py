@@ -38,6 +38,7 @@ opt-in through ``run_backfill --ifdata-only``.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import sys
@@ -349,3 +350,13 @@ class IfDataIngestor:
         last = end or fetcher.recent_quarters(today or date.today(), 1)[-1]
         plan = [(am, True) for am in fetcher.quarters_between(start, last)]
         return await self._run(plan, label="backfill")
+
+
+def main() -> None:
+    """Run the same two-quarter refresh as run_daily, with its normal audit and failures."""
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    asyncio.run(IfDataIngestor().daily_update())
+
+
+if __name__ == "__main__":
+    main()

@@ -21,7 +21,7 @@ SILO stores Brazilian financial data in Postgres for read-only access.
 | Part | Owns |
 | --- | --- |
 | `src/fetchers` | Shared retries and sessions (`http.py`). A 404 means pending publication. DJEN, Tesouro use sa-east-1 relays `djen-relay`, `tesouro-relay`. |
-| `src/parsers` | Typed rows. Drops invalid rows. Only `src/cnpj.py` normalizes CNPJs. |
+| `src/parsers` | Typed rows. Bad FI daily rows reject a month. Only `src/cnpj.py` normalizes CNPJs. |
 | `src/pipeline` | Slices, the `cvm_ingest_log` audit, the entrypoints. |
 | `src/store` | Schema, migrations and `pg_client`, the shared writer and pool factory. |
 | `src/store/analytical` | Views, matviews and schema `api`. |
@@ -41,9 +41,10 @@ SILO stores Brazilian financial data in Postgres for read-only access.
    data and publishes no archive. A missed session is lost.
 5. **Shared database.** Another application's tables (`messages`, `profiles`,
    `threads`) live in `public`. RLS protects them; this repo does not own them.
-6. **Writes.** Upsert by natural key. Scheduled CDA atomically replaces each
-   filed fund-month, keeping absent funds. Block 5 appends whole monthly
-   versions and rejects missing holders.
+6. **Writes.** Natural-key upserts. CDA atomically replaces filed fund-months
+   and keeps absent funds. Block 5 appends versions and rejects missing
+   holders. FI daily stages months, saves prior rows and requires review
+   for removals.
 7. **Stateless diagnosis.** The engine keeps no user portfolio in Supabase;
    masked traces go to R2 only ([DECISIONS](DECISIONS.md)).
    Filing detail must match the listed pair and field count.

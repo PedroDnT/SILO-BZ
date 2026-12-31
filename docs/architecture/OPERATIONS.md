@@ -1,19 +1,17 @@
 # Operations
 
-Times UTC-3; UTC in ( ).
+Times in UTC-3 (UTC).
 
 ```
-03:00 (06:00)  daily_ingest ─┬─ probe CVM             unreachable → skip CVM, run red
-                             ├─ apply schema + migrations
-                             ├─ run_daily: CVM → BACEN → IBGE → ANBIMA → B3 → BDI
-                             │       source failed → exit 1/red; next three still run
-                             ├─ ANALYZE               skipped only if schema apply failed
-                             ├─ apply_analytical.sh   refresh matviews/api; smoke guards
-                             └─ Vercel deploy hook    dashboard build 17-45 min; needs apply green
-               after ingest: B3 events · rates · ETF · FNET → diff → notices · private indicative prices
-after daily    health         read-only: errors, stuck, freshness, B3 sessions, disk, anon
-after daily    watchdog       stale/unhealed? rerun run_daily, B3 events, market, ETF;
-                              FNET, diff, notices and RJ by flag. Fallbacks 07:30/07:40
+03:00 (06:00)  daily_ingest
+  Probe CVM (unreachable → skip CVM, run red), apply schema + migrations.
+  run_daily: CVM → BACEN → IBGE → ANBIMA → B3 → BDI. Exit 1 on failure.
+  Even on failure, ANALYZE and apply_analytical.sh (matviews, API, guards)
+  run if schema applied. Monday hook builds after a successful refresh (17–45 min).
+  After ingest, B3 events, rates, ETF, FNET → diff → notices and private indicative prices.
+after daily    health         read-only errors, stuck, freshness, B3 sessions, disk, anon
+after daily    watchdog       full run_daily, B3 events, market and ETF
+                              Banks, FNET, diff, notices, RJ and price scans by flag. Fallbacks 07:30/07:40
 05:00 (08:00)  publish_check  promote stale URL, ERRORed → red
 after a run    publish_check  hook ran or daily green → wait ≤45 min, promote (item 8)
 10:15 / 17:15  maintenance    reconcile reports, list repairs
@@ -21,19 +19,23 @@ on failed heal Builder        one evidenced repair draft, opt-in. Wed 10:00 back
 Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
 ```
 
-`rj_collect` runs at 08:07 (11:07). `anbima_capture` is disabled. `fre_debt_terms`, `credit_legacy_convert`, `indicative_gap` (one-off): dispatch only.
+`rj_collect` 08:07 (11:07). `anbima_capture` Sat 09:00 (12:00). `fre_debt_terms`, `credit_legacy_convert`, `indicative_gap` (one-off): dispatch only.
 
 ## A red day
 
-- Red `run_daily` keeps landed rows. ANALYZE, apply and deploy still run.
+- BDI tries all seven tables. Failed runs count completed writes.
   Check `landed_at` and `api.coverage()` for lag.
 - Schema/apply failure blocks publishing until green or
   `mode=analytics-only` with `rebuild_dashboard=true`.
 - Quotes and short interest update at once except matview columns. `days_to_cover` joins `mv_b3_adtv_21`;
   `fund_type` in `api.fund_quotas` falls back to `mv_b3_isin_subtype`.
 - Red ingest or DB Health opens/updates its failure issue.
-- Watchdog retries flagged slices, including notices. No deploy.
+- If only bank imports fail or stall, the watchdog retries both closed quarters.
+  It reruns each flagged asset’s daily price scan. No deploy.
   [Limits, report cleanup and Monday audit](../agents/agents-manual.md#recovery-and-verification).
+- If a CRI/CRA detail denies a listed price, require five [dated ANBIMA prices](https://www.anbima.com.br/pt_br/informar/precos-e-indices/precos/taxas-de-cri-e-cra/)
+  for that code within 15 days. The latest must match the listing exactly
+  and be at most seven days old. Otherwise keep the detail evidence and fail the scan.
 - Routine restatement diffs [defer unavailable downloads](../planning/DOCUMENTS.md#44-audit).
 
 ## Changes
@@ -45,9 +47,8 @@ Sun 12:17      snapshot       research Parquet + manifest, read-only; opt-in
   `engine_image.yml` (build, smoke, no publish).
 - DB migrations run on schema apply. Analytics run daily or via
   `analytics-only`. Deploy both v2 bundles with `deploy_mcp.yml`. `deploy_cloudflare.yml` runs a paid report.
-- Dashboard publish via hook after scheduled weekday apply or
-  `rebuild_dashboard=true`. No publish on merge (`vercel.json`).
-- Dispatch one writer at a time. `supabase-ingest` replaces pending runs.
+- Dashboard hook on Mondays or `rebuild_dashboard=true`. No build on merge (`vercel.json`).
+- One writer at a time. `supabase-ingest` replaces pending runs.
   Watchdog skips cancelled dailies.
 - Trace keys pending. Storage validates artifacts, writes the trace last,
   logs fixed codes, keeps reports on failure.

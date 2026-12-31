@@ -1,0 +1,1 @@
+| 2026-12-29 | orchestrator/1547-skipped-checks | OPEN_ITEMS §31: ran the 43 environment-dependent pytest skips that need no private data (all passed); the 30 reconciliation and 6 PDF checks stay blocked on authorized inputs (#1547) |
