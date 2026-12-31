@@ -1,0 +1,1 @@
+| 2026-12-29 | codex/1532-indicative-recovery | Retry only affected daily indicative price scans. Separate weekly and partial captures in the audit log and retain conflicting source evidence (#1532). |

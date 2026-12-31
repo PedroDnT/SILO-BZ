@@ -7,6 +7,7 @@ the MDX parser never publishes (that is how /docs/DATA_INVENTORY broke).
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,7 +19,7 @@ def _ignored_prefixes() -> list[str]:
         line = raw.split("#", 1)[0].strip()
         if not line or line.startswith("!"):
             continue
-        prefixes.append(line.rstrip("/"))
+        prefixes.append(line.strip("/"))
     return prefixes
 
 
@@ -84,6 +85,28 @@ def test_every_group_has_pages_or_an_openapi_spec():
     assert not empty, "docs.json groups with no pages and no openapi spec: " + ", ".join(empty)
 
 
+def test_signed_read_links_land_on_the_matching_operation():
+    """The API directory links to /signed-reads#<last path segment>."""
+    guide = ROOT / "api-docs/v2/signed-reads.mdx"
+    paths = json.loads(guide.with_suffix(".openapi.json").read_text())["paths"]
+    sections = guide.read_text().split("\n## ")[1:]
+    for path in paths:
+        slug = path.rsplit("/", 1)[1]
+        matches = [
+            section for section in sections
+            if section.splitlines()[0].lower().replace(" ", "-") == slug
+        ]
+        assert len(matches) == 1, f"Expected one section for #{slug}"
+        assert f"`{path}`" in matches[0], f"Wrong operation at #{slug}"
+
+
+def test_only_the_root_openapi_contract_is_ignored():
+    # An unanchored filename also hides api-docs/v2/openapi.json during the build.
+    rules = (ROOT / ".mintignore").read_text().splitlines()
+    assert "/openapi.json" in rules
+    assert "openapi.json" not in rules
+
+
 def test_openapi_specs_in_nav_are_real_readable_files():
     """`"openapi": "openapi.json"` must resolve, parse, and describe something.
 
@@ -109,8 +132,20 @@ def test_openapi_specs_in_nav_are_real_readable_files():
 
 def test_mdx_does_not_link_the_unpublished_docs_folder():
     bad = []
-    for path in [ROOT / "index.mdx", *sorted((ROOT / "api-docs").glob("*.mdx"))]:
+    for path in [ROOT / "index.mdx", *sorted((ROOT / "api-docs").rglob("*.mdx"))]:
         text = path.read_text()
         if "](/docs/" in text or 'href="/docs/' in text:
             bad.append(str(path.relative_to(ROOT)))
     assert not bad, "MDX still links to /docs/… which Mintlify does not publish: " + ", ".join(bad)
+
+
+def test_client_guides_and_specs_use_live_gateways():
+    """The Supabase /functions/v1/ prefix still hosts both v2 services."""
+    paths = [ROOT / rel for rel in (
+        "README.md", "sdk/README.md", "index.mdx", "llms.txt", "skill.md", "docs.json"
+    )]
+    for pattern in ("*.mdx", "*.json"):
+        paths.extend((ROOT / "api-docs").rglob(pattern))
+    retired = re.compile(r"/rest/v1\b|/functions/v1/(?:silo-mcp(?!-v2)\b|silo-api/(?!v2\b))")
+    stale = sorted(str(p.relative_to(ROOT)) for p in paths if retired.search(p.read_text()))
+    assert not stale, f"Replace retired API or MCP routes in {stale}"

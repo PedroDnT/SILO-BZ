@@ -150,10 +150,32 @@ def build_graph(manifest, registry_path, registry_receipt=None):
             "coverage": coverage, "nodes": nodes, "edges": edges, "review": review}
 
 
+def page_origins(graph):
+    """Retain every distinct parent so a second edge cannot change attribution."""
+    origins = {}
+    for edge in graph["edges"]:
+        if edge["relation"] == "has_page":
+            origins.setdefault(edge["to"], set()).add(edge["from"])
+    return origins
+
+
+def filing_for_page(nodes, origins, page_id):
+    parents = origins.get(page_id, set())
+    if len(parents) != 1:
+        raise ValueError("page needs exactly one filing parent")
+    parent, = parents
+    doc, page = nodes.get(parent), nodes.get(page_id)
+    if not doc or not page or parent != f"fnet:{doc.get('fnet_id')}:{doc.get('sha256')}" or (
+        type(page.get("page")) is not int or page["page"] < 1 or page_id != f"{parent}:p{page['page']}"
+    ):
+        raise ValueError("missing or inconsistent filing and page identity")
+    return doc
+
+
 def lookup(graph, code):
     """Return cited page observations and exact registry evidence; never promote narrative candidates."""
     key = f"cetip:{code}"
-    origins = {e["to"]: e["from"] for e in graph["edges"] if e["relation"] == "has_page"}
+    origins = page_origins(graph)
     appearances = []
     registry = []
     certificates = set()
@@ -163,8 +185,8 @@ def lookup(graph, code):
             certificates.add(edge["to"])
         if edge["to"] != key:
             continue
+        doc = filing_for_page(graph["nodes"], origins, edge["from"])
         page = graph["nodes"][edge["from"]]
-        doc = graph["nodes"][origins[edge["from"]]]
         appearances.append({"fnet_id": doc["fnet_id"], "delivered_at": doc["delivered_at"],
                             "source_url": doc["source_url"], "page": page["page"],
                             "pdf_sha256": doc["sha256"], "observed_at": doc["observed_at"],

@@ -5,7 +5,7 @@ The design of SILO's governed agent loop, backlog item B7 in
 2026-09-24. The §5 test passed on 2026-09-24 and the three prompt files exist;
 the registry records a Sentinel routine; the legacy Builder and Scout remain
 paused. Codex issue replies and a gated Builder workflow are described below;
-live activation is tracked in #1079. See §6 for the historical routine setup.
+the activation record is in #1079. See §6 for the historical routine setup.
 
 The contrast this is written against is Liqi (COMPETITIVE_GAPS §4.5), whose
 agent count reads 13 to 20+ depending on the source, and whose CEO, as Pedro
@@ -62,8 +62,8 @@ Three workflows already watch the system. All three watch **our** side:
 
 | Workflow            | Schedule  | Watches                                                                                                                                                                                                                                                                                                 |
 | ------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `health.yml`        | 07:30 UTC | DB Health: unhealed ingest errors and stuck slices in the daily window, that ingest ran at all, completeness drift per monthly family, `api.catalog()` / `api.coverage()` answering, `fact_fund_monthly` freshness, BACEN SGS freshness, disk; then the anonymous API surface and closed landing tables |
-| `watchdog.yml`      | 08:00 UTC | stale daily slices in `cvm_ingest_log`; re-runs `run_daily` when found                                                                                                                                                                                                                                  |
+| `health.yml`        | after ingest and 07:30 Brasília (10:30 UTC) | DB Health: unhealed ingest errors and stuck slices in the daily window, that ingest ran at all, completeness drift per monthly family, `api.catalog()` / `api.coverage()` answering, `fact_fund_monthly` freshness, BACEN SGS freshness, disk; then the anonymous API surface and closed landing tables |
+| `watchdog.yml`      | after ingest and 07:40 Brasília (10:40 UTC) | stale daily slices in `cvm_ingest_log`; re-runs `run_daily` when found                                                                                                                                                                                                                                  |
 | `publish_check.yml` | 08:00 UTC | that the public dashboard host serves the newest production build (`scripts/promote_dashboard.sh`, OPEN_ITEMS item 8)                                                                                                                                                                                   |
 
 None of them notices that a **source** changed: a new column in a CVM CSV that
@@ -113,32 +113,29 @@ The Orchestrator (map #695, 2026-10-07) is not a Routine: the owner starts each 
 by the owner's session when that routine is created, one at a time, after
 the labels exist; until a row has one, that agent does not run.
 
-The Sentinel's 08:51 (05:51 UTC-3) sits after the 06:00 ingest, 07:30 DB Health and the
-08:00 watchdog and publish check, so it reads a day whose own-side state has
-settled.
+Sentinel is registered for 05:51 Brasília (08:51 UTC). Record each due check
+independently. A finding in one source must not hide missing coverage of another.
+An active schedule and a successfully completed session are separate evidence.
+Service notice analysis in `scripts/sentinel_sources.py` is an offline pilot (#1489).
 
 ### GitHub workflow runners
 
 | Runner | Entry point | Schedule / trigger | Output | Kill switch |
 | --- | --- | --- | --- | --- |
-| Codex responder | `.github/codex/respond.md`, `codex.yml` | trusted human issue mention; live validation pending #1079 | one read-only issue comment | disable `codex.yml` |
-| Codex Builder | `.github/codex/builder.md`, `codex.yml` | manual dispatch; Wednesday 10:00 UTC-3 (13:00 UTC) only with `CODEX_BUILDER_ENABLED=true` | one draft `agent:builder` PR | unset `CODEX_BUILDER_ENABLED`; disable workflow to stop manual runs too |
+| Codex responder | `.github/codex/respond.md`, `codex.yml` | trusted human issue mention (#1079) | one read-only issue comment | disable `codex.yml` |
+| Codex Builder | `.github/codex/repair.md` or `.github/codex/builder.md`, `codex.yml` | After failed recovery, or Wednesday 10:00 Brasília (13:00 UTC) for backlog, repairs only with `CODEX_BUILDER_ENABLED=true`. Manual expansion by explicit choice | one draft `agent:builder` PR | unset `CODEX_BUILDER_ENABLED` or disable workflow |
+| Maintenance | `maintenance.yml`, deterministic | 10:15 and 17:15 Brasília (13:15 and 20:15 UTC). Manual preview | eligible and skipped issues, unattended incident reconciliation | disable workflow |
 | Codex review | `.github/codex/review.md`, `codex_review.yml` | a ready pull request that touches a risky path opens; dispatch with `pr` for a new review | one read-only PR comment with a verdict, read by the ship skill | disable `codex_review.yml` |
 
-The responder does not implement changes. The Codex Builder follows the existing
-dataset/API scope through a wrapper prompt; its queue uses
-`scripts/agent_queue.py`, also used by the legacy Builder and Orchestrator. It
-assigns before posting its claim, rechecks ownership before publishing and keeps
-GitHub write credentials out of model execution. GitHub-token-created PRs need
-an explicit `test.yml` dispatch; the publisher performs that dispatch. Agent
-provenance names the wrapper prompt commit, base revision and Actions run.
+The responder answers questions. The [repair selector](../agents/triage-labels.md#maintenance-and-expansion-1536)
+uses the same locks as the legacy queue. One open Builder PR or three open agent
+PRs stop new claims. Model execution has no GitHub write token. The publisher
+rechecks the claim, dependencies, budget and scope before creating a draft.
+The publisher dispatches `test.yml` because a token-created PR does not trigger CI.
 
-Builder dispatch defaults to a queue-only dry run. Keep its weekly gate unset
-and the legacy Builder paused until the successful manual trial and owner review
-in #1079. A current open Builder PR blocks new Builder work; its repair/review
-is the owner's next action. The three-open-agent-PR budget still applies.
-Sentinel runtime must be checked in its provider; its recorded id alone does not
-prove execution. Daily-ingest failure alerts remain deterministic.
+Maintenance is independent of the model. It consumes run metadata and exact bot
+reports. It does not infer a fix from a retry alone. [Recovery rules](../architecture/OPERATIONS.md#a-red-day)
+cover reprobes, exclusions, escalation and rollback.
 
 #### Activation evidence (#1079)
 
@@ -150,9 +147,11 @@ Brasília time. Provider session `cse_01546AxkJqTZ84fxAjf1SCvq` started at
 Codex workflow `408543709` passed queue preparation in dry run
 [47590227442](https://github.com/PedroDnT/SILO-BZ/actions/runs/47590227442).
 Manual run [47679259925](https://github.com/PedroDnT/SILO-BZ/actions/runs/47679259925)
-released #1314 because it optimizes an existing endpoint. The next trial
-requires an eligible dataset or new endpoint. Weekly activation follows owner
-review of the draft from that trial.
+released #1314 because it optimizes an existing endpoint. The [11 December activation](https://github.com/PedroDnT/SILO-BZ/issues/1079#issuecomment-7627951064)
+superseded the trial requirement. Both the [16 December](https://github.com/PedroDnT/SILO-BZ/actions/runs/49802956309)
+and [23 December](https://github.com/PedroDnT/SILO-BZ/actions/runs/51338861251)
+schedules completed preparation and skipped model and publication. Neither
+execution proves an end-to-end repair.
 
 ### b. Prompts are versioned files
 
@@ -201,11 +200,11 @@ history to set a bar that means something.
 
 ## 4. Runtime
 
-- **Agents run as Claude Code Routines**: scheduled cloud sessions, a fresh
+- **The legacy roster uses Claude Code Routines**: scheduled cloud sessions, a fresh
   session per fire, so no run inherits another's context. The prompt each
   routine sends is one line pointing at `.claude/agents/<name>.md`.
-- **GitHub Actions stays ingest and its gates.** No agent runs in Actions, and
-  no agent holds `POSTGRES_URL`.
+- **Actions** runs the Codex workflows and deterministic maintenance as well as ingestion.
+  Neither the models nor the incident reconciler receive database credentials.
 - **Kill switch: disable the routine.** One action, immediate, and it leaves
   the routine and its run history in place for the retirement score.
 

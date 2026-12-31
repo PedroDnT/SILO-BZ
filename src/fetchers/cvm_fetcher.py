@@ -21,6 +21,7 @@ import time
 import zipfile
 
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 import aiofiles
@@ -398,14 +399,53 @@ class CVMFetcher:
         return ds["url_pattern"].format(**kwargs), ds
 
     # ---------------------------------------------------------------- HTTP
+    async def fre_archive(self, year: int) -> bytes:
+        """Get the same cached annual ZIP used for the governance members."""
+        self._validate_params("cia_aberta", "fre_capital_social", year, None)
+        url, _ = self._build_url("cia_aberta", "fre_capital_social", year, None)
+        return await self._download(url)
+
     async def bank_archive(self, year: int, month: int) -> bytes:
         """Use the same URL lock/cache as the other blocks, retaining original bytes."""
         self._validate_params("fi", "cda_bancos", year, month)
         url, _ = self._build_url("fi", "cda_bancos", year, month)
         return await self._download(url)
 
-    async def _download(self, url: str) -> bytes:
+    async def fii_quarterly_archive(self, year: int) -> bytes:
+        """The original bytes of one yearly quarterly-report ZIP (#1525)."""
+        self._validate_params("fii", "trimestral_inquilino", year, None)
+        url, _ = self._build_url("fii", "trimestral_inquilino", year, None)
+        return await self._download(url)
+
+    async def buyback_archive(self) -> bytes:
+        """The original bytes of the one daily buyback ZIP. It has no year (#1526).
+
+        Always asks the server. A copy from the disk cache would count as a check
+        of a source that nobody asked.
+        """
+        url, _ = self._build_url("cia_aberta", "recompra_programa", None, None)
+        return await self._download_uncached(url, *self._cache_paths(url))
+
+    async def daily_archive(self, year: int, month: int) -> tuple[bytes, str, datetime | None]:
+        """Fetch a fresh FI edition. A cached predecessor must not undo a newer one."""
+        self._validate_params("fi", "inf_diario", year, month)
+        url, _ = self._build_url("fi", "inf_diario", year, month)
+        sources = conditional.current.get() or conditional.SliceSources()
+        token = conditional.current.set(sources)
+        try:
+            archive = await self._download(url, fresh=True)
+        finally:
+            conditional.current.reset(token)
+        seen = sources.seen.get(url)
+        modified = parsedate_to_datetime(seen.last_modified) if seen and seen.last_modified else None
+        if modified is not None and modified.utcoffset() is None:
+            raise ValueError("FI daily Last-Modified has no time zone")
+        return archive, url, modified
+
+    async def _download(self, url: str, *, fresh: bool = False) -> bytes:
         cache_path, meta_path = self._cache_paths(url)
+        if fresh:
+            return await self._download_uncached(url, cache_path, meta_path)
         cached = await self._load_cache(cache_path, meta_path)
         if cached is not None:
             self._note_seen(url, self._cached_validator(meta_path))

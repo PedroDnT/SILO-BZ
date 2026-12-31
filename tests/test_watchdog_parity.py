@@ -84,6 +84,7 @@ NOT_RECOVERED = {
 # Watchdog steps with no daily twin, each with its reason.
 WATCHDOG_ONLY = {
     "Check ingest staleness": "decides whether to recover at all.",
+    "Refresh bank reports (recovery)": "run_daily already covers banks on a full retry.",
     "Report no-op": "logs the no-op day.",
 }
 
@@ -104,15 +105,17 @@ ALLOWED_ORDER_DIFFS = {
 OTHER_DAILY_JOBS = {
     **{job: "post-hook job whose steps the watchdog twins by name (#868)." for job in POST_HOOK_JOBS},
     "fnet-diff": "twinned by the watchdog's own fnet-diff job (#870); compared below.",
-    "anbima-indicative": "the next five-session capture recovers missed days within the window.",
-    "fnet-distribution": "the next daily run's 7-day window re-takes a missed notice (#1433).",
+    "anbima-indicative": "the watchdog repeats the flagged daily price scans only.",
+    "fnet-distribution": "dedicated 7-day recovery queue (#1536).",
     "notify-failure": "files the daily-failure tracking issue; a red watchdog run shows on its own.",
 }
 
 # Watchdog jobs besides WATCHDOG_JOB (#870), each with what it twins.
 WATCHDOG_JOBS = {
     WATCHDOG_JOB: "re-runs the daily ingest job's steps.",
+    "anbima-indicative": "daily price pages for flagged assets only (#1532).",
     "fnet-diff": "daily_ingest.yml's fnet-diff job, gated on heal_fnet_diff.",
+    "fnet-distribution": "daily notices on their own flag (#1536).",
     "rj": "rj_collect.yml's collect job, gated on heal_rj (#1397); compared below.",
 }
 
@@ -270,6 +273,22 @@ def test_twins_keep_the_daily_order_except_the_listed_pairs():
     )
 
 
+def test_bank_recovery_runs_once_without_the_market_steps():
+    steps = _steps(_job("watchdog.yml", WATCHDOG_JOB))
+    bank = steps["Refresh bank reports (recovery)"]
+    assert bank["run"] == "python -m src.pipeline.ingest_ifdata"
+    assert not bank.get("continue-on-error")
+    assert "steps.schema.outcome == 'success'" in bank["if"]
+    assert "steps.staleness.outputs.heal_ifdata == 'true'" in bank["if"]
+    assert "steps.staleness.outputs.stale == 'false'" in bank["if"]
+    assert "github.event.inputs.force != 'true'" in bank["if"]
+    assert "heal_ifdata == 'true'" in steps["Apply schema + migrations"]["if"]
+    assert "heal_ifdata != 'true'" in steps["Report no-op"]["if"]
+    for name in TWINS:
+        if name != "Apply schema + migrations":
+            assert "heal_ifdata" not in steps[name].get("if", "")
+
+
 def test_recovery_does_not_rebuild_analytics():
     # docs/architecture/OPERATIONS.md: "The watchdog heals data only."
     text = (WORKFLOWS / "watchdog.yml").read_text()
@@ -331,8 +350,8 @@ def test_rj_recovery_job_twins_rj_collect_on_its_own_flag():
     assert "workflow_dispatch" in _on("rj_collect.yml")
     collect = _job("rj_collect.yml", "collect")
     job = _job("watchdog.yml", "rj")
-    # After fnet-diff: one writer at a time; the group does not order jobs of one run.
-    assert job["needs"] == [WATCHDOG_JOB, "fnet-diff"]
+    # After fnet-distribution: one writer at a time; the group does not order jobs of one run.
+    assert job["needs"] == [WATCHDOG_JOB, "fnet-diff", "fnet-distribution"]
     cond = job["if"]
     assert "!cancelled()" in cond, "a red watchdog job must not hold it back"
     assert "needs.watchdog.outputs.heal_rj == 'true'" in cond
@@ -374,8 +393,55 @@ def test_heal_flags_gate_their_own_recovery():
     assert "heal_fnet ==" in steps["Refresh FNET document register (recovery)"]["if"]
     assert "heal_fnet" not in steps["Probe dados.cvm.gov.br"]["if"], "the probe gates CVM only"
     noop = steps["Report no-op"]["if"]
-    for flag in ("heal_fnet ", "heal_fnet_diff", "heal_rj"):
+    for flag in ("heal_fnet ", "heal_fnet_diff", "heal_rj", "heal_fnet_distribution"):
         assert flag in noop
     outputs = _job("watchdog.yml", WATCHDOG_JOB)["outputs"]
-    assert set(outputs) == {"heal_fnet_diff", "heal_rj"}
+    assert set(outputs) == {"heal_fnet_diff", "heal_rj", "heal_fnet_distribution", "indicative_assets"}
     assert outputs["heal_rj"] == "${{ steps.staleness.outputs.heal_rj }}"
+
+
+def test_price_recovery_is_serial_and_runs_the_same_bounded_scan_after_schema():
+    daily = _job("daily_ingest.yml", "anbima-indicative")
+    job = _job("watchdog.yml", "anbima-indicative")
+    parent = _job("watchdog.yml", WATCHDOG_JOB)
+    steps = _steps(parent)
+    for asset in daily["strategy"]["matrix"]["asset"]:
+        flag = f"steps.staleness.outputs.heal_indicative_{asset}"
+        assert f"{flag} == 'true'" in steps["Apply schema + migrations"]["if"]
+        assert f"{flag} != 'true'" in steps["Report no-op"]["if"]
+        assert flag not in steps["Run daily ingest (recovery)"]["if"]
+    assert parent["outputs"]["indicative_assets"] == (
+        "${{ steps.schema.outcome == 'success' && steps.staleness.outputs.indicative_assets || '[]' }}"
+    )
+    assert set(job["needs"]) == set(WATCHDOG_JOBS) - {"anbima-indicative"}
+    assert "!cancelled()" in job["if"] and "force" not in job["if"]
+    assert "needs.watchdog.outputs.indicative_assets != '[]'" in job["if"]
+    assert "needs.watchdog.outputs.indicative_assets != ''" in job["if"]
+    assert job["strategy"] == {
+        "max-parallel": 1, "fail-fast": False,
+        "matrix": {"asset": "${{ fromJSON(needs.watchdog.outputs.indicative_assets) }}"},
+    }
+    for key in ("runs-on", "timeout-minutes", "env", "steps"):
+        assert job[key] == daily[key], key
+
+
+def test_distribution_recovery_twins_daily_and_serializes_writers():
+    job = _job("watchdog.yml", "fnet-distribution")
+    daily = _job("daily_ingest.yml", "fnet-distribution")
+    assert job["needs"] == [WATCHDOG_JOB, "fnet-diff"]
+    assert job["if"] == "${{ !cancelled() && needs.watchdog.outputs.heal_fnet_distribution == 'true' }}"
+    # Only the watchdog excludes older link repairs, even if already stored.
+    last = daily["steps"][-1]
+    assert job["steps"] == [*daily["steps"][:-1], {**last, "run": last["run"] + " --recovery"}]
+    for key in ("env", "runs-on", "timeout-minutes"):
+        assert job[key] == daily[key]
+    parent = _job("watchdog.yml", WATCHDOG_JOB)
+    steps = _steps(parent)
+    assert "heal_fnet_distribution == 'true'" in steps["Apply schema + migrations"]["if"]
+    assert steps["Refresh FNET document register (recovery)"]["id"] == "register"
+    flag = parent["outputs"]["heal_fnet_distribution"]
+    assert "steps.staleness.outputs.heal_fnet_distribution == 'true'" in flag
+    assert "steps.schema.outcome == 'success'" in flag
+    assert "steps.register.outcome == 'success'" in flag
+    assert "steps.register.outcome == 'skipped'" in flag
+    assert "force" not in flag

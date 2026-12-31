@@ -18,6 +18,8 @@ import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from src.fetchers.cvm_fetcher import CVMFetcher
+from src.parsers.fi_diario import daily_rows, read_member
+from src.store.fi_diario import Predecessor
 from src.pipeline.cvm_pipeline import (
     CVMIngestor,
     _normalize_cnpj,
@@ -89,6 +91,17 @@ def _stub_pipeline(captured: list):
         return len(rows)
 
     patches = [patch(t, side_effect=fake_upsert) for t in _UPSERT_PATCH_TARGETS]
+
+    # Monthly FI now streams into a transaction-local stage. Exercise its
+    # real parser here; PostgreSQL revision tests cover reconciliation.
+    def stage_month(client, period, archive, url, modified, expected, review, check_count, finish):
+        records = list(daily_rows(read_member(archive, period)))
+        check_count(len(records), len(records))
+        captured.extend(records)
+        return len(records), 0
+
+    patches.append(patch("src.pipeline.cvm_pipeline.daily_predecessor", return_value=Predecessor(0, None)))
+    patches.append(patch("src.pipeline.ingest_fi.store_month", side_effect=stage_month))
     # A monthly CDA block is written by the per-fund replace, not upsert_rows.
     patches.append(patch(
         "src.pipeline.ingest_fi.replace_scoped_rows",
@@ -447,6 +460,7 @@ class TestCVMPipelineFieldMapping:
     @pytest.mark.asyncio
     async def test_fi_diario_pipeline_extracts_all_fields(self):
         import datetime
+        from decimal import Decimal
         mock_bytes = _make_zip_bytes("inf_diario_fi_202503.csv", FI_DIARIO_ROWS)
         captured: list = []
 
@@ -461,11 +475,11 @@ class TestCVMPipelineFieldMapping:
         assert rec["cnpj"] == "12345678000190"
         assert rec["tp_fundo"] == "FI"
         assert rec["dt_comptc"] == datetime.date(2025, 3, 5)
-        assert rec["vl_total"] == pytest.approx(1156886.57, rel=1e-6)
-        assert rec["vl_quota"] == pytest.approx(37.8546765, rel=1e-6)
-        assert rec["vl_patrim_liq"] == pytest.approx(1164101.50, rel=1e-6)
-        assert rec["captc_dia"] == pytest.approx(0.0, abs=1e-6)
-        assert rec["resg_dia"] == pytest.approx(0.0, abs=1e-6)
+        assert rec["vl_total"] == Decimal("1156886.57")
+        assert rec["vl_quota"] == Decimal("37.8546765")
+        assert rec["vl_patrim_liq"] == Decimal("1164101.50")
+        assert rec["captc_dia"] == Decimal("0.0")
+        assert rec["resg_dia"] == Decimal("0.0")
         assert rec["nr_cotst"] == 1
         assert "raw" in rec
 

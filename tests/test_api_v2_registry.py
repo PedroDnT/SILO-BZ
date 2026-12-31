@@ -164,7 +164,7 @@ def test_every_endpoint_exists_and_is_granted():
         for kind, plan in _plans(r):
             ep = plan["endpoint"]
             assert ep in m, f"{r['name']} kind {kind}: api.{ep} is not in serve/endpoint_manifest.py"
-            assert m[ep].granted, f"{r['name']} kind {kind}: api.{ep} is not granted to anon/authenticated"
+            assert m[ep].granted, f"{r['name']} kind {kind}: api.{ep} is not granted to api_gateway"
             want = "view" if plan.get("view") else "rpc"
             assert m[ep].kind == want, f"{r['name']} kind {kind}: api.{ep} is a {m[ep].kind}; the plan says {want}"
             for view in plan.get("view_by", {}).get("views", {}).values():  # #1055
@@ -240,9 +240,13 @@ def test_function_is_read_only_and_uses_restricted_postgrest_credentials():
     )
     methods = set(re.findall(r'method: "([A-Z]+)"', src))
     assert methods == {"POST", "GET"}, f"the gateway only calls POST /rpc/<fn> and GET /<view>: {methods}"
-    # GET is the view read (#1056) and nothing else: one call site, in callView.
+    # The only GETs read a view or verify a user at the configured project.
     postgrest = (FN_DIR / "postgrest.ts").read_text(encoding="utf-8")
-    assert src.count('method: "GET"') == 1 and 'method: "GET"' in postgrest.split("export async function callView", 1)[1]
+    tiers = (FN_DIR / "tier.ts").read_text(encoding="utf-8")
+    assert src.count('method: "GET"') == 2
+    assert 'method: "GET"' in postgrest.split("export async function callView", 1)[1]
+    assert 'new URL("/auth/v1/user", ctx.cfg.restUrl)' in tiers and 'method: "GET"' in tiers
+    assert "ctx.bearer" not in postgrest
     for forbidden in ("SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEYS", "SUPABASE_DB_URL"):
         assert forbidden not in src, forbidden
     env_reads = set(re.findall(r'get\("([A-Z_]+)"\)', src))
@@ -664,7 +668,7 @@ def _final_order_by(fn: str) -> str:
     starts = [mm.start() for mm in re.finditer(rf"CREATE OR REPLACE FUNCTION api\.{fn}\(", sql)]
     assert starts, fn
     body = sql[starts[-1]:]
-    nxt = re.search(r"CREATE OR REPLACE FUNCTION api\.", body[10:])
+    nxt = re.search(r"CREATE OR REPLACE FUNCTION ", body[10:])
     body = body[: nxt.start() + 10] if nxt else body
     orders = [o for o in re.findall(r"ORDER BY ([^\n]*)", body) if "OVER" not in o]
     assert orders, fn

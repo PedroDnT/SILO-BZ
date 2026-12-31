@@ -175,6 +175,48 @@ def test_register_maps_rows_and_keeps_the_8_digit_cnpj_root():
     assert all(r["ano_mes"] == "202406" for r in rows)
 
 
+def _dual_register():
+    # Synthetic. One group carries the same financial and prudential code.
+    common = dict(_page("cadastro_202406.json")[0], CodInst="C0000001",
+                  CodConglomeradoFinanceiro="C0000001", CodConglomeradoPrudencial="C0000001")
+    return (
+        dict(common, NomeInstituicao="TESTE - FINANCEIRO", Atividade=None, DataInicioAtividade=201901),
+        dict(common, NomeInstituicao="TESTE - PRUDENCIAL", Atividade="Banco", DataInicioAtividade=180001),
+    )
+
+
+def test_register_shared_group_code_keeps_all_source_rows_and_only_consensus_fields():
+    fin, pru = _dual_register()
+    rows, dropped = parse_cadastro([fin, pru, fin, pru], ano_mes="202406")
+    row, = rows
+    assert dropped == 0 and row["cod_inst"] == "C0000001"
+    assert row["cnpj_instituicao_lider"] == fin["CnpjInstituicaoLider"]
+    assert row["nome_instituicao"] is row["atividade"] is row["data_inicio_atividade"] is None
+    assert row["source_variants"] == [fin, fin, pru, pru]
+    assert parse_cadastro([pru, fin, pru, fin], ano_mes="202406") == (rows, 0)
+    # A later unambiguous publication clears the previous variants on upsert.
+    single, _ = parse_cadastro([pru], ano_mes="202406")
+    assert single[0]["source_variants"] is None and single[0]["atividade"] == "Banco"
+
+
+def test_register_preserves_identical_repeats_of_an_individual_institution():
+    item = _page("cadastro_202406.json")[0]
+    rows, dropped = parse_cadastro([item, item], ano_mes="202406")
+    row, = rows
+    assert dropped == 0 and row["nome_instituicao"] == item["NomeInstituicao"]
+    assert row["source_variants"] == [item, item]
+
+
+@pytest.mark.parametrize("change", [
+    {"CnpjInstituicaoLider": "99999999"}, {"NomeInstituicao": "CONFLICT"},
+    {"CodConglomeradoPrudencial": "C0000022"}, {"DataInicioAtividade": 202413},
+])
+def test_register_cannot_hide_an_unknown_conflict_or_invalid_duplicate(change):
+    fin, pru = _dual_register()
+    with pytest.raises(IfDataContractError):
+        parse_cadastro([fin, dict(pru, **change)], ano_mes="202406")
+
+
 def test_register_drops_a_cnpj_that_is_not_an_8_digit_root():
     rec = dict(_page("cadastro_202406.json")[0], CnpjInstituicaoLider="28.195.667/0001-06")  # synthetic
     rows, dropped = parse_cadastro([rec], ano_mes="202406")

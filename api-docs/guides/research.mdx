@@ -13,7 +13,10 @@ A backtest needs five things: a universe that includes the names that died, pric
 </Warning>
 
 <Note>
-  **Set `SILO_TOKEN` to your signed-in user token first** ([authentication](/api-docs/v2/authentication)). Some SDK calls on this page have no v2 route. They go to the database API, which refuses anonymous callers.
+  Install the [Python SDK](/api-docs/v2/python) and set `SILO_TOKEN` to a
+  [user access token](/api-docs/v2/authentication). These examples use REST v2.
+  Signed-in users can request up to 24 months of daily data and 1,000 rows
+  per query, in pages of up to 100 rows. Narrow the dates if you hit a limit.
 </Note>
 
 ### 1. The universe: `research_universe`
@@ -43,7 +46,7 @@ One row per **ticker + ISIN pair** of listed shares and units traded on the B3 c
 
 ### 2. Prices: `quote_history`
 
-One ticker per call, one JSON object per session, holding **only the fields you select**. With no selection you get `ticker`, `trade_date` and `close_adj`; the raw close, OHLC and volume are one explicit selection away (`fields=["close", "volume"]`).
+Pass an explicit start date. The SDK follows the v2 cursor for one ticker at a time and returns one object per session. With no selection you get `ticker`, `trade_date` and `close_adj`; the raw close, OHLC and volume are one explicit selection away (`fields=["close", "volume"]`).
 
 | Field | What it is |
 | --- | --- |
@@ -56,11 +59,15 @@ One ticker per call, one JSON object per session, holding **only the fields you 
 
 **`close_adj` refuses instead of guessing.** A window it cannot adjust raises `22023` (`reason=adjustment_unavailable`) naming the ticker, the period and the cause: the paper is not a share or a unit, the issuer's corporate events are not proven swept (or were proven before the last session), or a stock event this version does not adjust (a spin-off, a merger, a capital restitution in shares) falls inside the window. It is never the raw close under another name. Dividends, JCP and subscription rights are not adjusted: they move value to holders and change no share count, so they belong to total return.
 
-**`close_total_return` does not refuse by itself: a NULL is a reason to read, not a gap to fill.** Select it without `close_adj` and an unservable session comes back NULL with its reason; select it beside `close_adj` and the whole call is refused whenever `close_adj` is. It is NULL where `close_adj` cannot be served for the session, where a distribution cannot be valued, and where B3's history holds no resolved distribution for the ISIN. A non-payer and an issuer the history does not match look identical, so neither is given a price return labelled as a total return.
+**Read `close_total_return_null_reason` when the level is null.** A reviewed
+issuer notice can confirm a recent distribution while cash history catches up.
+The security, dates, gross amounts and ex-session price must agree. Each
+installment counts once. Leave earlier levels missing if the evidence conflicts
+or an installment is missing.
 
 ```python
 rows = silo.quote_history_all(
-    "PETR4", "2019-01-02", "2024-06-03",
+    "PETR4", "2024-04-01", "2024-06-03",
     fields=["close_adj", "close_total_return", "close_total_return_null_reason"],
 )
 ```
@@ -69,18 +76,14 @@ rows = silo.quote_history_all(
 
 #### Many tickers: `prices`
 
-There is no multi-ticker function, and a name over one page takes one call per page. The SDK walks every page of every ticker for you and returns **the whole request or raises**:
+`prices` collects a page at a time for each ticker. Each page counts
+toward your [request limit](/api-docs/v2/responses).
 
 ```python
-tickers = sorted({p["ticker"] for p in pairs})[:100]      # your own selection rule
-df = silo.prices(tickers, "2019-01-02", "2024-06-03")     # polars: ticker, trade_date, close_adj
+df = silo.prices(["PETR4", "VALE3"], "2024-04-01", "2024-06-03")
 ```
 
 All the pages come from **one data revision**: if a load lands in the middle, the whole call restarts (`SiloRevisionChanged` after three tries). When several tickers are asked for and any is refused, `prices()` finishes the walk and raises `SiloRefusals` naming every refused ticker with the server's reason, so a hundred-name pull never silently loses three names. Nothing is dropped or filled in. `fields=["close_adj", "close_total_return"]` selects more; the result has one row per ticker and session, sorted by ticker and date.
-
-<Note>
-  **It walks the tickers one after another.** On 2026-09-28 the same walk over 100 liquid names took about 70 seconds. The server drew no rate limiting on concurrent callers that day, but a concurrent client is not built, and pages from different revisions must never be combined, so run your own threads only if every walk checks `data_revision`. Nothing raises the 1,000-row page, for anyone.
-</Note>
 
 #### Returns from the levels
 
@@ -100,7 +103,7 @@ Do not forward-fill the levels first: a missing level then becomes a zero return
 ### 3. The benchmark: `index_history`
 
 ```python
-ibov = silo.index_history_all("IBOV", start="1968-01-02")    # 15 pages; or pass a window
+ibov = silo.index_history_all("IBOV", start="2024-04-01", end="2024-06-03")
 ```
 
 B3's own published daily levels, **as published**: `index_code`, `trade_date`, `level`, `divisor_step`, `source`. IBOV is held from 1968-01-02; IBXX, IBXL, IFIX, SMLL, IDIV, ICON, IMOB, UTIL and IMAT each from its own first session, IFNC from 2008-01-02 and IEEX from 2000-01-03 (`coverage()` has the depth of each).
@@ -108,7 +111,7 @@ B3's own published daily levels, **as published**: `index_code`, `trade_date`, `
 - **It takes an index code, never a ticker.** `BOVA11` is an ETF; `IBOV11` is the Ibovespa **options** settlement code: its `asset_class` is `index`, and each print is that day's settlement index, **never the official close** (in 2026 none of its 181 prints equals the close; they differ by 0.18% on average and by up to 1.07%). It printed on expiry days only, 12 a year, through 2024, weekly in 2025, and on nearly every session since December 2025 (181 of 187 sessions of 2026), so a dense `IBOV11` series is not a sign that it is the index. Neither is the index, so both are refused with `22023`, naming the codes held.
 - **Every code is a total-return index, as B3 labels it.** B3's own pages and its Manual (Feb 2023, section 1.2) call IBOV, IBXX, IBXL, IFIX, SMLL, IDIV, ICON, IMOB, UTIL, IMAT, IFNC and IEEX indices of *retorno total*: distributions are reinvested in the index, so a level already includes dividends. Compare it with `close_total_return` from `quote_history`, never with `close_adj`, which is price only. Where B3 has a price-return version (IDIV B3 Price Return) it carries its own name and is not served. Levels before an index's publication date are B3's back-calculation, and the endpoint does not mark them.
 - **It is not adjusted.** B3 re-scaled IBOV eleven times (1983-10-04 by 100 and ten sessions by 10, the last on 1997-03-03). `divisor_step` is true on the first session after each, where a level ratio is not a return. Exclude or splice those sessions.
-- `start=None` is the last 365 days, not the whole history.
+- Supply `start` explicitly. Use the same window for the benchmark and your prices.
 
 ### 4. Fundamentals as they were known: `as_of`
 
@@ -116,7 +119,7 @@ By default the statement functions read each document at its **latest stored ver
 
 ```python
 # PETR4's 2023 annual statements were received on 2024-03-08
-silo.financials("PETR4", "DRE", start="2023-01-01", end="2024-06-30", as_of="2024-02-29")
+financials = silo.income_statements("PETR4", start="2023-01-01", end="2024-06-30", as_of="2024-02-29")
 # newest period: the quarter ended 2023-09-30
 ```
 
@@ -126,11 +129,20 @@ Only documents CVM had **received before** the date are read (one received on th
   **Stale, never early.** CVM's files carry only the newest version of each document, and most versions superseded before 2026 are not held. For a company that restated, an as-of read shows the restated numbers only once they were filed, but it may be missing the original. `financial_statement_history` lists every stored version with its `filing_received_date`.
 </Warning>
 
-These functions refuse above one page and have no cursor. A long window on several statements can exceed 1,000 lines, so read one statement at a time and narrow the window.
+Use `income_statements` for the income summary. For account lines, call
+`financials` with a start date and filter the returned rows by `statement`.
+The all-lines operation has no statement filter. Narrow the window when a
+complete result would exceed the query limit.
 
-### 5. Macro: split by date
+### 5. Macro
 
-`macro_series` has no cursor; the caller splits by date. Measured on 2026-09-28: `CDI` (a daily series) refuses over four years and three-year chunks fit, so 2019 onward is three calls; `SELIC_META` fits about 2.7 years per call. A refusal is cheap and says why, so it is safe to start wide and halve. Read `unit` on every row: the series differ (`CDI` is percent per business day, `SELIC_META` percent a year).
+```python
+cdi = silo.macro_series("CDI", start="2024-04-01", end="2024-06-03")
+silo.close()
+```
+
+Read `unit` on every row. CDI is percent per business day and SELIC_META
+is percent per year. Split long histories into smaller date ranges.
 
 ### Not served
 

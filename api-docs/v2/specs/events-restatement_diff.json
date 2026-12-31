@@ -39,7 +39,7 @@
         "tags": [
           "Companies and funds"
         ],
-        "description": "One row per field that changed between a restated document and its predecessor (the FIDC informe mensal for now).",
+        "description": "Changed fields for a verified, strictly earlier predecessor. Match both filing IDs and the fund to the list. Empty detail alone cannot confirm zero changes.",
         "x-mint": {
           "href": "/api-docs/v2/operations/events/restatement_diff"
         },

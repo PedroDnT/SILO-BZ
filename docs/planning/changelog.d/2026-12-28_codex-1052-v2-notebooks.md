@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/1052-v2-notebooks | **Update the public notebooks for v2 (#1052).** Ten walkthroughs use explicit routes, reporting windows and verified access tiers. Remove cached output and direct view calls. Check access before downloading the long fund performance archive. |

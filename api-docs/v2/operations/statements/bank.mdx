@@ -28,17 +28,28 @@ import { OperationQuery } from "/snippets/operation-query.jsx";
 ## Example
 
 ```bash
-curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/statements/bank?identifier=28195667&report=1&limit=15' \
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/statements/bank?identifier=28195667&report=1&limit=1' \
   --header "Authorization: Bearer $SILO_TOKEN"
 ```
 
 ## Example response
 
-No rows held in production when this page was generated (2026-12-18): the IF.data tables (migration 108) have not been applied or backfilled yet. The REST route is pending live rollout; no example is shown rather than an invented one.
+Anonymous REST response on 2026-12-28. This excerpt omits fields and pagination links.
 
 ```json
 {
-  "data": []
+  "data": [
+    {
+      "cod_inst": "28195667",
+      "period": "2026-09-30",
+      "report": "1",
+      "account": "140200",
+      "value": 28639488060.88
+    }
+  ],
+  "meta": {
+    "tier": "anonymous"
+  }
 }
 ```
 

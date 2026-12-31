@@ -61,8 +61,9 @@ from typing import List, Optional, Sequence, Tuple
 # Allow running as python -m src.pipeline.run_backfill from repo root
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from src.pipeline.cvm_pipeline import CVMIngestor, CVMRunFailed
+from src.pipeline.cvm_pipeline import CVMIngestor, CVMRunFailed, check_cia_vlmo_only
 from src.pipeline.gaps import missing_fi_months
+from src.pipeline.lease_year import CONFLICTS
 from src.pipeline.bacen_pipeline import BacenIngestor
 from src.pipeline.b3_pipeline import B3Ingestor
 from src.pipeline.ibge_pipeline import IbgeIngestor
@@ -73,6 +74,14 @@ logging.basicConfig(
     format="%(asctime)s %(name)s %(levelname)s %(message)s",
 )
 logger = logging.getLogger("run_backfill")
+
+# Every option that selects another source or another slice. Several of them
+# return before the CVM backfill, so --cia-vlmo-only refuses them all (#1511),
+# and so does --cia-fre-only (#1589).
+CIA_VLMO_CONFLICTS = (
+    *(key for key in CONFLICTS if key != "cia_vlmo_only"),
+    "doc_type", "fii_receipt", "fii_archive", "buyback_receipt", "buyback_archive", "ifdata_end",
+)
 
 
 async def run_fnet(args: argparse.Namespace) -> dict:
@@ -103,6 +112,29 @@ async def main(args: argparse.Namespace) -> None:
     cvm_skips: List[str] = []
     start_ts = time.monotonic()
     doc_type = getattr(args, "doc_type", None)
+    cia_vlmo_only = getattr(args, "cia_vlmo_only", False)
+    if cia_vlmo_only:
+        # First, so that no branch below can drop the flag.
+        try:
+            check_cia_vlmo_only(
+                args.entity, args.start_year, args.end_year,
+                **{key: getattr(args, key, None) for key in CIA_VLMO_CONFLICTS},
+            )
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
+        if not args.cvm_only:
+            raise SystemExit("cia_vlmo_only requires --cvm-only: without it BACEN and IBGE also run")
+    cia_fre_only = getattr(args, "cia_fre_only", False)
+    if cia_fre_only:
+        # The same list. Both flags together were refused just above.
+        if args.entity != "cia_aberta":
+            raise SystemExit("--cia-fre-only requires --entity cia_aberta")
+        mixed = [key for key in CIA_VLMO_CONFLICTS
+                 if key != "cia_fre_only" and getattr(args, key, None) not in (None, False)]
+        if mixed:
+            raise SystemExit(f"cia_fre_only cannot be combined with {', '.join(mixed)}")
+        if not args.cvm_only:
+            raise SystemExit("cia_fre_only requires --cvm-only: without it BACEN and IBGE also run")
     if doc_type == "cda_bancos":
         from pathlib import Path
         from src.pipeline.bank_month import plan
@@ -117,13 +149,37 @@ async def main(args: argparse.Namespace) -> None:
             bank_receipt=pin, bank_archive=archive,
         )
         return
+    if doc_type == "trimestral_locacao":
+        from pathlib import Path
+        from src.pipeline.lease_year import plan
+
+        try:
+            year, pin = plan(args, os.getenv("POSTGRES_URL", ""))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise SystemExit(str(exc)) from exc
+        archive = Path(args.fii_archive).read_bytes() if args.fii_archive else None
+        await CVMIngestor().backfill(year, year, "fii", doc_type, fii_receipt=pin, fii_archive=archive)
+        return
+    if doc_type == "recompra_acoes":
+        from pathlib import Path
+        from src.pipeline.buyback_snapshot import plan
+
+        try:
+            pin = plan(args, os.getenv("POSTGRES_URL", ""))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise SystemExit(str(exc)) from exc
+        archive = Path(args.buyback_archive).read_bytes() if args.buyback_archive else None
+        await CVMIngestor().backfill(entity_filter="cia_aberta", doc_type_filter=doc_type,
+                                     buyback_receipt=pin, buyback_archive=archive)
+        return
     if getattr(args, "blc5_receipt", None) or getattr(args, "blc5_archive", None):
         raise SystemExit("BLC_5 arguments require --doc-type cda_bancos")
+    if getattr(args, "fii_receipt", None) or getattr(args, "fii_archive", None):
+        raise SystemExit("FII rental arguments require --doc-type trimestral_locacao")
+    if getattr(args, "buyback_receipt", None) or getattr(args, "buyback_archive", None):
+        raise SystemExit("Share buyback arguments require --doc-type recompra_acoes")
     if doc_type and args.entity != "fi":
         raise SystemExit("--doc-type requires --entity fi")
-    cia_fre_only = getattr(args, "cia_fre_only", False)
-    if cia_fre_only and args.entity != "cia_aberta":
-        raise SystemExit("--cia-fre-only requires --entity cia_aberta")
     if (getattr(args, "months", None) or getattr(args, "repair_gaps", False)) and not doc_type:
         raise SystemExit("--months / --repair-gaps require --entity fi --doc-type <t>")
 
@@ -237,6 +293,7 @@ async def main(args: argparse.Namespace) -> None:
                 doc_type_filter=doc_type,
                 months=months,
                 cia_fre_only=cia_fre_only,
+                cia_vlmo_only=cia_vlmo_only,
             )
         except CVMRunFailed as exc:
             cvm_totals = exc.totals
@@ -446,15 +503,25 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--doc-type",
         choices=["inf_diario", "inf_diario_month_end", "cda", "cda_acoes", "cda_cotas", "cda_debentures", "cda_bancos",
-                 "perfil_mensal", "balancete", "lamina", "extrato"],
+                 "perfil_mensal", "balancete", "lamina", "extrato", "trimestral_locacao",
+                 "recompra_acoes"],
         default=None,
-        help="Limit an --entity fi backfill to one document type",
+        help="Limit an --entity fi backfill to one document type "
+             "(local rehearsals: trimestral_locacao with --entity fii, recompra_acoes with --entity cia_aberta)",
     )
     parser.add_argument("--blc5-receipt", help="Reviewed audit JSON, one BLC_5 month only")
     parser.add_argument("--blc5-archive", help="Local CDA ZIP for a network-free BLC_5 rehearsal")
+    parser.add_argument("--fii-receipt", help="Reviewed audit JSON, one FII quarterly archive year only")
+    parser.add_argument("--fii-archive", help="Local quarterly ZIP for a network-free FII rental rehearsal")
+    parser.add_argument("--buyback-receipt", help="Reviewed audit JSON, one share-buyback snapshot only")
+    parser.add_argument("--buyback-archive", help="Local buyback ZIP for a network-free rehearsal")
     parser.add_argument(
         "--cia-fre-only", action="store_true",
-        help="Limit an --entity cia_aberta backfill to the FRE tables (no ITR/DFP, IPE, FCA, VLMO)",
+        help="Limit an --entity cia_aberta backfill to the FRE tables (no ITR/DFP, IPE, FCA, VLMO). Requires --cvm-only",
+    )
+    parser.add_argument(
+        "--cia-vlmo-only", action="store_true",
+        help="Limit an --entity cia_aberta backfill to the two VLMO tables, 2018 on (no ITR/DFP, IPE, FCA, FRE). Requires --cvm-only",
     )
     parser.add_argument(
         "--months", type=str, default=None,

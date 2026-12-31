@@ -1,0 +1,4 @@
+CNPJ_Companhia;Data_Referencia;Versao;ID_Documento;Data_Inicio_Exercicio_Social;Data_Fim_Exercicio_Social;Passivo;Indice_Endividamento;Tipo_Indice;Descricao_Outro_Indice
+02.773.542/0001-22;2022-01-01;2;116214;2021-01-01;2021-12-31;5965000.00;0.42176341;Índice de Endividamento;
+02.773.542/0001-22;2022-01-01;2;116214;2022-01-01;2022-12-31;4283000.00;0.30283532;Índice de Endividamento;
+11.721.921/0001-60;2022-01-01;23;127119;2021-01-01;2021-12-31;0.00;0.79078957;Outros índices;N/A

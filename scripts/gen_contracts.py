@@ -11,8 +11,9 @@ this only runs them in dependency order. The offline targets read files in the
 repository and never a database:
 
     catalog_sql        serve/catalog.py      -> api.catalog() in 19_api_contract.sql
+    gateway_grants     analytical grants     -> exact v2 reconciliation list in file 54
     sdk_contract       openapi.json, the v2 registry -> sdk/silo_client/contract.json
-    openapi_v2         silo-api/registry.ts  -> api-docs/v2/openapi.json
+    openapi_v2         v2 public and signed operations -> both OpenAPI descriptions
     v2_operation_docs  the v2 registry       -> operation and resource pages, llms.txt, docs.json
 
 ``--with-db`` adds ``openapi``: openapi.json from the live Postgres catalog
@@ -43,6 +44,21 @@ def _catalog_sql(check: bool) -> int:
     return gen_catalog_sql.main(["--check"] if check else [])
 
 
+def _gateway_grants(check: bool) -> int:
+    from scripts import gen_gateway_grants
+
+    path = gen_gateway_grants.TARGET
+    updated = gen_gateway_grants.updated_sql()
+    if updated == path.read_text(encoding="utf-8"):
+        return 0
+    if check:
+        print("Gateway grants are stale. Run python scripts/gen_contracts.py --write", file=sys.stderr)
+        return 1
+    path.write_text(updated, encoding="utf-8")
+    print(f"wrote {path.name}")
+    return 0
+
+
 def _sdk_contract(check: bool) -> int:
     from scripts import gen_sdk_contract
 
@@ -50,9 +66,11 @@ def _sdk_contract(check: bool) -> int:
 
 
 def _openapi_v2(check: bool) -> int:
-    from scripts import gen_openapi_v2
+    from scripts import gen_openapi_v2, gen_signed_reads
 
-    return gen_openapi_v2.main(["--check"] if check else [])
+    public = gen_openapi_v2.main(["--check"] if check else [])
+    signed = gen_signed_reads.generate(check)
+    return public or signed
 
 
 def _v2_operation_docs(check: bool) -> int:
@@ -93,6 +111,7 @@ def _openapi(check: bool, dsn: str) -> int:
 # Dependency order: an artifact runs after the ones it reads.
 OFFLINE: dict[str, Callable[[bool], int]] = {
     "catalog_sql": _catalog_sql,
+    "gateway_grants": _gateway_grants,
     "sdk_contract": _sdk_contract,
     "openapi_v2": _openapi_v2,
     "v2_operation_docs": _v2_operation_docs,

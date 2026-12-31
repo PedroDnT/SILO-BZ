@@ -62,7 +62,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1
-            }
+            },
+            "example": 1
           },
           {
             "name": "cursor",
@@ -106,11 +107,9 @@
                 "example": {
                   "data": [
                     {
-                      "root_cnpj": "33000167000101",
+                      "period": "2026-08-01",
                       "depth": 0,
-                      "holder_cnpj": "33000167000101",
-                      "block": null,
-                      "asset_kind": "no_cda_filing"
+                      "is_cycle": false
                     }
                   ],
                   "meta": {

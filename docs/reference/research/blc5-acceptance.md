@@ -136,7 +136,11 @@ and no holdings or version. These measurements describe this isolated run.
 ## Reproduction
 
 Use a disposable loopback database named `silo_blc5_test` with the repository
-schema and migration 116. Supply its URL as `SILO_TEST_BLC5_DATABASE_URL`.
+schema, migrations through 125 and analytical reader. Supply its URL as
+`SILO_TEST_BLC5_DATABASE_URL`. The [August pilot procedure](blc5-pilot.md)
+also requires a [reviewed FI revision](fi-daily-revisions.md) and the
+[independent NAV comparison](blc5-nav-preview.md). It is separate from
+the local backfill command.
 Use separate local credit, debenture and SGS test databases per their fixtures.
 The latter two start empty. The SQL behavior suite uses a separate local
 database with the analytical layer and test roles installed.

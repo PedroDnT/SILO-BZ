@@ -103,7 +103,7 @@ def test_it_reads_only_its_table_under_definer_with_a_pinned_path():
     assert "STABLE" in body and "LANGUAGE plpgsql" in body
     assert set(re.findall(r"public\.(\w+)", body)) == {"b3_trade_consolidated"}
     assert f"REVOKE ALL ON FUNCTION {SIGNATURE} FROM PUBLIC;" in sql
-    for role in ("authenticated", "silo_api"):
+    for role in ("api_gateway", "silo_api"):
         assert f"GRANT EXECUTE ON FUNCTION {SIGNATURE} TO {role};" in sql
 
 

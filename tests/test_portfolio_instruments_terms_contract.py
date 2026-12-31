@@ -73,7 +73,7 @@ def test_house_serving_rules():
         assert "LIMIT 1001" in body and "LIMIT 1000" in body
         assert f"api.assert_row_cap((SELECT count(*) FROM page), FALSE, '{name}')" in body
         assert f"REVOKE ALL ON FUNCTION {sig} FROM PUBLIC;" in flat
-        assert f"GRANT EXECUTE ON FUNCTION {sig} TO authenticated;" in flat
+        assert f"GRANT EXECUTE ON FUNCTION {sig} TO api_gateway;" in flat
         assert f"GRANT EXECUTE ON FUNCTION {sig} TO silo_api;" in flat
         assert f"COMMENT ON FUNCTION {sig} IS" in flat
         # every relation schema-qualified: the empty search_path finds no bare name

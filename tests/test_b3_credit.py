@@ -789,3 +789,36 @@ async def test_failed_manifest_write_leaves_no_capture_row(capture):
             await ing.ingest(DAY, DAY)
     assert all(table != C.CAPTURE_TABLE for table, _, _ in calls)
     assert calls[-1][1][0]["status"] == "error"
+
+
+async def test_recovery_revisits_only_a_stalled_export_after_its_siblings(capture):
+    ing, _ = capture
+    start, end = date(2026, 10, 5), date(2026, 10, 7)
+    middle = date(2026, 10, 6)
+    ing.ingest = AsyncMock(side_effect=[B3BdiFetchError("week"), C.B3BdiTransient("stalled"), 9, 18, 27])
+    with patch.object(C, "known_sessions", return_value=[start, middle, end]):
+        assert await ing.ingest_resilient(start, end) == 54
+    assert [call.args for call in ing.ingest.await_args_list] == [
+        (start, end), (start, start), (middle, middle), (end, end), (start, start),
+    ]
+
+
+async def test_unrecovered_export_reports_partial_rows_and_failed_day(capture):
+    ing, _ = capture
+    start, end = date(2026, 10, 5), date(2026, 10, 6)
+    error = C.B3BdiTransient("timeout")
+    ing.ingest = AsyncMock(side_effect=[error, error, 18, error])
+    with patch.object(C, "known_sessions", return_value=[start, end]):
+        with pytest.raises(C.ingest_log.PartialIngestError, match="2026-10-05") as exc:
+            await ing.ingest_resilient(start, end)
+    assert exc.value.rows == 18 and ing.ingest.await_count == 4
+
+
+async def test_wholesale_export_outage_never_repeats_the_entire_pass(capture):
+    ing, _ = capture
+    start, end = date(2026, 10, 5), date(2026, 10, 6)
+    ing.ingest = AsyncMock(side_effect=C.B3BdiTransient("timeout"))
+    with patch.object(C, "known_sessions", return_value=[start, end]):
+        with pytest.raises(C.ingest_log.PartialIngestError, match="2026-10-05.*2026-10-06") as exc:
+            await ing.ingest_resilient(start, end)
+    assert exc.value.rows == 0 and ing.ingest.await_count == 3

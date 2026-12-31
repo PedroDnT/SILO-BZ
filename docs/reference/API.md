@@ -1,29 +1,19 @@
 # Schema `api` and the local `serve/` adapter
 
-> **If you call SILO, you are in the wrong file.**
->
-> The public API is **v2**, the `silo-api` gateway and MCP v2:
->
-> ```
-> https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/
-> ```
->
-> Its documentation is the published site. Start at
-> [llms.txt](https://octo-98895abd.mintlify.site/llms.txt) or the
-> [quickstart](https://octo-98895abd.mintlify.site/api-docs/v2/quickstart).
->
-> This file describes the layer under it: schema `api` on Postgres, and
-> `serve/app.py`, a read-only Flask adapter you can run on your own machine.
+For applications, start with [REST v2](../../api-docs/v2/quickstart.mdx),
+[session-only reads](../../api-docs/v2/signed-reads.mdx) or
+[MCP v2](../../api-docs/v2/mcp.mdx). Discover the public metric catalog with
+`GET /v2/coverage/catalog`. See the [migration guide](V2_CUTOVER.md) for
+current URLs, client changes and verification results.
 
-**API v1 is retired (#1065).** `anon` holds no grant on schema `api`, and the
-v1 MCP server is deleted. The `POST /rest/v1/rpc/<name>` routes below are the
-database routes the gateway calls. Direct access needs a signed-in token
-(`authenticated`). `api.catalog()` lists them in its `postgrest` section; the
-`/v1/*` routes in `endpoints` are the `serve/` adapter's.
+This reference covers database functions and the local Flask adapter.
+`/rest/v1/rpc/` is the internal database transport. `/v1/` here belongs to
+`serve/app.py`. Client roles have no access to schema `api`. Only the gateway
+sends the verified user ID to the database.
 
 ## Newly served held-data RPCs
 
-These are database functions of schema `api`, not `serve/` `/v1` routes. Discover them through `POST /rest/v1/rpc/catalog`.
+These are database functions of schema `api`, not `serve/` `/v1` routes. The internal SQL catalog lists them under `postgrest`.
 
 - `financial_statement_history(p_id, p_statement, p_from, p_to, p_scope,
   p_doc_type)` returns raw CIA account lines for one required statement across
@@ -80,24 +70,24 @@ this repository. Ingest is GitHub Actions cron plus `python -m src.pipeline.run_
 ## Layers
 
 ```
-client  →  HTTP /v1/*   (serve/, bind 127.0.0.1 or a gateway)
+local client → HTTP /v1/* (serve/, bind 127.0.0.1)
               ↓  role silo_api: SELECT/EXECUTE on api.* only
          Postgres schema api     (views + functions)
               ↓  owner rights, not GRANT on landing tables
          public landing + dim_/fact_*     (ingest still writes here)
 ```
 
-The deployed path skips the top box entirely: the caller talks to the `silo-api`
-gateway, which calls PostgREST as `api_gateway` (anonymous) or `authenticated`
-(signed in), and the same schema `api` answers.
+The deployed gateway verifies user sessions with Auth. PostgREST receives
+the gateway credential for every tier. The database accepts a user ID only
+from this restricted role. Guests have no verified ID.
 
 1. **`api` schema is the product.** English names, ticker/CNPJ keys, an explicit
    unadjusted flag, and automatic selection of each ticker's published BDI board.
    Clients never query `b3_cotahist`.
 2. **HTTP is an adapter**, not a second database. Every handler is a single
    `SELECT` / `api.*()` call. No business logic that can invent a price.
-3. **Do not turn on PostgREST for schema `public`.** Schema `api` is the whole
-   client surface; landing tables are revoked from `anon` and `authenticated`, and
+3. **Do not turn on PostgREST for schema `public`.** The gateway reads schema
+   `api` only. Landing tables are revoked from `anon` and `authenticated`, and
    `health.yml` asserts it on every run.
 4. **Cache at the edge.** History whose `to` is in the past is immutable
    (`max-age=86400`). Latest quote is short (`max-age=300`). `serve/` also sends
@@ -224,7 +214,7 @@ CVM publishes no archive of those tabs), the FNET document register
 `fund_restatement_diff`, catalog v40), ANBIMA classes, inflation,
 company financials, company events, macro series and PTAX (catalog v38), and the
 B3 lending and investor-flow views — has no `/v1`
-twin and is reachable only over PostgREST. Read those on the published site.
+twin. Use the [v2 directory](../../api-docs/v2/endpoints.mdx) for those reads.
 
 ### The FNET document register
 
@@ -241,26 +231,32 @@ The operator half, which is what a reviewer needs to check:
   so a document delivered since its fund's last sweep is not listed yet.
   `fund_restatements` serves such a document with `cnpj` NULL rather than
   dropping it. `fund_name` is never a join key.
-- **Versions are paired by a stated key**, because FNET links none:
-  `(cnpj link, categoria, tipo_documento, especie, reference_raw)`, the highest
-  lower `versao`, the greatest `fnet_id` on a tie (a group can hold several v1
-  documents — assemblies). No cnpj link or no reference text → never paired.
-- `source_url` is FNET's public `downloadDocumento?id=<fnet_id>` link, built
-  from the id; nothing is fetched at read time.
-- **What a restatement changed** (catalog v40): `api.fund_restatement_diff`
-  reads `fnet_document_pair` / `fnet_document_diff` (migration 46), filled by
-  `src/pipeline/fnet_diff.py` for the FIDC informe mensal. It serves only pairs
-  with status `compared`, and only against the predecessor
-  `fund_restatements` pairs today: the queue re-diffs a document whose
-  predecessor changed. `fund_restatements` gains `n_fields_changed` and
-  `diff_status` from the pair row of that exact pair (`prev_fnet_id IS NOT
-  DISTINCT FROM previous_fnet_id`), NULL when not diffed. Needs `p_cnpj` or
-  `p_fnet_id`; raise-only.
+- **Filing identity.** A new ID and version record a submission. The local
+  v104 rule requires one matching fund link on each side, equal category, type
+  and species and an identical nonblank raw reference. Select the highest lower
+  version delivered strictly earlier, then the latest eligible delivery.
+  Preserve gaps, abstain on unresolved links or timing and keep the event.
+  A day-only delivery cannot establish order within the day.
+- **Evidence.** `source_url` links to FNET by document ID. The FIDC monthly
+  comparison uses stored hashes, header evidence and field rows (migration 46).
+  Only the exact current predecessor, supported rule and field version, valid
+  status and matching counts can confirm a comparison. A validated
+  `diff_status = 'compared'` and `n_fields_changed = 0` establish no differences.
+  Empty detail alone is inconclusive. Stale legacy evidence stays on hold.
+- **Clients.** SQL detail accepts `p_cnpj` or `p_fnet_id`. V2 uses the fund
+  and delivery window. Check both IDs, edition, reference, dates, paths and
+  count across calls. List and detail carry no shared snapshot token.
+  Only the tracker takes a knowledge cutoff. It counts distinct re-filings per
+  reference month and sets `has_fnet_diff` true only for a proven changed field
+  available by the cutoff. Disabled metadata is NULL. See [selection and
+  limits](../planning/DOCUMENTS.md#5-how-versions-are-paired).
 - Grants follow `fidc_tranches`: DEFINER with an empty `search_path`, revoked
   from `PUBLIC`, granted to `authenticated` / `api_gateway` / `silo_api` (no `/v1`
-  route yet). Both are raise-only above one page. `coverage()` gains an
+  route). Reads raise 22023 above one page. `coverage()` gains an
   `fnet_documents` row (as_of = newest delivery day, complete_through the day
   before; landed_at from `cvm_ingest_log` entity `fnet`, doc_type `register`).
+  These original client grants ended with migration 118. Only the gateway and
+  the internal SQL reader retain access.
 
 ### Company events, macro series and PTAX (catalog v38)
 
@@ -286,7 +282,7 @@ operator half:
   Olinda returns per day (upsert last-write-wins), which for a completed day is
   the Fechamento PTAX; the bulletin type is not stored.
 - Grants follow `fund_documents`: DEFINER with an empty `search_path`, revoked
-  from `PUBLIC`, granted to `authenticated` / `api_gateway` / `silo_api`. All three are
+  from `PUBLIC`, granted to `api_gateway` / `silo_api`. All three are
   raise-only above one page. `coverage()` gains `company_events` (landed_at from
   `cia_aberta` / `ipe`), `macro_series` (`bacen` / `sgs`) and `ptax` (`bacen` /
   `ptax`).
@@ -561,7 +557,7 @@ hard-coded ticker list. The operator half:
   reads the universe at a date T as `first_observed <= T <= last_observed`; a
   pair inside a gap still matches.
 - Grants follow `curve_history`: DEFINER with an empty `search_path`, revoked
-  from `PUBLIC`, granted to `authenticated` / `api_gateway` / `silo_api`. Raise-only
+  from `PUBLIC`, granted to `api_gateway` / `silo_api`. Raise-only
   above one page, and since nothing narrows it the message says it has no
   cursor and one must be added.
 
@@ -648,7 +644,7 @@ serves the daily level of a B3-published index from `b3_index_level` (migration
   tape-start refusal of `quote_history` does not apply. `coverage()` has an
   `index_history` row with the depth of each index in its notes.
 - Grants follow `quote_history`: DEFINER with an empty `search_path`, revoked
-  from `PUBLIC`, granted to `authenticated` / `api_gateway` / `silo_api`. No client
+  from `PUBLIC`, granted to `api_gateway` / `silo_api`. No client
   role can read `b3_index_level`.
 
 ### Risk decomposition (catalog v90)
@@ -718,7 +714,7 @@ tickers (67 on 2026-09-29), so `quote_history` and `panel` have nothing for them
   `coverage()` has a `trade_consolidated_history` row (first session held, landed
   from the `b3` / `trade_consolidated` audit rows).
 - Grants follow `index_history`: DEFINER with an empty `search_path`, revoked
-  from `PUBLIC`, granted to `authenticated` / `api_gateway` / `silo_api`. No client role
+  from `PUBLIC`, granted to `api_gateway` / `silo_api`. No client role
   can read `b3_trade_consolidated`. Executed checks:
   `tests/sql/trade_consolidated_history_behaviour.sql`.
 
@@ -1001,44 +997,36 @@ and macro by date split. The SDK side is `prices()` (many tickers from one data
 revision, every refusal named), `research_universe(as_of=)` and
 `index_history` / `iter_index_history` / `index_history_all`.
 
-### The total-return close (catalog v46)
+### The total-return close (catalog v105)
 
-`close_total_return` is a `quote_history` field (select it in `p_fields`,
-catalog v48): `close_adj` with cash distributions reinvested on the ex session,
-anchored to the instrument's latest session like `close_adj`. The level is
-divided by the product of `1 + cash / ex-session close` over every distribution
-that went ex after the session. The latest session equals `close_adj`, and an
-earlier level is lower by the cash paid since. Unlike `close_adj` it never
-refuses: a session it cannot value is NULL with a reason.
+Request `close_total_return` in `quote_history`. The latest session equals
+`close_adj`. Each earlier level divides `close_adj` by the product of
+`1 + gross cash per share / ex-session close` for later distributions.
+Each installment counts once. Re-fetch the series when `data_revision` changes.
 
-- **Cash** is B3's full history (`b3_cash_dividend`): `DIVIDENDO`, `JRS CAP PROPRIO`
-  (gross of withholding tax), `RENDIMENTO` and `REST CAP DIN`. Installments are
-  identical history rows and each counts once (PETR4 2026-06-01: two JCP of
-  0.35048636). A distribution counts only where its ISIN is resolved against the
-  tape and B3's published pre-ex close agrees with the tape's close (7,459 of 8,190
-  since 2019, all 7,459 agreeing on 2026-09-30).
-- **The ex session** is the ISIN's first printed session after the last cum session,
-  within 7 calendar days. A paper that does not print within a week has no price to
-  reinvest at (189 events print 30+ days later, all in the research universe).
-- **Where it is NULL**, each with a reason in `close_total_return_null_reason`: `close_adj`
-  cannot be served for the session (the same causes it refuses for); the ISIN has no resolved distribution in B3's history
-  (a non-payer, or an issuer B3's history does not match: the two look identical, so
-  neither is given a price return labelled as a total return; 188 of 639 universe
-  ISINs on 2026-09-30); a later distribution of the issuer's share class has no proven
-  ISIN (731 events, 53 issuers, hitting 101 of 639 tickers, none of the large caps);
-  a distribution B3's supplement lists is missing from the history (48 from September,
-  which the history had not caught up with, and 3 older holes: FRAS, BRST); a later
-  distribution has no ex-date close within 7 days.
-- **Why a matview.** `vw_b3_cash_dividend_isin` resolves every distribution's ISIN
-  with a dated join into the tape: 5.3 s over all rows, and an ISIN filter cannot be
-  pushed down (`anon` has a 3 s timeout). `mv_b3_cash_event` (migration 56, no client
-  grant) holds the events once, refreshed by `22_b3_tape_matviews.sql` (about 7 s).
-- **Overlap check** (the lag and the holes are countable at any time):
+The full history covers dividends, gross interest on equity, income and cash
+capital returns. The share class, ISIN and quoted pre-ex price must agree with
+the trading record. If history is late, a [reviewed issuer notice](research/issuer-cash.md)
+can confirm the event. Every installment for that action must match the listing
+by ISIN, last entitled session, payment date and exact gross amount. Both trading
+sessions must have positive prices in the same instrument and unit. A scheduled
+payment date establishes the terms of the entitlement, never proof of settlement.
+
+Complete history takes over automatically. A partial or conflicting match blocks
+earlier values. `close_total_return_null_reason` also explains missing adjusted
+prices, an ISIN with no resolved history, unresolved share classes and missing
+ex-session prices within seven days. Keep those values null.
+
+The private cash snapshot and notice checks refresh together in
+`22_b3_tape_matviews.sql`. The original history and supplementary records stay
+intact. For coverage, compare the underlying pending events with their review.
 
 ```sql
-SELECT kind, count(*) FROM mv_b3_cash_event GROUP BY kind ORDER BY 2 DESC;
-SELECT issuing_company, isin, action, event_date FROM mv_b3_cash_event
-WHERE kind = 'pending' ORDER BY event_date DESC;
+SELECT DISTINCT b.isin, b.action, b.event_date, r.payment_date, r.kind AS review
+FROM public.mv_b3_cash_event b
+LEFT JOIN public.mv_b3_cash_review r USING (isin, event_date, action)
+WHERE b.kind = 'pending' AND b.isin = 'BRPETRACNPR6'
+ORDER BY b.event_date, b.action, r.payment_date;
 ```
 
 ### The tape starts at 2019-01-02
@@ -1149,7 +1137,7 @@ The operator half:
   comments, the `coverage()` notes and the docs page say so. Where the tail
   starts is left to research code (`research_examples/dustin_br/`).
 - Grants follow `macro_series`: DEFINER with an empty `search_path`, revoked
-  from `PUBLIC`, granted to `authenticated` / `api_gateway` / `silo_api`. All four are
+  from `PUBLIC`, granted to `api_gateway` / `silo_api`. All four are
   raise-only above one page. `coverage()` gains `di_futures` (landed_at from
   `market` / `b3_price_report`) and `reference_curves` (`market` /
   `b3_reference_rate`).
@@ -1319,15 +1307,15 @@ The operator half: the decision, the measurement, and the levers that are a
 dashboard setting rather than a code change. Caller-facing limits of the v2
 gateway are on [Pagination and errors](https://octo-98895abd.mintlify.site/api-docs/v2/responses).
 
-### Enabling it on a fresh project
+### Internal database access
 
-Supabase Dashboard → Settings → API → add `api` to **Exposed schemas**. The
-generic form is `https://<project-ref>.supabase.co/rest/v1/`; views are read as
-`/rest/v1/quotes?select=...`, functions called as `POST /rest/v1/rpc/<name>` with
-named arguments in the JSON body. The grants in `19_api_contract.sql`
-(`authenticated`, mirrored to `api_gateway` by `54_api_gateway_access.sql`: `USAGE` on schema `api`, `SELECT` on the api views,
-`EXECUTE` on the api functions — and nothing on the `public` landing tables) are
-exactly the surface this exposes.
+Expose schema `api` to the private PostgREST hop. Give the server-only
+`api_gateway` role schema usage and explicit read grants in each analytical
+file. File `54_api_gateway_access.sql` checks the restricted role and
+revokes client privileges on every rebuild. It restores gateway access only
+for current views and exact function signatures. After editing grants, run
+`python scripts/gen_contracts.py --write --only gateway_grants`. Neither an application key
+nor a signed-in user token can call the internal operations below.
 
 ### 1. PostgREST caps every response at 1,000 rows (`db-max-rows`)
 
@@ -1376,24 +1364,20 @@ cursor, and `GET` views on schema `api` still truncate silently, so
 Raising `db-max-rows` (Dashboard → Settings → API → Max rows) is an operator
 decision, not a code change.
 
-### 2. The `statement_timeout` that applies is the caller role's, not `silo_api`'s 15s
+### 2. Query budgets
 
-`12_grants_and_rls.sql` sets 15s on `silo_api` — but that role serves only this
-local adapter. A signed-in caller runs as `authenticated` (Supabase default 8s);
-an anonymous gateway call runs as `api_gateway`. Anything over the limit returns
-`57014 canceling statement due to statement timeout`.
-
-Cold calls are the practical consequence: on a warehouse this size the first call
-after idle can take 16–43s and is cancelled at the ceiling. Warm, the same calls
-return in 0.3–1.9s. Warming the endpoints, or raising a role's timeout, is an
-operator decision.
+The gateway role defaults to three seconds. The seven signed reads,
+screen queries and portfolio RPCs retain eight seconds through per-function
+`statement_timeout` settings. The local `silo_api` reader has 15 seconds.
+A query that exceeds its budget returns SQLSTATE `57014`. Narrow the
+window or select a smaller set of instruments before retrying.
 
 ## Why not the alternatives
 
 | Approach                                            | Why not as the user API                                                                  |
 | --------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | Raw PostgREST on `public`                           | Leaks `cvm_ingest_log`, options tape, Portuguese columns; users must learn the warehouse |
-| `supabase.rpc` only, undocumented                   | Fine as a power-user escape hatch; terrible onboarding without the pages and the catalog |
+| `supabase.rpc` only, undocumented                   | Direct client reads are disabled. Use the documented v2 gateway. |
 | Revive the old ingest Flask (`app.py` / `src/api/`) | No auth, ingest triggers, localhost-only — mixing operators and readers                  |
 | Rebuilding FastAPI microservices                    | Already deleted; duplicates the warehouse                                                |
 
@@ -1493,11 +1477,9 @@ without trimming: narrow the window. Executed check:
 
 ## API v2 tier and rate count (gateway plumbing)
 
-`api.my_tier()` and `api.rate_hit(p_bucket)` (`39_api_tiers.sql`, catalog v82,
-#1064) are what the API v2 gateway (`supabase/functions/silo-api`) calls on
-every data request, with the caller's own token. They are not data and not MCP
-tools; they are listed because anything granted to `authenticated` is reachable
-on PostgREST.
+Only the gateway calls `api.my_tier()` and `api.rate_hit(p_bucket)`
+(`39_api_tiers.sql`, #1064). The SQL checks the role and gateway claims
+before it accepts the identity header. These are internal controls.
 
 - `my_tier()` returns `pro` when the signed-in user has a row in the private
   `public.api_user_tier`, `signed_in` for any other signed-in user, and
@@ -1507,19 +1489,18 @@ on PostgREST.
   ignored; an anonymous caller's is `p_bucket`, which must be `ip:<address>`
   (`22023` otherwise). Each call deletes at most 100 rows older than one hour.
 
-The limits (10, 30 and 300 requests a minute) live in the gateway's
-`config.ts`, not in SQL. Direct PostgREST calls do not pass through the gateway,
-so they are not counted (`docs/planning/API_V2.md`, section on tiers).
+The gateway sets the limits in `config.ts`. Anonymous, signed-in and Pro
+callers can make 10, 30 and 300 requests a minute respectively.
 
 ## Endpoint index
 
-Every route in the `postgrest` section of `api.catalog()` (`serve/catalog.py`),
-less `catalog` itself, which is `POST /rest/v1/rpc/catalog` and returns this map,
-and less the two gateway functions `my_tier` and `rate_hit`. These are database
-routes: direct access needs a signed-in token. `tests/test_api_md_index.py`
-fails while a route in that section is missing here, so a new endpoint ships
-with its line. The prose above covers a subset in depth; the catalog's own
-entry is the description of record.
+This index lists the private database routes from `api.catalog().postgrest`,
+including the gateway controls `my_tier` and `rate_hit`. The catalog itself
+uses `POST /rest/v1/rpc/catalog`. Client roles cannot call these routes.
+Use the [public gateway](../../api-docs/v2/endpoints.mdx) for data.
+
+`tests/test_api_md_index.py` checks this list against `serve/catalog.py`.
+The catalog describes each route.
 
 Functions (90), called with `POST`:
 

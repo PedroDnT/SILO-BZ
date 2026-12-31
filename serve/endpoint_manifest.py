@@ -30,12 +30,10 @@ ANALYTICAL = ROOT / "src" / "store" / "analytical"
 # The files apply_analytical.sh runs, in its order. smoke.sql is not one.
 SQL_GLOB = "[0-9][0-9]_*.sql"
 
-# The role whose grant makes an object PUBLIC: `authenticated`, the signed-in
-# caller the v2 gateway forwards. `anon` holds nothing in schema api since API
-# v1 was retired (#1065), and api_gateway mirrors `authenticated`. `silo_api` is
-# the serve/ role and `service_role` bypasses the boundary; a grant to those
-# alone publishes nothing.
-PUBLIC_ROLES = ("authenticated",)
+# Gateway privileges define the internal contract. Native readers and billing
+# have independent grants. No client role should be able to reach schema api.
+PUBLIC_ROLES = ("api_gateway",)
+
 
 def sql_files() -> List[Path]:
     return sorted(ANALYTICAL.glob(SQL_GLOB))
@@ -86,7 +84,7 @@ class Endpoint:
     kind: str  # "rpc" or "view"
     file: str  # the analytical file whose definition ships
     params: Tuple[str, ...] = ()  # declared argument names, in order (rpc only)
-    granted: bool = False  # EXECUTE / SELECT granted to authenticated
+    granted: bool = False  # EXECUTE / SELECT granted to api_gateway
     refuses: bool = False  # calls api.assert_row_cap: 22023 above one page
     calls_caller_tier: bool = False  # branches on api.caller_tier()
     tier_refuses: bool = False  # calls api.assert_tier_cap (v81) or assert_chain_cap (v90): 22023 above the tier ceiling
@@ -147,12 +145,12 @@ def _grants() -> Tuple[frozenset, frozenset]:
 
 
 def granted_views() -> frozenset:
-    """Every api relation SELECT-granted to authenticated, by name."""
+    """Every api relation SELECT-granted to api_gateway, by name."""
     return _grants()[0]
 
 
 def granted_functions() -> frozenset:
-    """Every api function EXECUTE-granted to authenticated, by name."""
+    """Every api function EXECUTE-granted to api_gateway, by name."""
     return _grants()[1]
 
 

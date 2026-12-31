@@ -2,17 +2,16 @@
 // and named Special Situations tools, over the same gateway.
 //
 // Streamable HTTP, stateless: createMcpHandler builds a fresh McpServer per
-// request, the same pattern as silo-mcp (v1), which stays untouched beside it.
+// request.
 // The silo-api gateway is built ONCE per handler (index.ts builds the handler
 // at module level), so its 60 s tier cache (silo-api/tier.ts) serves every
 // call, not one.
 //
 // Public: verify_jwt = false (supabase/config.toml, or --no-verify-jwt on
 // deploy). The MCP request's Authorization header and its client IP headers
-// (tier.ts CLIENT_IP_HEADERS) are copied to the gateway request: the gateway
-// forwards a user JWT so the signed-in tier applies, treats the publishable
-// key sent as a Bearer as anonymous, and counts an anonymous caller by its
-// address. Nothing else of the caller's is forwarded.
+// (tier.ts CLIENT_IP_HEADERS) are copied to the in-process gateway. It
+// verifies user sessions with Auth, treats a publishable key as anonymous
+// and counts anonymous requests by address. User tokens stay out of SQL.
 
 import { createMcpHandler, fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
 
@@ -21,7 +20,7 @@ import { REGISTRY } from "../silo-api/registry.ts";
 import type { Gate } from "../silo-api/tier.ts";
 import type { Freshness } from "../silo-api/provenance.ts";
 import { ANNOTATIONS, callTool, type FetchLike, type Gateway, makeGatewayFor, SERVER_INSTRUCTIONS, TOOLS } from "./tools.ts";
-import { callSpecialSitsAlias, callSpecialSitsDossier, DOSSIER_NAME, DOSSIER_SCHEMA, specialSitsAliasSpecs } from "./special_situations.ts";
+import { callSpecialSitsAlias, callSpecialSitsDossier, DOSSIER_NAME, DOSSIER_SCHEMA, SPECIAL_SITUATIONS_TOOL_NAMES, specialSitsAliasSpecs } from "./special_situations.ts";
 
 export interface ServerDeps {
   fetchImpl?: FetchLike;
@@ -47,9 +46,9 @@ function resolve(deps: ServerDeps): Resolved {
 export function buildServer(deps: ServerDeps | Resolved = {}, headers: Headers | null = null): McpServer {
   const r = "gateway" in deps ? deps : resolve(deps);
   const server = new McpServer(
-    { name: "silo-v2", title: "SILO v2 (preview): Brazilian public financial data, read-only", version: `api-${REGISTRY.version}` },
+    { name: "silo-v2", title: "SILO v2 — Brazilian public financial data, read-only", version: `api-${REGISTRY.version}` },
     { instructions: SERVER_INSTRUCTIONS +
-      " Special Situations named tools read filing and legal/fiscal evidence. The dossier reports availability for each section." },
+      ` The ${SPECIAL_SITUATIONS_TOOL_NAMES.length} additional Special Situations tools read filings and legal or fiscal evidence. The dossier reports availability for each section.` },
   );
   for (const tool of TOOLS) {
     server.registerTool(

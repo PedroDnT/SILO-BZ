@@ -59,6 +59,18 @@ def test_the_index_keeps_every_version_with_both_dates():
     assert gp[0]["cd_cvm"] == "80020"  # filed as 080020
 
 
+@pytest.mark.parametrize("member,field", [(AUD, "ID_Auditor"), ("fre_participacao_sociedade", "ID_Sociedade")])
+def test_identical_projection_preserves_native_occurrences_in_either_order(member, field):
+    template = _rows(member)[0]
+    rows = [{**template, field: str(i)} for i in (701, 702, 703)]
+    for ordered in (rows, rows[::-1]):
+        parsed = _parse(member, ordered)
+        assert not parsed.drops and len(parsed.records) == len(rows)
+        assert {r[field.lower()] for r in parsed.records} == {701, 702, 703}
+        projected = [{k: v for k, v in r.items() if k not in (field.lower(), "raw")} for r in parsed.records]
+        assert projected[0] == projected[1] == projected[2]
+
+
 def test_an_auditor_is_keyed_on_id_auditor_and_split_by_document():
     parsed = _parse(AUD)
     assert not parsed.drops
@@ -136,6 +148,18 @@ def _filing(versao, received, id_documento=None):
             "id_documento": id_documento or 1000 + versao, "data_recebimento": received}
 
 
+def test_a_known_filing_can_describe_an_auditor_whose_service_has_not_started():
+    cutoff = date(2025, 9, 1)
+    current = filings.filings_as_of(_parse(DOC).records, cutoff)[(GP, REF)]
+    raw = {**_rows(AUD)[0], "Data_Inicio_Contratacao": "2025-08-01",
+           "Data_Inicio_Prestacao_Servico": "2025-10-01"}
+    (contract,) = _parse(AUD, [raw]).records
+    assert current.certain and current.filing["id_documento"] == contract["id_documento"]
+    assert current.filing["data_recebimento"] <= cutoff
+    assert contract["data_inicio_contratacao"] <= cutoff < contract["data_inicio_prestacao_servico"]
+    assert contract["data_fim_contratacao"] is None and "id_responsavel" not in contract
+
+
 def test_a_later_amendment_is_not_seen_by_an_earlier_cutoff():
     index = _parse(DOC).records
     before = filings.filings_as_of(index, date(2025, 8, 19))[(GP, REF)]
@@ -185,6 +209,26 @@ def test_missing_and_repeated_versions_are_reported():
     assert early.missing_versions == (2,) and not early.certain
     late = filings.filings_as_of(index, date(2025, 10, 1))[(GP, REF)]
     assert late.filing["id_documento"] == 2000 and late.certain
+
+
+def test_same_day_editions_survive_reordering_without_an_id_tiebreak():
+    early = _filing(1, date(2025, 5, 30))
+    left = _filing(2, date(2025, 6, 1), 2001)
+    right = _filing(2, date(2025, 6, 1), 2002)
+    orphan = dict(right, cnpj_companhia="00000000000272")
+    for index in ([early, left, right], [right, left, early]):
+        before = filings.filings_as_of(index, date(2025, 5, 31))[(GP, REF)]
+        assert before.filing == early and before.certain
+        tied = filings.filings_as_of(index, date(2025, 6, 1))[(GP, REF)]
+        assert tied.filing is None and not tied.certain
+        assert tied.tied_document_ids == (2001, 2002)
+        report = filings.reconcile(index, {AUD: [left, orphan]})
+        assert report["filings"] == 3 and report["repeated_versions"] == [((GP, REF), 2)]
+        assert report["unjoined"][AUD] == [(orphan["cnpj_companhia"], 2002, 2, REF)]
+        assert report["without_rows"][AUD] == [(GP, 1001, 1, REF), (GP, 2002, 2, REF)]
+        later = _filing(3, date(2025, 6, 2))
+        resolved = filings.filings_as_of([later, *index], date(2025, 6, 2))[(GP, REF)]
+        assert resolved.filing == later and resolved.certain and not resolved.tied_document_ids
 
 
 def test_a_member_document_that_does_not_join_the_index_is_reported():

@@ -1,12 +1,9 @@
-# Research-sized retrieval on today's public interface
+# Research retrieval benchmark, September 2026
 
-Wayfinder ticket [#376](https://github.com/PedroDnT/SILO-BZ/issues/376), map
-[#371](https://github.com/PedroDnT/SILO-BZ/issues/371). Measured 2026-09-28
-around 13:20 UTC-3 (16:20 UTC), against the live project, with the public SDK
-(`sdk/silo_client`) and the publishable key from `skill.md`: exactly what an
-external research caller has. Read-only. Harness:
-[`retrieval_measurement.py`](retrieval_measurement.py), which the build phase
-can reuse as the verification harness (`--workers`, `--n`, `--years`, `--skip`).
+The results below describe the former interface measured on 2026-09-28
+at 16:20 UTC for [#376](https://github.com/PedroDnT/SILO-BZ/issues/376)
+and [#371](https://github.com/PedroDnT/SILO-BZ/issues/371). They are historical.
+[Run the current v2 benchmark](#measure-v2) to measure today's latency, limits and coverage.
 
 ## Answer
 
@@ -73,10 +70,17 @@ PGMN3 GOAU4 RAPT4 EGIE3 SIMH3 SANB11 USIM5 ALUP11 SLCE3 SAPR11 ALPA4 SBFG3
 ORVR3 CMIN3 JHSF3 ISAE4 TTEN3 BRAV3 RECV3 RENT4 PLPL3 SMTO3
 ```
 
-## Reproduce
+## Measure v2
+
+Set `SILO_TOKEN` privately to a Pro user session. The [harness](retrieval_measurement.py)
+checks the tier, reads every equity and unit page for the latest PETR4 session,
+then ranks standard lots on board 02 by volume. The sample changes over time.
+It measures raw close, including IBOV11, over five years by default. The optional
+CDI and financial statement checks use their own windows. JSON output counts
+actual HTTP requests including cursor follow-ups, and reports errors by status.
 
 ```bash
 pip install -e sdk/
-python docs/reference/research/retrieval_measurement.py                       # sequential, all four
-python docs/reference/research/retrieval_measurement.py --workers 8 --skip cdi,fund,ibov
+python docs/reference/research/retrieval_measurement.py --n 2 --years 1 --skip cdi,fund
+python docs/reference/research/retrieval_measurement.py --n 100 --workers 1
 ```

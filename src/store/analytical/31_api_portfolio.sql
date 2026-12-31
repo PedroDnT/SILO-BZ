@@ -222,7 +222,7 @@
 -- PRIVILEGES. Same model as 19 and 24: SECURITY DEFINER with an empty pinned
 -- search_path, every relation and pg_trgm operator schema-qualified (pg_trgm
 -- lives in `public` on production and in CI, checked 2026-10-03); EXECUTE
--- revoked from PUBLIC and granted to api_gateway / authenticated and to silo_api.
+-- revoked from PUBLIC and granted to api_gateway and to silo_api.
 -- The matview and public.fund_name_norm are internal: no client grant.
 --
 -- Ordering: after 19 (api.assert_row_cap), 04 (fact_fund_monthly) and 30
@@ -436,6 +436,7 @@ LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
+SET statement_timeout = '8s'
 AS $fn$
 #variable_conflict use_column
 DECLARE
@@ -753,8 +754,6 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_resolve(TEXT[], TEXT[], NUMERIC[], DATE[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.portfolio_resolve(TEXT[], TEXT[], NUMERIC[], DATE[])
-    TO authenticated;
 GRANT EXECUTE ON FUNCTION api.portfolio_resolve(TEXT[], TEXT[], NUMERIC[], DATE[]) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_resolve(TEXT[], TEXT[], NUMERIC[], DATE[]) TO silo_api;
 
@@ -849,6 +848,7 @@ LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
+SET statement_timeout = '8s'
 AS $fn$
 #variable_conflict use_column
 DECLARE
@@ -1385,7 +1385,6 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_fees(TEXT[], DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.portfolio_fees(TEXT[], DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.portfolio_fees(TEXT[], DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_fees(TEXT[], DATE) TO silo_api;
 
@@ -1427,6 +1426,7 @@ LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
+SET statement_timeout = '8s'
 AS $fn$
 #variable_conflict use_column
 DECLARE
@@ -1496,6 +1496,11 @@ BEGIN
     FROM public.cvm_fi_cda_bancos_release r
     WHERE r.period = v_period AND r.first_observed_at <= v_cutoff
       AND (r.published_at IS NULL OR r.published_at <= v_cutoff)
+      -- A withdrawal affects filing presence and every lot at the same instant.
+      AND NOT EXISTS (
+          SELECT 1 FROM public.cvm_fi_cda_bancos_withdrawal w
+          WHERE w.release_id = r.id AND w.withdrawn_at <= v_cutoff
+      )
     ORDER BY r.first_observed_at DESC LIMIT 1;
 
     RETURN QUERY
@@ -1687,7 +1692,6 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_lookthrough(TEXT[], DATE, INT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.portfolio_lookthrough(TEXT[], DATE, INT) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.portfolio_lookthrough(TEXT[], DATE, INT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_lookthrough(TEXT[], DATE, INT) TO silo_api;
 
@@ -1800,6 +1804,7 @@ LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
+SET statement_timeout = '8s'
 AS $fn$
 #variable_conflict use_column
 DECLARE
@@ -1987,7 +1992,6 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_movement(TEXT[], DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.portfolio_movement(TEXT[], DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.portfolio_movement(TEXT[], DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_movement(TEXT[], DATE) TO silo_api;
 
@@ -2072,6 +2076,7 @@ LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
+SET statement_timeout = '8s'
 AS $fn$
 #variable_conflict use_column
 DECLARE
@@ -2226,7 +2231,6 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_instruments(TEXT[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.portfolio_instruments(TEXT[]) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.portfolio_instruments(TEXT[]) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_instruments(TEXT[]) TO silo_api;
 
@@ -2297,6 +2301,7 @@ LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
+SET statement_timeout = '8s'
 AS $fn$
 #variable_conflict use_column
 DECLARE
@@ -2434,7 +2439,6 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_fund_terms(TEXT[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.portfolio_fund_terms(TEXT[]) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.portfolio_fund_terms(TEXT[]) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_fund_terms(TEXT[]) TO silo_api;
 
@@ -2501,6 +2505,7 @@ LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
+SET statement_timeout = '8s'
 AS $fn$
 #variable_conflict use_column
 DECLARE
@@ -2652,7 +2657,6 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_fee_peers(TEXT[], DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.portfolio_fee_peers(TEXT[], DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.portfolio_fee_peers(TEXT[], DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_fee_peers(TEXT[], DATE) TO silo_api;
 COMMENT ON FUNCTION api.portfolio_fee_peers(TEXT[], DATE) IS
@@ -2696,6 +2700,9 @@ LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
+-- PostgREST hoists this statement timeout only for the signed class
+-- distribution. Computing both windows exceeded the gateway's 3s default.
+SET statement_timeout = '8s'
 AS $fn$
 #variable_conflict use_column
 DECLARE
@@ -2725,12 +2732,15 @@ BEGIN
         FROM unnest(ARRAY[12, 6]) AS u(w)
     ),
     universe AS MATERIALIZED (
-        SELECT DISTINCT x.cnpj
+        -- One latest filing per CNPJ. A single active month suffices.
+        SELECT x.cnpj
         FROM public.vw_fi_extrato_latest x
-        JOIN public.fact_fund_monthly a
-          ON a.cnpj = x.cnpj AND a.entity_type = 'fi' AND a.vl_quota IS NOT NULL
-         AND a.period BETWEEN (v_end - INTERVAL '2 months')::date AND v_end
         WHERE NULLIF(btrim(x.classe_anbima), '') = v_cls AND x.fundo_cotas = p_fundo_cotas
+          AND EXISTS (
+              SELECT 1 FROM public.fact_fund_monthly a
+              WHERE a.cnpj = x.cnpj AND a.entity_type = 'fi' AND a.vl_quota IS NOT NULL
+                AND a.period BETWEEN (v_end - INTERVAL '2 months')::date AND v_end
+          )
     ),
     per_fund AS (
         SELECT w.months, w.start_m, u.cnpj, e.vl_quota AS q1, s.vl_quota AS q0,
@@ -2800,7 +2810,6 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.class_return_distribution(TEXT, TEXT, DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.class_return_distribution(TEXT, TEXT, DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.class_return_distribution(TEXT, TEXT, DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.class_return_distribution(TEXT, TEXT, DATE) TO silo_api;
 
@@ -2846,6 +2855,7 @@ LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
+SET statement_timeout = '8s'
 AS $fn$
 #variable_conflict use_column
 DECLARE
@@ -2954,7 +2964,6 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_equivalents(TEXT[], DATE) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.portfolio_equivalents(TEXT[], DATE) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.portfolio_equivalents(TEXT[], DATE) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_equivalents(TEXT[], DATE) TO silo_api;
 
@@ -3029,6 +3038,8 @@ LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
+-- Preserve the previous signed-only budget through PostgREST.
+SET statement_timeout = '8s'
 AS $fn$
 #variable_conflict use_column
 DECLARE
@@ -3191,7 +3202,6 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_credit_returns(TEXT[], DATE, INT[], TEXT[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.portfolio_credit_returns(TEXT[], DATE, INT[], TEXT[]) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.portfolio_credit_returns(TEXT[], DATE, INT[], TEXT[]) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_credit_returns(TEXT[], DATE, INT[], TEXT[]) TO silo_api;
 
@@ -3229,6 +3239,7 @@ LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
+SET statement_timeout = '8s'
 AS $fn$
 #variable_conflict use_column
 DECLARE
@@ -3337,7 +3348,6 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.portfolio_debenture_returns(TEXT[], DATE, NUMERIC) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.portfolio_debenture_returns(TEXT[], DATE, NUMERIC) TO authenticated;
 GRANT EXECUTE ON FUNCTION api.portfolio_debenture_returns(TEXT[], DATE, NUMERIC) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.portfolio_debenture_returns(TEXT[], DATE, NUMERIC) TO silo_api;
 

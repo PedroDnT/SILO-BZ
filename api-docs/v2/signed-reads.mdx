@@ -1,0 +1,178 @@
+---
+title: "Fund and credit reads"
+sidebarTitle: "Session-only reads"
+description: "Explore fund classes, debenture prices and portfolio returns with seven REST operations that require a user session."
+icon: "chart-column"
+keywords: ["class statistics", "signed reads", "funds", "credit", "POST"]
+---
+
+[Sign in](https://silo-wev.vercel.app/signin) and open the [API directory](https://silo-wev.vercel.app/api-directory).
+Choose one of the seven session-only reads, edit the fields and run it. The
+dashboard uses your current session and can fetch the next page.
+
+For REST, store your user access token privately in `SILO_TOKEN` and send it
+as a Bearer token with each JSON request. Signed-in and Pro sessions work.
+These reads are unavailable to integration keys, anonymous callers, single-call
+payments and MCP tools.
+
+[Request fields](#request-fields) · [Paging and errors](#paging-and-errors) · [OpenAPI schema](/api-docs/v2/signed-reads.openapi.json)
+
+## Class statistics
+
+<Badge color="purple">POST</Badge> `/funds/class-statistics`
+
+Track monthly fund counts, net assets, flows or returns for a whole class.
+Set `SILO_TOKEN` to your [user access token](https://silo-wev.vercel.app/signin)
+to count fixed-income funds in each month of the first quarter of 2025.
+
+```bash cURL wrap
+curl --fail-with-body -sS \
+  'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/funds/class-statistics' \
+  -H "Authorization: Bearer $SILO_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "category": "Renda Fixa",
+    "metric": "fund_count",
+    "from": "2025-01-01",
+    "to": "2025-03-31"
+  }'
+```
+
+Each row in `data` pairs a `reference_date` with a `metric`, `value` and `unit`.
+Use `level` to choose a class (`category`, the default), a subtype (`type`) or
+the whole industry (`total`). For an industry total, omit `category`.
+
+<Accordion title="Which metric should I use?">
+  - `fund_count` counts funds.
+  - `pl_brl_mm` measures net assets in millions of reais.
+  - `captacao_liquida_brl_mm` measures monthly net flows in millions of reais.
+  - `rentabilidade_pct` measures monthly return in percentage points.
+</Accordion>
+
+## Class return distribution
+
+<Badge color="purple">POST</Badge> `/funds/class-return-distribution`
+
+Compare six- and twelve-month returns within a class. Pass the full class name
+and use `"S"` for funds of funds or `"N"` for other funds.
+
+```json Request body wrap
+{
+  "classe_anbima": "AÇÕES - ATIVO - LIVRE",
+  "fundo_cotas": "N",
+  "month": "2026-08-01"
+}
+```
+
+Check `status` and `n_funds` for each `window_months` before comparing
+`p25_pct`, `median_pct` and `p75_pct`.
+
+## Credit implied rate
+
+<Badge color="purple">POST</Badge> `/prices/credit-implied-rate`
+
+Read a debenture’s calculated yield from its average trade price. Interpret
+`implied_rate_pct` alongside `rate_basis` and `confidence`.
+
+As of December 29, 2026, calculations are paused. Available yields cover
+October 1–26, 2026. A trade can have a price without a calculated yield.
+Check [credit market history](#credit-market-history) for observed prices.
+
+```json Request body wrap
+{"code": "AESLA8", "from": "2026-10-01", "to": "2026-10-26"}
+```
+
+## Credit market history
+
+<Badge color="purple">POST</Badge> `/prices/credit-market-history`
+
+Look up a debenture's average price, trade count and trading volume in reais.
+Use `as_of` to restrict the results to observations available by a cutoff.
+
+```json Request body wrap
+{
+  "code": "AESLA8",
+  "from": "2026-10-01",
+  "to": "2026-10-26",
+  "as_of": "2026-10-27T09:00:00-03:00"
+}
+```
+
+## Credit market sessions
+
+<Badge color="purple">POST</Badge> `/prices/credit-market-sessions`
+
+Check debenture publication for a week. Only an explicit
+`not_published_by_source` records a publication gap. A missing date gives
+no evidence either way.
+
+```bash cURL wrap
+curl --fail-with-body -sS \
+  -H "Authorization: Bearer $SILO_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"from":"2026-10-02","to":"2026-10-08"}' \
+  'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/prices/credit-market-sessions'
+```
+
+Read `trade_date`, `publication_status` and `available_at` in each row.
+
+## Subordination
+
+<Badge color="purple">POST</Badge> `/fidc/subordination`
+
+Compare a fund's subordinated share with and without mezzanine tranches.
+Supply at least one 14-digit CNPJ in `cnpjs`, a `date_from`, or both.
+The ratios alone cannot establish a minimum covenant.
+
+```json Request body wrap
+{
+  "cnpjs": ["32113885000121"],
+  "date_from": "2025-12-01",
+  "date_to": "2025-12-31"
+}
+```
+
+`include_restatement_meta` takes a Boolean. The optional `limit` defaults to
+200 and accepts 1 to 1,000. Narrow the window if more rows match.
+
+## Credit returns
+
+<Badge color="purple">POST</Badge> `/portfolio/credit-returns`
+
+Trace monthly return factors and payments per unit for CRA or CRI holdings.
+Supply up to 70 codes. If you include `series` or `classes`, match the order
+and length of `codes`. Use `null` for an unspecified entry.
+
+```json Request body wrap
+{"codes": ["24I1980390"], "end_month": "2026-08-01"}
+```
+
+## Request fields
+
+POST a JSON object to the path under `/v2/`. Omit unused fields. Use `{}`
+for defaults when all fields are optional. Dates use `YYYY-MM-DD`. Cutoffs
+(`as_of` and `as_of_date`) require a timestamp with a UTC offset.
+
+| Path | Required | Optional |
+| --- | --- | --- |
+| `funds/class-statistics` | — | `category`, `metric`, `level`, `from`, `to` |
+| `funds/class-return-distribution` | `classe_anbima`, `fundo_cotas` | `month` |
+| `prices/credit-implied-rate` | `code` | `from`, `to` |
+| `prices/credit-market-history` | `code` | `from`, `to`, `as_of` |
+| `prices/credit-market-sessions` | — | `from`, `to`, `as_of` |
+| `fidc/subordination` | `cnpjs` or `date_from` (or both) | `date_to`, `as_of_date`, `include_restatement_meta`, `limit` |
+| `portfolio/credit-returns` | `codes`, `end_month` | `series`, `classes` |
+
+## Paging and errors
+
+Inspect `data` and `meta.tier`. If `next_page_url` is present, POST the **same
+body** to that URL at the same tier. Only `cursor` belongs in the query string.
+Keep credentials on the same SILO gateway and path.
+
+- **HTTP 401** means the user session is missing or invalid. Sign in again.
+- **HTTP 404** means the route was not found. Check the `/silo-api/v2/` prefix and operation name.
+- **HTTP 409** means the data changed. Discard earlier pages and restart.
+- **HTTP 504** means the query timed out. Retry later with the same inputs. If you change a filter, start a new request without the cursor.
+- **Over limit** means the request needs narrower filters or a shorter date range.
+
+[Standard operations](/api-docs/v2/endpoints) · [Python client](/api-docs/v2/python) · [Response guide](/api-docs/v2/responses)

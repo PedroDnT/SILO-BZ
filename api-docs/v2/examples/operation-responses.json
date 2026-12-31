@@ -46,16 +46,24 @@
   "/search/fund": {
     "status": 200,
     "params": {
-      "q": "PETR4",
+      "q": "00322699000106",
       "limit": 1
     },
     "body": null,
     "excerpt": {
-      "data": [],
+      "data": [
+        {
+          "first_period": "2019-01-02",
+          "last_period": "2026-12-23",
+          "latest_aum": 5844829795.61
+        }
+      ],
       "meta": {
         "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/search/universe": {
     "status": 200,
@@ -374,44 +382,68 @@
   "/funds/holdings": {
     "status": 200,
     "params": {
-      "cnpj": "00017024000153",
+      "cnpj": "00322699000106",
       "limit": 1
     },
     "body": null,
     "excerpt": {
-      "data": [],
+      "data": [
+        {
+          "period": "2026-08-01",
+          "qt_pos_final": 66209,
+          "vl_merc_pos_final": 69407967.75
+        }
+      ],
       "meta": {
         "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/funds/debentures": {
     "status": 200,
     "params": {
-      "cnpj": "00017024000153",
+      "cnpj": "00322699000106",
       "limit": 1
     },
     "body": null,
     "excerpt": {
-      "data": [],
+      "data": [
+        {
+          "period": "2026-08-01",
+          "maturity": "2031-08-10",
+          "vl_merc_pos_final": 12457817.9
+        }
+      ],
       "meta": {
         "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/funds/properties": {
     "status": 200,
     "params": {
-      "cnpj": "00017024000153",
+      "cnpj": "07122725000100",
       "limit": 1
     },
     "body": null,
     "excerpt": {
-      "data": [],
+      "data": [
+        {
+          "reference_date": "2026-09-30",
+          "period_year": 2026,
+          "version": 1
+        }
+      ],
       "meta": {
         "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/funds/investors": {
     "status": 200,
@@ -451,17 +483,30 @@
   "/funds/performance": {
     "status": 200,
     "params": {
-      "cnpj": "05943661000174",
+      "cnpj": "00322699000106",
       "limit": 1
     },
     "body": null,
     "excerpt": {
-      "data": [],
+      "data": [
+        {
+          "cnpj": "00322699000106",
+          "run_end_month": "2026-10-01",
+          "method_version": "1",
+          "horizon_y": 1,
+          "category": "Renda Fixa CDI",
+          "ret_ann": 0.142949649933529,
+          "bench_ann": 0.14243756509245253,
+          "excess_ann": 0.0005120848410764545,
+          "rank": 137,
+          "n_ranked": 844
+        }
+      ],
       "meta": {
-        "tier": "pro"
+        "tier": "anonymous"
       }
     },
-    "caption": "No complete fund performance run existed when this page was built, so the endpoint returned no rows. This excerpt omits pagination links."
+    "caption": "Anonymous REST response on 2026-12-28. This excerpt omits fields and pagination links."
   },
   "/funds/scorecard": {
     "status": 200,
@@ -471,12 +516,22 @@
     },
     "body": null,
     "excerpt": {
-      "data": [],
+      "data": [
+        {
+          "category": "Ações",
+          "run_end_month": "2026-10-01",
+          "method_version": "1",
+          "horizon_y": 1,
+          "n_start": 955,
+          "pct_underperform": 0.8366492146596859,
+          "survivorship": 0.9109947643979057
+        }
+      ],
       "meta": {
-        "tier": "pro"
+        "tier": "anonymous"
       }
     },
-    "caption": "No complete fund performance run existed when this page was built, so the endpoint returned no rows. This excerpt omits pagination links."
+    "caption": "Anonymous REST response on 2026-12-28. This excerpt omits fields and pagination links."
   },
   "/fidc/portfolio": {
     "status": 200,
@@ -502,58 +557,91 @@
   "/fidc/tranches": {
     "status": 200,
     "params": {
-      "cnpj": "05285819000166",
+      "cnpj": "05754060000113",
       "limit": 1
     },
     "body": null,
     "excerpt": {
-      "data": [],
+      "data": [
+        {
+          "period": "2024-12-31",
+          "quotas": 32876638.226875,
+          "quota_value": 46.433519
+        }
+      ],
       "meta": {
         "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/fidc/aging": {
     "status": 200,
     "params": {
-      "cnpj": "05285819000166",
+      "cnpj": "05754060000113",
       "limit": 1
     },
     "body": null,
     "excerpt": {
-      "data": [],
+      "data": [
+        {
+          "period": "2024-12-31",
+          "days_from": 1,
+          "days_to": 30,
+          "value": 0
+        }
+      ],
       "meta": {
         "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/fidc/cedentes": {
     "status": 200,
     "params": {
-      "cnpj": "05285819000166",
+      "cnpj": "05754060000113",
       "limit": 1
     },
     "body": null,
     "excerpt": {
-      "data": [],
+      "data": [
+        {
+          "period": "2026-11-30",
+          "seq": 1,
+          "share_pct": 49.92
+        }
+      ],
       "meta": {
         "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/fidc/sacados": {
     "status": 200,
     "params": {
-      "cnpj": "05285819000166",
+      "cnpj": "05754060000113",
       "limit": 1
     },
     "body": null,
     "excerpt": {
-      "data": [],
+      "data": [
+        {
+          "period": "2026-11-30",
+          "seq": 1,
+          "valor": 1011242181.13
+        }
+      ],
       "meta": {
         "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/derivatives/chain": {
     "status": 200,
@@ -580,16 +668,25 @@
   "/derivatives/history": {
     "status": 200,
     "params": {
-      "ticker": "PETR4",
+      "ticker": "PETRA104",
       "limit": 1
     },
     "body": null,
     "excerpt": {
-      "data": [],
+      "data": [
+        {
+          "codneg": "PETRA104",
+          "trade_date": "2026-11-05",
+          "strike": 10.44,
+          "expiry": "2027-01-15"
+        }
+      ],
       "meta": {
         "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/derivatives/exercises": {
     "status": 200,
@@ -628,17 +725,29 @@
     }
   },
   "/derivatives/futures": {
-    "status": 400,
+    "status": 200,
     "params": {
-      "ticker": "PETR4",
+      "ticker": "DI1F27",
+      "from": "2026-11-01",
+      "to": "2026-11-30",
       "limit": 1
     },
     "body": null,
     "excerpt": {
-      "error": {
-        "code": "over_limit"
+      "data": [
+        {
+          "trade_date": "2026-11-03",
+          "ticker": "DI1F27",
+          "contract_month": "2027-01-01",
+          "settlement_rate": 13.63
+        }
+      ],
+      "meta": {
+        "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/derivatives/futures-nth": {
     "status": 200,
@@ -918,28 +1027,54 @@
     }
   },
   "/positioning/lending": {
-    "status": 504,
+    "status": 200,
     "params": {
+      "ticker": "PETR4",
+      "from": "2026-11-01",
+      "to": "2026-11-30",
       "limit": 1
     },
     "body": null,
     "excerpt": {
-      "error": {
-        "code": "timeout"
+      "data": [
+        {
+          "trade_date": "2026-11-30",
+          "ticker": "PETR4",
+          "trades": 543,
+          "quantity": 17717807
+        }
+      ],
+      "meta": {
+        "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/positioning/lending-brokers": {
-    "status": 504,
+    "status": 200,
     "params": {
+      "ticker": "PETR4",
+      "from": "2026-11-01",
+      "to": "2026-11-30",
       "limit": 1
     },
     "body": null,
     "excerpt": {
-      "error": {
-        "code": "timeout"
+      "data": [
+        {
+          "trade_date": "2026-11-30",
+          "ticker": "PETR4",
+          "quantity_lent": 9338,
+          "quantity_borrowed": 9338
+        }
+      ],
+      "meta": {
+        "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/positioning/investor-flow": {
     "status": 200,
@@ -963,65 +1098,31 @@
     }
   },
   "/positioning/insiders": {
+    "status": 200,
     "params": {
       "identifier": "PETR4",
-      "from": "2026-11-01",
-      "to": "2026-11-30",
-      "limit": 15
+      "limit": 1
     },
-    "status": 200,
-    "capture": "warehouse",
-    "caption": "Read-only warehouse query on 2026-12-18 of the production VLMO rows of 2026-11 (current version), mapped as api.insider_trades maps them. The REST route is pending live rollout. This excerpt omits rows and pagination links.",
+    "body": null,
     "excerpt": {
       "data": [
         {
           "cd_cvm": "9512",
-          "cnpj": "33000167000101",
-          "company": "PETRÓLEO BRASILEIRO S.A. - PETROBRAS",
           "reference_date": "2026-11-01",
-          "version": 1,
           "delivered_on": "2026-12-10",
-          "presentation_type": "AP - Apresentação",
-          "ordinal": 1,
-          "group_type": "Companhia",
-          "group_company": "PETROLEO BRASILEIRO S.A. PETROBRAS",
           "insider_group": "Controlador ou Vinculado",
           "movement_type": "Saldo Inicial",
-          "operation": "Crédito",
-          "asset_type": "Ações",
-          "security_detail": "ON",
-          "intermediary": null,
           "trade_date": null,
-          "quantity": "3740470811",
+          "quantity": 3740470811,
           "unit_price": null,
-          "volume": null,
-          "source": "cvm_vlmo"
-        },
-        {
-          "cd_cvm": "9512",
-          "cnpj": "33000167000101",
-          "company": "PETRÓLEO BRASILEIRO S.A. - PETROBRAS",
-          "reference_date": "2026-11-01",
-          "version": 1,
-          "delivered_on": "2026-12-10",
-          "presentation_type": "AP - Apresentação",
-          "ordinal": 2,
-          "group_type": "Companhia",
-          "group_company": "PETROLEO BRASILEIRO S.A. PETROBRAS",
-          "insider_group": "Controlador ou Vinculado",
-          "movement_type": "Saldo Inicial",
-          "operation": "Crédito",
-          "asset_type": "Ações",
-          "security_detail": "PN",
-          "intermediary": null,
-          "trade_date": null,
-          "quantity": "828367003",
-          "unit_price": null,
-          "volume": null,
-          "source": "cvm_vlmo"
+          "volume": null
         }
-      ]
-    }
+      ],
+      "meta": {
+        "tier": "anonymous"
+      }
+    },
+    "caption": "Anonymous REST response on 2026-12-28. This excerpt omits fields and pagination links."
   },
   "/events/company": {
     "status": 200,
@@ -1048,16 +1149,24 @@
   "/events/fund": {
     "status": 200,
     "params": {
-      "cnpj": "00017024000153",
+      "cnpj": "07122725000100",
       "limit": 1
     },
     "body": null,
     "excerpt": {
-      "data": [],
+      "data": [
+        {
+          "fnet_id": 1348552,
+          "reference_date": "2026-09-01",
+          "versao": 1
+        }
+      ],
       "meta": {
         "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/events/restatements": {
     "status": 200,
@@ -1090,16 +1199,23 @@
   "/events/judicial-recovery": {
     "status": 200,
     "params": {
-      "identifier": "PETR4",
       "limit": 1
     },
     "body": null,
     "excerpt": {
-      "data": [],
+      "data": [
+        {
+          "delivery_date": "2026-12-22",
+          "reference_date": "2026-12-22",
+          "version": 1
+        }
+      ],
       "meta": {
         "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/screens/list": {
     "status": 200,
@@ -1144,28 +1260,50 @@
     }
   },
   "/screens/delinquency-drivers": {
-    "status": 400,
+    "status": 200,
     "params": {
+      "driver": "consistent_worsening",
       "limit": 1
     },
     "body": null,
     "excerpt": {
-      "error": {
-        "code": "over_limit"
+      "data": [
+        {
+          "window_from": "2025-12-01",
+          "window_to": "2026-11-01",
+          "n_months": 12,
+          "months_missing": 0
+        }
+      ],
+      "meta": {
+        "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/screens/dormant-funds": {
-    "status": 400,
+    "status": 200,
     "params": {
+      "dormancy": "parked_capital",
+      "min_nav": 1000000000,
       "limit": 1
     },
     "body": null,
     "excerpt": {
-      "error": {
-        "code": "over_limit"
+      "data": [
+        {
+          "window_from": "2026-09-01",
+          "window_to": "2026-11-01",
+          "months_observed": 3
+        }
+      ],
+      "meta": {
+        "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/screens/dormant-trend": {
     "status": 200,
@@ -1252,16 +1390,28 @@
     }
   },
   "/screens/restatements": {
-    "status": 504,
+    "status": 200,
     "params": {
+      "months": 2,
+      "min_restatements": 2,
       "limit": 1
     },
     "body": null,
     "excerpt": {
-      "error": {
-        "code": "timeout"
+      "data": [
+        {
+          "window_from": "2026-10-29",
+          "window_to": "2026-12-28",
+          "documents": 48,
+          "restatements": 40
+        }
+      ],
+      "meta": {
+        "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/screens/silent-filers": {
     "status": 200,
@@ -1333,24 +1483,28 @@
       "limit": 1
     },
     "body": {
+      "cnpjs": [
+        "00322699000106"
+      ],
       "names": [
-        "ITAU RF"
+        null
       ]
     },
     "excerpt": {
       "data": [
         {
           "line_no": 1,
-          "input_name": "ITAU RF",
-          "candidate_cnpj": "11858554000140",
-          "candidate_name": "ITAÚ RF MIX CRED PRIV FIF DA CLASSE DE INVESTIMENTO EM COTAS RESP LIMITADA",
-          "matched_name": "ITAÚ RF MIX CRED PRIV FIF DA CLASSE DE INVESTIMENTO EM COTAS RESP LIMITADA"
+          "matched_period": "2026-08-01",
+          "rank": 1,
+          "ambiguous": false
         }
       ],
       "meta": {
         "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/portfolio/fees": {
     "status": 200,
@@ -1359,23 +1513,22 @@
     },
     "body": {
       "cnpjs": [
-        "33000167000101"
+        "00322699000106"
       ]
     },
     "excerpt": {
       "data": [
         {
-          "cnpj": "33000167000101",
-          "fund_name": null,
-          "month": null,
-          "nav": null,
-          "adm_fee_flow": null
+          "month": "2026-11-30",
+          "fiscal_reset_suspect": false
         }
       ],
       "meta": {
         "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/portfolio/fee-peers": {
     "status": 200,
@@ -1384,23 +1537,23 @@
     },
     "body": {
       "cnpjs": [
-        "33000167000101"
+        "00322699000106"
       ]
     },
     "excerpt": {
       "data": [
         {
-          "cnpj": "33000167000101",
-          "classe_anbima": null,
-          "fundo_cotas": null,
-          "tp_fundo_classe": null,
-          "taxa_adm": null
+          "fee_as_of": "2026-11-24",
+          "comparison_as_of": "2026-12-28",
+          "n_peers": 59
         }
       ],
       "meta": {
         "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/portfolio/lookthrough": {
     "status": 200,
@@ -1409,23 +1562,23 @@
     },
     "body": {
       "cnpjs": [
-        "33000167000101"
+        "00322699000106"
       ]
     },
     "excerpt": {
       "data": [
         {
-          "root_cnpj": "33000167000101",
+          "period": "2026-08-01",
           "depth": 0,
-          "holder_cnpj": "33000167000101",
-          "block": null,
-          "asset_kind": "no_cda_filing"
+          "is_cycle": false
         }
       ],
       "meta": {
         "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/portfolio/movement": {
     "status": 200,
@@ -1434,23 +1587,23 @@
     },
     "body": {
       "cnpjs": [
-        "33000167000101"
+        "00322699000106"
       ]
     },
     "excerpt": {
       "data": [
         {
-          "cnpj": "33000167000101",
-          "fund_name": null,
-          "month": "2026-10-01",
-          "class": null,
-          "subclass": null
+          "month": "2026-11-01",
+          "class_as_of": "2026-11-24",
+          "n_peers": 446
         }
       ],
       "meta": {
         "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/portfolio/instruments": {
     "status": 200,
@@ -1466,16 +1619,16 @@
       "data": [
         {
           "line_no": 1,
-          "input_code": "CRA0260025T",
           "code": "CRA0260025T",
-          "match_kind": "securit_cetip",
-          "instrument_type": "cra_mensal"
+          "data_vencimento": "2031-04-16"
         }
       ],
       "meta": {
         "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/portfolio/fund-terms": {
     "status": 200,
@@ -1484,23 +1637,22 @@
     },
     "body": {
       "cnpjs": [
-        "33000167000101"
+        "00322699000106"
       ]
     },
     "excerpt": {
       "data": [
         {
           "line_no": 1,
-          "input_cnpj": "33000167000101",
-          "cnpj": "33000167000101",
-          "terms_dt_comptc": null,
-          "qt_dia_conversao_cota": null
+          "terms_dt_comptc": "2026-11-24"
         }
       ],
       "meta": {
         "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/portfolio/equivalents": {
     "status": 200,
@@ -1515,23 +1667,22 @@
     "excerpt": {
       "data": [
         {
-          "classe_anbima": "Renda Fixa",
-          "class_indices": null,
           "n_etfs": 0,
-          "ticker": null,
-          "etf_cnpj": null
+          "is_equivalent": false
         }
       ],
       "meta": {
         "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/portfolio/debenture-returns": {
     "status": 200,
     "params": {
-      "limit": 1,
-      "month": "2026-08-31"
+      "month": "2026-08-31",
+      "limit": 1
     },
     "body": {
       "tickers": [
@@ -1542,7 +1693,6 @@
       "data": [
         {
           "line_no": 1,
-          "input_ticker": "VALE18",
           "ticker": "VALE18",
           "month": "2025-08-01",
           "n_fundos": 0
@@ -1551,7 +1701,9 @@
       "meta": {
         "tier": "pro"
       }
-    }
+    },
+    "caption": "Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.",
+    "prefill": true
   },
   "/coverage/freshness": {
     "status": 200,
@@ -1605,14 +1757,15 @@
       "data": [
         {
           "kind": "catalog",
-          "version": 83,
+          "version": 102,
           "primitive": "panel"
         }
       ],
       "meta": {
-        "tier": "pro"
+        "tier": "anonymous"
       }
-    }
+    },
+    "caption": "Anonymous REST response on 2026-12-28. This excerpt omits fields and pagination links."
   },
   "/events/dividends": {
     "status": 200,
@@ -1733,30 +1886,53 @@
     "caption": "Built from the row CVM published in fre_cia_aberta_outro_valor_mobiliario_2025.csv, mapped as api.debt_issues maps it, before the endpoint was deployed. This excerpt omits pagination links."
   },
   "/statements/governance": {
+    "status": 200,
     "params": {
       "identifier": "PETR4",
       "section": "board",
-      "limit": 15
+      "limit": 1
     },
-    "status": 200,
-    "capture": "warehouse",
-    "caption": "No rows held in production when this page was generated (2026-12-18): the FRE governance tables (migrations 110 and 111) have not been applied or backfilled yet. The REST route is pending live rollout; no example is shown rather than an invented one.",
+    "body": null,
     "excerpt": {
-      "data": []
-    }
+      "data": [
+        {
+          "cd_cvm": "9512",
+          "cnpj": "33000167000101",
+          "section": "board",
+          "reference_date": "2026-12-31",
+          "version": 15,
+          "person_type": null
+        }
+      ],
+      "meta": {
+        "tier": "anonymous"
+      }
+    },
+    "caption": "Anonymous REST response on 2026-12-28. This excerpt omits fields and pagination links."
   },
   "/statements/bank": {
+    "status": 200,
     "params": {
       "identifier": "28195667",
       "report": "1",
-      "limit": 15
+      "limit": 1
     },
-    "status": 200,
-    "capture": "warehouse",
-    "caption": "No rows held in production when this page was generated (2026-12-18): the IF.data tables (migration 108) have not been applied or backfilled yet. The REST route is pending live rollout; no example is shown rather than an invented one.",
+    "body": null,
     "excerpt": {
-      "data": []
-    }
+      "data": [
+        {
+          "cod_inst": "28195667",
+          "period": "2026-09-30",
+          "report": "1",
+          "account": "140200",
+          "value": 28639488060.88
+        }
+      ],
+      "meta": {
+        "tier": "anonymous"
+      }
+    },
+    "caption": "Anonymous REST response on 2026-12-28. This excerpt omits fields and pagination links."
   },
   "/curves/treasury": {
     "status": 200,
@@ -1838,7 +2014,7 @@
       "limit": 15
     },
     "status": 200,
-    "caption": "Read-only warehouse query on 2026-12-05. The REST route is pending live rollout. This excerpt omits fields.",
+    "caption": "Read-only warehouse query on 2026-12-05. This excerpt omits fields.",
     "capture": "warehouse",
     "excerpt": {
       "data": [
@@ -1945,7 +2121,7 @@
       "limit": 15
     },
     "status": 200,
-    "caption": "Read-only warehouse query on 2026-12-05. The REST route is pending live rollout. This excerpt omits fields.",
+    "caption": "Read-only warehouse query on 2026-12-05. This excerpt omits fields.",
     "capture": "warehouse",
     "excerpt": {
       "data": [
@@ -1971,7 +2147,7 @@
       "limit": 15
     },
     "status": 200,
-    "caption": "Read-only warehouse query on 2026-12-05. The REST route is pending live rollout. This excerpt omits fields.",
+    "caption": "Read-only warehouse query on 2026-12-05. This excerpt omits fields.",
     "capture": "warehouse",
     "excerpt": {
       "data": [
@@ -2006,7 +2182,7 @@
       "limit": 15
     },
     "status": 200,
-    "caption": "Read-only warehouse query on 2026-12-05. The REST route is pending live rollout. This excerpt omits fields.",
+    "caption": "Read-only warehouse query on 2026-12-05. This excerpt omits fields.",
     "capture": "warehouse",
     "excerpt": {
       "data": [
@@ -2028,7 +2204,7 @@
       "days_back": 90
     },
     "status": 200,
-    "caption": "Archived judicial notice verified by read-only warehouse query on 2026-12-05. This is a source observation for the requested process. The combined REST route is pending live rollout.",
+    "caption": "Archived judicial notice verified by read-only warehouse query on 2026-12-05. This is a source observation for the requested process.",
     "capture": "warehouse",
     "excerpt": {
       "archived_notice": {

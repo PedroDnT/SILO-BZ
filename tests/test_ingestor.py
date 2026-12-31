@@ -104,7 +104,10 @@ def test_daily_annual_plan_keeps_fip_and_cia_slices_separate_from_execution():
         # #1473: the filing index, auditors and signatories.
         assert {f"cia_aberta/fre_{member} 2026"
                 for member in ("documento", "auditor", "responsavel")} <= descriptions
-        assert len(tasks) == len(FIP_PERIODIC_CONFIGS) + 41
+        # #1512 group B: the eleven FRE workforce members.
+        assert {"cia_aberta/fre_empregado_pcd 2026",
+                "cia_aberta/fre_administrador_declaracao_raca 2026"} <= descriptions
+        assert len(tasks) == len(FIP_PERIODIC_CONFIGS) + 52
     finally:
         for task in tasks:
             task.operation.close()
@@ -233,6 +236,7 @@ class TestCiaItrDfpDailyDispatch:
         ingestor.ingest_cia_parecer = lambda doc_type, year: _zero()
         ingestor.ingest_cia_fre = lambda doc_type, year: _zero()
         ingestor.ingest_cia_fre_ovm = lambda year: _zero()
+        ingestor.ingest_cia_fre_workforce = lambda doc_type, year: _zero()
         ingestor.ingest_cia_vlmo = lambda doc_type, year: _zero()
         ingestor.ingest_cia_fre_governance = lambda doc_type, year: _zero()
         ingestor.ingest_cia_itr_dfp = full

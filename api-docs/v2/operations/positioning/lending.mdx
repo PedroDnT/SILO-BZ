@@ -21,25 +21,33 @@ Coverage varies by dataset and date. [Check current dataset coverage](/api-docs/
 
 import { OperationQuery } from "/snippets/operation-query.jsx";
 
-<OperationQuery operation={{"resource": "positioning", "kind": "lending", "path": "/positioning/lending", "method": "GET", "title": "Lending", "group": "Market positioning", "description": "(a GET view): count, quantity, rates and how many brokers stood on each leg, newest first.", "parameters": [{"name": "ticker", "target": "id", "description": "Trading symbol.", "schema": {"type": "string"}, "required": false, "advanced": false}, {"name": "from", "target": "from", "description": "Start date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "to", "target": "to", "description": "End date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false}, {"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}], "body": []}} />
+<OperationQuery operation={{"resource": "positioning", "kind": "lending", "path": "/positioning/lending", "method": "GET", "title": "Lending", "group": "Market positioning", "description": "(a GET view): count, quantity, rates and how many brokers stood on each leg, newest first.", "parameters": [{"name": "ticker", "target": "id", "description": "Trading symbol.", "schema": {"type": "string"}, "required": false, "advanced": false, "example": "PETR4"}, {"name": "from", "target": "from", "description": "Start date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false, "example": "2026-11-01"}, {"name": "to", "target": "to", "description": "End date (YYYY-MM-DD).", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": false, "example": "2026-11-30"}, {"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": false, "example": 1}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}], "body": []}} />
 
 [Request and response schema](/api-docs/v2/specs/positioning-lending.json)
 
 ## Example
 
 ```bash
-curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/positioning/lending?limit=1' \
+curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/positioning/lending?ticker=PETR4&from=2026-11-01&to=2026-11-30&limit=1' \
   --header "Authorization: Bearer $SILO_TOKEN"
 ```
 
 ## Example response
 
-Error response (HTTP 504) from a Pro request on 2026-11-13. This excerpt omits fields and pagination links.
+Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.
 
 ```json
 {
-  "error": {
-    "code": "timeout"
+  "data": [
+    {
+      "trade_date": "2026-11-30",
+      "ticker": "PETR4",
+      "trades": 543,
+      "quantity": 17717807
+    }
+  ],
+  "meta": {
+    "tier": "pro"
   }
 }
 ```

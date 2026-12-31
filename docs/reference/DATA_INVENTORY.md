@@ -190,7 +190,7 @@ catalog v93 (#1283), unit `index_level`, as published.
 | `fnet_document`        | FNET document id (**each version is a new id**) | metadata only (no bodies): type, reference date, delivery timestamp, `versao`, `modalidade` (AP original / RE voluntary restatement / RC CVM-required), `status` (AC / IC superseded / CC) as of `fetched_at`. Daily: trailing 3 delivery days. Migration 42.                              |
 | `fnet_document_filter` | document × query filter                         | "FNET returned this id for `tipoFundo`=1/2/3 or `cnpjFundo`=X". FNET rows carry **no CNPJ and no fund type**, so a document's fund is known only this way, never from its name. The daily run sweeps 1/14 of the FII/FIDC registry, so every fund is linked once a fortnight.              |
 | `fnet_document_body`   | FNET document id                                | a downloaded body's hashes (`sha256` as served, `canonical_sha256` of the parsed form), content type, filename and the XML's own CNPJ / reference **as printed**; `parse_status`. No raw XML is kept. Migration 46.                                                                        |
-| `fnet_document_pair`   | restated document × predecessor                 | one row per FIDC informe mensal with `versao` > 1: the predecessor it was compared with (`fund_restatements`' group key) and `n_changed` / `n_added` / `n_removed`, or why it could not be compared (unlinked, no predecessor yet, not XML, a declared key or a body hash that disagrees). |
+| `fnet_document_pair` | re-filed document × predecessor | Current comparison, rejection or wait, including the selection rule, field version, computation time and counts. Unresolved chronology can leave a filing without a receipt. Re-filing alone establishes neither an error nor a correction. |
 | `fnet_document_diff`   | pair × field path                               | one row per differing leaf: old / new text as printed, `old_num` / `new_num` only where the leaf is numeric, `change_kind`, `match_basis` (path / key / position).                                                                                                                         |
 | `fnet_distribution_body` | FNET document id | a distribution notice's body **as served** (raw XML, by owner decision; holds the filer's contact, so private), its hash, the XML's own CNPJ and `parse_status`. Migration 107. |
 | `fnet_distribution` | document × ISIN × event kind × base date | one row per event of a distribution notice (Rendimentos e Amortizações), every version kept: CNPJ from the body, ISIN and ticker as printed, value per quota unrounded, payment date, IR flag. No notice, no row. Not served yet. Migration 107. |
@@ -398,6 +398,42 @@ pattern `cvm_fii_imovel` and `cvm_fi_cda_debentures` already use. It changes
 `cia_event`'s grain for the protocol-less era, so it is written up here for the
 owner's call and not proposed as a migration in this release.
 
+### FII tenant sectors and rental contracts (#1525)
+
+The yearly quarterly-report ZIP holds 2 members under the property register:
+`imovel_renda_acabado_inquilino` (tenant sectors) and
+`imovel_renda_acabado_contrato` (contract text). A [local reader and versioned
+storage](research/fii-rental-acceptance.md) exist since 29 December 2026.
+Production is on hold (#1527). Nothing is loaded or served there. The other
+quarterly members stay stopped (#877), and 2019 stays the first year (#1514).
+
+### Share buyback programmes (#1526)
+
+`CIA_ABERTA/EVENTOS/RECOMPRA_ACOES` is one ZIP with 3 members: programmes,
+authorised quantities and intermediaries. It has no year in its name and is
+rewritten each night. A [local reader and versioned
+storage](research/share-buybacks-acceptance.md) exist since 29 December 2026.
+Production is on hold (#1527). Nothing is loaded or served there. The source
+publishes an authorised ceiling. It publishes no execution.
+
+### Members left out of the four picks of #1513
+
+On 27 December 2026 the owner chose 4 additions: CDA block 5, FII tenants and
+contracts, FIDC tabs V, VII, IX and X_5, and share buybacks. Every member below
+was not chosen. The third column gives a further reason when there is one. The
+member names were read from the 2025 archives on 29 December 2026.
+
+| Archive | Members not read | Further reason |
+| --- | --- | --- |
+| CDA, monthly | `BLC_3`, `BLC_7`, `BLC_8`, `CONFID`, `PL` | `BLC_3` has no consumer. `BLC_8` is large and holds cash balances (table above) |
+| FIDC, monthly | `tab_III`, `tab_X_1`, `tab_X_1_1`, other columns of `tab_I` | `tab_III`: net assets come from `tab_IV` as filed. `tab_I`: see the table above |
+| FII, quarterly | `alienacao_imovel`, `alienacao_terreno`, `aquisicao_imovel`, `aquisicao_terreno`, `ativo`, `ativo_garantia_rentabilidade`, `direito`, `imovel_desempenho`, `rentabilidade_efetiva`, `resultado_contabil_financeiro`, `terreno` | No consumer named. `geral` and `complemento` have a config and stopped (#877) |
+| FII, annual | `ativo_adquirido`, `ativo_transacao`, `ativo_valor_contabil`, `complemento`, `distribuicao_cotistas`, `prestador_servico`, `processo`, `processo_semelhante` | The annual report stopped (#877) |
+| FII, annual | `diretor_responsavel`, `experiencia_profissional`, `representante_cotista` | They describe people |
+| Securitisation, monthly | `geral`, `desembolso`, `derivativos` (CRA, CRI, OTS), `direitos_creditorios` (CRA, OTS), `creditos`, `carteira`, `carteira_modificacao`, `responsavel` (CRI) | No consumer named. `cedente_devedor` has a manual reader (§5) |
+| FCA, yearly | filing index, `auditor`, `canal_divulgacao`, `departamento_acionistas`, `dri`, `endereco`, `escriturador`, `geral`, `pais_estrangeiro_negociacao` | `dri` and `departamento_acionistas` name contact people |
+| No config | governance code report, sanction and administrative proceedings, insurance-linked funds, crowdfunding offers, delivery log and index of fund documents, registers of auditors, managers, fiduciary agents and intermediaries | A new source each, with its own network cost |
+
 ### FII filings keep every CVM version — fixed 2026-09-24 (migration 43)
 
 `cvm_fii_mensal` and `cvm_fii_periodic` receive CVM's `Versao` (a filer that
@@ -482,7 +518,7 @@ endpoint of its own.
 | `cia_event` | IPE filings and fatos relevantes | **Yes** (catalog v38, `26_api_events_macro.sql`): `company_events` — one company (resolved by `api.company_ref`, exactly as `financials`: FCA ticker map, CNPJ or CVM code, never a name), one row per protocol at its newest version, text as filed, CVM's RAD `link_download` as `source_url`, window on the delivery date; one `coverage()` row whose notes state that history starts in 2015 and protocol-less filings are not held (§2). |
 | `bacen_sgs` — the seventeen non-inflation series (432, 11, 12, 189, 188, 25, 1, 21619, 4380, and the fiscal 13762, 5793, 5727 in % of GDP since catalog v78, 4513 since v83, the IC-Br index levels 27574–27577 since v93), `bacen_ptax` | BACEN macro and PTAX | **Yes** (catalog v38): `macro_series` (one series by label or SGS code, registry mirrored from `SGS_SERIES` minus `INFLATION_SERIES`, `unit` and `frequency` on every row; measured 2026-09-25: SELIC_META is published ahead to the next Copom date, SGS 25 is the OLD-RULE poupança return per anniversary day) and `ptax` (compra / venda per currency, BRL per unit, the Fechamento bulletin for a completed day — measured against SGS 1 and Olinda), and `coverage()` rows `macro_series` and `ptax`. Nothing derived. |
 | `fnet_document`, `fnet_document_filter`, `dim_fund` + `cvm_fund_registry` (via `25_api_filing_screens.sql`) | filing behaviour: restatements, delivery lag, silence | **Yes** (catalog v37), as signals: `screen_restatements` (per `cnpjFundo` link, re-filings in a trailing delivery window, RE vs RC), `screen_late_filers` (first FNET delivery of the monthly informe against the deadline Resolução CVM 175 states — FIDC Anexo II art. 27 III, FII Anexo III art. 36 I, 15 days — cited on every row, measured from 2024-12 FIDC / 2025-07 FII) and `screen_silent_filers` (registry-active funds whose last filing in CVM's own tables is N complete months behind `latest_complete_period`, FNET's newest delivery as context). No fund is identified by name. |
-| `fnet_document`, `fnet_document_filter` | the FNET register: versions, restatements, delivery timestamps, fund links (migration 42) | **Yes** (catalog v33, `24_api_fnet.sql`): `fund_documents` (one fund's documents through its `cnpjFundo` links, newest delivery first, with FNET's download link as `source_url`) and `fund_restatements` (every `versao` > 1, paired with its predecessor by the stated key (cnpj link, categoria, tipo_documento, especie, reference_raw) because FNET links no versions; unlinked documents are served with `cnpj` NULL and never paired), and one `coverage()` row (`fnet_documents`, keyed on the delivery day). A document's fund is a link row or unknown — never its name; links come from the fortnightly sweep, so the newest documents may have none yet. |
+| `fnet_document`, `fnet_document_filter` | the FNET register: versions, restatements, delivery timestamps, fund links (migration 42) | **Yes** (catalog v33, `24_api_fnet.sql`): `fund_documents` (one fund's documents through its `cnpjFundo` links, newest delivery first, with FNET's download link as `source_url`) and `fund_restatements` (every `versao` > 1, with an eligible predecessor when one is supported by the exact fund link, category, type, species, raw reference and delivery evidence. Unlinked events keep `cnpj` NULL), and one `coverage()` row (`fnet_documents`, keyed on the delivery day). A document's fund is a link row or unknown — never its name; links come from the fortnightly sweep, so the newest documents may have none yet. |
 | `fnet_document_pair`, `fnet_document_diff` (via `fnet_document_body` hashes) | what a restatement changed, field by field (migration 46) | **Yes** (catalog v40, `24_api_fnet.sql`): `fund_restatement_diff` (one row per differing field of a compared pair, needs `p_cnpj` or `p_fnet_id`; text as printed, `old_num` / `new_num` / `delta` on numeric leaves only, `match_basis` path / key / position) and `fund_restatements`' `n_fields_changed` / `diff_status`, for the pair it serves only. FIDC informe mensal, restatements delivered from 2026 on; no body is kept. |
 | `bacen_expectativas` | the Focus survey | **Yes** (catalog v39): `focus_expectations`, one row per indicator × survey date × horizon × statistic. Also read by `/macro` and `/rates`. |
 | `cvm_fii_imovel` | the FII property register: vacancy, delinquency, revenue share per property | **Yes** (catalog v39): `fii_property_history`. Also read by `/fii`. |
@@ -669,6 +705,21 @@ the selector routes exclusively to a disposable PostgreSQL service. Daily and
 HIST jobs exclude it. The SQL consumer is `api.portfolio_lookthrough` and the
 portfolio engine reports `look_through.bank_credit` separately.
 
+**FII rental members (#1525, 29 December 2026).** Run
+`python -m scripts.audit_fii_locacao path/to/yearly.zip --year 2025`. It prints
+aggregate JSON and uses no network or database. Only the `trimestral_locacao`
+selector reads the 2 members. It takes one archive year, that reviewed receipt
+and a loopback test database. No workflow, daily run or default backfill calls it.
+The SQL readers are internal and have no client grant.
+
+**Share buybacks (#1526, 29 December 2026).** Run
+`python -m scripts.audit_cia_recompra path/to/snapshot.zip`. It prints aggregate
+JSON and uses no network or database. Only the `recompra_acoes` selector reads the
+file, with that reviewed receipt and a loopback test database. A repeated request
+is conditional. No workflow, daily run or default backfill calls it, and it never
+reads FRE, DFP, ITR, FCA, IPE or VLMO. The SQL readers are internal and have no
+client grant.
+
 **25 December 2026 · Brasília.** This map follows the interfaces in
 [`src/fetchers/`](../../src/fetchers/) and related direct readers at
 [17a31dd](https://github.com/PedroDnT/SILO-BZ/tree/17a31ddb59751b4dffc6548e80b886ef9ccfedaf).
@@ -704,14 +755,15 @@ These two keys cannot establish registry freshness or historical file coverage.
 | [Reader](../../src/pipeline/ingest_fi.py) · `FI/DOC/PERFIL_MENSAL`, `LAMINA`, `EXTRATO`, `BALANCETE` | scheduled, yearly Extrato by backfill | `cvm_fi_perfil`, `cvm_fi_lamina`, `cvm_fi_extrato`, `cvm_fi_balancete_resumo` | — |
 | `FI/CAD` · [legacy and history](../../src/pipeline/ingest_fi.py), [class register](../../src/pipeline/ingest_misc.py), [ETF seed enrichment](../../src/pipeline/ingest_etf.py) | scheduled, level tables stopped (#877), subclass excluded | `cvm_fund_registry`, `cvm_fi_cad_hist`, `cvm_etf_registry` | — |
 | [Reader](../../src/pipeline/ingest_fidc.py) · `FIDC/DOC/INF_MENSAL` and `HIST/` | scheduled, `HIST/` by backfill | `cvm_fidc_mensal`, `_tranche`, `_tranche_flows`, `_aging`, `_setor`, `_scr`, `_sacado`, `_cedente`. Tab X_7 (`cvm_fidc_garantia`) stopped (#877), see §2 for other tabs | `funds_fidc`, `fidc_cedentes`, `fidc_sacados`, `fidc_sectors`, `fidc_scr`, `fidc_tranches`, `fidc_aging` |
-| [Reader](../../src/pipeline/ingest_fii.py) · `FII/DOC/INF_MENSAL`, `INF_TRIMESTRAL`, `INF_ANUAL`, `DFIN` | scheduled for monthly and the property member | `cvm_fii_mensal`, `cvm_fii_imovel`. The other quarterly members, annual and `DFIN` (`cvm_fii_periodic`) stopped (#877) | `funds_fii`, `fii_property_history` |
+| [Reader](../../src/pipeline/ingest_fii.py) · `FII/DOC/INF_MENSAL`, `INF_TRIMESTRAL`, `INF_ANUAL`, `DFIN` | scheduled for monthly and the property member | `cvm_fii_mensal`, `cvm_fii_imovel`. The other quarterly members, annual and `DFIN` (`cvm_fii_periodic`) stopped (#877). Tenant sectors and contracts: manual, local rehearsal only (#1525) | `funds_fii`, `fii_property_history` |
 | [Reader](../../src/pipeline/ingest_misc.py) · `FIP/DOC/INF_TRIMESTRAL`, `INF_QUADRIMESTRAL` | scheduled | `cvm_fip_periodic` | `funds_fip` |
 | [Reader](../../src/pipeline/ingest_misc.py) · `FIAGRO/DOC/INF_MENSAL` | scheduled | `cvm_fiagro_mensal` | `funds_fiagro` |
 | [Reader](../../src/pipeline/ingest_securit.py) · `SECURIT/DOC/INF_MENSAL_{CRA,CRI,OTS}` class and flow members and `DFIN_{CRA,CRI}` | scheduled | `cvm_securit_serie`, `cvm_securit_fluxo`, `cvm_securit_dfin`. Header member (`cvm_securit_mensal`) stopped (#877) | — |
 | [Reader](../../src/pipeline/ingest_credit_entities.py) · originator and debtor members of the same archives | manual CLI | `credit_entity_graph`. [`capture_cri_registry.py`](../../src/pipeline/capture_cri_registry.py) saves the CRI archive to local files, no table | — |
 | [Reader](../../src/pipeline/ingest_cia.py) · `CIA_ABERTA/CAD`, `DOC/IPE`, `FCA`, `ITR`, `DFP` | scheduled | `cia_company`, `cia_event`, `cia_ticker`, `cia_filing`, `cia_account`, `cia_share_count`, `cia_parecer` (not served) | `financials`, `company_events` |
-| `CIA_ABERTA/DOC/FRE` · [capital, free float and other securities](../../src/pipeline/ingest_cia.py), [governance members](../../src/pipeline/ingest_fre_governance.py) | scheduled, [version reconciliation](../../src/pipeline/fre_filings.py) by CLI | `cia_fre_*` and `cvm_fre_*` by filing and version | `company_governance` measures four members only (§11) |
+| `CIA_ABERTA/DOC/FRE` · [capital, free float and other securities](../../src/pipeline/ingest_cia.py), [governance members](../../src/pipeline/ingest_fre_governance.py), [workforce and diversity members](../../src/pipeline/ingest_fre_workforce.py) and [25 historical members](../../src/pipeline/ingest_fre_historical.py), backfill only (neither served) | scheduled, [version reconciliation](../../src/pipeline/fre_filings.py) by CLI | `cia_fre_*` and `cvm_fre_*` by filing and version | `company_governance` measures four members only (§11) |
 | [Reader](../../src/pipeline/ingest_vlmo.py) · `CIA_ABERTA/DOC/VLMO` | scheduled | `cvm_vlmo_filing`, `cvm_vlmo_movement` | `insider_trades` (movements only) |
+| [Reader](../../src/pipeline/ingest_recompra.py) · `CIA_ABERTA/EVENTOS/RECOMPRA_ACOES` | manual, local rehearsal only (#1526) | `cvm_cia_recompra_*`, empty in production | — |
 | [Reader](../../src/pipeline/ingest_oferta.py) · `OFERTA/DISTRIB` | manual, backfill only, not in the daily scope | `cvm_oferta_distrib_160`, `cvm_oferta_distrib_400` | — |
 
 ### Filing downloads
@@ -820,6 +872,19 @@ before evaluating historical coverage.
 The figures in §§1–4 are historical. Counts describe the warehouse at inspection,
 not the full universe published upstream.
 
+### Integrity update for 28 December 2026
+
+These bounded observations supersede the corresponding 25 December statements
+below. Keep the older tables as dated evidence. See [the acceptance criteria](../../plan.md#acceptance-criteria-by-work-package).
+
+| Scope | Observation | Still unknown |
+| --- | --- | --- |
+| Bank financials | Of 51 quarter ends from Q1 2014 through Q3 2026, the account and value tables have rows in Q2 and Q3 2026 only. | Check the published report universe by institution and revision. |
+| Governance | All 22 tables from 110, 112, 113 and 114 have 2026 rows. The 2010–2026 filing index has nine issuer/reference/version groups with more than one document ID. | Three 2026 member reads remain incomplete. Resolve each document and its receipt before using ownership evidence. |
+| Insider filings and opinions | A movement and exact filing matched in each of 72 months for 2019–2024. The 2025 annual opinion slice has 3,784 rows, including 677 independent-report first items. Annual and interim opinion rows were found in 2019–2026 only within the respective test ranges. | A monthly witness cannot certify all issuers or editions. Preserve item ordinals, filing ID and receipt evidence. |
+| Revisions | Of 13,018 compared v1 pairs in the measured window, nine pointed forward and two were simultaneous. Twenty more have tied earlier candidates. | Local #1541 revalidates each comparison and withholds unresolved ties. All filing versions remain in the register. Prior comparison history can be overwritten. Hold historical use pending separate acceptance. |
+| Serving | Live catalog v102 has 39 research keys. The audited checkout was at v103. The #1541 branch is v104 locally. Gateway v34 and MCP v2 build 31 contain the three F5 names. Bounded SQL returned rows for all three. | External responses, authorization, parity and historical availability still require separate verification. |
+
 ### Bank holdings in fund portfolios (#1523)
 
 **27 December 2026 · isolated PostgreSQL only.** The [August slice
@@ -835,6 +900,33 @@ unknown. Issuer identity stops at a validated establishment. No IFData or
 conglomerate link is assumed. The block 5 cutoff, embargo and amendments were
 tested locally. Other blocks and NAV remain latest-known. Production schema,
 ingestion and serving have not been activated. Approval stays with #1527.
+
+### FII tenant sectors and rental contracts (#1525)
+
+**29 December 2026 · isolated PostgreSQL only.** The [2025 slice
+record](research/fii-rental-acceptance.md) reconciles 31,335 tenant rows and
+7,599 contract rows in 2,188 filings, with none rejected. The first reference
+date found is 29 March 2019. The number of filings expected is unknown.
+
+A property links by its exact filed name in the same filing version. In 2025 that
+is unique for 29,892 tenant rows and 5,191 contract rows. The rest keep a reason.
+Shares of fund revenue are usable in 987 filings, all zero in 879 and inconsistent
+in 46. The source gives no contract term, area or amount. The time a version was
+first public is unknown.
+
+### Share buyback programmes (#1526)
+
+**29 December 2026 · isolated PostgreSQL only.** The [snapshot
+record](research/share-buybacks-acceptance.md) reconciles 1,953 programmes, 2,419
+quantity lines and 4,375 intermediary lines, with none rejected. Decisions run
+from 10 January 1997 to 17 December 2026. The number of programmes expected is
+unknown. 57 programme numbers are absent, with no reason given.
+
+A programme links to its company by the filed CNPJ. A quantity line links to one
+ticker in force on the decision date in 669 of 1,408 lines decided from 2010, and
+in none before. The rest keep a reason. 19 programmes state no quantity and 399
+name no intermediary. Status follows the deadline and is no evidence of purchases.
+The first observation is 29 December 2026. Earlier states are unknown.
 
 ### CNJ to CNPJ
 

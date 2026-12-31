@@ -153,11 +153,6 @@ def artifacts():
         name, kind = definition["resource"], definition["kind"]
         method, path = definition["method"].lower(), definition["path"]
         title, detail = definition["title"], definition["description"]
-        detail = {
-            "/coverage/freshness": "Find the latest available data date for each dataset.",
-            "/coverage/metrics": "Check which metrics each fund family reports.",
-            "/coverage/catalog": "Explore available datasets, metrics, constraints, and screens.",
-        }.get(path, detail)
         slug = f"api-docs/v2/operations/{name}/{kind}"
         spec_path = f"api-docs/v2/specs/{name}-{kind}.json"
         spec = copy.deepcopy(base)
@@ -166,6 +161,17 @@ def artifacts():
         op.update(operationId=f"v2_{name}_{kind}", summary=title, description=detail)
         op["x-mint"] = {"href": f"/{slug}"}
         snapshot = snapshots[path]
+        if snapshot.get("prefill"):
+            # Keep the playground, example URL and OpenAPI inputs in sync.
+            # The SDK and gateway use the original parameter definitions.
+            definition = copy.deepcopy(definition)
+            for param in definition["parameters"]:
+                param.pop("example", None)
+                if param["name"] in snapshot["params"]:
+                    param["example"] = snapshot["params"][param["name"]]
+                    param["advanced"] = False
+            if snapshot["body"] is not None:
+                definition["bodyExample"] = snapshot["body"]
         if snapshot["status"] == 200 and snapshot.get("capture") != "warehouse":
             op["responses"]["200"]["content"]["application/json"]["example"] = snapshot["excerpt"]
         # An optional HTTP header keeps Mintlify from labelling public access required.
@@ -202,6 +208,15 @@ openapi: "{spec_path} {method.upper()} {path}"
 '''
         page = files[f"{slug}.mdx"]
         page += '\n## Overview\n\n' + detail + '\n\n'
+        if path == "/prices/history":
+            page += (
+                "For total return, set `adjust=split` and `fields=all`. For `PETR4`, compare the "
+                "raw close (`close`), the split-adjusted close (`close_adj`) and the level with "
+                "cash distributions reinvested (`close_total_return`) on the same date.\n\n"
+                "If the level is null, check `close_total_return_null_reason` and leave the gap. "
+                "If `data_revision` changes between pages, restart the series. "
+                "See [how the levels are calculated](/api-docs/guides/research).\n"
+            )
         page += '\n## Coverage\n\nCoverage varies by dataset and date. [Check current dataset coverage](/api-docs/v2/operations/coverage/freshness) before drawing conclusions from missing data.\n'
         page += '\n## Try the API\n\n'
         page += '\nimport { OperationQuery } from "/snippets/operation-query.jsx";\n\n'
@@ -273,9 +288,10 @@ keywords: ["endpoints", "API", "playground", "data"]
 icon: "compass"
 ---
 
-Browse {len(definitions)} operations across {len(registry["resources"])} REST resources. Each operation
-has a dedicated route with task-specific inputs.
-Each operation page describes its inputs and source coverage.
+Browse {len(definitions)} standard operations across {len(registry["resources"])} REST resources.
+Each page lists inputs, coverage and a request you can run.
+For fund and credit queries, [seven additional POSTs](/api-docs/v2/signed-reads)
+require a user session. [Run them on the dashboard](https://silo-wev.vercel.app/api-directory).
 
 <Columns cols={{2}}>
   <Card title="Historical prices" icon="chart-line" href="/api-docs/v2/operations/prices/history">Query a ticker and a date window.</Card>
@@ -288,7 +304,7 @@ Choose an operation, enter its main fields, and select **Get data**.
 Optional filters and credentials are under **Advanced options**.
 Read [authentication](/api-docs/v2/authentication) before adding a key.
 
-## All operations
+## Standard operations
 
 ''' + "\n".join(links) + "\n"
     start, end = "<!-- BEGIN V2 OPERATIONS -->", "<!-- END V2 OPERATIONS -->"

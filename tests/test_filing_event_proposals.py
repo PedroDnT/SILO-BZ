@@ -103,6 +103,40 @@ def test_untrusted_input_rejected_with_reason(changes, reason):
     assert reason in output["rejected"][0]["reason"]
 
 
+@pytest.mark.parametrize("issue", ["orphan", "missing_filing", "missing_page", "two_parents",
+                                   "other_edition", "other_page", "conflicting_quote"])
+def test_bad_provenance_is_rejected_in_either_order(issue):
+    data, batch = inputs()
+    graph = json.loads(data)
+    edge = graph["edges"][0]
+    parent, page = edge["from"], edge["to"]
+    if issue == "orphan":
+        graph["edges"] = []
+    elif issue == "missing_filing":
+        del graph["nodes"][parent]
+    elif issue == "missing_page":
+        del graph["nodes"][page]
+    elif issue == "other_page":
+        graph["nodes"][page]["page"] = 6
+    elif issue == "other_edition":
+        graph["nodes"][parent]["fnet_id"] += 1
+    elif issue == "two_parents":
+        other = "fnet:42:other"
+        graph["nodes"][other] = {**graph["nodes"][parent], "fnet_id": 42, "sha256": "other"}
+        graph["edges"].append({**edge, "from": other})
+    else:
+        passage = graph["review"][0]
+        evidence = {**passage["evidence"], "quote": QUOTE + " disputed"}
+        graph["review"].append({**passage, "evidence": evidence})
+    for _ in range(2):
+        data = json.dumps(graph).encode()
+        result = validate_proposals(data, {**batch, "graph_sha256": hashlib.sha256(data).hexdigest()})
+        assert result["needs_review"] == []
+        assert len(result["rejected"]) == 1 and result["rejected"][0]["reason"]
+        graph["edges"].reverse()
+        graph["review"].reverse()
+
+
 def test_graph_identity_is_exact_even_for_same_json():
     data, batch = inputs()
     with pytest.raises(ValueError, match="graph SHA-256"):

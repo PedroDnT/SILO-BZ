@@ -7,6 +7,8 @@ icon: "key"
 
 REST and MCP v2 accept the same Bearer credential.
 Start anonymously to explore public data. Screens and portfolio require signed-in access.
+The [additional signed reads](/api-docs/v2/signed-reads) accept only a user
+access token, including for Pro users. An integration key cannot run them.
 
 <Tabs>
   <Tab title="Anonymous">
@@ -20,7 +22,7 @@ Start anonymously to explore public data. Screens and portfolio require signed-i
     For a key granted Pro, check `meta.tier: pro` on a successful data response.
   </Tab>
   <Tab title="User session">
-    Use [SILO sign-in](https://silo-bz-deloslabs.vercel.app/signin.html) to obtain
+    Use [SILO sign-in](https://silo-wev.vercel.app/signin) to obtain
     a user access token, then send it as a Bearer credential. A signed-in identity
     does not automatically have Pro access. Check the returned `meta.tier`.
   </Tab>

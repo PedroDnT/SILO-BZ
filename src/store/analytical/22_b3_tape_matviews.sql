@@ -86,6 +86,17 @@ BEGIN
 END
 $silo_refresh_mv_b3_cash_event$;
 
+-- The review depends on this transaction's cash snapshot (file 18).
+DO $silo_refresh_mv_b3_cash_review$
+BEGIN
+  IF (SELECT relispopulated FROM pg_class WHERE oid = 'public.mv_b3_cash_review'::regclass) THEN
+    REFRESH MATERIALIZED VIEW CONCURRENTLY public.mv_b3_cash_review;
+  ELSE
+    REFRESH MATERIALIZED VIEW public.mv_b3_cash_review;
+  END IF;
+END
+$silo_refresh_mv_b3_cash_review$;
+
 DO $silo_refresh_mv_b3_monthly_activity$
 BEGIN
   IF (

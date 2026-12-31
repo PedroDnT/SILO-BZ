@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/maintenance-loop | **Verify automatic recovery and prioritize small repairs (#1536).** Retry flagged notices within seven delivery days, reconcile unattended incident reports and keep expansion manual. Report each source check and audit revision timestamps and fund links without changing historical pairs. |

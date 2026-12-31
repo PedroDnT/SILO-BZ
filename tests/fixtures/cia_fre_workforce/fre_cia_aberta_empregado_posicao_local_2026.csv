@@ -1,0 +1,4 @@
+CNPJ_Companhia;Data_Referencia;Versao;ID_Documento;Nome_Companhia;Posicao;Quantidade_Norte;Quantidade_Nordeste;Quantidade_Centro_Oeste;Quantidade_Sudeste;Quantidade_Sul;Quantidade_Exterior
+00.000.000/0001-91;2026-12-31;9;162774;BCO BRASIL S.A.;Liderança;1581;5075;4962;13346;5528;21
+00.000.000/0001-91;2026-12-31;9;162774;BCO BRASIL S.A.;Não-liderança;1994;8347;14400;21068;8884;0
+00.000.208/0001-00;2026-12-31;5;162777;BRB BANCO DE BRASILIA S.A.;Liderança;11;36;701;8;1;0

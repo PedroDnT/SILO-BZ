@@ -51,7 +51,7 @@ def test_definer_empty_search_path_and_grants():
     assert "SECURITY DEFINER" in head and "SET search_path = ''" in head and "STABLE" in head
     flat = _flat(SQL31)
     assert f"REVOKE ALL ON FUNCTION {SIG} FROM PUBLIC;" in flat
-    assert f"GRANT EXECUTE ON FUNCTION {SIG} TO authenticated;" in flat
+    assert f"GRANT EXECUTE ON FUNCTION {SIG} TO api_gateway;" in flat
     assert f"GRANT EXECUTE ON FUNCTION {SIG} TO silo_api;" in flat
     # every relation is schema-qualified: the empty search_path would not find a bare one
     body = re.sub(r"'[^']*'", "''", _body())

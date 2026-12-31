@@ -347,6 +347,23 @@ def good_pages():
     }
 
 
+@pytest.mark.parametrize("codes, pages, key", [
+    (None, ("precos",), "debentures"),
+    (None, A.PAGES, "full_debentures"),
+    (None, ("agenda", "precos"), "subset_debentures"),
+    (["TEST11"], ("precos",), "subset_debentures"),
+])
+def test_a_weekly_or_single_code_capture_cannot_clear_a_failed_price_scan(codes, pages, key):
+    import asyncio
+    ing = A.AnbimaDebentureIngestor(conn=MagicMock(), fetcher_factory=lambda: FakeFetcher(good_pages()))
+    with patch.object(A, "upsert_rows", return_value=1), patch.object(A.ingest_log, "start") as start, \
+            patch.object(A.ingest_log, "finish") as finish:
+        assert asyncio.run(ing.ingest(codes, pages)) == len(pages)
+    assert start.call_count == finish.call_count == 1
+    assert start.call_args.args[2:4] == ("anbima", key)
+    assert finish.call_args.args[2:4] == ("anbima", key)
+
+
 def test_green_run_writes_evidence_before_data_and_one_log_row():
     result, written, log = run(good_pages())
     assert result == 3 and log["status"] == "ok" and log["rows"] == 3
@@ -694,3 +711,39 @@ def test_historical_only_page_does_not_retry_or_invent_prices():
         got = asyncio.run(fetcher.fetch("TEST11", "precos"))
     assert read.await_count == 1
     assert P.parse_precos(got) == []
+
+
+def test_listed_but_explicitly_unpriced_is_retried_and_audited_even_after_a_timeout():
+    import asyncio
+    from unittest.mock import AsyncMock
+    from src.fetchers.anbima_debenture_fetcher import AnbimaDebentureFetcher
+    text = "TEST11\nPU Indicativo\nEste ativo não é precificado pela ANBIMA, portanto, ...\nPU Histórico"
+    observed = cap("precos", text, [HIST])
+    fetcher = AnbimaDebentureFetcher(max_retries=2)
+    with patch.object(fetcher, "_fetch_once", new=AsyncMock(side_effect=[
+        observed, AnbimaPageError("timeout"), AnbimaPageError("timeout")
+    ])) as read, patch("src.fetchers.anbima_debenture_fetcher.asyncio.sleep", new=AsyncMock()):
+        got = asyncio.run(fetcher.fetch("TEST11", "precos"))
+    assert read.await_count == 3 and got is observed
+    result, written, log = run({("TEST11", "precos"): got}, codes=None, page_names=("precos",))
+    assert isinstance(result, A.ingest_log.PartialIngestError)
+    assert log["status"] == "error" and log["rows"] == 0
+    [(table, [receipt], _)] = written
+    assert table == A.CAPTURE_TABLE and receipt["status"] == "parse_error"
+    assert receipt["payload_sha256"] == observed.sha256 and receipt["raw_text"] == text
+    assert "explicitly says unpriced" in receipt["error"]
+
+
+def test_unpriced_detail_can_recover_a_later_published_rate():
+    import asyncio
+    from unittest.mock import AsyncMock
+    from src.fetchers.anbima_debenture_fetcher import AnbimaDebentureFetcher
+    text = "TEST11\nPU Indicativo\nEste ativo não é precificado pela ANBIMA, portanto, ..."
+    observed = cap("precos", text, [HIST])
+    published = rates([RATE_ROW])
+    fetcher = AnbimaDebentureFetcher(max_retries=2)
+    with patch.object(fetcher, "_fetch_once", new=AsyncMock(side_effect=[observed, published])), \
+            patch("src.fetchers.anbima_debenture_fetcher.asyncio.sleep", new=AsyncMock()):
+        got = asyncio.run(fetcher.fetch("TEST11", "precos"))
+    assert got is published
+    assert P.parse_precos(got)[0]["pu_indicativo_brl"] is not None

@@ -1,0 +1,82 @@
+{
+  "funds/class-statistics": {
+    "endpoint": "anbima_classes",
+    "fields": {
+      "category": "text",
+      "metric": "text",
+      "level": "text",
+      "from": "date",
+      "to": "date"
+    },
+    "required": []
+  },
+  "funds/class-return-distribution": {
+    "endpoint": "class_return_distribution",
+    "fields": {
+      "classe_anbima": "text",
+      "fundo_cotas": "flag",
+      "month": "date"
+    },
+    "required": [
+      "classe_anbima",
+      "fundo_cotas"
+    ]
+  },
+  "prices/credit-implied-rate": {
+    "endpoint": "credit_implied_rate",
+    "fields": {
+      "code": "text",
+      "from": "date",
+      "to": "date"
+    },
+    "required": [
+      "code"
+    ]
+  },
+  "prices/credit-market-history": {
+    "endpoint": "credit_market_history",
+    "fields": {
+      "code": "text",
+      "from": "date",
+      "to": "date",
+      "as_of": "instant"
+    },
+    "required": [
+      "code"
+    ]
+  },
+  "prices/credit-market-sessions": {
+    "endpoint": "credit_market_session_status",
+    "fields": {
+      "from": "date",
+      "to": "date",
+      "as_of": "instant"
+    },
+    "required": []
+  },
+  "fidc/subordination": {
+    "endpoint": "get_fidc_subordination_tracker",
+    "fields": {
+      "cnpjs": "cnpjs",
+      "date_from": "date",
+      "date_to": "date",
+      "as_of_date": "instant",
+      "include_restatement_meta": "boolean",
+      "limit": "limit"
+    },
+    "required": []
+  },
+  "portfolio/credit-returns": {
+    "endpoint": "portfolio_credit_returns",
+    "fields": {
+      "codes": "codes",
+      "end_month": "date",
+      "series": "series",
+      "classes": "classes"
+    },
+    "required": [
+      "codes",
+      "end_month"
+    ]
+  }
+}

@@ -29,6 +29,22 @@ Deno.test("each declared kind has one operation with real resource inputs and bo
     }
   }
 });
+Deno.test("operation URLs require the v2 prefix before any upstream request", async () => {
+  let calls = 0;
+  const handler = makeHandler({ env, freshness: FRESH, gate, fetchImpl: () => {
+    calls++;
+    return Promise.resolve(Response.json([]));
+  } });
+  const root = base.slice(0, -3);
+  for (const prefix of ["", "/v1", "/v20"]) {
+    for (const op of OPERATIONS) {
+      const response = await handler(new Request(root + prefix + op.path, { method: op.method }));
+      assertEquals(response.status, 404, prefix + op.path);
+    }
+  }
+  assertEquals(calls, 0);
+});
+
 Deno.test("explicit macro route preserves rows and Pro, omits only diagnostics", async () => {
   const rows = [{series:"CDI",date:"2026-11-12",value:null,unit:"pct_day"}];
   const h = makeHandler({env,freshness:FRESH, gate, fetchImpl: () => Promise.resolve(Response.json(rows))});

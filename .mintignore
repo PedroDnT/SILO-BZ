@@ -12,8 +12,8 @@ docs/
 scripts/
 migrations/
 # The internal contract of the api.* layer (scripts/gen_openapi.py). API v1 is
-# retired (#1065): it is not a published API.
-openapi.json
+# retired (#1065). Anchor this rule so api-docs/v2/openapi.json stays public.
+/openapi.json
 .claude/
 .agents/
 .github/

@@ -6,10 +6,9 @@
 --
 --   api.fund_documents         every FNET document LINKED to one fund, newest
 --                              delivery first, with a source_url a caller can open.
---   api.fund_restatements      restatement events: documents with versao > 1,
---                              each paired with the version it most plausibly
---                              replaced, the lag between the two deliveries,
---                              and whether that pair has been diffed.
+--   api.fund_restatements      re-filings with versao > 1, one per fund link
+--                              or one unlinked event. Show an earlier edition
+--                              and its comparison only when supported.
 --   api.fund_restatement_diff  one row per field a restatement changed, for the
 --                              documents SILO has diffed (FIDC informe mensal).
 --
@@ -45,18 +44,10 @@
 -- fund_restatements PAIRS them by a group key it states instead of inventing
 -- a link:
 --     (cnpj link, categoria, tipo_documento, especie, reference_raw)
--- previous_fnet_id is the document in the same group with the HIGHEST versao
--- below the restated one; if several share that versao — a group can
--- legitimately hold several v1 documents (an assembly convened twice for one
--- reference, two informes for one month under different especies that FNET
--- labels alike) — the GREATEST fnet_id among them wins, i.e. the latest
--- assigned id. categoria / tipo_documento / especie compare NULL-safe (IS NOT
--- DISTINCT FROM: a type FNET leaves blank is still one type); reference_raw
--- compares with plain `=`, so a document with NO reference text is never
--- paired — without a reference period two filings of one type are not the
--- same statement. A restated document with NO cnpjFundo link is still
--- returned (cnpj NULL) and its previous_* stay NULL: grouping it by fund_name
--- would be the name join this warehouse forbids.
+-- group_key_v2 requires one exact fund on both filings and nonblank reference
+-- text. Match category, type and species null-safely. Prefer the highest lower
+-- version then latest strictly earlier delivery. If order is unresolved, keep
+-- the re-filing without asserting a comparison. Never join by fund_name.
 --
 -- ROW CAP. The api.assert_row_cap pattern from 19: fetch one page plus one row
 -- (LIMIT 1001) and REFUSE with 22023 above 1000, never trim. No cursor: a
@@ -65,7 +56,7 @@
 --
 -- PRIVILEGES. Same model as 19: SECURITY DEFINER with an empty pinned
 -- search_path, every relation schema-qualified; EXECUTE revoked from PUBLIC,
--- granted to api_gateway / authenticated and to silo_api (the read bundle serve/
+-- granted to api_gateway and to silo_api (the read bundle serve/
 -- connects through), exactly as api.fidc_tranches is. The landing tables
 -- fnet_document / fnet_document_filter and the diff tables of migration 46
 -- carry no client grant.
@@ -89,11 +80,193 @@ BEGIN
         RAISE EXCEPTION '24_api_fnet.sql serves the FNET register; apply migration 42_fnet_document.sql first';
     END IF;
     IF to_regclass('public.fnet_document_pair') IS NULL
-       OR to_regclass('public.fnet_document_diff') IS NULL THEN
+       OR to_regclass('public.fnet_document_diff') IS NULL
+       OR to_regclass('public.fnet_document_body') IS NULL THEN
         RAISE EXCEPTION '24_api_fnet.sql serves restatement diffs; apply migration 46_fnet_document_diff.sql first';
     END IF;
 END
 $guard$;
+
+-- Internal only. Reconcile printed precision with the local timestamp instead
+-- of parsing arbitrary JSON as a date. A date alone occupies the whole day.
+CREATE OR REPLACE FUNCTION public.fnet_delivery_end(p_at timestamp, p_printed text)
+RETURNS timestamp
+LANGUAGE sql STABLE STRICT SECURITY INVOKER SET search_path = ''
+AS $fn$
+    SELECT CASE btrim(p_printed)
+        WHEN to_char(p_at, 'DD/MM/YYYY HH24:MI:SS') THEN
+            CASE WHEN p_at = date_trunc('second', p_at) THEN p_at + interval '1 second' END
+        WHEN to_char(p_at, 'DD/MM/YYYY HH24:MI') THEN
+            CASE WHEN p_at = date_trunc('minute', p_at) THEN p_at + interval '1 minute' END
+        WHEN to_char(p_at, 'DD/MM/YYYY') THEN
+            CASE WHEN p_at = date_trunc('day', p_at) THEN p_at + interval '1 day' END
+    END
+$fn$;
+
+-- A single internal decision for the queue, reads and direct dashboard sources.
+-- No new RPC. Resolve one document once, before joining any changed leaves.
+-- p_as_of limits retained observations. It cannot recover overwritten receipts.
+CREATE OR REPLACE FUNCTION public.fnet_revision(
+    p_fnet_id bigint, p_as_of timestamptz DEFAULT 'infinity'
+)
+RETURNS TABLE (
+    cnpj text, prev_fnet_id bigint, previous_delivered_at timestamp,
+    reason text, version_gap integer, diff_status text, n_fields_changed integer,
+    held_legacy boolean
+)
+LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = '' ROWS 1
+AS $fn$
+DECLARE
+    r record;
+    winner record;
+    receipt public.fnet_document_pair%ROWTYPE;
+    body_status text;
+BEGIN
+    SELECT d.fnet_id, d.categoria, d.tipo_documento, d.especie, d.reference_raw,
+           d.versao, d.delivered_at,
+           public.fnet_delivery_end(d.delivered_at, d.raw->>'dataEntrega') AS until_at,
+           links.n, links.fund
+      INTO r
+      FROM public.fnet_document d
+      CROSS JOIN LATERAL (
+          SELECT count(*) AS n, min(l.filter_value) AS fund
+          FROM public.fnet_document_filter l
+          WHERE l.fnet_id = d.fnet_id AND l.filter_name = 'cnpjFundo'
+            AND l.fetched_at <= p_as_of
+      ) links
+     WHERE d.fnet_id = p_fnet_id AND d.versao > 1
+       AND d.fetched_at <= p_as_of
+       AND (d.delivered_at AT TIME ZONE 'America/Sao_Paulo') <= p_as_of;
+    IF NOT FOUND THEN RETURN; END IF;
+
+    IF r.n = 1 THEN cnpj := r.fund; END IF;
+    IF r.n = 0 THEN
+        reason := 'unpairable_no_link';
+    ELSIF r.n > 1 THEN
+        reason := 'ambiguous_link';
+    ELSIF NULLIF(btrim(r.reference_raw), '') IS NULL THEN
+        reason := 'unpairable_no_reference';
+    ELSIF r.until_at IS NULL THEN
+        reason := 'unknown_precision';
+    ELSE
+        -- Discard only provably later intervals before ranking. A v2
+        -- overlapping v3 must block fallback to v1. IDs never break ties.
+        WITH candidates AS MATERIALIZED (
+            SELECT p.fnet_id, p.versao, p.delivered_at,
+                   public.fnet_delivery_end(p.delivered_at, p.raw->>'dataEntrega') AS until_at
+            FROM public.fnet_document_filter pl
+            JOIN public.fnet_document p ON p.fnet_id = pl.fnet_id
+            WHERE pl.filter_name = 'cnpjFundo' AND pl.filter_value = r.fund
+              AND pl.fetched_at <= p_as_of AND p.fetched_at <= p_as_of
+              AND (p.delivered_at AT TIME ZONE 'America/Sao_Paulo') <= p_as_of
+              AND p.versao < r.versao
+              AND p.categoria      IS NOT DISTINCT FROM r.categoria
+              AND p.tipo_documento IS NOT DISTINCT FROM r.tipo_documento
+              AND p.especie        IS NOT DISTINCT FROM r.especie
+              AND p.reference_raw = r.reference_raw
+        ), best AS (
+            SELECT * FROM candidates
+            WHERE until_at IS NULL OR delivered_at < r.until_at
+            ORDER BY versao DESC, delivered_at DESC
+            LIMIT 1
+        )
+        SELECT b.*,
+               EXISTS (SELECT 1 FROM candidates c
+                       WHERE c.versao = b.versao AND c.fnet_id <> b.fnet_id
+                         AND (c.until_at IS NULL OR
+                              (c.delivered_at < r.until_at AND c.until_at > b.delivered_at))) AS contested,
+               EXISTS (SELECT 1 FROM public.fnet_document_filter l
+                       WHERE l.fnet_id = b.fnet_id AND l.filter_name = 'cnpjFundo'
+                         AND l.filter_value <> r.fund AND l.fetched_at <= p_as_of) AS multi_link
+          INTO winner
+          FROM best b;
+
+        IF NOT FOUND THEN
+            reason := 'no_predecessor';
+        ELSIF winner.until_at IS NULL THEN
+            reason := 'unknown_precision';
+        ELSIF winner.until_at > r.delivered_at OR winner.contested THEN
+            reason := 'ambiguous_delivery';
+        ELSIF winner.multi_link THEN
+            reason := 'ambiguous_link';
+        ELSE
+            prev_fnet_id := winner.fnet_id;
+            previous_delivered_at := winner.delivered_at;
+            version_gap := r.versao - winner.versao - 1;
+        END IF;
+    END IF;
+
+    -- A wait is evidence only while the very same wait still applies.
+    -- A legacy result can be used as-is only if it passes today's tests.
+    SELECT dp.* INTO receipt FROM public.fnet_document_pair dp
+    WHERE dp.fnet_id = p_fnet_id
+      AND dp.prev_fnet_id IS NOT DISTINCT FROM fnet_revision.prev_fnet_id
+      AND dp.cnpj IS NOT DISTINCT FROM fnet_revision.cnpj
+      AND dp.pair_rule IN ('group_key_v1', 'group_key_v2')
+      AND dp.diff_version = 1 AND dp.compared_at <= p_as_of;
+
+    IF FOUND AND prev_fnet_id IS NULL AND receipt.status = reason THEN
+        diff_status := receipt.status;
+    ELSIF FOUND AND prev_fnet_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM public.fnet_document_filter t
+        WHERE t.fnet_id = p_fnet_id AND t.filter_name = 'tipoFundo'
+          AND t.filter_value = '2' AND t.fetched_at <= p_as_of
+    ) AND r.tipo_documento = 'Informe Mensal Estruturado' THEN
+        -- Match judge()'s precedence. A corrected reference can invalidate a
+        -- rejection without changing either ID. For a hash conflict, the
+        -- replacement bytes are intentionally absent. Keep the recorded finding.
+        SELECT CASE
+                 WHEN count(*) <> 2 THEN NULL
+                 WHEN receipt.status = 'body_hash_mismatch' THEN receipt.status
+                 WHEN bool_or(b.parse_status = 'not_xml') THEN 'body_not_xml'
+                 WHEN bool_or(b.parse_status = 'parse_error') THEN 'parse_error'
+                 WHEN bool_or(b.parse_status = 'unsupported_root') THEN 'unsupported_root'
+                 WHEN bool_or(b.declared_cnpj <> r.fund
+                              OR b.declared_reference_raw <> btrim(r.reference_raw)) THEN 'declared_mismatch'
+                 WHEN bool_and(b.parse_status = 'ok') THEN 'compared'
+               END INTO body_status
+        FROM public.fnet_document_body b
+        WHERE b.fnet_id IN (p_fnet_id, receipt.prev_fnet_id) AND b.fetched_at <= p_as_of;
+
+        IF receipt.status = 'compared' AND body_status = 'compared' AND (
+            SELECT count(*) FILTER (WHERE x.change_kind = 'added') = receipt.n_added
+               AND count(*) FILTER (WHERE x.change_kind = 'removed') = receipt.n_removed
+               AND count(*) FILTER (WHERE x.change_kind NOT IN ('added','removed')) = receipt.n_changed
+               AND count(*) FILTER (WHERE x.diff_version <> receipt.diff_version OR btrim(x.field_path) = '') = 0
+            FROM public.fnet_document_diff x
+            WHERE x.fnet_id = p_fnet_id AND x.prev_fnet_id = receipt.prev_fnet_id
+        ) THEN
+            diff_status := receipt.status;
+            n_fields_changed := receipt.n_changed + receipt.n_added + receipt.n_removed;
+        ELSIF receipt.status = body_status AND body_status <> 'compared'
+              AND receipt.n_changed IS NULL AND receipt.n_added IS NULL AND receipt.n_removed IS NULL
+              AND NOT EXISTS (SELECT 1 FROM public.fnet_document_diff x
+                              WHERE x.fnet_id = p_fnet_id AND x.prev_fnet_id = receipt.prev_fnet_id) THEN
+            diff_status := receipt.status;
+        END IF;
+    END IF;
+
+    -- Keep old terminals diagnosable without authorizing an automatic replay.
+    held_legacy := diff_status IS NULL AND EXISTS (
+        SELECT 1 FROM public.fnet_document_pair old
+        WHERE old.fnet_id = p_fnet_id AND old.pair_rule = 'group_key_v1'
+          AND old.prev_fnet_id IS NOT NULL AND old.compared_at <= p_as_of
+    );
+    RETURN NEXT;
+END;
+$fn$;
+
+-- Hosted default privileges can include explicit grants in addition to PUBLIC.
+REVOKE ALL ON FUNCTION public.fnet_delivery_end(timestamp, text),
+    public.fnet_revision(bigint, timestamptz) FROM PUBLIC, authenticated, api_gateway, silo_api;
+DO $private$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+        REVOKE ALL ON FUNCTION public.fnet_delivery_end(timestamp, text),
+            public.fnet_revision(bigint, timestamptz) FROM anon;
+    END IF;
+END
+$private$;
 
 -- ---------------------------------------------------------------------------
 -- fund_documents — one fund's FNET documents, newest delivery first
@@ -177,8 +350,6 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.fund_documents(TEXT, DATE, DATE, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.fund_documents(TEXT, DATE, DATE, TEXT)
-    TO authenticated;
 GRANT EXECUTE ON FUNCTION api.fund_documents(TEXT, DATE, DATE, TEXT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.fund_documents(TEXT, DATE, DATE, TEXT) TO silo_api;
 
@@ -200,14 +371,9 @@ COMMENT ON FUNCTION api.fund_documents(TEXT, DATE, DATE, TEXT) IS
 -- the 30 days before p_to (or today), so a market-wide call is a recent
 -- window rather than a scan of the register.
 --
--- n_fields_changed / diff_status (v40) come from fnet_document_pair, and only
--- when its diff was made against the SAME predecessor this function pairs
--- (prev_fnet_id IS NOT DISTINCT FROM previous_fnet_id): a diff against an
--- older predecessor is not this pair's diff, so both read NULL until the
--- queue re-diffs it. diff_status NULL = not diffed (out of scope: slice 1 is
--- the FIDC informe mensal; or not reached yet). It is as of the last daily
--- diff run. The return shape changed, so
--- the old function is dropped first (CREATE OR REPLACE cannot change it).
+-- The group_key_v2 resolver validates the exact pair and its fields. NULL
+-- means no supported result. A confirmed unchanged filing has count zero.
+-- Drop the old pre-v40 return shape first.
 DROP FUNCTION IF EXISTS api.fund_restatements(TEXT, DATE, DATE, TEXT);
 CREATE OR REPLACE FUNCTION api.fund_restatements(
     p_cnpj       TEXT DEFAULT NULL,   -- one fund (its cnpjFundo links); NULL = every fund, in a delivery window
@@ -226,11 +392,11 @@ RETURNS TABLE (
     versao                INT,        -- > 1 on every row
     modalidade            TEXT,       -- RE voluntary | RC CVM-required, as published
     delivered_at          TIMESTAMP,  -- São Paulo local time, as printed
-    previous_fnet_id      BIGINT,     -- same group, highest lower versao, greatest fnet_id on a tie; NULL when unpaired
+    previous_fnet_id      BIGINT,     -- highest eligible lower version, latest earlier delivery or NULL
     previous_delivered_at TIMESTAMP,
     lag_days              INT,        -- delivered_at::date - previous_delivered_at::date; NULL when unpaired
     n_fields_changed      INT,        -- rows fund_restatement_diff returns for this pair; NULL unless diff_status = 'compared'
-    diff_status           TEXT        -- fnet_document_pair.status for THIS pair; NULL = not diffed
+    diff_status           TEXT        -- validated status for THIS pair or wait, otherwise NULL
 )
 LANGUAGE plpgsql
 STABLE
@@ -271,9 +437,10 @@ BEGIN
     END IF;
 
     RETURN QUERY
-    WITH restated AS (
-        SELECT d.fnet_id, l.filter_value AS cnpj, d.fund_name, d.categoria,
-               d.tipo_documento, d.especie, d.reference_raw, d.reference_date,
+    -- Count the bounded event page before resolving any predecessors.
+    WITH page AS (
+        SELECT d.fnet_id, l.filter_value AS cnpj, d.fund_name,
+               d.tipo_documento, d.reference_raw, d.reference_date,
                d.versao, d.modalidade, d.delivered_at
         FROM public.fnet_document d
         -- LEFT: a restated document the sweep has not linked yet is still an
@@ -291,75 +458,37 @@ BEGIN
                 WHERE t.fnet_id = d.fnet_id
                   AND t.filter_name = 'tipoFundo'
                   AND t.filter_value = v_code))
-    ),
-    -- One page + one, then assert_row_cap REFUSES (22023). No cursor.
-    page (fnet_id, cnpj, tipo_fundo, fund_name, tipo_documento, reference_raw,
-          reference_date, versao, modalidade, delivered_at, previous_fnet_id,
-          previous_delivered_at, lag_days, n_fields_changed, diff_status) AS (
-        SELECT r.fnet_id, r.cnpj, tf.tipo_fundo, r.fund_name, r.tipo_documento,
-               r.reference_raw, r.reference_date, r.versao, r.modalidade,
-               r.delivered_at, pv.fnet_id, pv.delivered_at,
-               (r.delivered_at::date - pv.delivered_at::date),
-               CASE WHEN dp.status = 'compared'
-                    THEN dp.n_changed + dp.n_added + dp.n_removed END,
-               dp.status
-        FROM restated r
-        LEFT JOIN LATERAL (
-            SELECT string_agg(
-                       CASE t.filter_value WHEN '1' THEN 'FII' WHEN '2' THEN 'FIDC' WHEN '3' THEN 'ETF' END,
-                       ',' ORDER BY t.filter_value) AS tipo_fundo
-            FROM public.fnet_document_filter t
-            WHERE t.fnet_id = r.fnet_id
-              AND t.filter_name = 'tipoFundo'
-              AND t.filter_value IN ('1', '2', '3')
-        ) tf ON TRUE
-        -- The pairing. FNET links no versions, so this is the stated group
-        -- key: same fund LINK (never the name), same categoria / tipo /
-        -- especie (NULL-safe), same reference text (plain `=`: no reference,
-        -- no pair). Highest lower versao, then greatest fnet_id on a tie.
-        -- r.cnpj IS NULL makes the join empty: an unlinked document stays
-        -- unpaired rather than being grouped by its label.
-        LEFT JOIN LATERAL (
-            SELECT p.fnet_id, p.delivered_at
-            FROM public.fnet_document_filter pl
-            JOIN public.fnet_document p ON p.fnet_id = pl.fnet_id
-            WHERE pl.filter_name = 'cnpjFundo'
-              AND pl.filter_value = r.cnpj
-              AND p.versao < r.versao
-              AND p.categoria      IS NOT DISTINCT FROM r.categoria
-              AND p.tipo_documento IS NOT DISTINCT FROM r.tipo_documento
-              AND p.especie        IS NOT DISTINCT FROM r.especie
-              AND p.reference_raw = r.reference_raw
-            ORDER BY p.versao DESC, p.fnet_id DESC
-            LIMIT 1
-        ) pv ON TRUE
-        -- The diff of THIS pair, if one was made: one pair row per document
-        -- (uq_fnet_document_pair), so the join cannot fan out.
-        LEFT JOIN public.fnet_document_pair dp
-               ON dp.fnet_id = r.fnet_id
-              AND dp.prev_fnet_id IS NOT DISTINCT FROM pv.fnet_id
-        ORDER BY r.delivered_at DESC, r.fnet_id DESC, r.cnpj
+        ORDER BY d.delivered_at DESC, d.fnet_id DESC, l.filter_value
         LIMIT 1001
     )
-    SELECT g.fnet_id, g.cnpj, g.tipo_fundo, g.fund_name, g.tipo_documento,
-           g.reference_raw, g.reference_date, g.versao, g.modalidade,
-           g.delivered_at, g.previous_fnet_id, g.previous_delivered_at, g.lag_days,
-           g.n_fields_changed, g.diff_status
-    FROM page g
+    SELECT r.fnet_id, r.cnpj, tf.tipo_fundo, r.fund_name, r.tipo_documento,
+           r.reference_raw, r.reference_date, r.versao, r.modalidade,
+           r.delivered_at, rev.prev_fnet_id, rev.previous_delivered_at,
+           (r.delivered_at::date - rev.previous_delivered_at::date),
+           rev.n_fields_changed, rev.diff_status
+    FROM page r
+    LEFT JOIN LATERAL (
+        SELECT string_agg(
+                   CASE t.filter_value WHEN '1' THEN 'FII' WHEN '2' THEN 'FIDC' WHEN '3' THEN 'ETF' END,
+                   ',' ORDER BY t.filter_value) AS tipo_fundo
+        FROM public.fnet_document_filter t
+        WHERE t.fnet_id = r.fnet_id
+          AND t.filter_name = 'tipoFundo'
+          AND t.filter_value IN ('1', '2', '3')
+    ) tf ON TRUE
+    LEFT JOIN LATERAL public.fnet_revision(r.fnet_id) rev ON TRUE
     WHERE api.assert_row_cap((SELECT count(*) FROM page), FALSE, 'fund_restatements')
-    ORDER BY g.delivered_at DESC, g.fnet_id DESC, g.cnpj
+    ORDER BY r.delivered_at DESC, r.fnet_id DESC, r.cnpj
     LIMIT 1000;
 END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.fund_restatements(TEXT, DATE, DATE, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.fund_restatements(TEXT, DATE, DATE, TEXT)
-    TO authenticated;
 GRANT EXECUTE ON FUNCTION api.fund_restatements(TEXT, DATE, DATE, TEXT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.fund_restatements(TEXT, DATE, DATE, TEXT) TO silo_api;
 
 COMMENT ON FUNCTION api.fund_restatements(TEXT, DATE, DATE, TEXT) IS
-    'Restatement events from the B3 Fundos.NET (FNET) register: one row per document with versao > 1 (modalidade RE voluntary or RC CVM-required, as published), newest delivery first, with cnpj from its cnpjFundo link (NULL when SILO''s fortnightly sweep has not linked it yet — served, never dropped), tipo_fundo from its tipoFundo link (FII / FIDC / ETF; NULL when none), and previous_fnet_id / previous_delivered_at / lag_days for the version it most plausibly replaced. FNET DOES NOT LINK VERSIONS, so the pairing is by a stated group key — (cnpj link, categoria, tipo_documento, especie, reference_raw) — never by fund_name: previous is the group''s document with the highest versao below this one, the greatest fnet_id winning a tie, because a group can legitimately hold several v1 documents (assemblies). Unlinked documents and documents with no reference text are never paired (previous_* NULL). lag_days = delivery date minus the previous delivery date. diff_status says whether SILO has diffed this exact pair (fnet_document_pair.status: compared, or why not — unpairable_no_link, unpairable_no_reference, no_predecessor, body_not_xml, parse_error, unsupported_root, declared_mismatch, body_hash_mismatch; NULL = not diffed, which is every document outside the FIDC informe mensal for now; it is as of the last daily diff run, so a document linked or backfilled since shows its earlier status until the next one), and n_fields_changed is how many rows api.fund_restatement_diff returns for it (NULL unless compared; 0 = re-filed with no field changed). Filter by p_cnpj (window verbatim, NULL = whole history) or by a delivery window (default the 30 days before p_to or today); p_tipo_fundo takes FII, FIDC or ETF and anything else raises 22023. More than 1000 rows RAISES 22023 (never trimmed): narrow the window or pin p_cnpj / p_tipo_fundo.';
+    'Restatement events from the B3 Fundos.NET (FNET) register: one row per fund link for each document with versao > 1, or one row if unlinked (modalidade RE voluntary or RC CVM-required, as published), newest delivery first, with cnpj from its cnpjFundo link (NULL when SILO''s fortnightly sweep has not linked it yet — served, never dropped), tipo_fundo from its tipoFundo link (FII / FIDC / ETF; NULL when none), and previous_fnet_id / previous_delivered_at / lag_days for the selected earlier version, when order is established. FNET DOES NOT LINK VERSIONS, so the pairing is by a stated group key — (cnpj link, categoria, tipo_documento, especie, reference_raw) — never by fund_name: require one fund link on both sides and the same nonblank reference. Choose the highest lower version with a strictly earlier delivery, then the latest eligible delivery. For several v1 documents, overlapping times, unknown precision or multiple links can leave previous_* NULL. Never break a tie by ID. lag_days is a calendar difference. diff_status identifies the validated comparison or wait (compared, unpairable_no_link, unpairable_no_reference, no_predecessor, body_not_xml, parse_error, unsupported_root, declared_mismatch, body_hash_mismatch). NULL means no supported result. A version alone proves neither an error nor changed content. n_fields_changed is how many rows api.fund_restatement_diff returns for it (NULL unless compared; 0 = re-filed with no field changed). Filter by p_cnpj (window verbatim, NULL = whole history) or by a delivery window (default the 30 days before p_to or today); p_tipo_fundo takes FII, FIDC or ETF and anything else raises 22023. More than 1000 rows RAISES 22023 (never trimmed): narrow the window or pin p_cnpj / p_tipo_fundo.';
 
 -- ---------------------------------------------------------------------------
 -- fund_restatement_diff — what a restatement changed, one row per field
@@ -455,34 +584,39 @@ BEGIN
 
     RETURN QUERY
     -- One page + one, then assert_row_cap REFUSES (22023). No cursor.
-    WITH page (fnet_id, previous_fnet_id, cnpj, tipo_documento, reference_raw,
-               versao, modalidade, delivered_at, previous_delivered_at, lag_days,
-               field_path, block, leaf, change_kind, old_value, new_value,
-               old_num, new_num, delta, match_basis, cvm_column, diff_version,
-               source_url, previous_source_url) AS (
-        SELECT x.fnet_id, x.prev_fnet_id, pr.cnpj, d.tipo_documento, d.reference_raw,
-               d.versao, d.modalidade, d.delivered_at, pd.delivered_at,
-               (d.delivered_at::date - pd.delivered_at::date),
-               x.field_path, x.block, x.leaf, x.change_kind, x.old_value, x.new_value,
-               x.old_num, x.new_num, (x.new_num - x.old_num), x.match_basis,
-               x.cvm_column, x.diff_version,
-               'https://fnet.bmfbovespa.com.br/fnet/publico/downloadDocumento?id=' || x.fnet_id::text,
-               'https://fnet.bmfbovespa.com.br/fnet/publico/downloadDocumento?id=' || x.prev_fnet_id::text
-        -- The pair row gates the diff rows: only a pair judged 'compared' has
-        -- any, and it carries the link (cnpj) the pairing used.
+    WITH compared AS MATERIALIZED (
+        SELECT pr.fnet_id, pr.prev_fnet_id, pr.cnpj, d.tipo_documento, d.reference_raw,
+               d.versao, d.modalidade, d.delivered_at, rev.previous_delivered_at
         FROM public.fnet_document_pair pr
-        JOIN public.fnet_document_diff x
-          ON x.fnet_id = pr.fnet_id
-         AND x.prev_fnet_id = pr.prev_fnet_id
-        JOIN public.fnet_document d  ON d.fnet_id  = pr.fnet_id
-        JOIN public.fnet_document pd ON pd.fnet_id = pr.prev_fnet_id
+        JOIN public.fnet_document d ON d.fnet_id = pr.fnet_id
+        JOIN LATERAL public.fnet_revision(pr.fnet_id) rev
+          ON rev.prev_fnet_id = pr.prev_fnet_id AND rev.cnpj = pr.cnpj
+         AND rev.diff_status = 'compared'
         WHERE pr.status = 'compared'
           AND (v_cnpj IS NULL OR pr.cnpj = v_cnpj)
           AND (p_fnet_id IS NULL OR pr.fnet_id = p_fnet_id)
           AND (p_from IS NULL OR d.delivered_at >= p_from::timestamp)
           AND (p_to   IS NULL OR d.delivered_at < (p_to + 1)::timestamp)
           AND (v_tipo IS NULL OR d.tipo_documento = v_tipo)
-        ORDER BY d.delivered_at DESC, x.fnet_id DESC, x.field_path
+    ),
+    page (fnet_id, previous_fnet_id, cnpj, tipo_documento, reference_raw,
+               versao, modalidade, delivered_at, previous_delivered_at, lag_days,
+               field_path, block, leaf, change_kind, old_value, new_value,
+               old_num, new_num, delta, match_basis, cvm_column, diff_version,
+               source_url, previous_source_url) AS (
+        SELECT x.fnet_id, x.prev_fnet_id, pr.cnpj, pr.tipo_documento, pr.reference_raw,
+               pr.versao, pr.modalidade, pr.delivered_at, pr.previous_delivered_at,
+               (pr.delivered_at::date - pr.previous_delivered_at::date),
+               x.field_path, x.block, x.leaf, x.change_kind, x.old_value, x.new_value,
+               x.old_num, x.new_num, (x.new_num - x.old_num), x.match_basis,
+               x.cvm_column, x.diff_version,
+               'https://fnet.bmfbovespa.com.br/fnet/publico/downloadDocumento?id=' || x.fnet_id::text,
+               'https://fnet.bmfbovespa.com.br/fnet/publico/downloadDocumento?id=' || x.prev_fnet_id::text
+        FROM compared pr
+        JOIN public.fnet_document_diff x
+          ON x.fnet_id = pr.fnet_id
+         AND x.prev_fnet_id = pr.prev_fnet_id
+        ORDER BY pr.delivered_at DESC, x.fnet_id DESC, x.field_path
         LIMIT 1001
     )
     SELECT g.fnet_id, g.previous_fnet_id, g.cnpj, g.tipo_documento, g.reference_raw,
@@ -498,8 +632,6 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION api.fund_restatement_diff(TEXT, DATE, DATE, TEXT, BIGINT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION api.fund_restatement_diff(TEXT, DATE, DATE, TEXT, BIGINT)
-    TO authenticated;
 GRANT EXECUTE ON FUNCTION api.fund_restatement_diff(TEXT, DATE, DATE, TEXT, BIGINT) TO api_gateway;
 GRANT EXECUTE ON FUNCTION api.fund_restatement_diff(TEXT, DATE, DATE, TEXT, BIGINT) TO silo_api;
 

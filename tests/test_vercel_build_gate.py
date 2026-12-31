@@ -137,11 +137,10 @@ def test_fails_open_without_a_parent_commit(tmp_path: Path):
 
 
 def test_a_merge_commit_diffs_the_whole_pull_request(repo: Path):
-    """Why HEAD^ is the right base here, pinned so nobody "fixes" it again.
+    """A merge that is not a merge of main is still diffed against HEAD^.
 
-    main advances only by merge commits. HEAD^ on a merge is the FIRST parent —
-    main before the PR — so the diff is the entire pull request, not its tip
-    commit. Two earlier attempts to replace this with VERCEL_GIT_PREVIOUS_SHA
+    HEAD^ on the merge of a pull request is the FIRST parent — the trunk before
+    it — so the diff is the entire pull request, not its tip commit. Two earlier attempts to replace this with VERCEL_GIT_PREVIOUS_SHA
     were dead code: the SHA is absent from Vercel's shallow clone and fetching
     it is refused on the build runner.
     """
@@ -165,6 +164,149 @@ def test_a_merge_commit_diffs_the_whole_pull_request(repo: Path):
         "the PR touched dashboard/, so the merge must rebuild even though its "
         f"tip commit only changed README.\n{result.stdout}"
     )
+
+
+# --- main merged into a pull request branch (#1579) ------------------------
+
+UPDATE_BRANCH = "Merge branch 'main' into feature"
+
+
+def _out(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", *args], cwd=repo, check=True, capture_output=True, text=True,
+    ).stdout.strip()
+
+
+def _branch_that_merges(
+    repo: Path, *, branch_files: tuple[str, ...], subject: str = UPDATE_BRANCH,
+    other_subject: str = "Improve a page (#12)", committer: str = "noreply@github.com",
+    other_file: str = "dashboard/from_main.md",
+) -> None:
+    """Leave HEAD on `feature`, whose tip merges `main`, which moved meanwhile.
+
+    One commit per entry of ``branch_files`` comes before the merge. The commit
+    of main is written the way GitHub writes a merged pull request.
+    """
+    _git(repo, "branch", "-M", "main")
+    _git(repo, "checkout", "-q", "-b", "feature")
+    for rel in branch_files:
+        _commit(repo, rel, f"branch change to {rel}\n")
+    _git(repo, "checkout", "-q", "main")
+    path = repo / other_file
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("changed on main\n")
+    _git(repo, "add", "-A")
+    _git(repo, "-c", f"user.email={committer}", "commit", "-qm", other_subject)
+    _git(repo, "checkout", "-q", "feature")
+    _git(repo, "merge", "-q", "--no-ff", "-m", subject, "main")
+
+
+def _shallow(repo: Path, depth: int) -> Path:
+    """Clone `feature` the way the build runner does: shallow, one branch."""
+    dest = repo.parent / f"clone-{depth}"
+    _git(repo.parent, "clone", "-q", "--depth", str(depth), "--branch", "feature",
+         f"file://{repo}", str(dest))
+    assert _out(dest, "rev-parse", "--is-shallow-repository") == "true"
+    return dest
+
+
+@pytest.mark.parametrize("subject", [
+    UPDATE_BRANCH,
+    "Merge branch 'main'",
+    "Merge remote-tracking branch 'origin/main' into claude/1-x",
+    "Merge origin/main into feature",
+    "Merge main",
+])
+@pytest.mark.parametrize(
+    "main_subject", ["Improve a page (#12)", "Merge pull request #12 from o/branch"])
+def test_merging_main_skips_when_the_pull_request_leaves_the_site_alone(
+        repo: Path, subject: str, main_subject: str):
+    """#1505 and #1551: 0 watched files in the PR, 4 from main, 45 min each."""
+    _branch_that_merges(repo, branch_files=("README.md",), subject=subject,
+                        other_subject=main_subject)
+    assert _out(repo, "diff", "--name-only", "HEAD^", "HEAD") == "dashboard/from_main.md"
+    result = _gate(repo, VERCEL_ENV="preview")
+    assert result.returncode == SKIP, result.stdout
+
+
+@pytest.mark.parametrize("main_file", ["dashboard/from_main.md", "docs/from_main.md"])
+def test_merging_main_builds_when_an_earlier_commit_changed_the_site(
+        repo: Path, main_file: str):
+    """The tip only merges main, but the pull request does change the site."""
+    _branch_that_merges(repo, branch_files=("dashboard/page.md", "README.md"),
+                        other_file=main_file)
+    result = _gate(repo, VERCEL_ENV="preview")
+    assert result.returncode == BUILD, result.stdout
+    assert "dashboard/page.md" in result.stdout
+
+
+def test_merging_main_builds_when_the_merge_itself_edits_the_site(repo: Path):
+    _branch_that_merges(repo, branch_files=("README.md",))
+    (repo / "dashboard/page.md").write_text("conflict resolution\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "--amend", "--no-edit")
+    assert _gate(repo).returncode == BUILD
+
+
+@pytest.mark.parametrize("depth", [2, 10])
+@pytest.mark.parametrize("branch_file,expected",
+                         [("README.md", SKIP), ("dashboard/page.md", BUILD)])
+def test_merging_main_is_decided_inside_a_shallow_clone(
+        repo: Path, depth: int, branch_file: str, expected: int):
+    """Depth 2 cuts the merge base off, and there is no origin/main to ask."""
+    for n in range(12):
+        _commit(repo, "docs/history.md", f"{n}\n")
+    _branch_that_merges(repo, branch_files=(branch_file, "docs/x.md"))
+    clone = _shallow(repo, depth)
+    result = _gate(clone, VERCEL_ENV="preview")
+    assert result.returncode == expected, result.stdout
+
+
+def test_merging_main_builds_when_the_clone_holds_no_parent(repo: Path):
+    _branch_that_merges(repo, branch_files=("README.md",))
+    result = _gate(_shallow(repo, 1), VERCEL_ENV="preview")
+    assert result.returncode == BUILD, result.stdout
+    assert "not in this clone" in result.stdout
+
+
+@pytest.mark.parametrize("over", [
+    {"subject": "Merge branch 'other' into feature"},
+    {"subject": "Merge branch 'main-2' into feature"},
+    {"subject": "Merge main and other into feature"},
+    {"subject": "Merge branch 'main' of https://example.com/fork into feature"},
+    {"other_subject": "Work in progress on the page"},
+    {"committer": "dev@example.com"},
+])
+def test_a_merge_not_proven_to_be_of_main_builds(repo: Path, over: dict):
+    """The second parent may be another feature branch, whose dashboard change
+    this pull request also ships. A diff against it would hide that change."""
+    _branch_that_merges(repo, branch_files=("README.md",), **over)
+    assert _gate(repo).returncode == BUILD
+
+
+def test_an_unproven_merge_builds_for_an_earlier_commit_of_the_branch(repo: Path):
+    """Main merged under a subject of its own: HEAD^ alone would show nothing."""
+    _branch_that_merges(repo, branch_files=("dashboard/page.md",),
+                        subject="Sync with trunk", other_file="docs/x.md")
+    assert _out(repo, "diff", "--name-only", "HEAD^", "HEAD") == "docs/x.md"
+    assert _gate(repo).returncode == BUILD
+
+
+def test_an_octopus_merge_checks_every_parent(repo: Path):
+    _git(repo, "branch", "-M", "main")
+    for name, rel in (("one", "docs/1.md"), ("two", "dashboard/2.md")):
+        _git(repo, "checkout", "-q", "-b", name, "main")
+        _commit(repo, rel, "x\n")
+    _git(repo, "checkout", "-q", "-b", "feature", "main")
+    _commit(repo, "README.md", "x\n")
+    _git(repo, "merge", "-q", "-m", UPDATE_BRANCH, "one", "two")
+    assert len(_out(repo, "log", "-1", "--format=%p").split()) == 3
+    assert _gate(repo).returncode == BUILD
+
+
+def test_production_builds_a_merge_of_main_too(repo: Path):
+    _branch_that_merges(repo, branch_files=("README.md",))
+    assert _gate(repo, VERCEL_ENV="production").returncode == BUILD
 
 
 def test_the_decision_log_names_the_vercel_variables(repo: Path):

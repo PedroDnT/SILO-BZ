@@ -34,13 +34,23 @@ curl --request GET 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-a
 
 ## Example response
 
-No complete fund performance run existed when this page was built, so the endpoint returned no rows. This excerpt omits pagination links.
+Anonymous REST response on 2026-12-28. This excerpt omits fields and pagination links.
 
 ```json
 {
-  "data": [],
+  "data": [
+    {
+      "category": "Ações",
+      "run_end_month": "2026-10-01",
+      "method_version": "1",
+      "horizon_y": 1,
+      "n_start": 955,
+      "pct_underperform": 0.8366492146596859,
+      "survivorship": 0.9109947643979057
+    }
+  ],
   "meta": {
-    "tier": "pro"
+    "tier": "anonymous"
   }
 }
 ```

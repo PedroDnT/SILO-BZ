@@ -141,10 +141,10 @@ __all__ = [
 # cnpjFundo = X" from the fortnightly sweep, never the fund name), newest
 # delivery first, with FNET's own download link as source_url; and
 # api.fund_restatements — every document with versao > 1 (modalidade RE / RC as
-# published), paired with the version it most plausibly replaced by a STATED
+# published), one event per fund link. Select a predecessor by a stated
 # group key (cnpj link, categoria, tipo_documento, especie, reference_raw),
-# because FNET links no versions: highest lower versao, greatest fnet_id on a
-# tie (a group can hold several v1 assemblies). Unlinked documents are served
+# because FNET links no versions. See v104 for the current strict order.
+# Unlinked documents are served
 # with cnpj NULL and never paired. Both raise_only. coverage() gains an
 # fnet_documents row keyed on the delivery day.
 # v31: the forensic screens reach the API (COMPETITIVE_GAPS.md §7 B3). Seven
@@ -710,7 +710,9 @@ __all__ = [
 # board member), related_name and legal_representative_name, as filed, except
 # that a cell holding 11 or more digits in total is NULL. Free text stays out.
 # v103 (#1523) adds bank_credit leaves from monthly CDA block 5 to portfolio_lookthrough.
-CATALOG_VERSION = 103
+# v104 (#1541) revalidates chronological filing pairs and comparison evidence.
+# v105: An exact issuer filing match can corroborate a late cash history.
+CATALOG_VERSION = 105
 
 B3_CASH_ASSET_CLASSES = [
     "equity",
@@ -1133,8 +1135,8 @@ CONSTRAINTS = [
     "FIDC PORTFOLIO ROWS ARE A HIERARCHY. fidc_portfolio kind=sector serves tab II as one row per code: TOTAL is the whole receivables book, a lettered code (A..K) a sector, and a code with a digit (C1, F3) a member of its lettered parent (`parent`). Sum leaves or sum parents, never both. kind=scr_debtor and kind=scr_operation are the BACEN SCR grade ladders AA..H for the same receivables, graded by debtor and by operation respectively — two views of one book, not two books. tab X exists from 2023-10 only; earlier months have no scr rows, not zero-graded ones.",
     "WHICH CODE PRODUCED THIS DATA. coverage().landed_git_sha is the git commit of the very ingest run that set landed_at — the code that parsed and stored the newest data for that dataset — read from GITHUB_SHA on the run. It is NULL when that run recorded none (a run from before lineage existed, 2026-09-24, or one started outside GitHub Actions), and it is never borrowed from an older run, because an older run's code did not produce the newest rows. The audit log behind it also records parser_version, bumped only when a parser or field map changes what a stored value means; neither is a property of the SOURCE, so neither says anything about how much CVM, B3 or BACEN have published (that is complete_through).",
     "FIDC TRANCHES AND AGING BEGIN IN 2013-01, AND ARE SERVED AS FILED. fidc_tranches (informe tabs X_2/X_3/X_6 + X_4) and fidc_aging (tab VI) are loaded from 2013-01: CVM's yearly HIST archive through 2024-12, the monthly informe from 2025-01. The value columns have the same names in both; only the fund identifier column changes (coverage() measures the span). fidc_tranches is one row per (fund, month, classe_serie): quotas, quota_value, return_month, and performance_expected vs performance_realised (what the series promised vs delivered, percent), dirty the way CVM's percentage fields are (CVM files magnitudes of 1e14 and more) — never rescaled, never clipped, range-check in the notebook. Its `flows` array carries tab X_4's operations with CVM's TP_OPER label verbatim (e.g. Captações no Mês, Resgates no Mês, Amortizações); the vocabulary has drifted, so match labels yourself and never read a label you did not find as zero. tranche_filed = FALSE marks a series with flows but no X_2 row. fidc_aging is long: kind=to_maturity (not yet due, by days to maturity) and kind=overdue (by days past due), ten day-bands each, plus kind=overdue_total — CVM's FILED total, not a sum of the bands, and the two can disagree. Nothing is derived by either function: no performance gap, no subordination ratio, no band sums.",
-    "THE FNET REGISTER KNOWS A DOCUMENT'S FUND ONLY BY LINK, AND LINKS NO VERSIONS. fund_documents and fund_restatements serve B3 Fundos.NET's document register as published, metadata only: each version is its own fnet_id, versao counts the filings, modalidade is AP (original), RE (voluntary restatement) or RC (a restatement CVM required), and status is AC / IC (superseded) / CC (cancelled) AS OF fetched_at, not live. FNET rows carry NO CNPJ: a document belongs to a fund because FNET returned it when SILO queried cnpjFundo = that CNPJ, in a sweep that reaches every FII/FIDC once a fortnight — so a document delivered since the fund's last sweep is not in fund_documents yet, and fund_restatements serves it with cnpj NULL rather than dropping it. fund_name is FNET's label and is never joined on. Because FNET does not say which document a re-filing replaces, fund_restatements PAIRS each versao > 1 with the document in the same group — (cnpj link, categoria, tipo_documento, especie, reference_raw) — carrying the highest lower versao, the greatest fnet_id winning a tie (a group can legitimately hold several v1 documents, e.g. assemblies); an unlinked document or one with no reference text is never paired, so its previous_fnet_id and lag_days are NULL — not 'no predecessor', just not pairable. lag_days is days between deliveries. source_url is FNET's own download link for the id. History starts at SILO's first crawl or backfill, not at FNET's; coverage() reports the fnet_documents span.",
-    "A RESTATEMENT DIFF COMPARES FNET'S TWO VERSIONS OF ONE DOCUMENT, FIELD BY FIELD, AND ONLY WHERE SILO HAS DIFFED THEM. fund_restatement_diff returns one row per field that differs between a re-filed document and the version fund_restatements pairs it with (previous_fnet_id): for now the FIDC informe mensal only, restatements delivered from 2026 on. field_path is the XML path; a repeated block (a tranche, a cedente) is addressed by its declared key, CLASSE_SENIOR[SERIE=Série 1], and one with no usable key by position, [#2] — match_basis says which, and position rows are approximate by construction (a dropped duplicate block reads as removed fields). old_value / new_value are the text exactly as printed, comma decimals included; NULL is nil or absent and change_kind says which (changed, added, removed, nil_to_value, value_to_nil). old_num / new_num / delta exist only on numeric leaves (amounts, quantities, percentages, rates): an identifier such as a CNPJ is compared as text, and nothing is coerced. cvm_column stays NULL until an XML-to-CVM-column crosswalk exists, so do not assume a path maps onto a SILO column. A document with no rows was re-filed with nothing changed OR was not diffed: read fund_restatements' diff_status (compared, or why not — unlinked, no predecessor yet, not XML, a declared key or a stored body hash that disagrees; NULL = not diffed) and n_fields_changed, which counts this function's rows for the pair. The diff is of FNET's documents, not of CVM's CSVs (republished in place), and tab VIII (debtors) is not in the XML, so its restatements are invisible here.",
+    "THE FNET REGISTER KNOWS A DOCUMENT'S FUND ONLY BY LINK, AND LINKS NO VERSIONS. fund_documents and fund_restatements serve B3 Fundos.NET's document register as published, metadata only: each version is its own fnet_id, versao counts the filings, modalidade is AP (original), RE (voluntary restatement) or RC (a restatement CVM required), and status is AC / IC (superseded) / CC (cancelled) AS OF fetched_at, not live. FNET rows carry NO CNPJ: a document belongs to a fund because FNET returned it when SILO queried cnpjFundo = that CNPJ, in a sweep that reaches every FII/FIDC once a fortnight — so a document delivered since the fund's last sweep is not in fund_documents yet, and fund_restatements serves it with cnpj NULL rather than dropping it. fund_name is FNET's label and is never joined on. Each re-filing remains an event. A version alone cannot establish a correction or an error. In (cnpj link, categoria, tipo_documento, especie, reference_raw), require one fund on each side, the same nonblank reference and a strictly earlier delivery. Prefer the highest eligible lower version, then the latest eligible time. Gaps are allowed. Ambiguous links, overlapping times or missing precision can leave previous_fnet_id and lag_days NULL. IDs never break ties. lag_days counts calendar days. source_url is FNET's own download link for the id. History starts at SILO's first crawl or backfill, not at FNET's; coverage() reports the fnet_documents span.",
+    "A RESTATEMENT DIFF COMPARES FNET'S TWO VERSIONS OF ONE DOCUMENT, FIELD BY FIELD, AND ONLY WHERE SILO HAS DIFFED THEM. fund_restatement_diff returns one row per field that differs between a re-filed document and the version fund_restatements pairs it with (previous_fnet_id): for now the FIDC informe mensal only, restatements delivered from 2026 on. field_path is the XML path; a repeated block (a tranche, a cedente) is addressed by its declared key, CLASSE_SENIOR[SERIE=Série 1], and one with no usable key by position, [#2] — match_basis says which, and position rows are approximate by construction (a dropped duplicate block reads as removed fields). old_value / new_value are the text exactly as printed, comma decimals included; NULL is nil or absent and change_kind says which (changed, added, removed, nil_to_value, value_to_nil). old_num / new_num / delta exist only on numeric leaves (amounts, quantities, percentages, rates): an identifier such as a CNPJ is compared as text, and nothing is coerced. cvm_column stays NULL until an XML-to-CVM-column crosswalk exists, so do not assume a path maps onto a SILO column. Only a validated receipt for the selected pair supports diff_status and n_fields_changed. A compared count of zero means no changed fields. A missing receipt, a refusal and a rejected comparison are different outcomes. An empty detail response alone cannot distinguish them. Delivery windows do not reconstruct overwritten comparison history. The diff is of FNET's documents, not of CVM's CSVs (republished in place), and tab VIII (debtors) is not in the XML, so its restatements are invisible here.",
     "FIDC DELINQUENCY STARTS IN 2013-01 AND IS ON EVERY ROW FROM 2020-11. `delinquency` is tab VI's total of overdue credits (TAB_VI_B_VL_DIRCRED_INAD) as filed: from CVM's yearly HIST archive through 2024-12, from the monthly informe from 2025-01, the same field on both. Through 2020-10-31 a fund with no tab VI row that month, or a blank cell, is null (about 70% to 93% of fidc rows carry a value); from 2020-11-30 it is filed on every row, and a fund with no delinquent receivables files 0. A null is not zero and not clean books: never read it as zero or fill it, and never compare a count of reporting funds across 2020-10 → 2020-11. Machine-readable in `regime_breaks`, and on the funds_fidc coverage row's `notes`.",
     "A FUND'S DEBENTURE HOLDINGS ARE A DIFFERENT SHAPE FROM ITS EQUITY HOLDINGS. api.fund_debentures (CDA block 6) is one row per (fund, month, issuer, maturity, rate structure, application type), as filed and never summed — two series of one issuer maturing the same day at different coupons are different securities. The issuer is its own filed CPF/CNPJ (issuer_id); p_issuer also takes a listed company's ticker or CVM code, resolved only through CVM's published FCA map, and issuer_tickers carries the issuer's active listed codes back (NULL when not listed — most debenture issuers are not). Nothing is matched by name.",
     "ANBIMA CLASS ROWS ARE INDUSTRY AGGREGATES, NOT FUNDS. api.anbima_classes serves the Boletim de Fundos de Investimento as published — R$ milhões (unit brl_mm) and percentage points (unit pct) — per class, ANBIMA type or industry total (`level`; class aggregates by default). No fund in this warehouse is mapped to an ANBIMA class: CVM's `classe` is CVM's taxonomy, so never join a fund to a class by name, and there is no panel arm because these rows carry no id. An unknown category, metric or level raises 22023 listing what exists rather than returning an empty array.",
@@ -1218,17 +1220,16 @@ CONSTRAINTS = [
     "close, also anchored to the latest session: the level is divided by the "
     "product of (1 + cash / ex-session close) over every distribution that went "
     "ex after the session, so the latest session equals close_adj "
-    "and earlier levels are lower by the cash paid since. Cash is B3's "
-    "full history (DIVIDENDO, JRS CAP PROPRIO gross of withholding tax, "
-    "RENDIMENTO, REST CAP DIN), counted only where its ISIN is proven against "
-    "the tape. It is NULL, with close_total_return_null_reason saying why, "
-    "where close_adj cannot be served for that session; where the ISIN has no resolved "
-    "distribution in B3's history (a non-payer, or one B3's history does not "
-    "match: the two look the same, so neither gets a price return labelled as "
-    "a total return); where a later distribution of the issuer's share class "
-    "has no proven ISIN; where a distribution B3's supplement lists is missing "
-    "from the history; and where a later distribution has no ex-date close "
-    "within 7 days. A NULL is never the price return in disguise.",
+    "and earlier levels are lower by the cash paid since. Cash includes "
+    "DIVIDENDO, JRS CAP PROPRIO gross of withholding tax, RENDIMENTO and REST CAP DIN. "
+    "When history is late, a reviewed issuer notice can confirm a distribution only if "
+    "every installment matches the listed ISIN, action, entitlement date, payment date "
+    "and gross amount, and both the last entitled session and the ex-date close are proven. "
+    "Complete history takes precedence. Partial or conflicting installments block the level. "
+    "The level is NULL with close_total_return_null_reason when close_adj is unavailable, "
+    "the ISIN has no resolved distribution in the full history, a later distribution lacks "
+    "a proven ISIN or confirmation, or the ex-date close is missing within 7 days. "
+    "A NULL is never the price return in disguise.",
     "Daily close_return is null when the previous session is more than 7 "
     "calendar days back (halts, listing gaps), and null across a quotation-"
     "factor change — a fatcot flip rescales the quote with no market move "
@@ -1409,10 +1410,9 @@ EXAMPLES = [
         ),
         "then": (
             "Each row is a re-filed document (versao > 1; modalidade RE is "
-            "voluntary, RC was required by CVM) with lag_days since the version "
-            "it replaced. The pairing is by a stated group key because FNET "
-            "links no versions; cnpj NULL means the fortnightly fund sweep has "
-            "not linked it yet — never match it to a fund by fund_name. Open "
+            "voluntary, RC was required by CVM). lag_days measures the calendar "
+            "gap to a uniquely ordered predecessor when available. A missing "
+            "cnpj means no link yet. Never match funds by name. Open "
             "the versions with fund_documents' source_url."
         ),
     },
@@ -1425,9 +1425,9 @@ EXAMPLES = [
         "then": (
             "One row per field that differs from previous_fnet_id, text as "
             "printed, delta on numeric leaves (delinquency, PL, quota values). "
-            "Check fund_restatements' diff_status first: no rows with "
-            "diff_status 'compared' means re-filed with nothing changed; any "
-            "other status (or NULL) means not diffed. match_basis 'position' "
+            "Check both document IDs and the fund against fund_restatements. "
+            "Only diff_status 'compared' with n_fields_changed = 0 supports "
+            "no field changes. match_basis 'position' "
             "rows are approximate. Open both versions with source_url and "
             "previous_source_url."
         ),
@@ -2145,6 +2145,7 @@ RESEARCH: Dict[str, Dict[str, Any]] = {
             "each version is its own fnet_id; status (AC/IC/CC) is as of fetched_at",
             "history begins at first capture or backfill, not at FNET's own start",
             "fund links come from a periodic per-fund sweep, so recent documents may have no cnpj yet",
+            "delivery dates describe filings, while computed comparisons can arrive later and be replaced",
         ],
     },
     "company_events": {

@@ -14,7 +14,8 @@ import hashlib
 import os
 import re
 import subprocess
-from datetime import date
+from contextlib import contextmanager
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -256,8 +257,17 @@ async def test_download_raises_after_the_retries_and_at_once_on_a_404():
 # ---------------------------------------------------------------------------
 
 def _cand(fnet_id: int, prev: Optional[int], cnpj: Optional[str] = CNPJ, ref: Optional[str] = "12/2024") -> dict:
+    reason = None
+    if cnpj is None:
+        reason = "unpairable_no_link"
+    elif not ref:
+        reason = "unpairable_no_reference"
+    elif prev is None:
+        reason = "no_predecessor"
     return {"fnet_id": fnet_id, "cnpj": cnpj, "reference_raw": ref, "versao": 2,
-            "delivered_at": None, "prev_fnet_id": prev}
+            "delivered_at": None, "prev_fnet_id": prev, "reason": reason,
+            "version_gap": 0 if prev else None, "held_legacy": False, "diff_status": None,
+            "categoria": None, "especie": None}
 
 
 class _Cursor:
@@ -275,9 +285,12 @@ class _Cursor:
     def execute(self, sql: str, params: Any = None) -> None:
         self.pg.sql.append((sql, params))
         if "WITH cand AS" in sql:
-            cols = ["fnet_id", "cnpj", "reference_raw", "versao", "delivered_at", "prev_fnet_id"]
+            cols = list(_cand(2, 1))
             self.description = [(c,) for c in cols]
-            self._rows = [tuple(c[k] for k in cols) for c in self.pg.queue]
+            self._rows = [tuple(c[k] for k in cols) for c in self.pg.queue
+                          if params["ids"] is None or c["fnet_id"] in params["ids"]]
+        elif sql == "SELECT clock_timestamp()":
+            self._rows = [(datetime.now(timezone.utc),)]
         elif sql.startswith("SELECT sha256"):
             hit = self.pg.stored.get(params[0])
             self._rows = [hit] if hit else []
@@ -317,13 +330,22 @@ def _ingestor(queue, *, stored=None, fail=(), fetcher=None, **kw):
     captured: Dict[str, List[dict]] = {}
 
     def fake_upsert(client, table, rows, conflict_columns=None):
+        if table == fd.BODY_TABLE:
+            for row in rows:
+                pg.stored[row["fnet_id"]] = row["sha256"], row["canonical_sha256"]
         captured.setdefault(table, []).extend(rows)
         return len(rows)
+
+    @contextmanager
+    def writes():
+        with patch.object(fd, "execute_upsert", side_effect=fake_upsert) as write, \
+                patch.object(fd, "upsert_rows", side_effect=fake_upsert):
+            yield write
 
     fetcher = fetcher or _FakeFetcher(fail)
     with patch.object(fd, "get_pg_client", return_value=pg):
         ing = fd.FnetDiffIngestor(fetcher=fetcher, **kw)
-    return ing, pg, fetcher, captured, patch.object(fd, "upsert_rows", side_effect=fake_upsert)
+    return ing, pg, fetcher, captured, writes()
 
 
 async def test_a_run_pairs_compares_and_stores_the_g3_chain_and_the_waits():
@@ -344,10 +366,10 @@ async def test_a_run_pairs_compares_and_stores_the_g3_chain_and_the_waits():
     assert pairs[857292]["prev_fnet_id"] == 828381 and pairs[857292]["cnpj"] == CNPJ
     assert pairs[857292]["identical_bytes"] is False and pairs[857292]["identical_canonical"] is False
     assert all(pairs[w]["prev_fnet_id"] is None for w in (900001, 900002, 900003))
-    # an unchanged wait must rewrite nothing on the next run: no timestamp sent
-    assert all("compared_at" not in pairs[w] for w in (900001, 900002, 900003))
+    # First observations share the clock read after the batch lock.
+    assert len({pairs[w]["compared_at"] for w in (900001, 900002, 900003)}) == 1
     assert "compared_at" in pairs[857292]
-    assert all(p["pair_rule"] == "group_key_v1" and p["diff_version"] == fnet_xml.DIFF_VERSION
+    assert all(p["pair_rule"] == "group_key_v2" and p["diff_version"] == fnet_xml.DIFF_VERSION
                for p in pairs.values())
 
     diffs = captured[fd.DIFF_TABLE]
@@ -362,6 +384,16 @@ async def test_a_run_pairs_compares_and_stores_the_g3_chain_and_the_waits():
     # the pair row is written after its diffs, and stale rows are cleared first
     deletes = [s for s, _ in pg.sql if s.startswith("DELETE")]
     assert any("prev_fnet_id IS DISTINCT FROM" in s for s in deletes)
+
+
+async def test_an_unchanged_wait_never_rewrites_the_original_observation():
+    cand = _cand(20, None)
+    cand["diff_status"] = cand["reason"]
+    ing, pg, fetcher, captured, up = _ingestor([cand])
+    with up:
+        assert await ing.run(date(2026, 1, 1), date(2026, 9, 30)) == 0
+    assert not captured and not fetcher.calls
+    assert not any(s.startswith("DELETE") for s, _ in pg.sql)
 
 
 async def test_a_body_that_changed_since_it_was_stored_is_a_finding_not_an_overwrite():
@@ -413,11 +445,12 @@ async def test_routine_diff_audits_an_unavailable_predecessor_and_retries_next_r
         assert seen == [857292, 828381, 828381, 828381] + ([609333, 584347] if has_healthy_pair else [])
         pair_ids = [pair["fnet_id"] for pair in captured.get(fd.PAIR_TABLE, [])]
         assert pair_ids == ([609333] if has_healthy_pair else [])
-        assert 828381 not in [b["fnet_id"] for b in captured[fd.BODY_TABLE]]
+        assert {b["fnet_id"] for b in captured.get(fd.BODY_TABLE, [])} == ({609333, 584347} if has_healthy_pair else set())
         running, finished = captured["cvm_ingest_log"]
         assert running["run_id"] == finished["run_id"]
         assert finished["status"] == ("ok" if has_healthy_pair else "error")
-        assert finished["rows_upserted"] == rows > 0
+        assert finished["rows_upserted"] == rows
+        assert (rows > 0) if has_healthy_pair else (rows == 0)
         assert "857292" in finished["error_msg"] and "download id=828381" in finished["error_msg"]
         assert "failed after 3 attempts" in finished["error_msg"] and reason in finished["error_msg"]
 
@@ -572,20 +605,16 @@ def test_judge_prefers_the_hash_finding_then_the_body_then_the_keys():
 def test_the_queue_pairs_exactly_as_fund_restatements_does():
     """A diff pair must always be a row api.fund_restatements serves."""
     served = (ROOT / "src/store/analytical/24_api_fnet.sql").read_text(encoding="utf-8")
-    for predicate in (
-        "p.versao < r.versao",
-        "p.categoria      IS NOT DISTINCT FROM r.categoria",
-        "p.tipo_documento IS NOT DISTINCT FROM r.tipo_documento",
-        "p.especie        IS NOT DISTINCT FROM r.especie",
-        "p.reference_raw = r.reference_raw",
-        "ORDER BY p.versao DESC, p.fnet_id DESC",
-    ):
-        assert predicate in served
-        assert predicate.replace("r.", "c.") in fd._QUEUE_SQL, predicate
-    # Done means done against TODAY's predecessor: fund_restatements joins the
-    # pair row the same way, so a stale diff is re-queued, never served.
-    assert "p.prev_fnet_id IS NOT DISTINCT FROM x.prev_fnet_id" in fd._QUEUE_SQL
-    assert "dp.prev_fnet_id IS NOT DISTINCT FROM pv.fnet_id" in served
+    assert "public.fnet_revision(c.fnet_id)" in fd._QUEUE_SQL
+    assert "rev.diff_status <> ALL(%(terminal)s)" in fd._QUEUE_SQL
+    assert "public.fnet_revision(r.fnet_id)" in served
+    assert "public.fnet_revision(pr.fnet_id)" in served
+    assert "dp.prev_fnet_id IS NOT DISTINCT FROM fnet_revision.prev_fnet_id" in served
+    assert f"dp.diff_version = {fnet_xml.DIFF_VERSION} " in served
+    assert f"'{fd.PAIR_RULE}'" in served
+    assert "x.diff_version <> receipt.diff_version" in served
+    assert "p.fnet_id DESC" not in fd._QUEUE_SQL
+    assert "p.fnet_id DESC" not in served
 
 
 def test_cli_rejects_a_reversed_window(monkeypatch):

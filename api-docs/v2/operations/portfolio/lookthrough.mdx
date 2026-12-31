@@ -21,7 +21,7 @@ Coverage varies by dataset and date. [Check current dataset coverage](/api-docs/
 
 import { OperationQuery } from "/snippets/operation-query.jsx";
 
-<OperationQuery operation={{"resource": "portfolio", "kind": "lookthrough", "path": "/portfolio/lookthrough", "method": "POST", "title": "Portfolio look-through", "group": "Portfolio analysis", "description": "One CDA month, holdings followed through fund quotas up to max_depth levels.", "parameters": [{"name": "month", "target": "month", "description": "Any date in the requested month.", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": true}, {"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": true}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}, {"name": "max_depth", "target": "max_depth", "description": "Fund ownership levels to traverse (1–6).", "schema": {"type": "integer", "minimum": 0, "default": 4}, "required": false, "advanced": true}], "body": [{"name": "cnpjs", "target": "id", "description": "Fund CNPJs (14 digits each).", "schema": {"name": "id", "items": "string", "default": null, "default_doc": "none: required by every kind except resolve", "doc": "The list: fund CNPJs (fees, fee_peers, lookthrough, movement, fund_terms; resolve: the CNPJ each line prints, parallel to names), instrument codes (instruments), filed ANBIMA class labels (equivalents) or debenture tickers (debenture_returns). Null entries are allowed where the function takes them."}}]}} />
+<OperationQuery operation={{"resource": "portfolio", "kind": "lookthrough", "path": "/portfolio/lookthrough", "method": "POST", "title": "Portfolio look-through", "group": "Portfolio analysis", "description": "One CDA month, holdings followed through fund quotas up to max_depth levels.", "parameters": [{"name": "month", "target": "month", "description": "Any date in the requested month.", "schema": {"type": "string", "format": "date"}, "required": false, "advanced": true}, {"name": "limit", "target": "limit", "description": "Rows per page, subject to your tier.", "schema": {"type": "integer", "minimum": 1}, "required": false, "advanced": false, "example": 1}, {"name": "cursor", "target": "cursor", "description": "Cursor from the next page URL.", "schema": {"type": "string"}, "required": false, "advanced": true}, {"name": "max_depth", "target": "max_depth", "description": "Fund ownership levels to traverse (1–6).", "schema": {"type": "integer", "minimum": 0, "default": 4}, "required": false, "advanced": true}], "body": [{"name": "cnpjs", "target": "id", "description": "Fund CNPJs (14 digits each).", "schema": {"name": "id", "items": "string", "default": null, "default_doc": "none: required by every kind except resolve", "doc": "The list: fund CNPJs (fees, fee_peers, lookthrough, movement, fund_terms; resolve: the CNPJ each line prints, parallel to names), instrument codes (instruments), filed ANBIMA class labels (equivalents) or debenture tickers (debenture_returns). Null entries are allowed where the function takes them."}}], "bodyExample": {"cnpjs": ["00322699000106"]}}} />
 
 [Request and response schema](/api-docs/v2/specs/portfolio-lookthrough.json)
 
@@ -31,22 +31,20 @@ import { OperationQuery } from "/snippets/operation-query.jsx";
 curl --request POST 'https://zcjbtpxuhdekpwcxmepn.supabase.co/functions/v1/silo-api/v2/portfolio/lookthrough?limit=1' \
   --header "Authorization: Bearer $SILO_TOKEN" \
   --header 'Content-Type: application/json' \
-  --data '{"cnpjs": ["33000167000101"]}'
+  --data '{"cnpjs": ["00322699000106"]}'
 ```
 
 ## Example response
 
-Successful response from a Pro request on 2026-11-13. This excerpt omits fields and pagination links.
+Pro REST response on 2026-12-28. This excerpt omits fields and pagination links.
 
 ```json
 {
   "data": [
     {
-      "root_cnpj": "33000167000101",
+      "period": "2026-08-01",
       "depth": 0,
-      "holder_cnpj": "33000167000101",
-      "block": null,
-      "asset_kind": "no_cda_filing"
+      "is_cycle": false
     }
   ],
   "meta": {

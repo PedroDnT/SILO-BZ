@@ -6,9 +6,13 @@ from decimal import Decimal
 import json
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 import httpx
+
+from .signed_reads import READS
+
+SIGNED = {path: (fn, fields) for fn, (path, fields) in READS.items()}
 
 OPERATIONS = {o['path'].lstrip('/'): o for o in json.loads(Path(__file__).with_name('operations.json').read_text())}
 
@@ -47,7 +51,7 @@ class V2Result:
         """Collect at most max_pages including this page. Fail on any page error."""
         if isinstance(max_pages, bool) or not isinstance(max_pages, int) or max_pages < 1:
             raise ValueError('max_pages must be a positive integer.')
-        rows, page, seen = list(self.data), self, set()
+        rows, page, seen = list(self.data), self, {self._url}
         meta = dict(self.meta)
         for _ in range(max_pages - 1):
             if not page.next_page_url:
@@ -85,7 +89,17 @@ class V2Client:
         return self._call('POST', operation, params, body)
 
     def _call(self, method: str, operation: str, params: dict, body: dict | None) -> V2Result:
-        definition = OPERATIONS.get(operation.strip('/'))
+        route = operation.strip('/')
+        if route in SIGNED:
+            _, fields = SIGNED[route]
+            if method != 'POST' or not isinstance(body, dict) or set(body) - fields.keys() or params:
+                raise ValueError('Use POST with the signed operation body.')
+            auth = self._http.headers.get('Authorization', '')
+            if not auth.startswith('Bearer ') or auth.startswith(('Bearer silo_int_', 'Bearer sb_')):
+                raise ValueError('This operation requires a user SILO_TOKEN.')
+            url = self._base + '/' + route
+            return self._request(method, url, body=json.loads(json.dumps(body)), expected_url=url)
+        definition = OPERATIONS.get(route)
         if not definition or definition['method'] != method:
             raise ValueError(f'Unknown {method} operation: {operation}')
         allowed = {p['name'] for p in definition['parameters']} | {'details'}
@@ -103,6 +117,13 @@ class V2Client:
         actual, expected = urlsplit(url), urlsplit(expected_url)
         if (actual.scheme, actual.netloc, actual.path) != (expected.scheme, expected.netloc, expected.path) or actual.fragment:
             raise ValueError('Pagination URL changed origin or operation.')
+        if url != expected_url:
+            pairs = parse_qsl(actual.query, keep_blank_values=True, strict_parsing=True)
+            # Detailed operations repeat details=true alongside the opaque cursor.
+            detailed = ('details', 'true') in parse_qsl(expected.query)
+            flags = [('details', 'true')] if detailed else []
+            if (not pairs or pairs[0][0] != 'cursor' or not pairs[0][1] or pairs[1:] != flags):
+                raise ValueError('Pagination requires one nonempty cursor and unchanged detail mode.')
         response = self._http.request(method, url, json=body, follow_redirects=False)
         if response.status_code != 200:
             from .client import SiloError
@@ -115,8 +136,12 @@ class V2Client:
                 raise ValueError('Data rows must be objects.')
             if payload['meta'].get('tier') not in {'anonymous', 'signed_in', 'pro'}:
                 raise ValueError('Missing or unknown tier.')
+            route = expected_url.split('?', 1)[0].removeprefix(self._base + '/')
+            if route in SIGNED and (payload['meta']['tier'] == 'anonymous' or
+                                    payload['meta'].get('endpoint') != 'api.' + SIGNED[route][0]):
+                raise ValueError('Signed operation or tier mismatch.')
             next_url = payload.get('next_page_url')
-            if next_url is not None and not isinstance(next_url, str):
+            if next_url is not None and (not isinstance(next_url, str) or not next_url):
                 raise ValueError('Invalid next_page_url.')
             for key in ('partial', 'tier_cap_reached'):
                 if key in payload['meta'] and not isinstance(payload['meta'][key], bool):

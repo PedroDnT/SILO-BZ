@@ -1,0 +1,1 @@
+| 2026-12-28 | codex/1052-verified-cash-events | **Restore verified PETR4 total returns (catalog v105).** Four December distributions agree with filed terms, payment dates and trading prices. The full history takes over once complete. A partial or conflicting match keeps the level null. |

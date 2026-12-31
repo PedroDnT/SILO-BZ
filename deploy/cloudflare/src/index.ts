@@ -41,7 +41,7 @@ export interface Env {
 	DIAGNOSE_LIMITER: RateLimit;
 	TRACES_LIMITER: RateLimit;
 	DEMO_ACCESS_TOKEN?: string;
-	SILO_USER_JWT?: string;
+	SILO_DIAGNOSIS_AUTH?: string;
 	DEMO_OWNER_TOKEN?: string;
 	OPENAI_API_KEY?: string;
 	// Engine 1.12 (#605): the investigator of official documents and its web fallback (Exa).
@@ -114,11 +114,48 @@ const PASS_HEADERS = [
 	"retry-after",
 ];
 
+// Only the Worker receives the renewable credential. Each accepted upload
+// starts a separate engine, which receives one short-lived user session.
+async function diagnosisSession(value: string | undefined): Promise<string | null> {
+	if (!value) return null;
+	try {
+		const { email, password, id, apikey } = JSON.parse(value);
+		if (![email, password, id, apikey].every(v => typeof v === "string" && v.trim()) ||
+			!apikey.startsWith("sb_publishable_")) return null;
+		const response = await fetch("https://zcjbtpxuhdekpwcxmepn.supabase.co/auth/v1/token?grant_type=password", {
+			method: "POST",
+			headers: { apikey, "content-type": "application/json" },
+			body: JSON.stringify({ email, password }),
+			// workerd supports manual or follow. Reject all 3xx below without
+			// forwarding the sign-in body or project key to another URL.
+			redirect: "manual",
+			signal: AbortSignal.timeout(10000),
+		});
+		if (!response.ok) {
+			await response.body?.cancel();
+			return null;
+		}
+		const data = await response.json<{
+			user?: { id: string; role: string; is_anonymous: boolean };
+			access_token?: string;
+			expires_in?: number;
+		}>();
+		if (data.user?.id !== id || data.user?.role !== "authenticated" || data.user?.is_anonymous !== false ||
+			typeof data.expires_in !== "number" || data.expires_in < 300 ||
+			typeof data.access_token !== "string" || !data.access_token) return null;
+		return data.access_token;
+	} catch {
+		// Auth errors may contain identifiers or tokens. Never return or log them.
+		return null;
+	}
+}
+
 // The class keeps the name of the first deploy (#519) so the Durable Object
 // namespace and the Container application carry over; it now runs the engine
 // image (deploy/cloudflare/engine/Dockerfile).
 export class HealthContainer extends Container<Env> {
 	defaultPort = 8080;
+	private readonly diagnosisAuth?: string;
 	// Billed while up. Each upload gets its own instance and the Worker stops it
 	// after the answer; this only covers a client that went away mid-report.
 	// An open request keeps the instance alive past it.
@@ -138,7 +175,7 @@ export class HealthContainer extends Container<Env> {
 			SILO_LLM_PROVIDER: env.SILO_LLM_PROVIDER ?? "openai",
 			SILO_TRUST_CF_CA: open ? "0" : "1",
 		};
-		if (env.SILO_USER_JWT) vars.SILO_USER_JWT = env.SILO_USER_JWT;
+		this.diagnosisAuth = env.SILO_DIAGNOSIS_AUTH;
 		if (env.OPENAI_API_KEY) vars.OPENAI_API_KEY = env.OPENAI_API_KEY;
 		if (env.EXA_API_KEY) vars.EXA_API_KEY = env.EXA_API_KEY;
 		if (env.SILO_INVESTIGATOR) vars.SILO_INVESTIGATOR = env.SILO_INVESTIGATOR;
@@ -147,6 +184,15 @@ export class HealthContainer extends Container<Env> {
 		if (env.SILO_LLM_EFFORT_REDATOR) vars.SILO_LLM_EFFORT_REDATOR = env.SILO_LLM_EFFORT_REDATOR;
 		if (env.SILO_LLM_EFFORT_REVISOR) vars.SILO_LLM_EFFORT_REVISOR = env.SILO_LLM_EFFORT_REVISOR;
 		this.envVars = vars;
+	}
+
+	override async fetch(request: Request): Promise<Response> {
+		if (request.method === "POST" && new URL(request.url).pathname === "/diagnose") {
+			const session = await diagnosisSession(this.diagnosisAuth);
+			if (!session) return erro(503, "Não foi possível autenticar o serviço de dados.");
+			this.envVars = { ...this.envVars, SILO_USER_JWT: session };
+		}
+		return super.fetch(request);
 	}
 
 	// The default hooks log; this one logs nothing and lets the Worker answer 503.

@@ -15,7 +15,7 @@ ingest run (`_log_start`/`_log_finish` in `src/pipeline/cvm_pipeline.py`). A sli
 is *fresh* when its most recent `status='ok'` row finished within the threshold.
 
 Exit codes (consumed by the workflow's `if:` steps):
-    0   — everything fresh (no-op)
+    0   — no full replay needed (check individual recovery flags)
     10  — the daily FI slice or the B3 lending slice is stale, or unhealed
           ingest errors remain → re-run daily ingest
     11  — only the monthly ANBIMA/ETF slice is stale → re-run daily ingest
@@ -28,15 +28,19 @@ source whose flag is ``true``. RJ (``rj_collect.yml``, daily at 08:07 UTC-3,
 11:07 UTC) is a side source too (#1382): its verdict is printed and written as
 ``heal_rj``, and it stays out of the exit code, since run_daily never writes
 it. FNET distribution notices (#1445) are judged the same way and written as
-``heal_fnet_distribution``, but the watchdog has no step that re-runs them
-(``NO_RECOVERY_STEP``): the flag only reports. Before #870 an FNET error re-ran run_daily,
-which never touches FNET, so it could never heal.
+``heal_fnet_distribution``, with their own bounded recovery job (#1536). Before #870 an FNET error re-ran run_daily,
+which never touches FNET, so it could never heal. The indicative price
+scans also run outside run_daily. Each has its own flag and only flagged
+assets enter the `indicative_assets` recovery matrix. The daily bank import
+also runs separately when flagged and no full recovery is needed. A full
+run already reads both closed quarters.
 
 Run standalone:
     POSTGRES_URL=... python scripts/check_staleness.py
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
 from datetime import datetime, timezone
@@ -88,38 +92,41 @@ STUCK_RUNNING_HOURS = 6
 # them either — that recovery never touches 2010.
 DAILY_LOOKBACK_MONTHS = daily_window.DAILY_LOOKBACK_MONTHS
 # The slices daily_update retries: the lookback above, the four CDA blocks
-# through M+5 and, from January to March, last year's FII files (#551). One
-# predicate shared with the pipeline's own numbers (src/pipeline/daily_window.py)
-# and restated in health.yml as DAILY_WINDOW.
+# through M+5, both closed bank quarters and last year's FII files in Q1.
+# The pipeline and watchdog share src/pipeline/daily_window.py. Health
+# restates the same predicate as DAILY_WINDOW.
 _DAILY_WINDOW_SQL = daily_window.daily_window_sql("e")
 
 EXIT_FRESH = 0
 EXIT_DAILY_STALE = 10
 EXIT_MONTHLY_STALE = 11
 
-# Sources run_daily does not write, so they never count toward the exit code
-# above; each has its own recovery step in watchdog.yml (#870), except those in
-# NO_RECOVERY_STEP, which are only reported. name ->
+# Each source has its own recovery step in watchdog.yml and stays out of
+# the full daily replay decision. name ->
 # (entity, doc_types whose errors/stuck rows count (None = every doc_type),
 # doc_type whose latest ok/skipped row is the freshness signal (None = any)).
 # FNET, fnet-diff and fnet-distribution run in every scheduled daily run, so none is weekday-gated. A run that wants no work still writes ok.
+INDICATIVE_ASSETS = ("debentures", "cri_cra")
 SIDE_SOURCES = {
     "fnet": ("fnet", ("register", "fund_link"), "register"),
     "fnet_diff": ("fnet", ("diff",), "diff"),
     # daily_ingest.yml's fnet-distribution job (#1433). Judged and written as
-    # heal_fnet_distribution (#1445), but watchdog.yml has no recovery step for
-    # it yet: NO_RECOVERY_STEP below. Before #1445 no side source covered
+    # heal_fnet_distribution (#1445, #1536). Before #1445 no side source covered
     # fnet / distribution, and MAIN_SCOPE leaves entity fnet out.
     "fnet_distribution": ("fnet", ("distribution",), "distribution"),
     # rj_collect.yml, daily at 08:07 UTC-3 (11:07 UTC). It logs one row per site,
     # per DJEN tribunal and for the resolver, so every doc_type counts and the
     # freshness signal is the latest ok or skipped row of any of them (#1382).
     "rj": ("rj", None, None),
+    # A register outage alone must not replay healthy lending or credit
+    # exports. The workflow leaves this to run_daily on a full retry.
+    "ifdata": ("bcb_ifdata", ("ifdata",), "ifdata"),
+    # Only the complete daily price scan uses the bare asset key. The weekly
+    # capture, explicit subsets and one-off chart backfill have their own keys.
+    # DB Health still reports those failures. run_daily cannot repair them.
+    **{f"indicative_{asset}": ("anbima", (asset,), asset) for asset in INDICATIVE_ASSETS},
 }
 SIDE_ENTITIES = tuple(sorted({entity for entity, _, _ in SIDE_SOURCES.values()}))
-# Side sources the watchdog reports but cannot re-run: whether it should is an
-# open choice (#1445). Every other heal flag gates a recovery job in watchdog.yml.
-NO_RECOVERY_STEP = frozenset({"fnet_distribution"})
 SIDE_THRESHOLD_HOURS = 26           # one daily period + slack, like the FI slice
 
 
@@ -142,7 +149,7 @@ def _scope(
     return sql, tuple(params)
 
 
-# What run_daily (and the watchdog's market / B3 events steps) can heal.
+# Failures requiring the full run_daily and market recovery path.
 MAIN_SCOPE = _scope(exclude_entities=SIDE_ENTITIES)
 
 
@@ -185,8 +192,9 @@ def unhealed_error_slices(
     or ``skipped`` heals; ``IS NOT DISTINCT FROM`` matches NULL period keys
     (yearly FII/SECURIT). Only slices ``daily_update`` would retry count —
     undated, current-year yearly, monthly periods inside
-    ``DAILY_LOOKBACK_MONTHS``, the CDA blocks through M+5 and last year's FII
-    files from January to March (``daily_window.daily_window_sql``). Watchdog recovery on 2026-08-29 no-op'd because
+    ``DAILY_LOOKBACK_MONTHS``, the last two closed bank quarters, CDA through
+    M+5 and last year's FII files in Q1 (``daily_window.daily_window_sql``).
+    Watchdog recovery on 2026-08-29 no-op'd because
     ``fi/inf_diario`` still had Friday's ``ok`` and Saturday is weekday-gated,
     while DB Health failed on 44 unhealed ``CVMHostUnreachable`` slices from
     the 06:00 run (33237536770). Those are a failed cron, not a quiet weekend.
@@ -314,21 +322,26 @@ def side_source_verdicts(conn: Any) -> dict[str, str]:
         stuck = stuck_running_slices(conn, STUCK_RUNNING_HOURS, scope)
         if stuck:
             reasons.append(f"{stuck} slice(s) stuck at running")
-        age = side_success_age_hours(conn, entity, fresh_doc)
-        if age is None or age > SIDE_THRESHOLD_HOURS:
-            reasons.append("never ran" if age is None else f"last ok {age:.0f}h ago")
+        # run_daily already covers a missed day for banks. Only a failed
+        # or stuck quarter should cause an independent bank retry.
+        if name != "ifdata":
+            age = side_success_age_hours(conn, entity, fresh_doc)
+            if age is None or age > SIDE_THRESHOLD_HOURS:
+                reasons.append("never ran" if age is None else f"last ok {age:.0f}h ago")
         out[name] = "; ".join(reasons)
     return out
 
 
 def write_github_output(flags: dict[str, bool]) -> None:
-    """Append ``heal_<name>=true|false`` to $GITHUB_OUTPUT when it is set."""
+    """Write per-source flags and the allowlisted daily price matrix to $GITHUB_OUTPUT."""
     path = os.environ.get("GITHUB_OUTPUT")
     if not path:
         return
     with open(path, "a", encoding="utf-8") as fh:
         for name, heal in flags.items():
             fh.write(f"heal_{name}={'true' if heal else 'false'}\n")
+        assets = [asset for asset in INDICATIVE_ASSETS if flags.get(f"indicative_{asset}")]
+        fh.write(f"indicative_assets={json.dumps(assets)}\n")
 
 
 def main() -> int:
@@ -395,7 +408,10 @@ def main() -> int:
     if monthly_stale:
         print("[staleness] -> monthly ANBIMA/ETF slice is stale; recovery required")
         return EXIT_MONTHLY_STALE
-    print("[staleness] -> all slices fresh; no action")
+    if any(side.values()):
+        print("[staleness] -> main slices fresh; recover flagged sources only")
+    else:
+        print("[staleness] -> all slices fresh; no action")
     return EXIT_FRESH
 
 

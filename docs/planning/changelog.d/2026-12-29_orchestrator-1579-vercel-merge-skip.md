@@ -1,0 +1,1 @@
+| 2026-12-29 | orchestrator/1579-vercel-merge-skip | A dashboard preview whose tip merges `main` is judged by what the pull request changes, not by what came from `main`; a merge that cannot be proven to be of `main` still builds (#1579) |

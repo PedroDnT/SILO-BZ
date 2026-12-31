@@ -55,6 +55,47 @@ def test_graph_only_connects_exact_rows_and_keeps_review_separate(tmp_path, monk
     assert [r["status"] for r in first["coverage"]] == ["processed", "download_error"]
 
 
+def test_exact_establishments_and_unknown_links_survive_without_implied_roles(tmp_path, monkeypatch):
+    capture = json.loads(batch(tmp_path).read_text())
+    entry = capture["documents"][0]
+    # Two branches of one corporate root share the same display label.
+    funds = ["00000000000191", "00000000000272"]
+    entry["register"] = {"cnpj_filters": funds, "raw": {"descricaoFundo": "Shared label"}}
+    code = "22B0338247"
+    page = {"page": 4, "text_sha256": "digest", "status": "has_text", "review_candidates": [],
+            "mentions": [{"code": code, "kind": "cetip_mention", "quote": code, "line": 7}]}
+    monkeypatch.setattr(graph, "extract_filing_pages", lambda body: {"parser_version": "fixture", "pages": [page]})
+    registry = SimpleNamespace(records_scanned=2, archive_sha256="digest", source_url="archive",
+                               lookup=lambda code: {"status": "unresolved"})
+    monkeypatch.setattr(graph, "load_cri_registry", lambda path, codes: registry)
+    monkeypatch.setattr(graph, "load_party_evidence", lambda path, pairs, **kw: ([], 0))
+
+    def read():
+        manifest = graph.store_content(tmp_path, json.dumps(capture).encode(), ".json")
+        return graph.build_graph(manifest, Path("archive"))
+
+    for _ in range(2):
+        built = read()
+        assert {e["to"] for e in built["edges"] if e["relation"] == "returned_for_fund_filter"} == {
+            "cnpj:" + fund for fund in funds}
+        assert sorted(r["status"] for r in built["coverage"]) == ["download_error", "processed"]
+        result = graph.lookup(built, code)
+        assert not result["filed_corporate_roles"] and not result["registry"]
+        assert result["identifier"]["registry_status"] == "unresolved"
+        assert [a["page"] for a in result["appearances"]] == [4]
+        capture["documents"].reverse()
+        funds.reverse()
+
+    built["edges"] = [e for e in built["edges"] if e["relation"] != "has_page"]
+    with pytest.raises(ValueError, match="filing"):
+        graph.lookup(built, code)
+    funds.append("12.ABC.345/01DE-35")
+    with pytest.raises(ValueError, match="invalid fund filter"):
+        read()
+    entry["pdf_path"] = "missing.pdf"
+    assert [r["status"] for r in read()["coverage"]] == ["parse_failed", "download_error"]
+
+
 @pytest.mark.parametrize("field,value", [("sha256", "wrong"), ("pdf_path", "../outside.pdf"),
                                          ("source_url", "https://example.org"),
                                          ("delivered_at", "2026-10-23T18:00:00")])

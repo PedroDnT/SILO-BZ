@@ -127,6 +127,17 @@ async def test_texts_that_share_an_item_are_all_kept_and_a_reread_adds_nothing(s
     assert len(shared) == 3
 
 
+async def test_identical_opinions_keep_both_ordinals_after_reordering(store):
+    rows = await _fetch("dfp", 2021)
+    statements = [rows[0], dict(rows[0]), rows[-1]]
+    for ordered in (statements, statements[::-1]):
+        assert ip.ingest_cia_parecer(store, ordered, "dfp", 2021) == 3
+        assert sorted(k[4] for k in store.rows) == [1, 2, 3]
+        actual = [r["txt_parecer_decl"] for _, r in sorted(store.rows.items())]
+        assert actual == [r["TXT_PARECER_DECL"] for r in ordered]
+        assert len(set(actual)) == 2
+
+
 async def test_a_shorter_reread_of_a_document_removes_its_tail(store):
     rows = await _fetch("dfp", 2021)
     ip.ingest_cia_parecer(store, rows, "dfp", 2021)

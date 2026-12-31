@@ -163,6 +163,14 @@ class WrongYearError(ValueError):
     """The file carries reference dates outside the slice's year."""
 
 
+class MissingFreDocuments(PartialIngestError):
+    """An otherwise valid, committed CSV is missing whole stored editions."""
+
+    def __init__(self, message, *, rows, missing):
+        super().__init__(message, rows=rows)
+        self.missing = missing
+
+
 class UnattributedRowError(ValueError):
     """A row of an ordinal member has a document key that does not parse."""
 
@@ -554,11 +562,16 @@ def ingest_fre_member(
     if stale:
         emptied = sum(1 for d in stale if d in parsed.valid_docs)
         shown = ", ".join(f"{c} doc {d} v{v}" for c, d, v in stale[:5])
-        raise PartialIngestError(
+        message = (
             f"{dataset}: {len(stale)} stored document(s) have no valid row in this read and "
             f"no newer version ({emptied} with every row invalid, {len(stale) - emptied} "
             f"absent: {shown}{', ...' if len(stale) > 5 else ''}); their stored rows were "
-            f"kept, not deleted, and may be stale. Check the dropped-row counts.",
-            rows=n,
+            f"kept, not deleted, and may be stale. Check the dropped-row counts."
         )
+        if records and not parsed.drops and not emptied:
+            absent = set(stale)
+            raise MissingFreDocuments(
+                message, rows=n, missing=[row for row in stored if row[:3] in absent],
+            )
+        raise PartialIngestError(message, rows=n)
     return n
