@@ -4,18 +4,19 @@ Handles inf_diario (daily snapshot), cda (portfolio composition), and
 perfil_mensal (investor profile).
 
 Each public function is called by CVMIngestor and returns the number of rows
-upserted.  The historical variants (hist_inf_diario, hist_cda) use the same
-field maps — the only difference is in how the fetcher constructs the URL.
+upserted. A complete monthly daily ZIP can supersede reviewed natural keys.
+Historical daily chunks cannot withdraw records or write into this interval.
 """
 from __future__ import annotations
 
 import logging
 import math
-from datetime import date as _date
-from typing import Any, Dict, List, Optional, Tuple
+from datetime import date as _date, datetime
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from src.parsers.mapping import assert_map_matches, coerce, derive_is_active, map_rows, row_hash
 from src.parsers.field_maps import fi_diario as _diario
+from src.store.fi_diario import CompleteRevision, Predecessor, store_month
 from src.parsers.field_maps import fi_cda as _cda
 from src.parsers.field_maps import fi_cda_acoes as _cda_acoes
 from src.parsers.field_maps import fi_cda_cotas as _cda_cotas
@@ -29,6 +30,7 @@ from src.parsers.field_maps import fund_registry as _reg
 from src.parsers.streaming import RAGGED_ROW
 from src.parsers.validation import validate_cnpj
 from src.pipeline.mapped_ingest import ingest_mapped_rows
+from src.pipeline import ingest_log
 from src.store.pg_client import replace_scoped_rows, upsert_rows
 
 logger = logging.getLogger(__name__)
@@ -65,13 +67,38 @@ def _period_for(row: Dict[str, Any], typed: Dict[str, Any], fallback: Optional[_
     return parsed.replace(day=1)
 
 
+def ingest_fi_month(
+    conn: Any, period: _date, archive: bytes, source_url: str, modified: datetime | None,
+    expected: Predecessor, review: CompleteRevision | None, check_count: Callable[[int, int], None], run_id: str,
+) -> tuple[int, int]:
+    """Only a whole ZIP can replace FI days. HIST continues to upsert chunks."""
+    def finish(cur, rows, removed):
+        ingest_log.finish(cur, run_id, "fi", "inf_diario", status="ok", rows=rows,
+                          period_year=period.year, period_month=period.month,
+                          rows_deleted=removed, upsert=ingest_log.terminal_once)
+
+    return store_month(conn, period, archive, source_url, modified, expected, review, check_count, finish)
+
+
+def check_hist_month(raw_rows: List[Dict[str, Any]], period: _date) -> None:
+    """Validate the whole HIST member before the first legacy chunk lands."""
+    if period.year >= 2021 or not raw_rows:
+        raise ValueError("HIST daily requires a nonempty pre-2021 month")
+    for row in raw_rows:
+        day = coerce(row.get("DT_COMPTC"), "date")
+        if not day or day.replace(day=1) != period:
+            raise ValueError("HIST daily row outside requested month")
+
+
 def ingest_fi_diario(conn: Any, raw_rows: List[Dict[str, Any]]) -> int:
-    """Parse and upsert FI daily snapshot rows.
+    """Parse and upsert legacy HIST chunks without inferring withdrawals.
 
     Returns:
         number of rows upserted
     """
     def _prepare(typed: Dict[str, Any], _residual: Dict[str, Any], _row: Dict[str, Any]) -> Dict[str, Any]:
+        if typed["dt_comptc"].year >= 2021:
+            raise ValueError("FI daily monthly dates require a complete ZIP")
         # "text" coercion turns a blank ID_SUBCLASSE into None; the column is
         # NOT NULL DEFAULT '' precisely so the (cnpj, dt_comptc, id_subclasse)
         # UNIQUE constraint still catches duplicates for non-subclassed funds
